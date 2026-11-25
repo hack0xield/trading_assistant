@@ -58,6 +58,7 @@ v2/
 - **B0.5** Check history depth: how many years of M1/M5/H1 data the demo server gives per instrument.
 - **B0.6** Minimal MCP server with 2 tools (`get_price`, `account_info`), callable from Claude/OpenClaw.
 - **B0.7** Project skeleton and deploy: repo layout, Dockerfile, compose, `deploy.sh` working for `local` and `server`, health endpoint.
+- **B0.8** **[P]** Onion layout in `backtester/src/backtester/` (`domain`, `app`, `adapters`, `entrypoints`) with an import-linter `layers` contract run alongside ruff; a violation fails lint.
 
 **Done when:** a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command.
 

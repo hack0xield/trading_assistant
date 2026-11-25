@@ -23,6 +23,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 
 ## Rules
 - **Never commit or push.** Don't run `git commit` or `git push` in any form unless the user explicitly says so in the current message. `git add` and read-only git commands are fine. A hook in `.claude/settings.json` also enforces this.
+- **`backtester` follows Onion Architecture**: dependencies point inward to the core; ports only where two real implementations exist. Use the `onion-architecture` skill. Move this line to `backtester/CLAUDE.md` once it exists.
 - **Use a new git branch for each new feature**, unless the user says otherwise.
 - Write docs, specs, code and comments in English, even when the user writes in Russian.
 - Specs are short numbered items (3.1, 3.2…) grouped by topic, with no intros, rationale or version tables. Mark Claude's proposals **[P]**.

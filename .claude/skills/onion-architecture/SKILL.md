@@ -1,0 +1,58 @@
+---
+name: onion-architecture
+description: Onion Architecture rules for this repo — layers, dependency direction, where code goes, when to add an interface. Use when adding or moving code in backtester/, designing a module or feature, deciding where a class or function belongs, adding an external dependency (MT5 bridge, Parquet, FastAPI, MCP, files), wiring dependencies, writing tests for core logic, or reviewing structure. Overrides any generic "API → service → repository" layering advice.
+---
+
+# Onion Architecture
+
+Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist.
+
+## Layers (`backtester/src/backtester/`)
+
+| Layer | Holds | May import |
+|---|---|---|
+| `domain/` | Bars, orders, trades, positions, strategy types and their config schemas, fill simulation, metrics. Pure computation. | stdlib, pydantic, numeric libs |
+| `app/` | Use cases (run backtest, run live demo, build report) and the ports they need (`MarketData`, `Broker`, `ReportStore`, ...) as `Protocol`s. | `domain` |
+| `adapters/` | Port implementations: MT5 bridge client, Parquet cache, HTML renderer, run storage under `runs/`. | `app`, `domain`, any library |
+| `entrypoints/` | FastAPI, MCP server, `bt` CLI. Composition root: build adapters, pass them into use cases. | everything |
+
+Enforced by an import-linter `layers` contract (`entrypoints > adapters > app > domain`) run with lint. A failing contract means the code moves, not the contract.
+
+## Rules
+
+1. Ports live in `app/`, are owned by the use case that calls them, and are shaped by what it needs, not by the MT5 API.
+2. Add a port only when two real implementations exist (e.g. MT5 + test fake, simulated + demo broker). One implementation → plain function or class, no `Protocol`.
+3. No I/O below `adapters/`: no file, network, env vars, clock or randomness. Pass time and seeds in.
+4. Wiring happens only in `entrypoints/`. No service locators, globals or DI frameworks; constructor arguments are enough.
+5. Pydantic in `domain/` is for value types and config validation only. HTTP request/response models live in `entrypoints/` and map to domain types.
+6. Safety rules live in the core so no wiring can skip them: live mode refuses a non-demo account via the `Broker` port; stats come only from backtest results.
+7. A pure implementation of a port (e.g. the simulated broker) may live in `domain/` or `app/`; an implementation that does I/O always lives in `adapters/`.
+8. Adapters stay thin: translate and call. Logic found in an adapter moves inward.
+
+## Testing
+
+- Core (`domain/`, `app/`): fast unit tests with in-memory fakes at the ports. No MT5, no Wine, no `mock.patch` of internals.
+- Adapters: few integration tests against the real dependency, marked and skippable off-server.
+- Golden-result tests run the real use case with a fake `MarketData` over fixed bars.
+
+## Shape
+
+```python
+# app/ports.py
+class MarketData(Protocol):
+    def bars(self, symbol: str, tf: Timeframe, start: date, end: date) -> list[Bar]: ...
+
+# app/backtest.py
+def run_backtest(strategy: Strategy, data: MarketData, period: Period) -> RunResult: ...
+
+# adapters/parquet_cache.py
+class ParquetCache:  # satisfies MarketData; falls back to an inner MarketData for missing ranges
+    def __init__(self, root: Path, source: MarketData) -> None: ...
+
+# entrypoints/cli.py
+run_backtest(strategy, ParquetCache(data_dir, Mt5Bridge(url)), period)
+```
+
+## Scope
+
+`agents/` stays simple layered code. Apply these rules there only where a port has two real implementations.
