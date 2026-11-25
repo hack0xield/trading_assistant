@@ -75,7 +75,7 @@ Items marked **[P]** are proposals added by Claude.
 - **6.7** **[P]** The trader can ask for a run with changed parameters (instrument, period, stop, target).
 - **6.8** Only the admin can start and stop live demo runs. Anyone with the link can view them.
 - **6.9** **[P]** Long runs: the assistant says the run has started and messages the trader when it finishes.
-- **6.10** **[P]** Every run's results are saved and can be reopened.
+- **6.10** Every run's results are saved and can be reopened.
 
 ## 7. Charts and reports
 

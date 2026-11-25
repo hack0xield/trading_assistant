@@ -41,7 +41,7 @@ v2/
 - **3.3** `local` installs on this machine; any other target installs over SSH on a remote server.
 - **3.4** Deploy steps: build → copy/start containers → run health check → print status.
 - **3.5** Remote deploy uses Docker contexts over SSH, so no container registry is needed at first.
-- **3.6** Persistent volumes: MT5 terminal data, historical data cache, run results, reports.
+- **3.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results, reports.
 - **3.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
 - **3.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
 
@@ -49,73 +49,14 @@ v2/
 
 ## 4. Project 1: `backtester`
 
-### Stage B0: Spikes and preparation
+Business requirements and the full stage lists are in [backtester-plan.md](backtester-plan.md).
 
-- **B0.1** Run the MT5 terminal headless on a Linux server, under Wine in Docker. Fallback if that fails: a Windows VM.
-- **B0.2** Start the terminal and log in to a demo account automatically from a script, with no manual clicks.
-- **B0.3** Connect Python to MT5. The official `MetaTrader5` package is Windows-only, so under Wine it needs a bridge (Windows Python inside Wine plus RPC to the Linux side). Pick the approach.
-- **B0.4** Prove the basics from Python: read bars and ticks, read account info, open and close an order on demo.
-- **B0.5** Check history depth: how many years of M1/M5/H1 data the demo server gives per instrument.
-- **B0.6** Minimal MCP server with 2 tools (`get_price`, `account_info`), callable from Claude/OpenClaw.
-- **B0.7** Project skeleton and deploy: repo layout, Dockerfile, compose, `deploy.sh` working for `local` and `server`, health endpoint.
-- **B0.8** **[P]** Onion layout in `backtester/src/backtester/` (`domain`, `app`, `adapters`, `entrypoints`) with an import-linter `layers` contract run alongside ruff; a violation fails lint.
-
-**Done when:** a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command.
-
-### Stage B1: Core backtest engine
-
-- **B1.1** Market data loader: download bars from MT5, cache them locally (Parquet), reuse the cache. The cache keeps load off the single MT5 instance.
-- **B1.2** Strategy interface: one Python class per strategy **type**, with methods for setup, a new-bar hook and a signal → order step.
-- **B1.3** Strategy configs: `strategies/<type>/<name>.json`, holding type, instruments, timeframe, period, parameters, risk, sessions.
-- **B1.4** Config schema per type; invalid configs fail with a clear error.
-- **B1.5** Backtest runner: bar-by-bar simulation, with orders, stop loss/take profit, spread and commission.
-- **B1.6** Results: trade list plus metrics (trades, win rate, average R, profit factor, expectancy, max drawdown, equity curve).
-- **B1.7** Results saved per run under `runs/<run_id>/` (config snapshot, trades, metrics).
-- **B1.8** CLI: `bt run strategies/<type>/<name>.json --from 2022-01-01 --to 2025-12-31`.
-- **B1.9** 1–2 real strategy types from the founder, as reference implementations.
-- **B1.10** Tests: a golden-result test per strategy type on fixed data.
-
-**Done when:** the founder's first strategy runs from a JSON config on the server and gives reproducible metrics.
-
-### Stage B2: HTML reports
-
-- **B2.1** One self-contained HTML page per run, with all its data embedded.
-- **B2.2** Content: price chart with entries and exits, equity curve, drawdown, metrics table, trade list.
-- **B2.3** Built-in web server serves reports at `/r/<random_id>`, with long unguessable IDs.
-- **B2.4** CLI prints the report URL after a run.
-
-**Done when:** every run produces a link that opens in a browser from anywhere.
-
-### Stage B3: Live demo mode
-
-- **B3.1** The same strategy class and config run live on the single demo account (`--mode live`).
-- **B3.2** Hard safety check: live mode refuses to start on a non-demo account.
-- **B3.3** Several strategies can run at once on the demo account; each strategy's orders carry its own ID.
-- **B3.4** Start and stop of live runs: **admin only**.
-- **B3.5** Runs survive restarts.
-- **B3.6** Live run log: signals, orders, fills, P&L.
-- **B3.7** Live run view: **open to everyone with the link**. Same format as backtest reports, refreshed periodically.
-
-**Done when:** a strategy trades on demo for a week unattended and its report matches its log.
-
-### Stage B4: API and MCP
-
-- **B4.1** REST API (FastAPI): list strategy types and configs; start a backtest as an async job; job status; results; report link; status and view links of live runs.
-- **B4.2** Admin-only endpoints: start and stop live runs.
-- **B4.3** Run with overridden parameters (base config plus changes) without editing files.
-- **B4.4** API keys with two roles: `user` and `admin`.
-- **B4.5** MCP server as a thin layer over the same API. Admin tools are not exposed to the agents' MCP access.
-- **B4.6** Job queue with limits on parallel runs.
-
-**Done when:** Claude/OpenClaw can run a backtest through MCP and return the report link.
-
-### Stage B5: Later (brief)
-
-- **B5.1** Signal-only mode: strategy runs live, emits signals, does not trade. This becomes the source for pattern alerts in `agents`.
-- **B5.2** Parameter sweeps and optimisation.
-- **B5.3** Walk-forward and out-of-sample checks.
-- **B5.4** Tick-level backtests.
-- **B5.5** Monitoring and alerting for the service.
+- **B0** Spikes and preparation: MT5 under Wine, Python bridge, project skeleton and deploy.
+- **B1** Core backtest engine: data cache, strategy types and configs, runner, metrics, `bt` CLI.
+- **B2** HTML reports served at public, unguessable links.
+- **B3** Live demo mode on the single demo account; admin-only start/stop.
+- **B4** REST API and MCP, with `user` and `admin` roles.
+- **B5** Later: signal-only mode, sweeps, walk-forward, tick-level, monitoring.
 
 ---
 

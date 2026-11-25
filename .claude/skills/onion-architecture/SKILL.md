@@ -1,6 +1,6 @@
 ---
 name: onion-architecture
-description: Onion Architecture rules for this repo — layers, dependency direction, where code goes, when to add an interface. Use when adding or moving code in backtester/, designing a module or feature, deciding where a class or function belongs, adding an external dependency (MT5 bridge, Parquet, FastAPI, MCP, files), wiring dependencies, writing tests for core logic, or reviewing structure. Overrides any generic "API → service → repository" layering advice.
+description: Onion Architecture rules for this repo — layers, dependency direction, where code goes, when to add an interface. Use when adding or moving code in backtester/, designing a module or feature, deciding where a class or function belongs, adding an external dependency (MT5 bridge, Parquet, SQLite, FastAPI, MCP, files), wiring dependencies, writing tests for core logic, or reviewing structure. Overrides any generic "API → service → repository" layering advice.
 ---
 
 # Onion Architecture
@@ -13,7 +13,7 @@ Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist.
 |---|---|---|
 | `domain/` | Bars, orders, trades, positions, strategy types and their config schemas, fill simulation, metrics. Pure computation. | stdlib, pydantic, numeric libs |
 | `app/` | Use cases (run backtest, run live demo, build report) and the ports they need (`MarketData`, `Broker`, `ReportStore`, ...) as `Protocol`s. | `domain` |
-| `adapters/` | Port implementations: MT5 bridge client, Parquet cache, HTML renderer, run storage under `runs/`. | `app`, `domain`, any library |
+| `adapters/` | Port implementations: MT5 bridge client, Parquet cache, HTML renderer, SQLite run index, run files under `runs/`. | `app`, `domain`, any library |
 | `entrypoints/` | FastAPI, MCP server, `bt` CLI. Composition root: build adapters, pass them into use cases. | everything |
 
 Enforced by an import-linter `layers` contract (`entrypoints > adapters > app > domain`) run with lint. A failing contract means the code moves, not the contract.

@@ -3,7 +3,7 @@
 A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `agents` on OpenClaw.
 
 ## Stack
-Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · Docker Compose · MetaTrader 5 (under Wine) · OpenClaw.
+Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · SQLite · Docker Compose · MetaTrader 5 (under Wine) · OpenClaw.
 Pin versions in each project's `pyproject.toml`, not here.
 
 ## Where things live
@@ -46,10 +46,11 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 ## Do not touch
 - `promt.txt`: the founder's original brief.
 - `deploy/targets/*.env`: real secrets. Edit the `.env.example` files instead.
-- `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it.
+- `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it. Find runs through the SQLite database, not by scanning folders.
 
 ## Read when
 - Starting or planning any task → `docs/dev/dev-plan.md`, to find the stage (B0–B5, A0–A4) and its "Done when".
+- Working on `backtester` → `docs/dev/backtester-plan.md`, for business requirements and the B0–B5 stage details.
 - Deciding product or user-facing behaviour → `docs/business/business-spec_v1.md`.
 - Writing a dev spec → put it in `docs/dev/<stage-id>-<slug>.md` (e.g. `B1-backtest-engine.md`), with a status (draft / accepted / in progress / done) and acceptance criteria.
 - Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md`.
