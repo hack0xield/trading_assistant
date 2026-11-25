@@ -1,5 +1,57 @@
-# CLAUDE.md
+# Trading Assistant v2: agent map
+
+A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `agents` on OpenClaw.
+
+## Stack
+Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · Docker Compose · MetaTrader 5 (under Wine) · OpenClaw.
+Pin versions in each project's `pyproject.toml`, not here.
+
+## Where things live
+- `backtester/`: MT5 access, strategy runner (historical backtests and live demo), HTML reports, REST API and MCP.
+- `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
+- `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
+- `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
+- `docs/business/`: business spec. `docs/dev/`: dev plan and dev specs.
+- `promt.txt`: the founder's original brief, in Russian.
+
+## Commands
+There is no root workspace, so `cd backtester` or `cd agents` first.
+- Install: `uv sync` · test: `uv run pytest` · lint and format: `uv run ruff check --fix . && uv run ruff format .`
+- Deploy and ops: `./deploy.sh <target>` · `./status.sh <target>` · `./logs.sh <target>` · `./stop.sh <target>` (`<target>` is `local` or `server`)
+- Backtest: `uv run bt run strategies/<type>/<name>.json --from YYYY-MM-DD --to YYYY-MM-DD`
+- If a script doesn't exist yet, build it as `docs/dev/dev-plan.md` §3 describes. Don't invent another workflow.
 
 ## Rules
+- **Never commit or push.** Don't run `git commit` or `git push` in any form unless the user explicitly says so in the current message. `git add` and read-only git commands are fine. A hook in `.claude/settings.json` also enforces this.
+- **Use a new git branch for each new feature**, unless the user says otherwise.
+- Write docs, specs, code and comments in English, even when the user writes in Russian.
+- Specs are short numbered items (3.1, 3.2…) grouped by topic, with no intros, rationale or version tables. Mark Claude's proposals **[P]**.
+- Business and technical topics go in separate docs: `docs/business/` vs `docs/dev/`.
 
-- **Never commit or push.** Do not run `git commit` or `git push` (in any form) until the user explicitly says so in the current message. Staging (`git add`) and other read-only git commands are fine. This rule is also enforced by a hook in `.claude/settings.json`.
+## Gotchas
+- **There is only one MT5 terminal on the server.** It is logged in to one demo account and is also the source of historical data. Never design per-user or per-account terminals. Watching traders' own accounts needs a separate source, such as a cloud MT5 API.
+- Read history from the local Parquet cache and fetch only what's missing. Don't overload the single MT5 instance.
+- The official `MetaTrader5` package is Windows-only. It runs inside Wine, and Linux code reaches it through a bridge, so never import it directly in Linux-side code.
+- Live mode must refuse to start on a non-demo account. Never place orders on traders' accounts: investor-password access is read-only.
+- Only admins can start or stop live runs. Admin tools must never be exposed through the `agents` MCP access.
+- **The product is multi-user from day one.** Each trader's accounts, rules and memory are isolated. "Founder-only first rollout" is a rollout step, not a design shortcut.
+- `agents` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
+- Every stat the assistant shows must come from a backtest result. Never estimate or make up numbers.
+- Report and live-view URLs are public to anyone with the link, so IDs must be long and unguessable. Reports are self-contained single HTML pages.
+- Secrets live only in `deploy/targets/*.env` (git-ignored). Commit `*.env.example` with placeholders instead.
+- "Clawd" in the founder's notes means OpenClaw.
+- A stage is done only when it's deployed and running on the server, not just locally.
+
+## Do not touch
+- `promt.txt`: the founder's original brief.
+- `deploy/targets/*.env`: real secrets. Edit the `.env.example` files instead.
+- `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it.
+
+## Read when
+- Starting or planning any task → `docs/dev/dev-plan.md`, to find the stage (B0–B5, A0–A4) and its "Done when".
+- Deciding product or user-facing behaviour → `docs/business/business-spec_v1.md`.
+- Writing a dev spec → put it in `docs/dev/<stage-id>-<slug>.md` (e.g. `B1-backtest-engine.md`), with a status (draft / accepted / in progress / done) and acceptance criteria.
+- Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md`.
+- Working on deploy, the server, or across both projects → root `INSIGHTS.md`.
+- You confirmed something non-obvious, or are wrapping up a task → use the `engineering-insights` skill (`.claude/skills/engineering-insights/`) to add an append-only entry to the nearest `INSIGHTS.md`.
+- Creating a project skeleton → add `<project>/CLAUDE.md` (stack, commands, conventions, gotchas; under 60 lines; include "Before starting → `INSIGHTS.md`") and `<project>/README.md` (what it is, API, env vars). Project-specific rules go there, not here.
