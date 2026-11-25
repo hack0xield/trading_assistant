@@ -4,7 +4,7 @@
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
 - **1.2** **`backtester`**: runs MT5 on the server, executes strategies (historical backtests and live demo trading), holds strategy configs, renders HTML reports, exposes an API and MCP.
-- **1.3** **`agents`**: the OpenClaw-based assistant. Uses `backtester` only through its API/MCP.
+- **1.3** **`agents`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP.
 - **1.4** `backtester` is built first and works fully on its own, before `agents` exists.
 - **1.5** More projects may be added later (e.g. website/billing).
 
@@ -124,17 +124,37 @@ v2/
 ### Stage A0: Spikes and preparation
 
 - **A0.1** OpenClaw: install, run, connect a custom tool or MCP server.
-- **A0.2** OpenClaw with many traders: one shared instance or one per trader; check data isolation.
-- **A0.3** Chat app: which OpenClaw-supported app traders use; check that the assistant can write first.
+- **A0.2** Trader isolation. Decision gate: choose the agent runtime before A0.6.
+  - **A0.2.1** Known from OpenClaw docs (2026-11-25):
+    - default `session.dmScope: main` puts all DM senders in one conversation; `per-channel-peer` separates conversations only;
+    - memory, workspace, skills and auth are per agent, so traders sharing one agent share them;
+    - full separation needs one agent per trader (`agents add --bind`); automatic per-user agents are documented only for Feishu;
+    - an agent workspace is not a sandbox unless sandboxing is on; cross-agent session access is on by default (`tools.agentToAgent`, `tools.sessions.visibility`);
+    - the docs state that one shared agent is not a security boundary.
+  - **A0.2.2** Spike: one agent per trader, sandboxing on, cross-agent access off, agent created automatically at onboarding. Two test traders each try to read the other's history, memory and files through chat. `openclaw security audit` passes.
+  - **A0.2.3** Spike: our MCP/plugin tools receive the sender identity from the channel, not from the model.
+  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile) lives in the `agents` store and is reached only through our tools, keyed by the trusted sender identity from A0.2.3. Runtime memory holds nothing that must stay private.
+  - **A0.2.5** Options:
+    - **a** OpenClaw, one agent per trader, one gateway;
+    - **b** OpenClaw, one gateway container per trader (host boundary; ops cost grows per trader);
+    - **c** own Python bot: chat-app SDK + Claude API tool runner, isolation in our code; OpenClaw dropped.
+  - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in `docs/dev/A0-agent-runtime.md` and update `CLAUDE.md` and 1.3 if OpenClaw is dropped.
+- **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup.
 - **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, see 2a), so it needs another approach, e.g. a third-party MT5 cloud API.
 - **A0.5** Economic calendar data source.
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
+- **A0.7** **[P]** Agent skills, after the A0.2 decision:
+  - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
+  - **A0.7.2** Reuse installed skills: `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (OpenClaw uses the same `SKILL.md` format); `claude-api` if the model is Claude. No third-party agent skills.
+
+**Done when:** the runtime is chosen with A0.2.2–A0.2.3 results recorded, and a test trader cannot see another trader's data through chat.
 
 ### Stage A1: Assistant + backtests
 
-- **A1.1** Assistant runs on OpenClaw and is reachable in chat.
+- **A1.1** Assistant runs on the A0.2 runtime and is reachable in chat.
 - **A1.2** Connected to `backtester` via MCP: list strategies, run backtests, return report links.
 - **A1.3** First rollout: founder only.
+- **A1.4** **[P]** Behaviour evals on fixed conversations: every stat comes from a backtest result, tone matches the trader's setting, no other trader's data appears. Run before each deploy.
 
 ### Stage A2: Account monitoring and discipline
 
