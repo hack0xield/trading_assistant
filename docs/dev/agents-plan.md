@@ -28,7 +28,7 @@ Stages for project 2, `agents`. Requirements are in [business-spec.md](../busine
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills, after the A0.2 decision:
   - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
-  - **A0.7.2** Reuse installed skills: `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (OpenClaw uses the same `SKILL.md` format); `claude-api` if the model is Claude. No third-party agent skills.
+  - **A0.7.2** Reuse installed skills: `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (OpenClaw uses the same `SKILL.md` format); `claude-api` if the model is Claude. No third-party skills in the assistant itself; the vendored skills in `.claude/skills/` are for development only.
 
 **Done when:** the runtime is chosen with A0.2.2–A0.2.3 results recorded, and a test trader cannot see another trader's data through chat.
 
@@ -39,16 +39,22 @@ Stages for project 2, `agents`. Requirements are in [business-spec.md](../busine
 - **A1.3** First rollout: founder only.
 - **A1.4** **[P]** Behaviour evals on fixed conversations: every stat comes from a backtest result, tone matches the trader's setting, no other trader's data appears. Run before each deploy.
 
+**Done when:** **[P]** the founder asks the assistant in chat for a backtest and gets the report link from `backtester`, and the A1.4 evals pass against the server deploy.
+
 ### Stage A2: Account monitoring and discipline
 
 - **A2.1** Connect MT5 accounts via investor password.
 - **A2.2** Trade reviews and discipline flags.
 - **A2.3** Challenge guard.
 
+**Done when:** **[P]** for a connected test account, the assistant reviews a closed trade, raises a discipline flag, and warns as the account nears a drawdown limit, all from that account's data.
+
 ### Stage A3: Market context
 
 - **A3.1** Morning brief.
 - **A3.2** Expirations, period ends, holidays, news warnings.
+
+**Done when:** **[P]** the morning brief arrives in chat every trading day for a week, and its events match the `backtester` calendar (B4.14).
 
 ### Stage A4: Later (brief)
 

@@ -23,14 +23,14 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - If a script doesn't exist yet, build it as `docs/dev/dev-plan.md` §3 describes. Don't invent another workflow.
 
 ## Rules
-- **Never commit or push.** Don't run `git commit` or `git push` in any form unless the user explicitly says so in the current message. `git add` and read-only git commands are fine. A hook in `.claude/settings.json` also enforces this.
+- **Never commit or push.** Don't run `git commit` or `git push` in any form unless the user explicitly says so in the current message. `git add` and read-only git commands are fine. A hook in `.claude/settings.json` asks for approval before any `git commit` or `git push`.
 - **`backtester` follows Onion Architecture**: dependencies point inward to the core; ports only where two real implementations exist. Use the `onion-architecture` skill. Move this line to `backtester/CLAUDE.md` once it exists.
 - **Use a new git branch for each new feature**, unless the user says otherwise.
 - Write docs, specs, code and comments in English, even when the user writes in Russian.
 - Specs are short numbered items (3.1, 3.2…) grouped by topic, with no intros, rationale or version tables. Mark Claude's proposals **[P]**.
 - Business and technical topics go in separate docs: `docs/business/` vs `docs/dev/`.
 - Write each requirement once; elsewhere cite its ID (`BIZ-3.1`, `BTS-1.18`, `B1.27`, `ADR-0002`). Never renumber items; mark removed ones *Dropped*. Details: `docs/README.md`.
-- Subagents never edit requirement docs (`docs/business/`, `docs/decisions/`, stage plans, dev specs); they propose changes. The `reviewer` updates the result docs (architecture, guides, project READMEs). Details: `docs/README.md` 3.4–3.5.
+- Subagents never edit requirement docs (`docs/business/`, `docs/decisions/`, `dev-plan.md`, the project plans, dev specs); they propose changes. Only exception: the `implementer` sets its spec's status line and step markers. The `reviewer` updates the result docs (architecture, guides, project READMEs). The main session and the `implementer` write `INSIGHTS.md`. Details: `docs/README.md` 3.4–3.6.
 
 ## Gotchas
 - **There is only one MT5 terminal on the server.** It is logged in to one demo account and is also the source of historical data. Never design per-user or per-account terminals. Watching traders' own accounts needs a separate source, such as a cloud MT5 API.
@@ -56,9 +56,9 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Working on `backtester` → `docs/business/backtester-spec.md` for requirements.
 - Deciding product or user-facing behaviour → `docs/business/business-spec.md`; terms → `docs/business/glossary.md`.
 - Making, changing or questioning a significant decision → `docs/decisions/`, per `docs/README.md` §5.
-- A stage is deployed and running on the server → update its row in `docs/dev/dev-plan.md` §7.
+- A dev spec's review has no blocking findings → set the spec to `done`. A stage is deployed and running on the server → set its row in `docs/dev/dev-plan.md` §7 to `done` (`docs/README.md` §4).
 - Writing a dev spec → copy `docs/dev/dev-spec-template.md` to `docs/dev/<stage-id>-<slug>.md` (e.g. `B1-backtest-engine.md`) and follow `docs/README.md` §7: at most 8 steps, all founder questions in one batch, stop after 2 review rounds that still block.
 - Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md`.
-- Working on deploy, the server, or across both projects → root `INSIGHTS.md`.
-- You confirmed something non-obvious, or are wrapping up a task → use the `engineering-insights` skill (`.claude/skills/engineering-insights/`) to add or update a short entry in the nearest `INSIGHTS.md`. When a stage is done, prune it with the same skill.
+- Working on the server, repo tooling, or across both projects → root `INSIGHTS.md`.
+- You confirmed something non-obvious, or are wrapping up a task → use the `engineering-insights` skill (`.claude/skills/engineering-insights/`) to add or update a short entry in the right `INSIGHTS.md` (the skill's "Route" step says which). When a stage is done, prune it with the same skill.
 - Creating a project skeleton → add `<project>/CLAUDE.md` (stack, commands, conventions, gotchas; under 60 lines; include "Before starting → `INSIGHTS.md`") and `<project>/README.md` (what it is, API, env vars). Project-specific rules go there, not here.

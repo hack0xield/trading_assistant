@@ -1,6 +1,6 @@
 ---
 name: engineering-insights
-description: Records a confirmed, non-obvious engineering finding as a short entry in the INSIGHTS.md of the project being worked on (backtester/, agents/, or the root INSIGHTS.md for cross-project, deploy or server findings), and prunes those files. Use proactively, without being asked, as soon as something is confirmed that a future session would otherwise rediscover the hard way. That includes an approach that worked after others failed, a dead end or antipattern, an undocumented convention, or a quirk of MT5, Wine, OpenClaw, Docker or another tool. It also includes an error that recurred and its verified fix, or a question left unresolved. Also use at the end of a task that changed code, to check whether anything is worth recording; to clean up the files when a stage is done or a file passes 30 entries; and when the user says "remember this", "note that", "add an insight", "wrap up", "clean up insights" or "prune insights". Not for generic programming advice, task logs, or anything a CLAUDE.md, README, spec, ADR, git history or the code already states. Decisions that need an ADR go to `docs/decisions/` instead.
+description: Records a confirmed, non-obvious engineering finding as a short entry in the INSIGHTS.md of the project being worked on (backtester/ or agents/ for a finding about one project, including its deploy; the root INSIGHTS.md for findings about both projects, the server or repo tooling), and prunes those files. Use proactively, without being asked, as soon as something is confirmed that a future session would otherwise rediscover the hard way. That includes an approach that worked after others failed, a dead end or antipattern, an undocumented convention, or a quirk of MT5, Wine, OpenClaw, Docker or another tool. It also includes an error that recurred and its verified fix, or a question left unresolved. Also use at the end of a task that changed code, to check whether anything is worth recording; to clean up the files when a stage is done or a file passes 30 entries; and when the user says "remember this", "note that", "add an insight", "wrap up", "clean up insights" or "prune insights". Not for generic programming advice, task logs, or anything a CLAUDE.md, README, spec, ADR, git history or the code already states. Decisions that need an ADR go to `docs/decisions/` instead.
 ---
 
 # Engineering insights
@@ -19,10 +19,14 @@ No session notes or task logs: the git log and the dev spec already record what 
 
 ## Record
 1. **Gate.** Record only confirmed findings that pass the cold-read test. If it's obvious from the code, or already in a CLAUDE.md, README, spec, ADR or the git log, skip it. If it is a decision that `docs/README.md` §5 says needs an ADR, propose the ADR to the user instead.
-2. **Route** by path: `backtester/**` → `backtester/INSIGHTS.md`; `agents/**` → `agents/INSIGHTS.md`. Findings about both projects, the server, deploy or repo tooling → root `INSIGHTS.md`.
+2. **Route** by what the finding is about, not by the folder you were working in:
+   - Only `backtester`: its code, tests, Docker files, config or `deploy/` → `backtester/INSIGHTS.md`.
+   - Only `agents`: the same → `agents/INSIGHTS.md`.
+   - Both projects or the API/MCP contract between them, the server host (OS, Docker engine, firewall, SSH, bootstrap), or repo tooling (`.claude/`, `docs/` conventions) → root `INSIGHTS.md`.
+   - If it fits more than one, use the root file and name the projects it affects in the entry.
 3. **Dedupe.** Read the file first. If the finding is already there, add nothing. If it corrects or extends an entry, edit that entry in place. Git keeps the history.
 4. **Write** one bullet of at most 2 lines at the end of its section (replacing `_None yet._`), with today's date and real names (file, function, command, error text). Write it in English.
-5. **Promote** when a finding bites twice or every session needs it: suggest a one-line Gotcha for that project's CLAUDE.md, a skill edit or an ADR. Make the change only after the user agrees, then delete the entry.
+5. **Promote** when a finding bites twice or every session needs it: suggest a one-line Gotcha for that project's CLAUDE.md, a skill edit or an ADR. Make the change only after the user agrees, then delete the entry. A subagent can't ask: it keeps the entry and puts the suggestion, and any ADR proposal from step 1, in its report.
 6. **Report** in one line which file and section you changed and what the entry says. Then carry on.
 
 ## Clean up

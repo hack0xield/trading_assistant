@@ -24,7 +24,8 @@
 - Check: `<command run from the project dir>`
 
 ### 3.n [ ] Update insights
-- Do: the nearest `INSIGHTS.md`. Result docs are the reviewer's (`docs/README.md` 3.5).
+- Do: the `INSIGHTS.md` the `engineering-insights` Route step names. Result docs are the reviewer's (`docs/README.md` 3.5).
+- Check: none
 
 ## 4. Acceptance criteria
 
