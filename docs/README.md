@@ -11,6 +11,9 @@
 | `dev/backtester-plan.md`, `dev/agents-plan.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
 | `dev/<stage-id>-<slug>.md` | Dev spec and plan for one stage item, written by the `planner` agent | file name + item |
 | `decisions/NNNN-<slug>.md` | Decision records (ADRs) | `ADR-0001` |
+| `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid. Written by the `doc-writer` agent ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)) | `ARCH` |
+| `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Written by the `doc-writer` agent | — |
+| `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then kept current by the `doc-writer` agent. API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
 | `../promt.txt` | The founder's original brief, in Russian. Read-only. | — |
 
 ## 2. IDs
@@ -43,3 +46,4 @@
 - **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec by the `planner` (`draft` → `accepted`) → `implementer` → deploy → stage status `done`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs.
+- **6.4** After the `implementer` and the reviews finish, the `doc-writer` updates the docs that §1 maps to the change. The API reference comes from the OpenAPI schema (`B4.15`).

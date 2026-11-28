@@ -17,7 +17,8 @@ v2/
 ├── docs/
 │   ├── README.md        doc conventions: IDs, statuses, decisions
 │   ├── business/        business specs, glossary
-│   ├── dev/             dev plan, project plans, dev specs
+│   ├── dev/             dev plan, project plans, dev specs, architecture overview
+│   ├── guides/          how-to guides for traders and admins
 │   └── decisions/       ADRs
 ├── backtester/          project 1
 └── agents/              project 2

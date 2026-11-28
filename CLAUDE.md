@@ -11,7 +11,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
 - `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
-- `docs/business/`: requirements (`business-spec.md`, `backtester-spec.md`) and `glossary.md`. `docs/dev/`: roadmap with stage status (`dev-plan.md`), project plans and dev specs. `docs/decisions/`: ADRs. Conventions: `docs/README.md`.
+- `docs/business/`: requirements (`business-spec.md`, `backtester-spec.md`) and `glossary.md`. `docs/dev/`: roadmap with stage status (`dev-plan.md`), project plans and dev specs. `docs/dev/architecture.md`: architecture overview with diagrams. `docs/guides/`: how-to guides for traders and admins. `docs/decisions/`: ADRs. Conventions: `docs/README.md`.
 - `promt.txt`: the founder's original brief, in Russian.
 
 ## Commands
