@@ -11,7 +11,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
 - `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
-- `docs/business/`: business spec. `docs/dev/`: dev plan and dev specs.
+- `docs/business/`: requirements (`business-spec.md`, `backtester-spec.md`) and `glossary.md`. `docs/dev/`: roadmap with stage status (`dev-plan.md`), project plans and dev specs. `docs/decisions/`: ADRs. Conventions: `docs/README.md`.
 - `promt.txt`: the founder's original brief, in Russian.
 
 ## Commands
@@ -28,6 +28,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Write docs, specs, code and comments in English, even when the user writes in Russian.
 - Specs are short numbered items (3.1, 3.2…) grouped by topic, with no intros, rationale or version tables. Mark Claude's proposals **[P]**.
 - Business and technical topics go in separate docs: `docs/business/` vs `docs/dev/`.
+- Write each requirement once; elsewhere cite its ID (`BIZ-3.1`, `BTS-1.18`, `B1.27`, `ADR-0002`). Never renumber items; mark removed ones *Dropped*. Details: `docs/README.md`.
 
 ## Gotchas
 - **There is only one MT5 terminal on the server.** It is logged in to one demo account and is also the source of historical data. Never design per-user or per-account terminals. Watching traders' own accounts needs a separate source, such as a cloud MT5 API.
@@ -49,9 +50,11 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it. Find runs through the SQLite database, not by scanning folders.
 
 ## Read when
-- Starting or planning any task → `docs/dev/dev-plan.md`, to find the stage (B0–B5, A0–A4) and its "Done when".
-- Working on `backtester` → `docs/dev/backtester-plan.md`, for business requirements and the B0–B5 stage details.
-- Deciding product or user-facing behaviour → `docs/business/business-spec_v1.md`.
+- Starting or planning any task → `docs/dev/dev-plan.md`, to find the stage (B0–B5, A0–A4) and its status, then the project plan (`backtester-plan.md`, `agents-plan.md`) for its items and "Done when".
+- Working on `backtester` → `docs/business/backtester-spec.md` for requirements.
+- Deciding product or user-facing behaviour → `docs/business/business-spec.md`; terms → `docs/business/glossary.md`.
+- Making, changing or questioning a significant decision → `docs/decisions/`, per `docs/README.md` §5.
+- A stage is deployed and running on the server → update its row in `docs/dev/dev-plan.md` §7.
 - Writing a dev spec → put it in `docs/dev/<stage-id>-<slug>.md` (e.g. `B1-backtest-engine.md`), with a status (draft / accepted / in progress / done) and acceptance criteria.
 - Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md`.
 - Working on deploy, the server, or across both projects → root `INSIGHTS.md`.

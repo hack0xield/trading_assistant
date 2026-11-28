@@ -5,7 +5,7 @@ description: Onion Architecture rules for this repo — layers, dependency direc
 
 # Onion Architecture
 
-Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist.
+Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist. Decision record: `docs/decisions/0003-onion-architecture-backtester.md`.
 
 ## Layers (`backtester/src/backtester/`)
 
@@ -28,6 +28,7 @@ Enforced by an import-linter `layers` contract (`entrypoints > adapters > app > 
 6. Safety rules live in the core so no wiring can skip them: live mode refuses a non-demo account via the `Broker` port; stats come only from backtest results.
 7. A pure implementation of a port (e.g. the simulated broker) may live in `domain/` or `app/`; an implementation that does I/O always lives in `adapters/`.
 8. Adapters stay thin: translate and call. Logic found in an adapter moves inward.
+9. Names in `domain/` and `app/` use the terms in `docs/business/glossary.md` (run, signal run, run record, tier…). A new domain term goes into the glossary first.
 
 ## Testing
 

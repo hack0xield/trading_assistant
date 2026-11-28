@@ -1,5 +1,7 @@
 # Development Plan
 
+Roadmap for both projects. ID prefix: **DEV** (cite as `DEV-2.5`). Stage items (`B1.5`, `A0.2`) are cited by their own IDs. Conventions are in [docs/README.md](../README.md).
+
 ## 1. Projects
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
@@ -13,8 +15,10 @@
 ```
 v2/
 ├── docs/
-│   ├── business/        business spec
-│   └── dev/             dev plan, dev specs
+│   ├── README.md        doc conventions: IDs, statuses, decisions
+│   ├── business/        business specs, glossary
+│   ├── dev/             dev plan, project plans, dev specs
+│   └── decisions/       ADRs
 ├── backtester/          project 1
 └── agents/              project 2
 ```
@@ -49,7 +53,7 @@ v2/
 
 ## 4. Project 1: `backtester`
 
-Business requirements and the full stage lists are in [backtester-plan.md](backtester-plan.md).
+Requirements are in [backtester-spec.md](../business/backtester-spec.md) (BTS). The full stage lists are in [backtester-plan.md](backtester-plan.md).
 
 - **B0** Spikes and preparation: MT5 under Wine, Python bridge, project skeleton and deploy.
 - **B1** Core backtest engine: data cache, reference data (instrument specs history, calendar), strategy types and configs, runner, metrics, versioned runs, strategy tiers, `bt` CLI.
@@ -62,58 +66,13 @@ Business requirements and the full stage lists are in [backtester-plan.md](backt
 
 ## 5. Project 2: `agents`
 
-### Stage A0: Spikes and preparation
+Requirements are in [business-spec.md](../business/business-spec.md) (BIZ). The full stage lists are in [agents-plan.md](agents-plan.md).
 
-- **A0.1** OpenClaw: install, run, connect a custom tool or MCP server.
-- **A0.2** Trader isolation. Decision gate: choose the agent runtime before A0.6.
-  - **A0.2.1** Known from OpenClaw docs (2026-11-25):
-    - default `session.dmScope: main` puts all DM senders in one conversation; `per-channel-peer` separates conversations only;
-    - memory, workspace, skills and auth are per agent, so traders sharing one agent share them;
-    - full separation needs one agent per trader (`agents add --bind`); automatic per-user agents are documented only for Feishu;
-    - an agent workspace is not a sandbox unless sandboxing is on; cross-agent session access is on by default (`tools.agentToAgent`, `tools.sessions.visibility`);
-    - the docs state that one shared agent is not a security boundary.
-  - **A0.2.2** Spike: one agent per trader, sandboxing on, cross-agent access off, agent created automatically at onboarding. Two test traders each try to read the other's history, memory and files through chat. `openclaw security audit` passes.
-  - **A0.2.3** Spike: our MCP/plugin tools receive the sender identity from the channel, not from the model.
-  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile) lives in the `agents` store and is reached only through our tools, keyed by the trusted sender identity from A0.2.3. Runtime memory holds nothing that must stay private.
-  - **A0.2.5** Options:
-    - **a** OpenClaw, one agent per trader, one gateway;
-    - **b** OpenClaw, one gateway container per trader (host boundary; ops cost grows per trader);
-    - **c** own Python bot: chat-app SDK + Claude API tool runner, isolation in our code; OpenClaw dropped.
-  - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in `docs/dev/A0-agent-runtime.md` and update `CLAUDE.md` and 1.3 if OpenClaw is dropped.
-- **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup.
-- **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, see 2a), so it needs another approach, e.g. a third-party MT5 cloud API.
-- **A0.5** Economic calendar data source. `backtester` owns the calendar dataset and serves it through its API (backtester-plan B1.12, B4.14).
-- **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
-- **A0.7** **[P]** Agent skills, after the A0.2 decision:
-  - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
-  - **A0.7.2** Reuse installed skills: `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (OpenClaw uses the same `SKILL.md` format); `claude-api` if the model is Claude. No third-party agent skills.
-
-**Done when:** the runtime is chosen with A0.2.2–A0.2.3 results recorded, and a test trader cannot see another trader's data through chat.
-
-### Stage A1: Assistant + backtests
-
-- **A1.1** Assistant runs on the A0.2 runtime and is reachable in chat.
-- **A1.2** Connected to `backtester` via MCP: list strategies, run backtests, return report links.
-- **A1.3** First rollout: founder only.
-- **A1.4** **[P]** Behaviour evals on fixed conversations: every stat comes from a backtest result, tone matches the trader's setting, no other trader's data appears. Run before each deploy.
-
-### Stage A2: Account monitoring and discipline
-
-- **A2.1** Connect MT5 accounts via investor password.
-- **A2.2** Trade reviews and discipline flags.
-- **A2.3** Challenge guard.
-
-### Stage A3: Market context
-
-- **A3.1** Morning brief.
-- **A3.2** Expirations, period ends, holidays, news warnings.
-
-### Stage A4: Later (brief)
-
-- **A4.1** Pattern alerts from `backtester` signal-only mode.
-- **A4.2** Onboarding and trader profiles.
-- **A4.3** Memory and notification controls.
-- **A4.4** Opening to more traders, then commercial features.
+- **A0** Spikes and preparation: OpenClaw, trader-isolation decision gate (picks the agent runtime), chat app, account monitoring source, calendar source, skeleton and deploy, agent skills.
+- **A1** Assistant reachable in chat, running backtests through `backtester` MCP; founder-only first rollout; behaviour evals.
+- **A2** Account monitoring via investor password, trade reviews, discipline flags, challenge guard.
+- **A3** Market context: morning brief, expirations, period ends, holidays, news warnings.
+- **A4** Later: pattern alerts, onboarding and profiles, memory and notification controls, opening to more traders.
 
 ---
 
@@ -127,3 +86,21 @@ B0 ─► B1 ─► B2 ─► B3 ─► B4 ─► B5 ...
 
 - **6.1** A0 spikes can run in parallel with B2–B3.
 - **6.2** A1 starts once B4 (API + MCP) is ready.
+
+## 7. Stage status
+
+- **7.1** Update a stage's row when its status changes. A stage is `done` only when it's deployed and running on the server (2.5).
+
+| Stage | Status | Dev specs |
+|---|---|---|
+| B0 | not started | — |
+| B1 | not started | — |
+| B2 | not started | — |
+| B3 | not started | — |
+| B4 | not started | — |
+| B5 | later | — |
+| A0 | not started | — |
+| A1 | not started | — |
+| A2 | not started | — |
+| A3 | not started | — |
+| A4 | later | — |
