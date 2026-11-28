@@ -1,6 +1,6 @@
 ---
 name: engineering-insights
-description: Records a confirmed, non-obvious engineering finding as a short entry in the INSIGHTS.md of the project being worked on (backtester/, agents/, or the root INSIGHTS.md for cross-project, deploy or server findings), and prunes those files. Use proactively, without being asked, as soon as something is confirmed that a future session would otherwise rediscover the hard way. That includes an approach that worked after others failed, a dead end or antipattern, an undocumented convention, or a quirk of MT5, Wine, OpenClaw, Docker or another tool. It also includes an error that recurred and its verified fix, or a question left unresolved. Also use at the end of a task that changed code, to check whether anything is worth recording; at the end of a stage, to prune; and when the user says "remember this", "note that", "add an insight" or "wrap up". Not for generic programming advice, task logs, or anything a CLAUDE.md, README, spec, ADR, git history or the code already states. Decisions that need an ADR go to `docs/decisions/` instead.
+description: Records a confirmed, non-obvious engineering finding as a short entry in the INSIGHTS.md of the project being worked on (backtester/, agents/, or the root INSIGHTS.md for cross-project, deploy or server findings), and prunes those files. Use proactively, without being asked, as soon as something is confirmed that a future session would otherwise rediscover the hard way. That includes an approach that worked after others failed, a dead end or antipattern, an undocumented convention, or a quirk of MT5, Wine, OpenClaw, Docker or another tool. It also includes an error that recurred and its verified fix, or a question left unresolved. Also use at the end of a task that changed code, to check whether anything is worth recording; to clean up the files when a stage is done or a file passes 30 entries; and when the user says "remember this", "note that", "add an insight", "wrap up", "clean up insights" or "prune insights". Not for generic programming advice, task logs, or anything a CLAUDE.md, README, spec, ADR, git history or the code already states. Decisions that need an ADR go to `docs/decisions/` instead.
 ---
 
 # Engineering insights
@@ -25,12 +25,7 @@ No session notes or task logs: the git log and the dev spec already record what 
 5. **Promote** when a finding bites twice or every session needs it: suggest a one-line Gotcha for that project's CLAUDE.md, a skill edit or an ADR. Make the change only after the user agrees, then delete the entry.
 6. **Report** in one line which file and section you changed and what the entry says. Then carry on.
 
-## Prune
-Run this when a stage is done, or when a file passes 30 entries. For each entry, pick one:
-- **promote** it (step 5), if it still matters for every session;
-- **keep** it, if it still holds and is still non-obvious;
-- **delete** it, if the code, a doc or a test now covers it, or it no longer applies.
-
-Report the counts per file and the promotions you suggest.
+## Clean up
+When a stage is done, a file passes 30 entries, or the user asks: follow [PRUNE.md](PRUNE.md). It removes outdated, duplicate and covered entries, promotes the ones every session needs, and applies changes only after the founder approves one table. When unsure, keep the entry.
 
 Not sure whether a finding clears the bar? See [examples.md](examples.md).

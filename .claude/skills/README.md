@@ -4,7 +4,7 @@ Skills checked into this repo. Claude Code loads each skill's `description` at s
 
 | Skill | What it does | Load when |
 |---|---|---|
-| [engineering-insights](engineering-insights/SKILL.md) | Records and prunes short findings in the nearest `INSIGHTS.md` (root, `backtester/`, `agents/`) | After a confirmed finding, at the end of a code task, at the end of a stage (prune); or "remember this", "wrap up" |
+| [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the nearest `INSIGHTS.md` (root, `backtester/`, `agents/`) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
 | [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
 | [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or changing tests |
