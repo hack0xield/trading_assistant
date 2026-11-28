@@ -45,4 +45,6 @@ Answer: <2–5 sentences, or "Not found" / "Partly found", with confidence>
 
 ## Impact on this repo
 - <file, spec or decision affected> (or "none")
+
+Insights for the main session: <confirmed, non-obvious finding worth an `INSIGHTS.md` entry, or "none">
 ```

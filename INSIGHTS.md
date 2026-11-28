@@ -1,6 +1,6 @@
 # Insights: repo-wide
 
-Findings that span `backtester/` and `agents/`, or cover the server, deploy or repo tooling. Findings for a single project go in that project's `INSIGHTS.md`.
+Findings about both projects or the API/MCP contract between them, the server host, or repo tooling. A finding about one project, including its deploy, goes in that project's `INSIGHTS.md`. Routing: the `engineering-insights` skill, step 2.
 
 Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`). Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
 

@@ -10,10 +10,10 @@ __pycache__/
 *.env
 !*.env.example
 
-# Runtime data
-data/
-runs/
-reports/
+# Runtime data (project level only, so source folders with these names stay tracked)
+/*/data/
+/*/runs/
+/*/reports/
 
 # Claude Code local settings
 .claude/settings.local.json

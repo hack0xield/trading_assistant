@@ -13,7 +13,7 @@ Stages for project 1, `backtester`. Requirements are in [backtester-spec.md](../
 - **B0.5** Check history depth: how many years of M1/M5/H1 data the demo server gives per instrument.
 - **B0.6** Minimal MCP server with 2 tools (`get_price`, `account_info`), callable from Claude/OpenClaw.
 - **B0.7** Project skeleton and deploy: repo layout, Dockerfile, compose, `deploy.sh` working for `local` and `server`, health endpoint.
-- **B0.8** **[P]** Onion layout in `backtester/src/backtester/` (`domain`, `app`, `adapters`, `entrypoints`) with an import-linter `layers` contract run alongside ruff; a violation fails lint.
+- **B0.8** Onion layout in `backtester/src/backtester/` (`domain`, `app`, `adapters`, `entrypoints`) with an import-linter `layers` contract run alongside ruff; a violation fails lint.
 - **B0.9** Check the broker's demo account expiry rules, symbol names and server time zone.
 - **B0.10** Pick the external platform for historical instrument specs, and its export format.
 

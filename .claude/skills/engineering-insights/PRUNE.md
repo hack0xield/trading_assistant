@@ -1,6 +1,6 @@
 # Cleaning up INSIGHTS.md
 
-Run this in the main session, not in a subagent. Moving an entry into CLAUDE.md, a skill or an ADR edits a requirement doc, and that needs the founder's approval (`docs/README.md` 3.4).
+Run this in the main session, not in a subagent. Moving an entry into CLAUDE.md, a skill or an ADR changes rules every session follows, so it needs the founder's approval (ADRs: `docs/README.md` 3.4).
 
 ## When
 

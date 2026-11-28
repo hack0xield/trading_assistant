@@ -1,6 +1,6 @@
 # Insights: agents
 
-Findings specific to `agents/`. Cross-project lessons go in `../INSIGHTS.md`.
+Findings about `agents` only, including its deploy. Findings about both projects, the server host or repo tooling go in `../INSIGHTS.md`.
 
 Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights/`). Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
 

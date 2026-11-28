@@ -4,7 +4,7 @@ Skills checked into this repo. Claude Code loads each skill's `description` at s
 
 | Skill | What it does | Load when |
 |---|---|---|
-| [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the nearest `INSIGHTS.md` (root, `backtester/`, `agents/`) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
+| [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
 | [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
 | [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or changing tests |
@@ -13,7 +13,14 @@ Skills checked into this repo. Claude Code loads each skill's `description` at s
 | [ty](ty/SKILL.md) | Astral's guide to the ty type checker | The project configures ty, or a step asks for type checks |
 | [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project skeleton, project config or a standalone script |
 | [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | MCP servers or tools |
-| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | Before review, on the changed lines only |
+| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The `reviewer`, on the changed lines only; it reports and doesn't edit |
+
+## Notes on vendored skills
+
+- **codebase-design**: where it says `GLOSSARY.md`, use `docs/business/glossary.md`. Skip `DESIGN-IT-TWICE.md` (3+ parallel subagents) unless the founder asks for it.
+- **python-testing-patterns**: in `backtester`, the `onion-architecture` testing rules win: in-memory fakes at the ports, no `mock.patch` of internals.
+- **comment-slop**: its `delete-comment` skill is not vendored here; ignore those references.
+- **modern-python**: add only the tools the root `CLAUDE.md` stack or the spec names. ty, prek, Dependabot and the security tools it suggests need a spec item first.
 
 ## Third-party sources
 

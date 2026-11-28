@@ -15,6 +15,7 @@
 | `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
 | `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then a result doc (3.5). API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
 | `../promt.txt` | The founder's original brief, in Russian. Read-only. | — |
+| `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6, 6.3) | — |
 
 ## 2. IDs
 
@@ -27,29 +28,30 @@
 - **3.1** Each requirement or rule is written in one doc. Other docs cite its ID instead of repeating it.
 - **3.2** Business docs say what the product does and for whom. Dev docs say how and in what order.
 - **3.3** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
-- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Only exception: the `implementer` sets its dev spec's status line and step markers.
-- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. The `reviewer` updates them as its last step, once a review has no blocking findings.
+- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Exceptions: the `implementer` sets its dev spec's status line and step markers; the main session lists a new dev spec in `dev-plan.md` §7 and keeps the statuses there and in the spec current (4.1–4.2).
+- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. The `reviewer` updates them as its last step, once a review has no blocking findings. Exception: a skeleton spec's `Files` may list a new project `README.md`, which whoever implements that spec creates.
+- **3.6** `INSIGHTS.md` files are neither requirement nor result docs. The main session and the `implementer` add and edit entries with the `engineering-insights` skill. The `reviewer` and `researcher` pass findings on in their report. Only the main session prunes them or promotes entries.
 
 ## 4. Statuses
 
 - **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (all acceptance criteria pass and the stage item runs on the server, 4.1).
+- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (code done: all acceptance criteria pass and the review has no blocking findings; set by the main session).
 - **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
 
 ## 5. Decisions
 
 - **5.1** Write an ADR when a decision is hard to reverse, spans more than one module or project, or picks between real options (e.g. the A0.2 runtime gate). Skip it when a spec item already says everything.
 - **5.2** One file per decision, `decisions/NNNN-<slug>.md`, copied from [0000-template.md](decisions/0000-template.md). The number is the highest so far plus one.
-- **5.3** Never rewrite an accepted ADR. A changed decision gets a new ADR, whose `Supersedes:` or `Amends:` line names the old one and whose Consequences say what it replaces. In the same change, the old ADR's status becomes `superseded by ADR-NNNN`, or `accepted, amended by ADR-NNNN (…)` if only part of it changed. The metadata lines (`Status`, `Supersedes`, `Amends`) are the only edits allowed to an accepted ADR.
-- **5.5** `.claude/hooks/check-adrs.py` checks 5.3 both ways. A hook runs it after every write to `decisions/`; run it by hand after editing ADRs outside Claude Code.
+- **5.3** Never rewrite an accepted ADR. A changed decision gets a new ADR, whose `Supersedes:` or `Amends:` line names the old one and whose Consequences say what it replaces. In the same change, the old ADR's status becomes `superseded by ADR-NNNN`, or `accepted, amended by ADR-NNNN (…)` if only part of it changed. The metadata lines (`Status`, `Supersedes`, `Amends`) are the only edits allowed to an accepted ADR, plus marking a dead link in `Related` as removed.
 - **5.4** Specs state the result as items. The ADR holds the context, options and consequences that specs leave out.
+- **5.5** `.claude/hooks/check-adrs.py` checks 5.3 both ways. A hook runs it after every write to `decisions/`; run it by hand after editing ADRs outside Claude Code.
 
 ## 6. Flow
 
 - **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec (`draft` → `accepted`) → implementation → review → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
-- **6.4** After a review with no blocking findings, the `reviewer` updates the result docs the change affects (3.5). The API reference comes from the OpenAPI schema (`B4.15`).
+- **6.4** *Moved to 3.5 and §1.*
 - **6.5** Repo tooling (`.claude/`, scripts for agents) needs no dev spec and no stage row. Record a significant tooling decision as an ADR.
 
 ## 7. Dev specs
@@ -57,7 +59,7 @@
 - **7.1** Copy [dev/dev-spec-template.md](dev/dev-spec-template.md). One spec per stage item or tight group of items.
 - **7.2** At most 8 steps. A bigger item gets split into two specs.
 - **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec; a real scope change edits the affected steps in place.
-- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break.
+- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break. The insights step (7.6) has `Check: none`.
 - **7.5** Open questions go to the founder in one batch before `accepted`. An unconfirmed choice stays a **[P]** item.
-- **7.6** The last step updates the nearest `INSIGHTS.md`. Result docs are not a spec step; the `reviewer` updates them (3.5).
+- **7.6** The last step updates the `INSIGHTS.md` files the `engineering-insights` Route step names. Result docs are not a spec step; the `reviewer` updates them (3.5).
 - **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.
