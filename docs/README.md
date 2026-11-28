@@ -28,14 +28,14 @@
 - **3.1** Each requirement or rule is written in one doc. Other docs cite its ID instead of repeating it.
 - **3.2** Business docs say what the product does and for whom. Dev docs say how and in what order.
 - **3.3** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
-- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Exceptions: the `implementer` sets its dev spec's status line and step markers; the main session lists a new dev spec in `dev-plan.md` §7 and keeps the statuses there and in the spec current (4.1–4.2).
+- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Exceptions: whoever implements a dev spec (the `implementer`, or the main session for a small spec) sets its `Status:` and `Dirty before start:` lines and the step and finding markers; the `reviewer` writes the spec's Open findings (7.8); the main session lists a new dev spec in `dev-plan.md` §7 and keeps the statuses there and in the spec current (4.1–4.2).
 - **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. The `reviewer` updates them as its last step, once a review has no blocking findings. Exception: a skeleton spec's `Files` may list a new project `README.md`, which whoever implements that spec creates.
 - **3.6** `INSIGHTS.md` files are neither requirement nor result docs. The main session and the `implementer` add and edit entries with the `engineering-insights` skill. The `reviewer` and `researcher` pass findings on in their report. Only the main session prunes them or promotes entries.
 
 ## 4. Statuses
 
-- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (code done: all acceptance criteria pass and the review has no blocking findings; set by the main session).
+- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by the main session when the stage's first spec is accepted) · `done` (deployed and running on the server) · `later`.
+- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]`; set by the main session). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
 - **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
 
 ## 5. Decisions
@@ -58,8 +58,9 @@
 
 - **7.1** Copy [dev/dev-spec-template.md](dev/dev-spec-template.md). One spec per stage item or tight group of items.
 - **7.2** At most 8 steps. A bigger item gets split into two specs.
-- **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec; a real scope change edits the affected steps in place.
+- **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec's steps (they pass through Open findings, 7.8); a real scope change edits the affected steps in place.
 - **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break. The insights step (7.6) has `Check: none`.
 - **7.5** Open questions go to the founder in one batch before `accepted`. An unconfirmed choice stays a **[P]** item.
 - **7.6** The last step updates the `INSIGHTS.md` files the `engineering-insights` Route step names. Result docs are not a spec step; the `reviewer` updates them (3.5).
 - **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.
+- **7.8** Open findings (the spec's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. The `reviewer` appends its blocking findings and re-marks old items each round; the main session adds items as round 0 (`R0.<n>`) when a `done` spec is reopened, or for a non-blocking finding the founder wants fixed. Whoever implements the spec fixes the `[ ]` items first. When the spec is set to `done`, the main session resets the section to `_None._`; git keeps the history, and nothing else cites these IDs.

@@ -13,8 +13,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r \".tool_input.command // \\\"\\\"\" | grep -qE \"\\bgit\\b.*\\b(commit|push)\\b\" && echo \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PreToolUse\\\",\\\"permissionDecision\\\":\\\"ask\\\",\\\"permissionDecisionReason\\\":\\\"Project rule (CLAUDE.md): git commit/push needs explicit user approval.\\\"}}\" || true",
-            "statusMessage": "Checking git commit/push rule"
+            "command": "jq -r \".tool_input.command // \\\"\\\"\" | grep -qE \"\\bgit\\b[^|;&]*\\b(add|commit|push|pull|switch|checkout|merge|rebase|reset|restore|stash|tag|cherry-pick|revert|rm|mv|clean)\\b|\\bgit\\b[^|;&]*\\bbranch +(-[dDmMcCf]|[^- ])\" && echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"Project rule (CLAUDE.md): git writes belong to the founder and need explicit approval.\"}}' || true",
+            "statusMessage": "Checking git write rule"
           }
         ]
       }

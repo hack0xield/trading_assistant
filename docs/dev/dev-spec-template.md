@@ -5,6 +5,7 @@
 - Status: draft
 - Stage: `<item IDs>` — Done when: "<quote from the project plan>"
 - Project: <project> · Branch: `<branch>`
+- Dirty before start: — (set once when work starts: paths from `git status --porcelain -uall`, or "clean")
 
 ## 1. Scope
 
@@ -38,3 +39,7 @@
 ## 6. Later
 
 - 6.1 <deferred extra>
+
+## 7. Open findings
+
+_None._
