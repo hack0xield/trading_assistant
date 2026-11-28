@@ -9,11 +9,11 @@
 | `business/glossary.md` | Product and domain terms | — |
 | `dev/dev-plan.md` | Roadmap: projects, common rules, deploy, order of work, stage status | `DEV` |
 | `dev/backtester-plan.md`, `dev/agents-plan.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
-| `dev/<stage-id>-<slug>.md` | Dev spec and plan for one stage item, written by the `planner` agent | file name + item |
+| `dev/<stage-id>-<slug>.md` | Dev spec and plan for one stage item, from [dev-spec-template.md](dev/dev-spec-template.md) (§7) | file name + item |
 | `decisions/NNNN-<slug>.md` | Decision records (ADRs) | `ADR-0001` |
-| `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid. Written by the `doc-writer` agent ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)) | `ARCH` |
-| `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Written by the `doc-writer` agent | — |
-| `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then kept current by the `doc-writer` agent. API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
+| `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)). Result doc (3.5) | `ARCH` |
+| `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
+| `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then a result doc (3.5). API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
 | `../promt.txt` | The founder's original brief, in Russian. Read-only. | — |
 
 ## 2. IDs
@@ -27,11 +27,13 @@
 - **3.1** Each requirement or rule is written in one doc. Other docs cite its ID instead of repeating it.
 - **3.2** Business docs say what the product does and for whom. Dev docs say how and in what order.
 - **3.3** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
+- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Only exception: the `implementer` sets its dev spec's status line and step markers.
+- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. The `reviewer` updates them as its last step, once a review has no blocking findings.
 
 ## 4. Statuses
 
 - **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` · `accepted` · `in progress` · `done`. Who sets each one: `.claude/agents/README.md`, "Plan file contract".
+- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (all acceptance criteria pass and the stage item runs on the server, 4.1).
 - **4.3** ADR: `proposed` · `accepted` · `superseded by ADR-NNNN` · `deprecated`.
 
 ## 5. Decisions
@@ -43,7 +45,18 @@
 
 ## 6. Flow
 
-- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec by the `planner` (`draft` → `accepted`) → `implementer` → deploy → stage status `done`.
+- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec (`draft` → `accepted`) → implementation → review → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
-- **6.3** Engineering findings go in `INSIGHTS.md`, not in specs.
-- **6.4** After the `implementer` and the reviews finish, the `doc-writer` updates the docs that §1 maps to the change. The API reference comes from the OpenAPI schema (`B4.15`).
+- **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
+- **6.4** After a review with no blocking findings, the `reviewer` updates the result docs the change affects (3.5). The API reference comes from the OpenAPI schema (`B4.15`).
+- **6.5** Repo tooling (`.claude/`, scripts for agents) needs no dev spec and no stage row. Record a significant tooling decision as an ADR.
+
+## 7. Dev specs
+
+- **7.1** Copy [dev/dev-spec-template.md](dev/dev-spec-template.md). One spec per stage item or tight group of items.
+- **7.2** At most 8 steps. A bigger item gets split into two specs.
+- **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec; a real scope change edits the affected steps in place.
+- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break.
+- **7.5** Open questions go to the founder in one batch before `accepted`. An unconfirmed choice stays a **[P]** item.
+- **7.6** The last step updates the nearest `INSIGHTS.md`. Result docs are not a spec step; the `reviewer` updates them (3.5).
+- **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.

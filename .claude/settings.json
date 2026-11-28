@@ -1,5 +1,10 @@
 {
   "permissions": {
+    "deny": [
+      "Read(**/deploy/targets/*.env)",
+      "Edit(**/deploy/targets/*.env)",
+      "Edit(**/promt.txt)"
+    ],
     "ask": [
       "Bash(git commit:*)",
       "Bash(git push:*)"

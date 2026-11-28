@@ -1,17 +1,19 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it.
+Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. Dev-spec steps, the `implementer` and the `reviewer` all use it.
 
-| Skill | What it does | Triggers |
+| Skill | What it does | Load when |
 |---|---|---|
-| [engineering-insights](engineering-insights/SKILL.md) | Appends confirmed, non-obvious findings to the nearest `INSIGHTS.md` (root, `backtester/`, `agents/`) | Automatically after a confirmed finding or at the end of a code task; or "remember this", "note that", "add an insight", "wrap up" |
-| [ruff](ruff/SKILL.md), [ty](ty/SKILL.md), [uv](uv/SKILL.md) | Astral's guides for the ruff linter/formatter, ty type checker, uv package manager | Linting, type checking, dependency and project commands |
-| [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating projects or scripts, configuring tooling |
-| [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Designing or improving a module's interface |
-| [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or organizing tests |
-| [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | Building the `backtester` MCP |
-| [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding or moving code in `backtester/`, designing modules, wiring, reviewing structure |
-| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | Auditing comments/docstrings, before review |
+| [engineering-insights](engineering-insights/SKILL.md) | Records and prunes short findings in the nearest `INSIGHTS.md` (root, `backtester/`, `agents/`) | After a confirmed finding, at the end of a code task, at the end of a stage (prune); or "remember this", "wrap up" |
+| [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
+| [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
+| [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or changing tests |
+| [uv](uv/SKILL.md) | Astral's guide to the uv package manager | Adding or removing dependencies, lockfile changes, running tools |
+| [ruff](ruff/SKILL.md) | Astral's guide to the ruff linter and formatter | Lint or format failures, ruff config |
+| [ty](ty/SKILL.md) | Astral's guide to the ty type checker | The project configures ty, or a step asks for type checks |
+| [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project skeleton, project config or a standalone script |
+| [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | MCP servers or tools |
+| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | Before review, on the changed lines only |
 
 ## Third-party sources
 

@@ -2,8 +2,7 @@
 
 Findings specific to `backtester/`. Cross-project lessons go in `../INSIGHTS.md`.
 
-Written by the `engineering-insights` skill (`../.claude/skills/engineering-insights/`).
-**Append-only:** add one bullet to the end of a section, and never reword or delete. Pruning is a human review step. Entry format:
+Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights/`). Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
 
 ```
 - **YYYY-MM-DD**: <specific fact and what to do>. Why: <cause>. Ref: `path:line`
@@ -26,10 +25,6 @@ _None yet._
 _None yet._
 
 ## Recurring Errors & Fixes
-
-_None yet._
-
-## Session Notes
 
 _None yet._
 
