@@ -1,6 +1,6 @@
 # 0006: Docs layout for the architecture overview, guides, runbooks and API reference
 
-- Status: accepted
+- Status: accepted, amended by ADR-0007 (the `doc-writer` and guard-hook consequences no longer apply)
 - Date: 2026-11-28
 - Related: B4.15, ADR-0001, `docs/dev/T1-agent-suite-reviewers-writers.md` 6.1
 

@@ -1,7 +1,9 @@
 # NNNN: <decision, as a short statement>
 
-- Status: proposed | accepted | superseded by ADR-NNNN | deprecated
+- Status: proposed | accepted | accepted, amended by ADR-NNNN (<what changed>) | superseded by ADR-NNNN | deprecated
 - Date: YYYY-MM-DD
+- Supersedes: <ADR-NNNN, or —>
+- Amends: <ADR-NNNN (what changes), or —>
 - Related: <spec item IDs, other ADRs>
 
 ## Context

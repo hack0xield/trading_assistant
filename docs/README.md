@@ -34,13 +34,14 @@
 
 - **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` · `done` (deployed and running on the server) · `later`.
 - **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (all acceptance criteria pass and the stage item runs on the server, 4.1).
-- **4.3** ADR: `proposed` · `accepted` · `superseded by ADR-NNNN` · `deprecated`.
+- **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
 
 ## 5. Decisions
 
 - **5.1** Write an ADR when a decision is hard to reverse, spans more than one module or project, or picks between real options (e.g. the A0.2 runtime gate). Skip it when a spec item already says everything.
 - **5.2** One file per decision, `decisions/NNNN-<slug>.md`, copied from [0000-template.md](decisions/0000-template.md). The number is the highest so far plus one.
-- **5.3** Never rewrite an accepted ADR. A changed decision gets a new ADR, and the old one's status becomes `superseded by ADR-NNNN`.
+- **5.3** Never rewrite an accepted ADR. A changed decision gets a new ADR, whose `Supersedes:` or `Amends:` line names the old one and whose Consequences say what it replaces. In the same change, the old ADR's status becomes `superseded by ADR-NNNN`, or `accepted, amended by ADR-NNNN (…)` if only part of it changed. The metadata lines (`Status`, `Supersedes`, `Amends`) are the only edits allowed to an accepted ADR.
+- **5.5** `.claude/hooks/check-adrs.py` checks 5.3 both ways. A hook runs it after every write to `decisions/`; run it by hand after editing ADRs outside Claude Code.
 - **5.4** Specs state the result as items. The ADR holds the context, options and consequences that specs leave out.
 
 ## 6. Flow

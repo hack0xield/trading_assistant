@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-11-28
+- Supersedes: —
+- Amends: ADR-0006 (the `doc-writer` and guard-hook consequences)
 - Related: ADR-0006, `docs/README.md` §6–7, `.claude/agents/README.md`
 
 ## Context
