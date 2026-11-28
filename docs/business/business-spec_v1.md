@@ -40,7 +40,7 @@ Items marked **[P]** are proposals added by Claude.
 
 ## 3. Skill A: Pattern alerts
 
-- **3.1** Knows every validated pattern in the backtest library.
+- **3.1** Knows every validated pattern in the backtest library. A pattern is validated once it has at least one completed backtest (§6.11).
 - **3.2** Watches live quotes for covered instruments and timeframes.
 - **3.3** Notifies the trader when a pattern forms: instrument, timeframe, pattern, historical stats.
 - **3.4** Sends the full backtest report on request, as a link (§7).
@@ -75,7 +75,12 @@ Items marked **[P]** are proposals added by Claude.
 - **6.7** **[P]** The trader can ask for a run with changed parameters (instrument, period, stop, target).
 - **6.8** Only the admin can start and stop live demo runs. Anyone with the link can view them.
 - **6.9** **[P]** Long runs: the assistant says the run has started and messages the trader when it finishes.
-- **6.10** Every run's results are saved and can be reopened.
+- **6.10** Every run's results are saved and can be reopened. Each run records the versions it ran on, so it can be repeated with the same result.
+- **6.11** Strategy tiers by number of completed runs: untested, rare, popular. One completed run makes a strategy validated.
+- **6.12** If the requested period is longer than the available price history, the trader is warned and the run continues only if they agree.
+- **6.13** At first, every run is visible to every trader.
+- **6.14** Strategies can use extra data beyond prices, such as historical margin and other instrument specs, and the economic calendar.
+- **6.15** Strategy profit is the main measure. Checking whether a strategy would pass a prop-firm challenge is a future goal, skipped for now.
 
 ## 7. Charts and reports
 

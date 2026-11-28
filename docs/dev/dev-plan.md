@@ -52,11 +52,11 @@ v2/
 Business requirements and the full stage lists are in [backtester-plan.md](backtester-plan.md).
 
 - **B0** Spikes and preparation: MT5 under Wine, Python bridge, project skeleton and deploy.
-- **B1** Core backtest engine: data cache, strategy types and configs, runner, metrics, `bt` CLI.
+- **B1** Core backtest engine: data cache, reference data (instrument specs history, calendar), strategy types and configs, runner, metrics, versioned runs, strategy tiers, `bt` CLI.
 - **B2** HTML reports served at public, unguessable links.
-- **B3** Live demo mode on the single demo account; admin-only start/stop.
-- **B4** REST API and MCP, with `user` and `admin` roles.
-- **B5** Later: signal-only mode, sweeps, walk-forward, tick-level, monitoring.
+- **B3** Live modes on the single demo account: demo trading and signal-only; admin-only start/stop.
+- **B4** REST API and MCP, with `user` and `admin` roles, run reuse, per-key limits and webhooks.
+- **B5** Later: sweeps, walk-forward, tick-level, monitoring, extended analysis; prop-challenge check skipped for now.
 
 ---
 
@@ -82,7 +82,7 @@ Business requirements and the full stage lists are in [backtester-plan.md](backt
   - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in `docs/dev/A0-agent-runtime.md` and update `CLAUDE.md` and 1.3 if OpenClaw is dropped.
 - **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup.
 - **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, see 2a), so it needs another approach, e.g. a third-party MT5 cloud API.
-- **A0.5** Economic calendar data source.
+- **A0.5** Economic calendar data source. `backtester` owns the calendar dataset and serves it through its API (backtester-plan B1.12, B4.14).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills, after the A0.2 decision:
   - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
