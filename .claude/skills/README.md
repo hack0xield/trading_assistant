@@ -1,9 +1,11 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. Dev-spec steps, the `implementer` and the `reviewer` all use it.
+Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. `plan-spec`, dev-spec steps and the `reviewer` all use it.
 
 | Skill | What it does | Load when |
 |---|---|---|
+| [plan-spec](plan-spec/SKILL.md) | Writes one dev spec for stage items, checks it and stops | The founder asks to plan or spec a stage item, or to change a spec's scope |
+| [implement-spec](implement-spec/SKILL.md) | Carries out a dev spec: code, checks, review, fixes, result docs | The founder says to implement, continue or fix a dev spec; new session |
 | [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
 | [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
@@ -13,7 +15,7 @@ Skills checked into this repo. Claude Code loads each skill's `description` at s
 | [ty](ty/SKILL.md) | Astral's guide to the ty type checker | The project configures ty, or a step asks for type checks |
 | [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project skeleton, project config or a standalone script |
 | [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | MCP servers or tools |
-| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The `reviewer`, on the changed lines only; it reports and doesn't edit |
+| [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The founder asks for a comment clean-up, or calls a comment useless or unclear |
 
 ## Notes on vendored skills
 

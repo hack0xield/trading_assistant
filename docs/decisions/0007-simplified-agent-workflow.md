@@ -1,6 +1,6 @@
 # 0007: Three subagents, permission rules instead of a guard hook
 
-- Status: accepted
+- Status: accepted, amended by ADR-0008 (one read-only `reviewer`; planning and implementing are skills; the reviewer no longer writes docs)
 - Date: 2026-11-28
 - Supersedes: —
 - Amends: ADR-0006 (the `doc-writer` and guard-hook consequences)

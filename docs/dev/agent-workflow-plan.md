@@ -2,9 +2,9 @@
 
 Plan for the repo tooling that takes a stage item from requirement to merge. Conventions are in [docs/README.md](../README.md).
 
-- Status: draft
+- Status: in progress
 - Branch: `tooling/agent-workflow`
-- All items in §1–§5 are **[P]** until the founder says implement.
+- Founder said implement on 2026-12-01; §6 items marked **[P]** and blocking phase 4 are still open.
 - Temporary: nothing cites this file. It is deleted when phase 4 is done or dropped; the result lives in `.claude/`, `docs/README.md` and the ADR (3.1.1).
 
 ## 1. Target flow
@@ -63,14 +63,14 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 
 ### 3.1 Stages
 
-- **3.1.1** [ ] ADR-0008, amending ADR-0007: skills per stage, one read-only agent, the rejected options and the sources from §2. Mark ADR-0007 (`docs/README.md` 5.3).
-- **3.1.2** [ ] `.claude/skills/plan-spec/SKILL.md`, argument: stage item IDs.
+- **3.1.1** [x] ADR-0008, amending ADR-0007: skills per stage, one read-only agent, the rejected options and the sources from §2. Mark ADR-0007 (`docs/README.md` 5.3).
+- **3.1.2** [x] `.claude/skills/plan-spec/SKILL.md`, argument: stage item IDs.
   - Reads the stage item, the BTS/BIZ items it cites, ADRs, `INSIGHTS.md` and the code it touches.
   - Asks the founder all open questions in one batch. If nobody can answer, it lists them in the spec's Open questions and stops.
   - Maps every in-scope ID to an acceptance criterion or to Scope → Out.
   - Runs `check-spec.py` once it exists (3.2.1), then stops. It never starts the implementation.
   - Starting point: "Method" and "Conflict check" in `git show 8864396:.claude/agents/planner.md`.
-- **3.1.3** [ ] `.claude/skills/implement-spec/SKILL.md`, argument: spec path.
+- **3.1.3** [x] `.claude/skills/implement-spec/SKILL.md`, argument: spec path.
   - Takes over the status handling, limits and method of `implementer.md`, except the items below.
   - Runs in a session that did not write the spec.
   - Being started by the founder, directly or through `dev.sh`, is the acceptance. There is no `accepted` status.
@@ -83,26 +83,26 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
   - Marks each step as soon as its `Check` passes, so another session can continue from there (1.5).
   - Reads only the files its step needs, and loads only the skills its step names.
   - Under `dev.sh`, the script runs the checks and the review and hands the results back (3.4.2).
-- **3.1.4** [ ] Trim `.claude/agents/reviewer.md`.
+- **3.1.4** [x] Trim `.claude/agents/reviewer.md`.
   - `tools`: drop Write and Edit. Drop the Comments, Docs and Open findings steps.
   - Opens the source text of the stage item and of each cited requirement. One met / not met row per ID, with evidence.
   - A requirement in scope but missing from the spec is a blocking `spec` finding.
   - Reports correctness, unmet requirements, broken rules, test gaps and scope. No style.
-- **3.1.5** [ ] Remove `.claude/agents/implementer.md` and `researcher.md`. Their work goes to `implement-spec` and to the built-in agents.
-- **3.1.6** [ ] Update the docs to match: `.claude/agents/README.md` (flow, stage end 1.4), `.claude/skills/README.md`, `CLAUDE.md`, `docs/README.md` 3.4–3.6, 4.2, 6.1 and §7, `docs/dev/dev-spec-template.md`. `CLAUDE.md` doesn't get longer.
+- **3.1.5** [x] Remove `.claude/agents/implementer.md` and `researcher.md`. Their work goes to `implement-spec` and to the built-in agents.
+- **3.1.6** [x] Update the docs to match: `.claude/agents/README.md` (flow, stage end 1.4), `.claude/skills/README.md`, `CLAUDE.md`, `docs/README.md` 3.4–3.6, 4.2, 6.1 and §7, `docs/dev/dev-spec-template.md`. `CLAUDE.md` doesn't get longer.
 
 **Done when:** `grep -rnE "implementer|researcher|Dirty before start" CLAUDE.md docs/README.md docs/dev/dev-spec-template.md .claude/agents .claude/skills/README.md` finds nothing; `check-adrs.py` passes; a `reviewer` run leaves `git status --porcelain` unchanged.
 
 ### 3.2 Checks
 
-- **3.2.1** [ ] `.claude/hooks/check-spec.py <spec>` fails when:
+- **3.2.1** [x] `.claude/hooks/check-spec.py <spec>` fails when:
   - a cited ID does not exist;
   - an ID on the `Stage:` line, or a BTS/BIZ item that stage item cites, has neither a criterion nor an Out entry;
   - an Out entry for such an ID gives no reason;
   - there are more than 8 steps, or a required section is missing.
-- **3.2.2** [ ] `check-spec.py --coverage` lists BTS/BIZ items that no stage item cites. `check-spec.py --stage B1` lists the stage's items that no `done` spec covers.
+- **3.2.2** [x] `check-spec.py --coverage` lists BTS/BIZ items that no stage item cites. `check-spec.py --stage B1` lists the stage's items that no `done` spec covers.
 - **3.2.3** [ ] `<project>/check.sh`: ruff check, ruff format check, `lint-imports`, pytest, in check-only form. It stops on the first failure, prints only failures and one summary line per check, and needs no MT5. Tests that need MT5 carry a pytest marker and run on the server only. Written in the pilot (3.3.1).
-- **3.2.4** [ ] Add the missing BTS/BIZ IDs to `backtester-plan.md` and `agents-plan.md`. The founder decides each requirement that no stage covers.
+- **3.2.4** [x] Add the missing BTS/BIZ IDs to `backtester-plan.md` and `agents-plan.md`. The founder decides each requirement that no stage covers.
 
 **Done when:** `check-spec.py` fails on one broken sample per rule in 3.2.1 and passes on a good one; `--coverage` lists only items the founder has marked as not planned.
 

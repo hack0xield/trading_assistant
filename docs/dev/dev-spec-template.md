@@ -5,12 +5,11 @@
 - Status: draft
 - Stage: `<item IDs>` — Done when: "<quote from the project plan>"
 - Project: <project> · Branch: `<branch>`
-- Dirty before start: — (set once when work starts: paths from `git status --porcelain -uall`, or "clean")
 
 ## 1. Scope
 
 - 1.1 In: <what this spec delivers>
-- 1.2 Out: <excluded items and follow-ups>
+- 1.2 Out: `<item IDs>` — <reason> (one entry per reason; an entry without IDs is a plain follow-up)
 
 ## 2. Constraints
 
@@ -23,10 +22,6 @@
 - Skills: <names from `.claude/skills/README.md`>
 - Do: <1–3 lines: names, signatures, data shapes>
 - Check: `<command run from the project dir>`
-
-### 3.n [ ] Update insights
-- Do: the `INSIGHTS.md` the `engineering-insights` Route step names. Result docs are the reviewer's (`docs/README.md` 3.5).
-- Check: none
 
 ## 4. Acceptance criteria
 
