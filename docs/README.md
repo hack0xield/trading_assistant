@@ -34,8 +34,8 @@
 
 ## 4. Statuses
 
-- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by the main session when the stage's first spec is accepted) · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]`; set by the main session). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
+- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by the main session when work on the stage's first spec starts) · `done` (deployed and running on the server) · `later`.
+- **4.2** Dev spec: `draft` (written) · `in progress` (set when work starts; the founder telling Claude to implement the spec is the acceptance) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]`; set by the main session). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
 - **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
 
 ## 5. Decisions
@@ -48,7 +48,7 @@
 
 ## 6. Flow
 
-- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec (`draft` → `accepted`) → implementation → review → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
+- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec → founder says implement → implementation → review → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
 - **6.4** *Moved to 3.5 and §1.*
@@ -60,7 +60,7 @@
 - **7.2** At most 8 steps. A bigger item gets split into two specs.
 - **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec's steps (they pass through Open findings, 7.8); a real scope change edits the affected steps in place.
 - **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break. The insights step (7.6) has `Check: none`.
-- **7.5** Open questions go to the founder in one batch before `accepted`. An unconfirmed choice stays a **[P]** item.
+- **7.5** Open questions go to the founder in one batch before work starts. An unconfirmed choice stays a **[P]** item; saying implement accepts the **[P]** items. A blocking question with no **[P]** answer is asked first.
 - **7.6** The last step updates the `INSIGHTS.md` files the `engineering-insights` Route step names. Result docs are not a spec step; the `reviewer` updates them (3.5).
 - **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.
 - **7.8** Open findings (the spec's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. The `reviewer` appends its blocking findings and re-marks old items each round; the main session adds items as round 0 (`R0.<n>`) when a `done` spec is reopened, or for a non-blocking finding the founder wants fixed. Whoever implements the spec fixes the `[ ]` items first. When the spec is set to `done`, the main session resets the section to `_None._`; git keeps the history, and nothing else cites these IDs.

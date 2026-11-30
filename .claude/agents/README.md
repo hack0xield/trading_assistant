@@ -4,7 +4,7 @@ The agent files are the source of truth. This page shows only who does what. Why
 
 ## Flow per dev spec
 
-1. **Plan** (main session): read the stage item, ask the founder all open questions in one batch, then write the dev spec from `docs/dev/dev-spec-template.md` (`docs/README.md` §7) and list it in the stage's row in `docs/dev/dev-plan.md` §7. The founder sets it to `accepted`. The main session creates its branch and sets the stage to `in progress` if it isn't yet.
+1. **Plan** (main session): read the stage item, ask the founder all open questions in one batch, then write the dev spec from `docs/dev/dev-spec-template.md` (`docs/README.md` §7) and list it in the stage's row in `docs/dev/dev-plan.md` §7. When the founder says to implement it, the main session creates its branch and sets the stage to `in progress` if it isn't yet.
 2. **Implement**: the main session does small specs. For big ones it hands the spec path to `implementer`. If the report has "Needs a spec change" or a `[!]` step, the main session takes it to the founder, edits the spec in place once approved (`docs/README.md` 7.3), and hands it back.
 3. **Checks**: lint, `lint-imports`, the full test suite (commands in the project's CLAUDE.md). The `implementer` runs them in its Verify step; for a small spec, the main session does.
 4. **Review**: run `reviewer` with the spec path. Use `model: opus` for the last spec of a stage. The reviewer writes blocking findings into the spec's Open findings (`docs/README.md` 7.8); to send the work back, hand the same spec path to step 2. After 2 rounds with blocking findings, stop and ask the founder (`docs/README.md` 7.7). The main session fixes the non-blocking findings it agrees with, and tells the founder about the rest.
@@ -19,7 +19,7 @@ The agent files are the source of truth. This page shows only who does what. Why
 | Agent | Does | Model | Writes |
 |---|---|---|---|
 | [researcher](researcher.md) | Answers a question from the repo or the web, with evidence | `sonnet` | nothing |
-| [implementer](implementer.md) | Carries out an accepted spec, or fixes its open findings | `sonnet` | code, tests, `INSIGHTS.md`, docs its spec's `Files` lists (e.g. a skeleton's `CLAUDE.md`, `README.md`), its spec's `Status:` and `Dirty before start:` lines and markers |
+| [implementer](implementer.md) | Carries out a spec the founder said to implement, or fixes its open findings | `sonnet` | code, tests, `INSIGHTS.md`, docs its spec's `Files` lists (e.g. a skeleton's `CLAUDE.md`, `README.md`), its spec's `Status:` and `Dirty before start:` lines and markers |
 | [reviewer](reviewer.md) | Checks spec criteria, architecture rules, test gaps and slop comments in a fresh context, then updates the result docs if nothing blocks | `sonnet` (`opus` at stage end) | its spec's Open findings; result docs: `docs/dev/architecture.md`, `docs/guides/`, project READMEs |
 
 ## Rules for this folder

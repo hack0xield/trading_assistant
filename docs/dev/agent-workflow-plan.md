@@ -4,7 +4,7 @@ Plan for the repo tooling that takes a stage item from requirement to merge. Con
 
 - Status: draft
 - Branch: `tooling/agent-workflow`
-- All items in §1–§5 are **[P]** until the founder sets the status to `accepted`.
+- All items in §1–§5 are **[P]** until the founder says implement.
 - Temporary: nothing cites this file. It is deleted when phase 4 is done or dropped; the result lives in `.claude/`, `docs/README.md` and the ADR (3.1.1).
 
 ## 1. Target flow
@@ -14,7 +14,7 @@ flowchart TD
     REQ["Requirement: BTS / BIZ, stage item"] --> PLAN["1 Plan: skill plan-spec, session A"]
     PLAN --> SPEC["2 Spec check: check-spec.py"]
     SPEC -- fail --> PLAN
-    SPEC -- pass --> G1{{"Gate 1: founder accepts the spec"}}
+    SPEC -- pass --> G1{{"Gate 1: founder says implement"}}
     G1 --> IMPL["3 Implement: skill implement-spec, new session B"]
     IMPL --> CHECK["4 Checks: check.sh"]
     CHECK -- fail --> IMPL
@@ -66,14 +66,15 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 - **3.1.1** [ ] ADR-0008, amending ADR-0007: skills per stage, one read-only agent, the rejected options and the sources from §2. Mark ADR-0007 (`docs/README.md` 5.3).
 - **3.1.2** [ ] `.claude/skills/plan-spec/SKILL.md`, argument: stage item IDs.
   - Reads the stage item, the BTS/BIZ items it cites, ADRs, `INSIGHTS.md` and the code it touches.
-  - Asks the founder all open questions in one batch. If nobody can answer, it lists them in the spec's Open questions and leaves the spec `draft`.
+  - Asks the founder all open questions in one batch. If nobody can answer, it lists them in the spec's Open questions and stops.
   - Maps every in-scope ID to an acceptance criterion or to Scope → Out.
-  - Runs `check-spec.py` once it exists (3.2.1), then stops. It never sets `accepted`.
+  - Runs `check-spec.py` once it exists (3.2.1), then stops. It never starts the implementation.
   - Starting point: "Method" and "Conflict check" in `git show 8864396:.claude/agents/planner.md`.
 - **3.1.3** [ ] `.claude/skills/implement-spec/SKILL.md`, argument: spec path.
   - Takes over the status handling, limits and method of `implementer.md`, except the items below.
   - Runs in a session that did not write the spec.
-  - On `accepted`: stops if the working tree is not clean. This replaces `Dirty before start:`.
+  - Being started by the founder, directly or through `dev.sh`, is the acceptance. There is no `accepted` status.
+  - On `draft`: stops if the working tree has changes other than the spec and its `dev-plan.md` row, then sets `in progress`. This replaces `Dirty before start:`.
   - A question: asks the founder if present; otherwise marks the step `[!]` and reports it.
   - After `check.sh` passes, calls `reviewer` and writes its blocking findings into Open findings.
   - May reject a code finding with `[-]` and a written reason; the founder sees it at gate 2. May not reject a missing or unmet requirement.
@@ -124,12 +125,12 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
   - do the permission deny rules still apply.
 - **3.4.2** [ ] `./dev.sh <spec>`: worktree → `implement-spec` → `check.sh` → `reviewer` (structured output) → at most 2 rounds → notify.
   - Each fix round and step 6 is a new session that starts from the spec and the diff (1.5).
-  - Refuses a spec that isn't `accepted` or fails `check-spec.py`.
+  - Refuses a spec that fails `check-spec.py` or has a blocking question with no **[P]** answer.
   - Stops on a spec problem, a `[!]` step, the round limit or the budget limit, and says which.
   - Permission mode and budget per run: 6.4.
 - **3.4.3** [ ] Background sessions make no git writes. The script does what 6.2 allows. Push and merge stay with the founder.
 
-**Done when:** one real spec goes from `accepted` to ready-to-merge with no input from the founder, and one run with a planted spec problem stops and notifies.
+**Done when:** one real spec goes from `./dev.sh` to ready-to-merge with no input from the founder, and one run with a planted spec problem stops and notifies.
 
 ## 4. Limits
 
