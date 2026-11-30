@@ -14,7 +14,7 @@
 | `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)). Result doc (3.5) | `ARCH` |
 | `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
 | `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then a result doc (3.5). API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
-| `../promt.txt` | The founder's original brief, in Russian. Read-only. | — |
+| `original_context/promt.txt` | The founder's original brief, in Russian. Read-only. | — |
 | `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6, 6.3) | — |
 
 ## 2. IDs
@@ -28,14 +28,14 @@
 - **3.1** Each requirement or rule is written in one doc. Other docs cite its ID instead of repeating it.
 - **3.2** Business docs say what the product does and for whom. Dev docs say how and in what order.
 - **3.3** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
-- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. Exceptions: whoever implements a dev spec (the `implementer`, or the main session for a small spec) sets its `Status:` and `Dirty before start:` lines and the step and finding markers; the `reviewer` writes the spec's Open findings (7.8); the main session lists a new dev spec in `dev-plan.md` §7 and keeps the statuses there and in the spec current (4.1–4.2).
-- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. The `reviewer` updates them as its last step, once a review has no blocking findings. Exception: a skeleton spec's `Files` may list a new project `README.md`, which whoever implements that spec creates.
-- **3.6** `INSIGHTS.md` files are neither requirement nor result docs. The main session and the `implementer` add and edit entries with the `engineering-insights` skill. The `reviewer` and `researcher` pass findings on in their report. Only the main session prunes them or promotes entries.
+- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. When the founder asks for a spec, `plan-spec` writes it and lists it in `dev-plan.md` §7. When the founder says implement, `implement-spec` sets the spec's `Status:` line, markers and Open findings (7.8) and its stage's status (4.1–4.2).
+- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. `implement-spec` updates them once a review has no blocking findings. Exception: a skeleton spec's `Files` may list a new project `README.md`, created in that spec's steps.
+- **3.6** `INSIGHTS.md` files are neither requirement nor result docs. The main session, including one running `implement-spec`, adds and edits entries with the `engineering-insights` skill. Subagents pass findings on in their report. Pruning and promoting entries needs the founder's approval.
 
 ## 4. Statuses
 
-- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by the main session when the stage's first spec is accepted) · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` (written) · `accepted` (set by the founder) · `in progress` (set when work starts) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]`; set by the main session). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
+- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by `implement-spec` when work on the stage's first spec starts) · `done` (deployed and running on the server) · `later`.
+- **4.2** Dev spec: `draft` (written) · `in progress` (set when work starts; the founder telling Claude to implement the spec is the acceptance) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]` or `[-]`; set by `implement-spec`). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
 - **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
 
 ## 5. Decisions
@@ -48,7 +48,7 @@
 
 ## 6. Flow
 
-- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec (`draft` → `accepted`) → implementation → review → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
+- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec → spec check → founder says implement → implementation → checks → review → result docs → founder merges → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
 - **6.4** *Moved to 3.5 and §1.*
@@ -59,8 +59,9 @@
 - **7.1** Copy [dev/dev-spec-template.md](dev/dev-spec-template.md). One spec per stage item or tight group of items.
 - **7.2** At most 8 steps. A bigger item gets split into two specs.
 - **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec's steps (they pass through Open findings, 7.8); a real scope change edits the affected steps in place.
-- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break. The insights step (7.6) has `Check: none`.
-- **7.5** Open questions go to the founder in one batch before `accepted`. An unconfirmed choice stays a **[P]** item.
-- **7.6** The last step updates the `INSIGHTS.md` files the `engineering-insights` Route step names. Result docs are not a spec step; the `reviewer` updates them (3.5).
+- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break.
+- **7.5** Open questions go to the founder in one batch before work starts. An unconfirmed choice stays a **[P]** item; saying implement accepts the **[P]** items. A blocking question with no **[P]** answer is asked first.
+- **7.6** Result docs and `INSIGHTS.md` are not spec steps; `implement-spec` updates them once nothing blocks (3.5, 3.6).
 - **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.
-- **7.8** Open findings (the spec's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. The `reviewer` appends its blocking findings and re-marks old items each round; the main session adds items as round 0 (`R0.<n>`) when a `done` spec is reopened, or for a non-blocking finding the founder wants fixed. Whoever implements the spec fixes the `[ ]` items first. When the spec is set to `done`, the main session resets the section to `_None._`; git keeps the history, and nothing else cites these IDs.
+- **7.8** Open findings (the spec's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. `implement-spec` appends the reviewer's blocking findings each round and fixes the `[ ]` items first. It may reject a finding about the code with `[-]` and a written reason, but not a missing or unmet requirement. The main session adds items as round 0 (`R0.<n>`) when a `done` spec is reopened, or for a non-blocking finding the founder wants fixed. When the spec is set to `done`, the section is reset to its `[-]` items, or `_None._`; git keeps the history, and nothing else cites these IDs.
+- **7.9** Every ID on the `Stage:` line, and every BTS/BIZ item those stage items cite, is in a criterion's `(covers …)` or in an Out entry with a reason. `.claude/hooks/check-spec.py <spec>` checks this, 7.2, the sections and that cited IDs exist; citing an ID covers its sub-items. `--coverage` lists BTS/BIZ items no stage item cites (those in a project plan's "Not planned" section are labelled so), `--stage B1` the stage's items no `done` spec covers.

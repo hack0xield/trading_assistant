@@ -1,0 +1,22 @@
+# backtester: agent map
+
+MT5 access, strategy runner, HTML reports, REST API and MCP. Root `../CLAUDE.md` applies too.
+
+Before starting → `INSIGHTS.md`.
+
+## Stack
+Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `pyproject.toml`.
+
+## Commands
+- Install: `uv sync`
+- Test: `uv run pytest` · on the server, tests that need MT5: `uv run pytest -m mt5`
+- Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
+- All checks, check-only: `./check.sh` (ruff, ruff format, import-linter, pytest; stops at the first failure)
+
+## Conventions
+- **`backtester` follows Onion Architecture**: dependencies point inward to the core; ports only where two real implementations exist. Use the `onion-architecture` skill.
+- Layers, outermost first: `entrypoints`, `adapters`, `app`, `domain` in `src/backtester/`. The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
+- Tests that need the MT5 terminal carry `@pytest.mark.mt5`; they are deselected by default.
+
+## Gotchas
+- A test that copies the project to a temporary directory and runs a tool there sets `PYTHONPATH` to the copy's `src`. Otherwise the tool reads the installed original.

@@ -1,32 +1,38 @@
-# Project subagents
+# Agent workflow
 
-The agent files are the source of truth. This page shows only who does what. Why the setup looks like this: [ADR-0007](../../docs/decisions/0007-simplified-agent-workflow.md).
+Skills do the work, one agent judges it. The skill and agent files are the source of truth; this page shows only the flow. Why the setup looks like this: [ADR-0008](../../docs/decisions/0008-skills-per-stage-read-only-reviewer.md).
 
 ## Flow per dev spec
 
-1. **Plan** (main session): read the stage item, ask the founder all open questions in one batch, then write the dev spec from `docs/dev/dev-spec-template.md` (`docs/README.md` §7) and list it in the stage's row in `docs/dev/dev-plan.md` §7. The founder sets it to `accepted` and creates its branch. The main session sets the stage to `in progress` if it isn't yet.
-2. **Implement**: the main session does small specs. For big ones it hands the spec path to `implementer`. If the report has "Needs a spec change" or a `[!]` step, the main session takes it to the founder, edits the spec in place once approved (`docs/README.md` 7.3), and hands it back.
-3. **Checks**: lint, `lint-imports`, the full test suite (commands in the project's CLAUDE.md). The `implementer` runs them in its Verify step; for a small spec, the main session does.
-4. **Review**: run `reviewer` with the spec path. Use `model: opus` for the last spec of a stage. The reviewer writes blocking findings into the spec's Open findings (`docs/README.md` 7.8); to send the work back, hand the same spec path to step 2. After 2 rounds with blocking findings, stop and ask the founder (`docs/README.md` 7.7). The main session fixes the non-blocking findings it agrees with, and tells the founder about the rest.
-5. **Docs and done**: when a review has no blocking findings, the `reviewer` updates the result docs in the same run (`docs/README.md` 3.5). The main session sets the spec to `done` and resets its Open findings to `_None._` (`docs/README.md` 4.2, 7.8).
-6. **Ship**: after each spec, the founder commits and merges. After a stage's last spec, the founder runs `./deploy.sh server`; the main session checks the stage's "Done when" on the server (`./status.sh server` and the checks it names), cleans up `INSIGHTS.md` with `engineering-insights`, and sets the stage to `done` in `docs/dev/dev-plan.md` §7 (`docs/README.md` 4.1).
-7. **Reopen**: when a `done` spec turns out broken (a later review, the server check, the founder), the main session sets it back to `in progress`, adds the problem to its Open findings, sets the stage back to `in progress` if it was `done`, and goes to step 2. The 2-round count starts again.
-
-`researcher` can be called at any step.
-
-## Agents
-
-| Agent | Does | Model | Writes |
+| # | Step | Done by | Ends with |
 |---|---|---|---|
-| [researcher](researcher.md) | Answers a question from the repo or the web, with evidence | `sonnet` | nothing |
-| [implementer](implementer.md) | Carries out an accepted spec, or fixes its open findings | `sonnet` | code, tests, `INSIGHTS.md`, docs its spec's `Files` lists (e.g. a skeleton's `CLAUDE.md`, `README.md`), its spec's `Status:` and `Dirty before start:` lines and markers |
-| [reviewer](reviewer.md) | Checks spec criteria, architecture rules, test gaps and slop comments in a fresh context, then updates the result docs if nothing blocks | `sonnet` (`opus` at stage end) | its spec's Open findings; result docs: `docs/dev/architecture.md`, `docs/guides/`, project READMEs |
+| 1 | Plan | skill [plan-spec](../skills/plan-spec/SKILL.md), session A | a `draft` spec, listed in its `dev-plan.md` §7 row |
+| 2 | Spec check | `python3 .claude/hooks/check-spec.py <spec>` (run by `plan-spec`) | every requirement in scope is mapped |
+| — | Gate 1 | founder says implement | the spec and its **[P]** items are accepted |
+| 3 | Implement | skill [implement-spec](../skills/implement-spec/SKILL.md), new session B | every step `[x]` |
+| 4 | Checks | `./check.sh` in the project (run by `implement-spec`) | all pass |
+| 5 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement-spec`) | nothing blocks; at most 2 rounds (`docs/README.md` 7.7) |
+| 6 | Result docs, `INSIGHTS.md`, spec `done` | `implement-spec`, session B or a new one | the report |
+| — | Gate 2 | founder commits and merges | rejected findings (`[-]`) seen |
+| 7 | Stage end (below) | founder and main session, after a stage's last spec | stage `done` |
+
+- A code problem goes back to step 3. A spec problem, or a second round that still blocks, goes to the founder.
+- Progress is on disk: step markers and Open findings in the spec, changes in the working tree. A new session can continue after any step.
+- **Stage end**: `python3 .claude/hooks/check-spec.py --stage <B1>` lists nothing, or the founder has accepted what it lists. The founder runs `./deploy.sh server`; the main session checks the stage's "Done when" on the server (`./status.sh server` and the checks it names), cleans up `INSIGHTS.md` with `engineering-insights`, and sets the stage to `done` (`docs/README.md` 4.1).
+- **Reopen**: when a `done` spec turns out broken, the main session sets it back to `in progress`, adds the problem to its Open findings, sets the stage back to `in progress` if it was `done`, and the flow goes to step 3. The 2-round count starts again.
+
+## Who writes what
+
+| Part | Type | Writes |
+|---|---|---|
+| `plan-spec` | skill | the dev spec, its entry in `dev-plan.md` §7 |
+| `implement-spec` | skill | code, tests, the spec's status, markers and Open findings, the stage's status, result docs, `INSIGHTS.md` |
+| `reviewer` | agent, `sonnet` (`opus` at stage end) | nothing; returns findings |
+| `check-spec.py`, `check.sh` | scripts | nothing tracked |
 
 ## Rules for this folder
 
-- Each agent's limits come from its `tools` list and its prompt. Repo-wide limits are `permissions.deny` in `.claude/settings.json`. There are no per-role guard hooks; the one `PreToolUse` hook asks for approval before any git write.
-- Agents run read-only git only. The founder does every git write: branch, add, commit, merge, push.
+- An agent's limits come from its `tools` list and its prompt. Repo-wide limits are `permissions.deny` in `.claude/settings.json`; one `PreToolUse` hook asks for approval before any git write.
+- Agents judge; they don't write and don't spawn agents. Wide reading and web research go to the built-in agents.
 - Prompts don't restate CLAUDE.md, specs or skills. Subagents load CLAUDE.md themselves; skills are listed in `.claude/skills/README.md`.
-- Subagents never edit requirement docs (`docs/README.md` 3.4); they propose changes in their report.
-- Agents don't spawn agents. The main session passes reports on.
-- To add an agent, first show that the main session or an existing agent can't do the job. Then add one row here.
+- To add an agent or a skill for the flow, first show that an existing one can't do the job. Then add one row here.

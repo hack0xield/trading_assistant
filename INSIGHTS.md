@@ -22,7 +22,7 @@ _None yet._
 
 ## Tool & Library Notes
 
-_None yet._
+- **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. Ref: `.claude/agents/reviewer.md`
 
 ## Recurring Errors & Fixes
 
