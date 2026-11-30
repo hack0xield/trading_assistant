@@ -14,7 +14,7 @@
 | `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)). Result doc (3.5) | `ARCH` |
 | `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
 | `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then a result doc (3.5). API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
-| `../promt.txt` | The founder's original brief, in Russian. Read-only. | — |
+| `original_context/promt.txt` | The founder's original brief, in Russian. Read-only. | — |
 | `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6, 6.3) | — |
 
 ## 2. IDs

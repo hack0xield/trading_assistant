@@ -12,7 +12,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
 - `docs/business/`: requirements (`business-spec.md`, `backtester-spec.md`) and `glossary.md`. `docs/dev/`: roadmap with stage status (`dev-plan.md`), project plans and dev specs. `docs/dev/architecture.md`: architecture overview with diagrams. `docs/guides/`: how-to guides for traders and admins. `docs/decisions/`: ADRs. Conventions: `docs/README.md`.
-- `promt.txt`: the founder's original brief, in Russian.
+- `docs/original_context/promt.txt`: the founder's original brief, in Russian.
 - `.claude/agents/`: subagents (`researcher`, `implementer`, `reviewer`) and the flow per dev spec (`README.md`). `.claude/skills/`: project skills and when each applies (`README.md`).
 
 ## Commands
@@ -47,7 +47,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - A stage is done only when it's deployed and running on the server, not just locally.
 
 ## Do not touch
-- `promt.txt`: the founder's original brief.
+- `docs/original_context/promt.txt`: the founder's original brief.
 - `deploy/targets/*.env`: real secrets. Edit the `.env.example` files instead.
 - `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it. Find runs through the SQLite database, not by scanning folders.
 
