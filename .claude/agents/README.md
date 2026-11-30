@@ -4,7 +4,7 @@ The agent files are the source of truth. This page shows only who does what. Why
 
 ## Flow per dev spec
 
-1. **Plan** (main session): read the stage item, ask the founder all open questions in one batch, then write the dev spec from `docs/dev/dev-spec-template.md` (`docs/README.md` §7) and list it in the stage's row in `docs/dev/dev-plan.md` §7. The founder sets it to `accepted` and creates its branch. The main session sets the stage to `in progress` if it isn't yet.
+1. **Plan** (main session): read the stage item, ask the founder all open questions in one batch, then write the dev spec from `docs/dev/dev-spec-template.md` (`docs/README.md` §7) and list it in the stage's row in `docs/dev/dev-plan.md` §7. The founder sets it to `accepted`. The main session creates its branch and sets the stage to `in progress` if it isn't yet.
 2. **Implement**: the main session does small specs. For big ones it hands the spec path to `implementer`. If the report has "Needs a spec change" or a `[!]` step, the main session takes it to the founder, edits the spec in place once approved (`docs/README.md` 7.3), and hands it back.
 3. **Checks**: lint, `lint-imports`, the full test suite (commands in the project's CLAUDE.md). The `implementer` runs them in its Verify step; for a small spec, the main session does.
 4. **Review**: run `reviewer` with the spec path. Use `model: opus` for the last spec of a stage. The reviewer writes blocking findings into the spec's Open findings (`docs/README.md` 7.8); to send the work back, hand the same spec path to step 2. After 2 rounds with blocking findings, stop and ask the founder (`docs/README.md` 7.7). The main session fixes the non-blocking findings it agrees with, and tells the founder about the rest.
@@ -25,7 +25,7 @@ The agent files are the source of truth. This page shows only who does what. Why
 ## Rules for this folder
 
 - Each agent's limits come from its `tools` list and its prompt. Repo-wide limits are `permissions.deny` in `.claude/settings.json`. There are no per-role guard hooks; the one `PreToolUse` hook asks for approval before any git write.
-- Agents run read-only git only. The founder does every git write: branch, add, commit, merge, push.
+- Agents run read-only git only. The main session creates branches; it commits, merges and pushes only when the founder asks (CLAUDE.md).
 - Prompts don't restate CLAUDE.md, specs or skills. Subagents load CLAUDE.md themselves; skills are listed in `.claude/skills/README.md`.
 - Subagents never edit requirement docs (`docs/README.md` 3.4); they propose changes in their report.
 - Agents don't spawn agents. The main session passes reports on.
