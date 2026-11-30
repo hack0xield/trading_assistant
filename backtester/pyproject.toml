@@ -1,0 +1,36 @@
+[project]
+name = "backtester"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "import-linter==2.17",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.7,<0.10"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers", "-m", "not mt5"]
+markers = ["mt5: needs the MT5 terminal, server only"]
+
+[tool.importlinter]
+root_package = "backtester"
+
+[[tool.importlinter.contracts]]
+name = "Layers, outermost first"
+type = "layers"
+containers = ["backtester"]
+layers = ["entrypoints", "adapters", "app", "domain"]
+exhaustive = true

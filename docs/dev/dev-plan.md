@@ -94,7 +94,7 @@ B0 ─► B1 ─► B2 ─► B3 ─► B4 ─► B5 ...
 
 | Stage | Status | Dev specs |
 |---|---|---|
-| B0 | not started | — |
+| B0 | in progress | [B0-onion-layout](B0-onion-layout.md) (B0.8) |
 | B1 | not started | — |
 | B2 | not started | — |
 | B3 | not started | — |
