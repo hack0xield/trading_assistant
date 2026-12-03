@@ -22,7 +22,7 @@ Spec folder: `$ARGUMENTS`, with `spec.md` (what and why) and `plan.md` (how, tem
 
 - `draft`: stop. The spec has no plan yet; the founder runs `implementation-planner`.
 - `approved`: `python3 .claude/hooks/check-spec.py <folder>` must pass; otherwise stop and report. `git status --porcelain -uall` may show only the spec folder and `docs/roadmap.md`, the latter changed only in the spec's stage row; otherwise stop and list the rest. Create the plan's `Branch:` if it doesn't exist, and switch to it. Set the spec to `in progress`, and its stage too if it isn't yet.
-- `in progress`: check that the current branch is the plan's `Branch:`. Fix each `[ ]` open finding first, then continue from the first step not marked `[x]`. If all are `[x]`, go to Checks.
+- `in progress`: check that the current branch is the plan's `Branch:`. Fix each `[ ]` open finding first, after loading the `Skills:` of the step whose `Files` contain the finding's location, unless this session already loaded them. Then continue from the first step not marked `[x]`. If all are `[x]`, go to Checks.
 - `done`: stop. The founder reopens it (`docs/README.md` 8.8).
 
 Then read the project's `CLAUDE.md`, the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read), `docs/architecture.md` and the items the spec cites.
@@ -59,7 +59,7 @@ Run `python3 .claude/hooks/verify-plan.py <folder>` once. It runs the project's 
 1. Call the `reviewer` agent with the spec folder, in a fresh context. Use `model: opus` for the last spec of a stage.
 2. Write its blocking findings into the plan's Open findings, one line each, round `n` counting from 1 (`docs/README.md` 8.7):
    `- [ ] R<n>.<i> <kind>: <what is not met> — <location>`, with `<kind>` as the reviewer gave it: `spec`, `requirement`, `correctness`, `rule`, `test gap` or `scope`. Mark a fixed item `[x]` once its check passes.
-3. Code problem (every kind except `spec`): fix it, run `verify-plan.py` once, and call `reviewer` again. You may reject a finding by marking it `[-]` and ending its line with `— rejected: <reason>`, but never one about a missing or unmet requirement.
+3. Code problem (every kind except `spec`): load the `Skills:` of the step whose `Files` contain the finding's location, unless this session already loaded them; fix it, run `verify-plan.py` once, and call `reviewer` again. You may reject a finding by marking it `[-]` and ending its line with `— rejected: <reason>`, but never one about a missing or unmet requirement.
 4. Spec problem (kind `spec`): take it to the founder.
 5. After 2 rounds that still block, stop and ask the founder (`docs/README.md` 8.6).
 6. Fix the non-blocking findings you agree with; report the rest.
