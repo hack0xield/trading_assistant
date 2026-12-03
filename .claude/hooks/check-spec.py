@@ -32,6 +32,9 @@ CITATION = re.compile(rf"(?<![\w.-])({ID})(?:`?[–-]`?({ID}|{NUMBER})(?![\w-]))
 ITEM = re.compile(rf"^\s*- \*\*({NUMBER}|[AB]\d(?:\.\d+)+)\*\* ?(.*)$")
 REMOVED = re.compile(r"^\*(Dropped|Moved)\b")
 CRITERION = re.compile(r"\*\*(AC-\d+)\*\*")
+STATUSES = ("draft", "approved", "in progress", "done")
+EARS_START = re.compile(r"^(?:(?:WHERE|WHILE|WHEN|IF)\b|The\b)")
+PROVENANCE = re.compile(r"\[(?:reused|deterministic|new|external): [^\]]+\]")
 
 
 def cited(text: str) -> set[str]:
@@ -143,12 +146,28 @@ def check_spec(folder: Path) -> list[str]:
 
     status = re.search(r"^- Status: *(.*)$", text, re.MULTILINE)
     status = status.group(1).strip() if status else ""
-    if status not in ("draft", "in progress", "done"):
-        found.append(f"spec.md: status '{status}' is not draft, in progress or done")
+    if status not in STATUSES:
+        found.append(f"spec.md: status '{status}' is not {', '.join(STATUSES)}")
+    if status == "draft" and plan:
+        found.append("plan.md exists but the spec is draft; implementation-planner sets it to approved (docs/README.md 4.2)")
     if status == "done" and plan:
         found.append("plan.md must be deleted once the spec is done (docs/README.md 8.1)")
-    if status in ("draft", "in progress") and not plan:
+    if status in ("approved", "in progress") and not plan:
         found.append("plan.md is missing")
+
+    for entry in entries(parts.get("Acceptance criteria", "")):
+        match = CRITERION.match(entry)
+        if not match:
+            continue
+        statement = entry[match.end() :].strip()
+        if not EARS_START.match(statement) or not re.search(r"\bshall\b", statement):
+            found.append(f"{match.group(1)} is not in EARS form (docs/README.md 7.10)")
+        elif statement.startswith("IF ") and not re.search(r"\bTHEN\b", statement):
+            found.append(f"{match.group(1)}: IF needs THEN (docs/README.md 7.10)")
+
+    for entry in entries(parts.get("Inputs (provenance)", "")):
+        if not PROVENANCE.search(entry):
+            found.append(f"input has no provenance tag (docs/README.md 7.11): {entry.strip()}")
 
     for line in text.splitlines():
         if "[NEEDS CLARIFICATION]" in line and "[P]" not in line:
@@ -166,9 +185,16 @@ def check_spec(folder: Path) -> list[str]:
         if steps > MAX_STEPS:
             found.append(f"plan.md: {steps} steps; the limit is {MAX_STEPS}")
         verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
+        covers = set()
+        for line in re.findall(r"^- Covers:(.*)$", plan_parts.get("Steps", ""), re.MULTILINE):
+            covers |= set(re.findall(r"\bAC-\d+\b", line))
         for criterion in criteria:
             if criterion not in verified:
                 found.append(f"plan.md: {criterion} has no Verification line")
+            if criterion not in covers:
+                found.append(f"plan.md: no step's Covers line names {criterion}")
+        if not re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE):
+            found.append("plan.md: the header has no 'Workflow: single-agent' or 'Workflow: multi-agent'")
 
     on_stage_line = {item for item in stage_ids(text) if item in stages}
     if not on_stage_line:
