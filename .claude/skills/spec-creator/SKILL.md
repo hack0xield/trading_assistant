@@ -12,7 +12,7 @@ A spec is not a design doc written alone. It comes out of the interview: each qu
 
 ## Limits
 
-1. Write only `spec.md` in the spec folder and the spec's entry in its `roadmap.md` §7 row. When a new decision replaces an older spec's decision, also append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one (`docs/README.md` 5.4). Propose every other requirement-doc change to the founder (`docs/README.md` 3.4). A change to `docs/architecture.md` is written as a decision `D-n`; `implement` applies it.
+1. Write only `spec.md` in the spec folder, the spec's entry in its `roadmap.md` §7 row, and `INSIGHTS.md` entries through `engineering-insights`. When a new decision replaces an older spec's decision, also append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one (`docs/README.md` 5.4). Propose every other requirement-doc change to the founder (`docs/README.md` 3.4). A change to `docs/architecture.md` is written as a decision `D-n`; `implement` applies it.
 2. No `plan.md`, code, tests, branch or git writes.
 3. If this session is implementing the spec, stop and ask for another session: the implementer must not grade against criteria it wrote.
 4. Never move a status backwards. A `done` spec changes only when the founder reopens it (`docs/README.md` 8.8) or a new spec supersedes it.
@@ -21,7 +21,7 @@ A spec is not a design doc written alone. It comes out of the interview: each qu
 ## Method
 
 1. **Existing spec.** Look in `docs/specs/` for a spec of the same items. If there is one, edit it in place (`docs/README.md` 7.8): the spec describes the target, not its history. Keep its `AC-n` and `D-n` numbers; add new ones at the end.
-2. **Sources.** Read the stage item, its "Done when", every BTS/BIZ item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the decisions of related specs, the glossary terms that apply, the root and project `CLAUDE.md`, and the `INSIGHTS.md` files (dead ends, known errors and open questions first).
+2. **Sources.** Read the stage item, its "Done when", every BTS/BIZ item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the decisions of related specs, the glossary terms that apply, the root and project `CLAUDE.md`, and the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read).
 3. **Actual state.** Read the code, config, data formats and scripts the feature touches, so that the spec's facts come from the repo and not from memory. Note what exists and what is missing. Use a built-in read-only agent only if the reading would flood the context.
 4. **Interview** (below). Ask the founder everything the sources leave open, in one batch.
 5. **Map.** List every ID on the `Stage:` line and every BTS/BIZ item those stage items cite. Each gets an acceptance criterion `(covers …)` or its own Non-goals entry with a reason after `—`.
@@ -45,7 +45,7 @@ Go through the six categories. Skip a question the sources already answer and ci
 
 - Put the questions in one message, numbered and grouped by category, each with a recommended answer marked **[P]**, so the founder can reply "accept all" or change single answers.
 - If two sources disagree or a rule blocks the item, cite both.
-- Write each answer where it belongs in the spec. A question nobody can answer (founder absent, background run) becomes `- n.n [NEEDS CLARIFICATION] <question> — **[P]** <recommended answer>` in Open questions. With no **[P]** answer it blocks planning; don't guess a blocking one.
+- Write each answer where it belongs in the spec. When an answer is unusual or overrides a default a future session would assume, and it matters beyond this spec, also record it with `engineering-insights`, citing the spec item. A question nobody can answer (founder absent, background run) becomes `- n.n [NEEDS CLARIFICATION] <question> — **[P]** <recommended answer>` in Open questions. With no **[P]** answer it blocks planning; don't guess a blocking one.
 
 ## Writing rules
 

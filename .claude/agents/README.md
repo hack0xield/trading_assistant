@@ -36,7 +36,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 ## Rules for this folder
 
 - An agent's limits come from its `tools` list and its prompt. Repo-wide limits are `permissions.deny` in `.claude/settings.json`; one `PreToolUse` hook asks for approval before any git write.
-- Agents judge; they don't write and don't spawn agents. Exception: under a `multi-agent` plan, `implement` starts built-in `general-purpose` subagents, one at a time, as test-writer and implementer for one step; each writes only that step's files (`docs/README.md` 8.9). Wide reading and web research go to the built-in agents.
+- Agents judge; they don't write and don't spawn agents. Exception: under a `multi-agent` plan, `implement` starts built-in `general-purpose` subagents as test-writer and implementer for one step; each writes only that step's files, and steps run in parallel only when the plan's `After:` lines allow it (`docs/README.md` 8.9, 8.10). Wide reading and web research go to the built-in agents.
 - Prompts don't restate CLAUDE.md, specs or skills. Subagents load CLAUDE.md themselves; skills are listed in `.claude/skills/README.md`.
 - To add an agent or a skill for the flow, first show that an existing one can't do the job. Then add one row here.
 
@@ -49,5 +49,5 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 - Scripts check what can be checked (`check-spec.py`, `check.sh`). The round limit and the fresh session stay rules in text until a script runs the flow.
 - Spec and plan are two skills with a gate between them: the founder settles what before how is written, and saying "plan it" is the approval, as "implement" is for the plan. The spec comes out of an interview in six categories, because each question the agent must ask is a hole an implementer would fill with a guess (2026-12-03).
 - EARS criteria and provenance tags are checked by `check-spec.py`, not left to the skill text: skill instructions can be ignored, a failing check can't (2026-12-03).
-- The planner asks single- or multi-agent per spec instead of fixing one: single-agent has no handovers; multi-agent gives tests that don't share the implementer's reading of the spec. Step subagents run one at a time, so there is still one writer at a time, and the `implement` session keeps the plan, the questions to the founder and the checks (2026-12-03).
+- The planner asks single- or multi-agent per spec instead of fixing one: single-agent has no handovers; multi-agent gives tests that don't share the implementer's reading of the spec. There is one writer per file set: steps run in parallel only after an interface step, with no shared file (checked by `check-spec.py`), and the `implement` session keeps the plan, the questions to the founder and the checks. Parallel steps pay off when a spec has parts that meet only at an interface, such as a report and an API (2026-12-03).
 - Revisit when real feature work shows a gap this setup can't cover.
