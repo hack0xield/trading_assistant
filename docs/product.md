@@ -1,6 +1,6 @@
-# AI Trading Assistant: Business Spec
+# AI Trading Assistant: Product
 
-ID prefix: **BIZ** (cite as `BIZ-3.1`). Terms are in [glossary.md](glossary.md). Items marked **[P]** are proposals added by Claude.
+What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Terms are in [glossary.md](glossary.md). Items marked **[P]** are proposals added by Claude.
 
 ## 1. Product
 
@@ -66,7 +66,7 @@ ID prefix: **BIZ** (cite as `BIZ-3.1`). Terms are in [glossary.md](glossary.md).
 
 ## 6. Skill D: Backtests
 
-- **6.1** The assistant runs backtests for traders through `backtester`. All backtest requirements are in [backtester-spec.md](backtester-spec.md) (BTS).
+- **6.1** The assistant runs backtests for traders through `backtester`. All backtest requirements are in [product-backtester.md](product-backtester.md) (BTS).
 
 ## 7. Charts and reports
 

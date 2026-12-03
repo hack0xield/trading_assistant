@@ -1,6 +1,6 @@
 # Cleaning up INSIGHTS.md
 
-Run this in the main session, not in a subagent. Moving an entry into CLAUDE.md, a skill or an ADR changes rules every session follows, so it needs the founder's approval (ADRs: `docs/README.md` 3.4).
+Run this in the main session, not in a subagent. Moving an entry into CLAUDE.md, a skill, a spec or `docs/architecture.md` changes rules every session follows, so it needs the founder's approval (`docs/README.md` 3.4).
 
 ## When
 
@@ -21,7 +21,7 @@ If you're not sure whether to delete, merge or move an entry, keep it. Mark it `
    - a later entry corrects it.
 
    If the code changed but the fact may still hold, keep the entry and fix its `Ref:`.
-3. **Already covered?** If a CLAUDE.md, README, spec, ADR, skill, test or the code now states the fact, delete the entry and cite where it lives now.
+3. **Already covered?** If a CLAUDE.md, README, spec, `docs/architecture.md`, skill, test or the code now states the fact, delete the entry and cite where it lives now.
 4. **Duplicates**: when two entries state the same fact, in the same file or in different files, merge them into one. Keep the most specific wording, all useful refs and the earliest date.
 5. **Promote** what every session needs, so it lives where it's read:
 
@@ -29,8 +29,8 @@ If you're not sure whether to delete, merge or move an entry, keep it. Mark it `
    |---|---|
    | a trap every session in that project must know | one line under Gotchas in that project's `CLAUDE.md` (root `CLAUDE.md` if cross-project) |
    | a repeatable "how we do X" | the skill that covers X |
-   | a choice between real options that is hard to reverse | a new ADR (`docs/README.md` §5) |
-   | a description of how the built system works | the result doc for it (`docs/README.md` 3.5) |
+   | a choice between real options that is hard to reverse | a decision in the spec it belongs to, plus `docs/architecture.md` if it shapes the whole (`docs/README.md` §5) |
+   | a description of how the built system works | `docs/architecture.md` if it shapes the whole, else the result doc for it (`docs/README.md` 3.3, 3.5) |
    | a bug that must not come back | a regression test in the project's `tests/` |
 
    Write the moved text in the target's own style and length. Delete the entry only after the move is done.
@@ -45,4 +45,4 @@ If you're not sure whether to delete, merge or move an entry, keep it. Mark it `
 
    Actions: `delete` · `merge with #n` · `promote → <path>` · `move → <file>#<section>` · `fix ref` · `keep` · `keep (unsure)`. Leave out entries that are a plain `keep` with nothing to report; give only their count.
 10. **Apply** what was approved, and only that. Put `_None yet._` back in any section left empty. Every entry stays at most 2 lines.
-11. **Report** one line per file: entries before → after, and the docs, skills, ADRs or tests changed.
+11. **Report** one line per file: entries before → after, and the docs, skills, specs or tests changed.

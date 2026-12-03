@@ -1,11 +1,12 @@
-# Agent Workflow Plan
+# Plan: agent workflow
 
-Plan for the repo tooling that takes a stage item from requirement to merge. Conventions are in [docs/README.md](../README.md).
+Plan for the repo tooling that takes a stage item from requirement to merge. Conventions are in [docs/README.md](../../README.md); tooling plans have no `spec.md` (6.4).
 
 - Status: in progress
 - Branch: `tooling/agent-workflow`
 - Founder said implement on 2026-12-01; §6 items marked **[P]** and blocking phase 4 are still open.
-- Temporary: nothing cites this file. It is deleted when phase 4 is done or dropped; the result lives in `.claude/`, `docs/README.md` and the ADR (3.1.1).
+- Temporary: nothing cites this file. It is deleted when phase 4 is done or dropped; the result lives in `.claude/` and `docs/README.md`.
+- 2026-12-03: docs moved to the spec layout (`docs/README.md` §1). Dev specs became `docs/specs/<id>/spec.md` + `plan.md`; ADRs were folded into `docs/architecture.md` and the "Why" list in `.claude/agents/README.md`. Items marked `[x]` keep their old paths.
 
 ## 1. Target flow
 
@@ -36,7 +37,7 @@ flowchart TD
 
 | Part | Type | Writes |
 |---|---|---|
-| `plan-spec` | skill | the dev spec, its row in `dev-plan.md` §7 |
+| `plan-spec` | skill | `spec.md` and `plan.md`, the spec's row in `roadmap.md` §7 |
 | `check-spec.py` | script | nothing |
 | `implement-spec` | skill | code, tests, spec status and markers, Open findings, result docs, `INSIGHTS.md` |
 | `check.sh` | script, one per project | nothing tracked |
@@ -137,7 +138,7 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 - **4.1** `check-spec.py` shows that a requirement is mapped, not that its criterion is good. Gate 1 and step 5 cover that.
 - **4.2** MT5 behaviour is proven only on the server (step 7). There is one terminal, so background runs never use it.
 - **4.3** Until phase 4, the round limit and the fresh session are rules in text.
-- **4.4** The reviewer keeps Bash, so read-only is not fully enforced (accepted in ADR-0007).
+- **4.4** The reviewer keeps Bash, so read-only is not fully enforced (accepted, `.claude/agents/README.md` Why).
 
 ## 5. Later
 
