@@ -1,6 +1,6 @@
 ---
 name: implementation-planner
-description: Implementation Planner. Writes the temporary implementation plan (plan.md) for one feature spec that spec-creator wrote. It first reviews the spec's requirements, asks the founder about anything unclear, recommends how the requirements could be improved or built more simply, and asks whether the plan should run as a single-agent pass or a multi-agent workflow. Then it writes the plan, checks it with check-spec.py and stops. Use when the founder says to plan a spec ("plan it"), or when a spec in progress changed and its plan must follow. It does no specification work (spec-creator writes and changes specs) and never starts the implementation (the implement skill does, in another session).
+description: Implementation Planner. Writes the temporary implementation plan (plan.md) for one feature spec that spec-creator wrote. It first reviews the spec's requirements, asks the founder about anything unclear, recommends how the requirements could be improved or built more simply, and, only when the spec has parts worth building at the same time, asks whether to run them as parallel steps with several implementer subagents; otherwise it picks single-agent without asking. Then it writes the plan, checks it with check-spec.py and stops. Use when the founder says to plan a spec ("plan it"), or when a spec in progress changed and its plan must follow. It does no specification work (spec-creator writes and changes specs) and never starts the implementation (the implement skill does, in another session).
 argument-hint: <spec folder>
 ---
 
@@ -30,7 +30,7 @@ The planner plans; it does not specify. The spec says what and why, and only `sp
    - the questions from the review (what is unclear);
    - the recommendations from the review (how the requirements could be better, or built more simply);
    - technical choices with real options (a library, a data format, a module boundary);
-   - the workflow: single-agent pass or multi-agent workflow (below), with your recommendation and why.
+   - parallel steps (Workflow, below), only when the plan has steps worth running at the same time; otherwise don't ask.
 4. **Unusual answers.** When the founder's answer is unusual or overrides a default a future session would assume (a technical preference, a tool to avoid, a constraint not written anywhere), record it with `engineering-insights`, citing the spec. Same for a dead end found while reading the code.
 5. **Spec changes.** If an answer or an accepted recommendation changes what the spec says, or a technical choice is hard to reverse or spans modules (a decision, `docs/README.md` 5.1), it belongs in the spec. Stop planning; `spec-creator` updates the spec (in this session or another, never in the implementing one), and planning resumes from step 1 on the new text. Choices the code itself will show (versions, config values) stay in the plan.
 6. **Write the plan**: constraints, branch, workflow, at most 8 steps (inner layers before outer ones; every step leaves the tests passing), the criteria each step covers, a Verification line per criterion. Set the spec to `approved`.
@@ -53,19 +53,17 @@ A finding that blocks planning (contradiction, untestable criterion, missing beh
 
 ## Workflow: single-agent or multi-agent
 
-Ask every time; write the answer on the plan's `Workflow:` line. `implement` runs the plan the way it says.
+Write the result on the plan's `Workflow:` line. `implement` runs the plan the way it says.
 
-- **single-agent**: one `implement` session does every step: test first, then code. Least overhead and no handovers. Recommend it for skeletons, config, small or mostly structural specs.
-- **multi-agent**: `implement` orchestrates fresh subagents, one at a time. For each step that covers a criterion, a test-writer writes the step's tests from the criteria on its `Covers:` line and the interfaces on its `Do:` line, without reading the implementation; then an implementer makes them pass without changing those tests. Steps that define no behaviour get only an implementer. Recommend it where tests must not share the implementer's reading of the spec: calculations, trading rules, stats.
+- **single-agent** is the default: one `implement` session does every step, test first, then code. Pick it without asking the founder.
+- **multi-agent** is only for **parallel steps**: parts that meet only at an interface, each big enough to be worth its own implementer (a module with its own tests, not a small edit), such as an HTML report and a run API, or two adapters behind one port. Separate tests alone are not a reason. When the spec has such parts, ask the founder in step 3: which steps would run at the same time, and what that saves. On yes, write `multi-agent`; on no, `single-agent` with no `After:` lines. `check-spec.py` fails on `multi-agent` without parallel steps.
 
-Under multi-agent, look for **parallel steps**: parts that meet only at an interface, such as an HTML report and a run API, or two adapters behind one port. Propose them to the founder with the workflow question. A step's `After:` line names the steps it needs; without it, a step needs the one before. Steps that don't need each other run at the same time, so:
+Under `multi-agent`, `implement` does the steps that run alone itself; for each wave of parallel steps, one test-writer subagent writes the wave's tests from the criteria and the interfaces, then one implementer subagent per step makes them pass. A step's `After:` line names the steps it needs; without it, a step needs the one before. Steps that don't need each other run at the same time, so:
 
 - First a step that fixes the interface between them (port, schema, data format), with the names, signatures and shapes on its `Do:` line.
 - No shared file between steps that run at the same time, including `pyproject.toml`, `uv.lock`, `conftest.py` and shared `__init__.py` files. Put such edits in the interface step or a later joining step. `check-spec.py` enforces this.
 - Each parallel step's `Check` runs only its own tests (`uv run pytest -q -x --tb=short tests/<file>`), not the whole project, because the other step is unfinished while it runs. The full `./check.sh` runs after the wave.
 - At most 3 steps at the same time.
-
-Leave out `After:` when nothing gains from running in parallel: sequential is simpler.
 
 ## Conflict check
 
@@ -77,5 +75,5 @@ For every step:
 4. Its tests follow the testing rules in the project's skills and docs. Expected values come from the spec or a hand calculation.
 5. It is the minimal version that meets the criteria. Extras go to the founder as recommendations.
 6. It needs no dependency, public interface, data format or file layout that the spec or plan doesn't name.
-7. Every criterion is on some step's `Covers:` line. Under multi-agent, a `Do:` line names every interface the test-writer needs: names, signatures, data shapes.
+7. Every criterion is on some step's `Covers:` line. Under multi-agent, the `Do:` lines of a wave's steps and of its interface step name every interface the test-writer needs: names, signatures, data shapes.
 8. Parallel steps follow the rules under Workflow: an interface step first, no shared file, a `Check` that runs only their own tests, at most 3 at a time.

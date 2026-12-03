@@ -76,14 +76,14 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
   - an Out entry for such an ID gives no reason;
   - there are more than 8 steps, or a required section is missing.
 - **3.2.2** [x] `check-spec.py --coverage` lists BTS/BIZ items that no stage item cites. `check-spec.py --stage B1` lists the stage's items that no `done` spec covers.
-- **3.2.3** [ ] `<project>/check.sh`: ruff check, ruff format check, `lint-imports`, pytest, in check-only form. It stops on the first failure, prints only failures and one summary line per check, and needs no MT5. Tests that need MT5 carry a pytest marker and run on the server only. Written in the pilot (3.3.1).
+- **3.2.3** [x] `<project>/check.sh`: ruff check, ruff format check, `lint-imports`, pytest, in check-only form. It stops on the first failure, prints only failures and one summary line per check, and needs no MT5. Tests that need MT5 carry a pytest marker and run on the server only. Written in the pilot (3.3.1).
 - **3.2.4** [x] Add the missing BTS/BIZ IDs to `backtester-plan.md` and `agents-plan.md`. The founder decides each requirement that no stage covers.
 
 **Done when:** `check-spec.py` fails on one broken sample per rule in 3.2.1 and passes on a good one; `--coverage` lists only items the founder has marked as not planned.
 
 ### 3.3 Pilot
 
-- **3.3.1** [ ] Run B0.8 through steps 1–6 by hand, with the part of B0.7 it needs (project skeleton, no deploy) and `check.sh`.
+- **3.3.1** [x] Run B0.8 through steps 1–6 by hand, with the part of B0.7 it needs (project skeleton, no deploy) and `check.sh`.
 - **3.3.2** [ ] Record per step: usage, peak context, compactions, founder interruptions, findings by kind, rounds.
 - **3.3.3** [ ] Reviewer test: plant 5 defects in a copy (missing requirement, layer break, weak test, out-of-scope file, wrong boundary). Run `reviewer` on Sonnet and on Opus. Record found, missed and false alarms. The founder picks the model.
 - **3.3.4** [ ] Skill test: rerun one step without `ruff`, `uv`, `ty`, `python-testing-patterns`. Propose removing the ones that change nothing.

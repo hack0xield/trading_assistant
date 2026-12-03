@@ -194,14 +194,15 @@ def check_spec(folder: Path) -> list[str]:
                 found.append(f"plan.md: {criterion} has no Verification line")
             if criterion not in covers:
                 found.append(f"plan.md: no step's Covers line names {criterion}")
-        found += check_parallel_steps(plan_parts.get("Steps", ""))
+        workflow = re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE)
+        found += check_parallel_steps(plan_parts.get("Steps", ""), workflow.group(1) if workflow else "")
         for entry in entries(plan_parts.get("Open findings", "")):
             line = entry.strip()
             if not FINDING.match(line):
                 found.append(f"plan.md: open finding not in the format of docs/README.md 8.7: {line}")
             elif line.startswith("[-]") and "— rejected:" not in line:
                 found.append(f"plan.md: rejected finding gives no '— rejected: <reason>': {line}")
-        if not re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE):
+        if not workflow:
             found.append("plan.md: the header has no 'Workflow: single-agent' or 'Workflow: multi-agent'")
 
     on_stage_line = {item for item in stage_ids(text) if item in stages}
@@ -247,8 +248,11 @@ def overlaps(first: str, second: str) -> bool:
     return first == second or first.startswith(second + "/") or second.startswith(first + "/")
 
 
-def check_parallel_steps(body: str) -> list[str]:
-    """Steps that may run at the same time (neither needs the other through After:) share no file (docs/README.md 8.10)."""
+def check_parallel_steps(body: str, workflow: str) -> list[str]:
+    """Steps that may run at the same time (neither needs the other through After:) share no file (docs/README.md 8.10).
+
+    A multi-agent plan has such steps; a single-agent plan has no After: lines (docs/README.md 8.9).
+    """
     steps = plan_steps(body)
     order = [number for number, _, _ in steps]
     found = []
@@ -261,13 +265,19 @@ def check_parallel_steps(body: str) -> list[str]:
         needs[number] = set()
         for dep in direct & set(order[:index]):
             needs[number] |= {dep} | needs[dep]
+    parallel = False
     for i, (first, _, first_files) in enumerate(steps):
         for second, _, second_files in steps[i + 1 :]:
             if first in needs[second] or second in needs[first]:
                 continue
+            parallel = True
             shared = sorted(a for a in first_files for b in second_files if overlaps(a, b))
             if shared:
                 found.append(f"plan.md: steps {first} and {second} can run at the same time but share {', '.join(shared)}")
+    if workflow == "multi-agent" and not parallel:
+        found.append("plan.md: Workflow: multi-agent, but no two steps can run at the same time; use single-agent (docs/README.md 8.9)")
+    if workflow == "single-agent" and any(after is not None for _, after, _ in steps):
+        found.append("plan.md: Workflow: single-agent, but a step has an After: line; After: is for multi-agent only (docs/README.md 8.9)")
     return found
 
 

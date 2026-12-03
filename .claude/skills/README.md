@@ -11,7 +11,7 @@ Skills that run the feature-spec flow (`.claude/agents/README.md`).
 | Skill | What it does | Load when |
 |---|---|---|
 | [spec-creator](spec-creator/SKILL.md) | Interviews the founder in six categories and writes one feature spec: EARS criteria, input provenance, untrusted inputs; checks it and stops | The founder asks to spec or define a stage item, or to change a spec's scope or requirements |
-| [implementation-planner](implementation-planner/SKILL.md) | Reviews a spec's requirements, asks what is unclear, recommends improvements, asks single- or multi-agent, writes the plan, checks it and stops; no spec work | The founder says to plan a spec ("plan it"), or a spec in progress changed and its plan must follow |
+| [implementation-planner](implementation-planner/SKILL.md) | Reviews a spec's requirements, asks what is unclear, recommends improvements, asks about parallel steps only when they are worth it, writes the plan, checks it and stops; no spec work | The founder says to plan a spec ("plan it"), or a spec in progress changed and its plan must follow |
 | [implement](implement/SKILL.md) | Carries out a spec's plan: code, checks, review, fixes, result docs, then deletes the plan | The founder says to implement, continue or fix a spec; new session |
 | [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 
