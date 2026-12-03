@@ -35,6 +35,7 @@ CRITERION = re.compile(r"\*\*(AC-\d+)\*\*")
 STATUSES = ("draft", "approved", "in progress", "done")
 EARS_START = re.compile(r"^(?:(?:WHERE|WHILE|WHEN|IF)\b|The\b)")
 PROVENANCE = re.compile(r"\[(?:reused|deterministic|new|external): [^\]]+\]")
+FINDING = re.compile(r"^\[[ x!-]\] R\d+\.\d+ (spec|requirement|correctness|rule|test gap|scope): .+ — .+$")
 
 
 def cited(text: str) -> set[str]:
@@ -194,6 +195,12 @@ def check_spec(folder: Path) -> list[str]:
             if criterion not in covers:
                 found.append(f"plan.md: no step's Covers line names {criterion}")
         found += check_parallel_steps(plan_parts.get("Steps", ""))
+        for entry in entries(plan_parts.get("Open findings", "")):
+            line = entry.strip()
+            if not FINDING.match(line):
+                found.append(f"plan.md: open finding not in the format of docs/README.md 8.7: {line}")
+            elif line.startswith("[-]") and "— rejected:" not in line:
+                found.append(f"plan.md: rejected finding gives no '— rejected: <reason>': {line}")
         if not re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE):
             found.append("plan.md: the header has no 'Workflow: single-agent' or 'Workflow: multi-agent'")
 
