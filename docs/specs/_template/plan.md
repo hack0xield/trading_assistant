@@ -14,7 +14,7 @@
 - Covers: AC-1 (or `—` for a step that defines no behaviour)
 - After: <step numbers it needs> (multi-agent only; leave out to need the step before)
 - Files: `<path>` (new | change | remove)
-- Skills: <names from `.claude/skills/README.md`>
+- Skills: <matching project rules; a reference only for its own subject (`.claude/skills/README.md`)>
 - Do: <1–3 lines: names, signatures, data shapes>
 - Check: `<command run from the project dir>`
 

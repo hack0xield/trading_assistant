@@ -15,20 +15,27 @@ Skills that run the feature-spec flow (`.claude/agents/README.md`).
 | [implement](implement/SKILL.md) | Carries out a spec's plan: code, checks, review, fixes, result docs, then deletes the plan | The founder says to implement, continue or fix a spec; new session |
 | [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 
-## Coding practices
+## Project rules
 
-Architecture, style and tooling guides that any step loads when the work matches.
+Rules the model can't know from anywhere else. A plan step names each one that matches its work.
 
 | Skill | What it does | Load when |
 |---|---|---|
-| [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
-| [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
-| [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or changing tests |
-| [uv](uv/SKILL.md) | Astral's guide to the uv package manager | Adding or removing dependencies, lockfile changes, running tools |
-| [ruff](ruff/SKILL.md) | Astral's guide to the ruff linter and formatter | Lint or format failures, ruff config |
+| [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations, how core code is tested | Adding, moving or wiring code in `backtester/`, or testing it; reviewing its structure |
+
+## References
+
+Generic guides to tools and practices the model mostly knows. A plan step names one only when the step's main work is that skill's subject; running the tool, or writing ordinary code and tests with it, doesn't count. Why: a loaded skill stays in the session's context until the session ends, and every later turn re-sends it (2026-12-04).
+
+| Skill | What it does | Load when |
+|---|---|---|
+| [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | The step designs a new module interface or seam, not one that only uses an existing one |
+| [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | A test needs more than plain pytest functions, fixtures and `parametrize`: async code, time, property-based tests, a fixture shared across many files |
+| [uv](uv/SKILL.md) | Astral's guide to the uv package manager | Adding or removing dependencies; uv settings in `pyproject.toml` |
+| [ruff](ruff/SKILL.md) | Astral's guide to the ruff linter and formatter | Changing the ruff config |
 | [ty](ty/SKILL.md) | Astral's guide to the ty type checker | The project configures ty, or a step asks for type checks |
-| [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project skeleton, project config or a standalone script |
-| [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | MCP servers or tools |
+| [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project or a standalone script, or changing a project's tooling config or layout; it covers the uv commands, so leave `uv` off that step |
+| [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | Building or changing an MCP server or its tools |
 | [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The founder asks for a comment clean-up, or calls a comment useless or unclear |
 
 ## Notes on vendored skills

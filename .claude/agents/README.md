@@ -12,7 +12,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | 3 | Plan | skill [implementation-planner](../skills/implementation-planner/SKILL.md), session A or another | a requirements review and the founder's answers, the workflow (single- or multi-agent), `plan.md`, an `approved` spec; `check-spec.py` passes |
 | — | Gate 1 | founder says implement | the plan and its **[P]** items are accepted |
 | 4 | Implement | skill [implement](../skills/implement/SKILL.md), new session B | every plan step `[x]` |
-| 5 | Checks | `./check.sh` in the project (run by `implement`) | all pass |
+| 5 | Checks | `python3 .claude/hooks/verify-plan.py <spec folder>` (run by `implement`): `./check.sh`, then the plan's other commands, once each | all pass |
 | 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement`) | nothing blocks; at most 2 rounds (`docs/README.md` 8.6) |
 | 7 | `architecture.md` changes, result docs, `INSIGHTS.md`, plan deleted, spec `done` | `implement`, session B or a new one | the report |
 | — | Gate 2 | founder commits and merges | rejected findings (`[-]`) seen |
@@ -31,7 +31,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | `implementation-planner` | skill | `plan.md`, the spec's `Status:` (`approved`); never the spec's content |
 | `implement` | skill | code, tests, the spec's status, the plan's markers and Open findings, the stage's status, `architecture.md` changes the spec decided, result docs, `INSIGHTS.md`; deletes the plan |
 | `reviewer` | agent, `sonnet` (`opus` at stage end) | nothing; returns findings |
-| `check-spec.py`, `check.sh` | scripts | nothing tracked |
+| `check-spec.py`, `verify-plan.py`, `check.sh` | scripts | nothing tracked |
 
 ## Rules for this folder
 
@@ -46,8 +46,10 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 - A skill per stage, each in its own session, with the spec folder carrying the work between them. The planning conversation stays out of the implementing session.
 - One read-only `reviewer` in a fresh context opens the source requirements itself, so a requirement the spec leaves out is still caught. Its Bash means read-only is not fully enforced; accepted.
 - `tools` lists and `permissions.deny` instead of a regex guard hook: the first cycle with 7 agents and a guard needed 14 subagent runs for two items, and each guard fix opened a new bypass (2026-11-28).
-- Scripts check what can be checked (`check-spec.py`, `check.sh`). The round limit and the fresh session stay rules in text until a script runs the flow.
+- Scripts check what can be checked (`check-spec.py`, `verify-plan.py`, `check.sh`). The round limit and the fresh session stay rules in text until a script runs the flow.
 - Spec and plan are two skills with a gate between them: the founder settles what before how is written, and saying "plan it" is the approval, as "implement" is for the plan. The spec comes out of an interview in six categories, because each question the agent must ask is a hole an implementer would fill with a guess (2026-12-03).
 - EARS criteria and provenance tags are checked by `check-spec.py`, not left to the skill text: skill instructions can be ignored, a failing check can't (2026-12-03).
 - The planner asks single- or multi-agent per spec instead of fixing one: single-agent has no handovers; multi-agent gives tests that don't share the implementer's reading of the spec. There is one writer per file set: steps run in parallel only after an interface step, with no shared file (checked by `check-spec.py`), and the `implement` session keeps the plan, the questions to the founder and the checks. Parallel steps pay off when a spec has parts that meet only at an interface, such as a report and an API (2026-12-03).
+- One `verify-plan.py` run replaces running each step `Check` and Verification line by hand, and skips step Checks that only rerun tests `check.sh` already ran: each check ran up to five times per step, and every run is a turn that re-sends the context (2026-12-04).
+- Skills are split into project rules and references (`.claude/skills/README.md`), and a step names a reference only for its own subject: the B0.8 plan named every skill whose trigger matched, so four generic guides stayed loaded for the whole session (2026-12-04).
 - Revisit when real feature work shows a gap this setup can't cover.
