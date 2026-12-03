@@ -193,6 +193,7 @@ def check_spec(folder: Path) -> list[str]:
                 found.append(f"plan.md: {criterion} has no Verification line")
             if criterion not in covers:
                 found.append(f"plan.md: no step's Covers line names {criterion}")
+        found += check_parallel_steps(plan_parts.get("Steps", ""))
         if not re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE):
             found.append("plan.md: the header has no 'Workflow: single-agent' or 'Workflow: multi-agent'")
 
@@ -218,6 +219,48 @@ def check_spec(folder: Path) -> list[str]:
     for item in sorted(required, key=key_order):
         if not covered(item, mapped, known):
             found.append(f"{item} has neither an acceptance criterion nor a Non-goals entry")
+    return found
+
+
+def plan_steps(body: str) -> list[tuple[str, list[str] | None, set[str]]]:
+    """Steps of a plan: (number, its After: list or None, its Files paths)."""
+    result = []
+    for block in re.split(r"^### ", body, flags=re.MULTILINE)[1:]:
+        number = block.split()[0]
+        after = re.search(r"^- After:(.*)$", block, re.MULTILINE)
+        files = re.search(r"^- Files:(.*)$", block, re.MULTILINE)
+        after_ids = re.findall(r"\b\d+\.\d+\b", after.group(1)) if after else None
+        paths = set(re.findall(r"`([^`]+)`", files.group(1))) if files else set()
+        result.append((number, after_ids, paths))
+    return result
+
+
+def overlaps(first: str, second: str) -> bool:
+    first, second = first.rstrip("/"), second.rstrip("/")
+    return first == second or first.startswith(second + "/") or second.startswith(first + "/")
+
+
+def check_parallel_steps(body: str) -> list[str]:
+    """Steps that may run at the same time (neither needs the other through After:) share no file (docs/README.md 8.10)."""
+    steps = plan_steps(body)
+    order = [number for number, _, _ in steps]
+    found = []
+    needs: dict[str, set[str]] = {}
+    for index, (number, after, _) in enumerate(steps):
+        direct = set(after) if after is not None else ({order[index - 1]} if index else set())
+        for dep in sorted(direct):
+            if dep not in order[:index]:
+                found.append(f"plan.md: step {number} has After: {dep}, which is not an earlier step")
+        needs[number] = set()
+        for dep in direct & set(order[:index]):
+            needs[number] |= {dep} | needs[dep]
+    for i, (first, _, first_files) in enumerate(steps):
+        for second, _, second_files in steps[i + 1 :]:
+            if first in needs[second] or second in needs[first]:
+                continue
+            shared = sorted(a for a in first_files for b in second_files if overlaps(a, b))
+            if shared:
+                found.append(f"plan.md: steps {first} and {second} can run at the same time but share {', '.join(shared)}")
     return found
 
 

@@ -60,7 +60,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Making, changing or questioning a significant decision → the spec's Decisions and `docs/architecture.md`, per `docs/README.md` §5.
 - A stage is deployed and running on the server → set its row in `docs/roadmap.md` §7 to `done` (`docs/README.md` §4).
 - Specifying a stage item → the `spec-creator` skill, which interviews the founder and writes `docs/specs/<stage-id>-<slug>/spec.md` (e.g. `docs/specs/B1-data-cache/`; a stage usually has several) by `docs/README.md` §7. Planning a spec, after the founder says plan it → `implementation-planner`, which reviews the requirements, asks single- or multi-agent, and writes its `plan.md` by §8. Implementing a spec → the `implement` skill, in a new session.
-- Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md`.
-- Working on the server, repo tooling, or across both projects → root `INSIGHTS.md`.
+- Working inside a project → its `CLAUDE.md` and `README.md` (once they exist), and its `INSIGHTS.md` only.
+- Working on the server, repo tooling, or across both projects → root `INSIGHTS.md` only. Never another folder's file; a spec across both projects reads both (`engineering-insights` skill, Read).
 - You confirmed something non-obvious, or are wrapping up a task → use the `engineering-insights` skill (`.claude/skills/engineering-insights/`) to add or update a short entry in the right `INSIGHTS.md` (the skill's "Route" step says which). When a stage is done, prune it with the same skill.
 - Creating a project skeleton → add `<project>/CLAUDE.md` (stack, commands, conventions, gotchas; under 60 lines; include "Before starting → `INSIGHTS.md`") and `<project>/README.md` (what it is, API, env vars). Project-specific rules go there, not here.

@@ -14,7 +14,7 @@ The current flow and who writes what: [.claude/agents/README.md](../../../.claud
 
 - **1.1** The spec file carries the work between steps. Each step can start with a clean context.
 - **1.2** Steps 4–7 can run by hand or through `dev.sh` (phase 4), with the same skills, scripts and agent.
-- **1.3** After gate 1, one session at a time writes: code, tests, findings, result docs. Agents only judge, except the step subagents of a `multi-agent` plan, one at a time (`docs/README.md` 8.9).
+- **1.3** After gate 1, one session at a time writes: code, tests, findings, result docs. Agents only judge, except the step subagents of a `multi-agent` plan, one writer per file set (`docs/README.md` 8.9, 8.10).
 - **1.4** Requirements are checked three times: mapped (step 2), met (step 6), complete per stage (step 8).
 - **1.5** Progress lives on disk, not in the session: step markers and Open findings in the spec, changes in the working tree. A new session can continue after any step, before a fix round, and before step 7.
 
