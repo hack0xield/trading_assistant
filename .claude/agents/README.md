@@ -11,10 +11,10 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | — | Gate 0 | founder says plan it | the spec and its **[P]** items are accepted |
 | 3 | Plan | skill [implementation-planner](../skills/implementation-planner/SKILL.md), session A or another | a requirements review and the founder's answers, the workflow (single- or multi-agent), `plan.md`, an `approved` spec; `check-spec.py` passes |
 | — | Gate 1 | founder says implement | the plan and its **[P]** items are accepted |
-| 4 | Implement | skill [implement-spec](../skills/implement-spec/SKILL.md), new session B | every plan step `[x]` |
-| 5 | Checks | `./check.sh` in the project (run by `implement-spec`) | all pass |
-| 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement-spec`) | nothing blocks; at most 2 rounds (`docs/README.md` 8.6) |
-| 7 | `architecture.md` changes, result docs, `INSIGHTS.md`, plan deleted, spec `done` | `implement-spec`, session B or a new one | the report |
+| 4 | Implement | skill [implement](../skills/implement/SKILL.md), new session B | every plan step `[x]` |
+| 5 | Checks | `./check.sh` in the project (run by `implement`) | all pass |
+| 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement`) | nothing blocks; at most 2 rounds (`docs/README.md` 8.6) |
+| 7 | `architecture.md` changes, result docs, `INSIGHTS.md`, plan deleted, spec `done` | `implement`, session B or a new one | the report |
 | — | Gate 2 | founder commits and merges | rejected findings (`[-]`) seen |
 | 8 | Stage end (below) | founder and main session, after a stage's last spec | stage `done` |
 
@@ -29,14 +29,14 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 |---|---|---|
 | `spec-creator` | skill | `spec.md`, the spec's entry in `roadmap.md` §7 |
 | `implementation-planner` | skill | `plan.md`, the spec's `Status:` (`approved`); never the spec's content |
-| `implement-spec` | skill | code, tests, the spec's status, the plan's markers and Open findings, the stage's status, `architecture.md` changes the spec decided, result docs, `INSIGHTS.md`; deletes the plan |
+| `implement` | skill | code, tests, the spec's status, the plan's markers and Open findings, the stage's status, `architecture.md` changes the spec decided, result docs, `INSIGHTS.md`; deletes the plan |
 | `reviewer` | agent, `sonnet` (`opus` at stage end) | nothing; returns findings |
 | `check-spec.py`, `check.sh` | scripts | nothing tracked |
 
 ## Rules for this folder
 
 - An agent's limits come from its `tools` list and its prompt. Repo-wide limits are `permissions.deny` in `.claude/settings.json`; one `PreToolUse` hook asks for approval before any git write.
-- Agents judge; they don't write and don't spawn agents. Exception: under a `multi-agent` plan, `implement-spec` starts built-in `general-purpose` subagents, one at a time, as test-writer and implementer for one step; each writes only that step's files (`docs/README.md` 8.9). Wide reading and web research go to the built-in agents.
+- Agents judge; they don't write and don't spawn agents. Exception: under a `multi-agent` plan, `implement` starts built-in `general-purpose` subagents, one at a time, as test-writer and implementer for one step; each writes only that step's files (`docs/README.md` 8.9). Wide reading and web research go to the built-in agents.
 - Prompts don't restate CLAUDE.md, specs or skills. Subagents load CLAUDE.md themselves; skills are listed in `.claude/skills/README.md`.
 - To add an agent or a skill for the flow, first show that an existing one can't do the job. Then add one row here.
 
@@ -49,5 +49,5 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 - Scripts check what can be checked (`check-spec.py`, `check.sh`). The round limit and the fresh session stay rules in text until a script runs the flow.
 - Spec and plan are two skills with a gate between them: the founder settles what before how is written, and saying "plan it" is the approval, as "implement" is for the plan. The spec comes out of an interview in six categories, because each question the agent must ask is a hole an implementer would fill with a guess (2026-12-03).
 - EARS criteria and provenance tags are checked by `check-spec.py`, not left to the skill text: skill instructions can be ignored, a failing check can't (2026-12-03).
-- The planner asks single- or multi-agent per spec instead of fixing one: single-agent has no handovers; multi-agent gives tests that don't share the implementer's reading of the spec. Step subagents run one at a time, so there is still one writer at a time, and the `implement-spec` session keeps the plan, the questions to the founder and the checks (2026-12-03).
+- The planner asks single- or multi-agent per spec instead of fixing one: single-agent has no handovers; multi-agent gives tests that don't share the implementer's reading of the spec. Step subagents run one at a time, so there is still one writer at a time, and the `implement` session keeps the plan, the questions to the founder and the checks (2026-12-03).
 - Revisit when real feature work shows a gap this setup can't cover.

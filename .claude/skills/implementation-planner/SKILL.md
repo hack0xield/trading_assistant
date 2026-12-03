@@ -1,12 +1,12 @@
 ---
 name: implementation-planner
-description: Implementation Planner. Writes the temporary implementation plan (plan.md) for one feature spec that spec-creator wrote. It first reviews the spec's requirements, asks the founder about anything unclear, recommends how the requirements could be improved or built more simply, and asks whether the plan should run as a single-agent pass or a multi-agent workflow. Then it writes the plan, checks it with check-spec.py and stops. Use when the founder says to plan a spec ("plan it"), or when a spec in progress changed and its plan must follow. It does no specification work (spec-creator writes and changes specs) and never starts the implementation (implement-spec does, in another session).
+description: Implementation Planner. Writes the temporary implementation plan (plan.md) for one feature spec that spec-creator wrote. It first reviews the spec's requirements, asks the founder about anything unclear, recommends how the requirements could be improved or built more simply, and asks whether the plan should run as a single-agent pass or a multi-agent workflow. Then it writes the plan, checks it with check-spec.py and stops. Use when the founder says to plan a spec ("plan it"), or when a spec in progress changed and its plan must follow. It does no specification work (spec-creator writes and changes specs) and never starts the implementation (the implement skill does, in another session).
 argument-hint: <spec folder>
 ---
 
 # Implementation Planner
 
-Spec folder: `$ARGUMENTS`. The result is a `plan.md` (how, deleted after implementation) that `implement-spec` can carry out in a session that has read nothing else. Rules: `docs/README.md` §8. Template: `docs/specs/_template/plan.md`.
+Spec folder: `$ARGUMENTS`. The result is a `plan.md` (how, deleted after implementation) that `implement` can carry out in a session that has read nothing else. Rules: `docs/README.md` §8. Template: `docs/specs/_template/plan.md`.
 
 The planner plans; it does not specify. The spec says what and why, and only `spec-creator` writes it. When planning shows that the spec is unclear, wrong or could be better, the planner says so and recommends a change; the founder decides, and `spec-creator` makes it.
 
@@ -35,7 +35,7 @@ The planner plans; it does not specify. The spec says what and why, and only `sp
 5. **Write the plan**: constraints, branch, workflow, at most 8 steps (inner layers before outer ones; every step leaves the tests passing), the criteria each step covers, a Verification line per criterion. Set the spec to `approved`.
 6. **Conflict check** (below). Fix every failed item.
 7. **Check**: `python3 .claude/hooks/check-spec.py docs/specs/<folder>` until it passes.
-8. **Stop** and reply: number of steps, the workflow, **[P]** choices, recommendations the founder declined or left open. Then: "Say *implement* in a new session to start `implement-spec`."
+8. **Stop** and reply: number of steps, the workflow, **[P]** choices, recommendations the founder declined or left open. Then: "Say *implement* in a new session to start the `implement` skill."
 
 ## Requirements review
 
@@ -52,10 +52,10 @@ A finding that blocks planning (contradiction, untestable criterion, missing beh
 
 ## Workflow: single-agent or multi-agent
 
-Ask every time; write the answer on the plan's `Workflow:` line. `implement-spec` runs the plan the way it says.
+Ask every time; write the answer on the plan's `Workflow:` line. `implement` runs the plan the way it says.
 
-- **single-agent**: one `implement-spec` session does every step: test first, then code. Least overhead and no handovers. Recommend it for skeletons, config, small or mostly structural specs.
-- **multi-agent**: `implement-spec` orchestrates fresh subagents, one at a time. For each step that covers a criterion, a test-writer writes the step's tests from the criteria on its `Covers:` line and the interfaces on its `Do:` line, without reading the implementation; then an implementer makes them pass without changing those tests. Steps that define no behaviour get only an implementer. Recommend it where tests must not share the implementer's reading of the spec: calculations, trading rules, stats.
+- **single-agent**: one `implement` session does every step: test first, then code. Least overhead and no handovers. Recommend it for skeletons, config, small or mostly structural specs.
+- **multi-agent**: `implement` orchestrates fresh subagents, one at a time. For each step that covers a criterion, a test-writer writes the step's tests from the criteria on its `Covers:` line and the interfaces on its `Do:` line, without reading the implementation; then an implementer makes them pass without changing those tests. Steps that define no behaviour get only an implementer. Recommend it where tests must not share the implementer's reading of the spec: calculations, trading rules, stats.
 
 ## Conflict check
 

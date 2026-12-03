@@ -95,10 +95,10 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 
 - **3.4.1** [ ] Spike, recorded in root `INSIGHTS.md`:
   - does `--agent` work with `-p`;
-  - does `claude -p "/implement-spec <path>"` load the skill;
+  - does `claude -p "/implement <path>"` load the skill;
   - what does the git hook's `ask` do in `-p` with the chosen permission mode;
   - do the permission deny rules still apply.
-- **3.4.2** [ ] `./dev.sh <spec>`: worktree → `implement-spec` → `check.sh` → `reviewer` (structured output) → at most 2 rounds → notify.
+- **3.4.2** [ ] `./dev.sh <spec>`: worktree → `implement` → `check.sh` → `reviewer` (structured output) → at most 2 rounds → notify.
   - Each fix round and step 6 is a new session that starts from the spec and the diff (1.5).
   - Refuses a spec that fails `check-spec.py` or has a blocking question with no **[P]** answer.
   - Stops on a spec problem, a `[!]` step, the round limit or the budget limit, and says which.

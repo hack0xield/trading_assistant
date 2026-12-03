@@ -1,5 +1,5 @@
 ---
-name: implement-spec
+name: implement
 description: Carries out one feature spec (docs/specs/<stage-id>-<slug>/) by working through its plan.md, from code and tests through checks, review, fixes, result docs and INSIGHTS.md, then deletes the plan, or continues one that is in progress. Use when the founder says to implement, continue or fix a spec. Runs in a session that did not write the spec. It never plans, commits, merges, pushes or deploys beyond the local target.
 argument-hint: <spec folder>
 ---

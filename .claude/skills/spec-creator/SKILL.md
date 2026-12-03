@@ -12,7 +12,7 @@ A spec is not a design doc written alone. It comes out of the interview: each qu
 
 ## Limits
 
-1. Write only `spec.md` in the spec folder and the spec's entry in its `roadmap.md` §7 row. When a new decision replaces an older spec's decision, also append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one (`docs/README.md` 5.4). Propose every other requirement-doc change to the founder (`docs/README.md` 3.4). A change to `docs/architecture.md` is written as a decision `D-n`; `implement-spec` applies it.
+1. Write only `spec.md` in the spec folder and the spec's entry in its `roadmap.md` §7 row. When a new decision replaces an older spec's decision, also append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one (`docs/README.md` 5.4). Propose every other requirement-doc change to the founder (`docs/README.md` 3.4). A change to `docs/architecture.md` is written as a decision `D-n`; `implement` applies it.
 2. No `plan.md`, code, tests, branch or git writes.
 3. If this session is implementing the spec, stop and ask for another session: the implementer must not grade against criteria it wrote.
 4. Never move a status backwards. A `done` spec changes only when the founder reopens it (`docs/README.md` 8.8) or a new spec supersedes it.
