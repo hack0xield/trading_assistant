@@ -73,7 +73,7 @@ For every step:
 
 1. It follows every rule found in step 1, including the invariants in `docs/architecture.md`. A step that must break one is a spec problem.
 2. It names the skills that govern it, from `.claude/skills/README.md`.
-3. Its `Check` runs locally, needs no MT5, and passes or fails.
+3. Its `Check` runs behaviour (tests, the CLI, a script) locally, needs no MT5, and passes or fails. It uses `grep -F` for literal text. No later step in the plan breaks it (`docs/README.md` 8.3).
 4. Its tests follow the testing rules in the project's skills and docs. Expected values come from the spec or a hand calculation.
 5. It is the minimal version that meets the criteria. Extras go to the founder as recommendations.
 6. It needs no dependency, public interface, data format or file layout that the spec or plan doesn't name.

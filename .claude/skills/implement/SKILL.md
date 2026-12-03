@@ -56,8 +56,9 @@ Run `./check.sh` in the project (its lint, import and test commands in check-onl
 ## Review
 
 1. Call the `reviewer` agent with the spec folder, in a fresh context. Use `model: opus` for the last spec of a stage.
-2. Write its blocking findings into the plan's Open findings (`docs/README.md` 8.7).
-3. Code problem (every kind except `spec`): fix it, run Checks, and call `reviewer` again. You may reject a finding with `[-]` and a written reason, but never one about a missing or unmet requirement.
+2. Write its blocking findings into the plan's Open findings, one line each, round `n` counting from 1 (`docs/README.md` 8.7):
+   `- [ ] R<n>.<i> <kind>: <what is not met> — <location>`, with `<kind>` as the reviewer gave it: `spec`, `requirement`, `correctness`, `rule`, `test gap` or `scope`. Mark a fixed item `[x]` once its check passes.
+3. Code problem (every kind except `spec`): fix it, run Checks, and call `reviewer` again. You may reject a finding by marking it `[-]` and ending its line with `— rejected: <reason>`, but never one about a missing or unmet requirement.
 4. Spec problem (kind `spec`): take it to the founder.
 5. After 2 rounds that still block, stop and ask the founder (`docs/README.md` 8.6).
 6. Fix the non-blocking findings you agree with; report the rest.
