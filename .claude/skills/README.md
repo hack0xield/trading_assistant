@@ -1,12 +1,26 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. `plan-spec`, plan steps and the `reviewer` all use it.
+Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. These tables are the one place that says when a skill applies. `spec-creator`, `implementation-planner`, plan steps and the `reviewer` all use them.
+
+Claude Code finds skills only one folder deep (`.claude/skills/<name>/SKILL.md`), so the groups live here, not in subfolders.
+
+## Flow
+
+Skills that run the feature-spec flow (`.claude/agents/README.md`).
 
 | Skill | What it does | Load when |
 |---|---|---|
-| [plan-spec](plan-spec/SKILL.md) | Writes one feature spec and its plan for stage items, checks them and stops | The founder asks to plan or spec a stage item, or to change a spec's scope |
+| [spec-creator](spec-creator/SKILL.md) | Interviews the founder in six categories and writes one feature spec: EARS criteria, input provenance, untrusted inputs; checks it and stops | The founder asks to spec or define a stage item, or to change a spec's scope or requirements |
+| [implementation-planner](implementation-planner/SKILL.md) | Reviews a spec's requirements, asks what is unclear, recommends improvements, asks single- or multi-agent, writes the plan, checks it and stops; no spec work | The founder says to plan a spec ("plan it"), or a spec in progress changed and its plan must follow |
 | [implement-spec](implement-spec/SKILL.md) | Carries out a spec's plan: code, checks, review, fixes, result docs, then deletes the plan | The founder says to implement, continue or fix a spec; new session |
 | [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
+
+## Coding practices
+
+Architecture, style and tooling guides that any step loads when the work matches.
+
+| Skill | What it does | Load when |
+|---|---|---|
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
 | [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
 | [python-testing-patterns](python-testing-patterns/SKILL.md) | pytest fixtures, mocking, parametrization, TDD | Writing or changing tests |

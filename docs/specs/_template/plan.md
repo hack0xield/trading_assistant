@@ -1,8 +1,8 @@
 # Plan: <stage-id> <feature title>
 
-<!-- Rules: docs/README.md §8. Temporary: deleted when the spec is done. At most 8 steps. Delete this line. -->
+<!-- Rules: docs/README.md §8; written by the implementation-planner skill. Temporary: deleted when the spec is done. At most 8 steps. Delete this line. -->
 
-- Spec: [spec.md](spec.md) · Project: <project> · Branch: `<branch>`
+- Spec: [spec.md](spec.md) · Project: <project> · Branch: `<branch>` · Workflow: single-agent | multi-agent
 
 ## 1. Constraints
 
@@ -11,6 +11,7 @@
 ## 2. Steps
 
 ### 2.1 [ ] <imperative title>
+- Covers: AC-1 (or `—` for a step that defines no behaviour)
 - Files: `<path>` (new | change | remove)
 - Skills: <names from `.claude/skills/README.md`>
 - Do: <1–3 lines: names, signatures, data shapes>

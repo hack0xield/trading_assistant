@@ -10,39 +10,13 @@ Plan for the repo tooling that takes a stage item from requirement to merge. Con
 
 ## 1. Target flow
 
-```mermaid
-flowchart TD
-    REQ["Requirement: BTS / BIZ, stage item"] --> PLAN["1 Plan: skill plan-spec, session A"]
-    PLAN --> SPEC["2 Spec check: check-spec.py"]
-    SPEC -- fail --> PLAN
-    SPEC -- pass --> G1{{"Gate 1: founder says implement"}}
-    G1 --> IMPL["3 Implement: skill implement-spec, new session B"]
-    IMPL --> CHECK["4 Checks: check.sh"]
-    CHECK -- fail --> IMPL
-    CHECK -- pass --> REV["5 Review: agent reviewer, fresh context"]
-    REV -- "code problem, round 1" --> IMPL
-    REV -- "spec problem, or round 2 still blocks" --> F{{"Founder decides"}}
-    F -- "spec change" --> PLAN
-    F -- "fix" --> IMPL
-    REV -- "nothing blocking" --> DOCS["6 Result docs and INSIGHTS: session B or a new one"]
-    DOCS --> G2{{"Gate 2: founder merges"}}
-    G2 --> DONE["7 Stage end: deploy, Done when, stage coverage"]
-```
+The current flow and who writes what: [.claude/agents/README.md](../../../.claude/agents/README.md). Step numbers below follow its table.
 
 - **1.1** The spec file carries the work between steps. Each step can start with a clean context.
-- **1.2** Steps 3–6 can run by hand or through `dev.sh` (phase 4), with the same skills, scripts and agent.
-- **1.3** After gate 1, one session at a time writes: code, tests, findings, result docs. Agents only judge.
-- **1.4** Requirements are checked three times: mapped (step 2), met (step 5), complete per stage (step 7).
-- **1.5** Progress lives on disk, not in the session: step markers and Open findings in the spec, changes in the working tree. A new session can continue after any step, before a fix round, and before step 6.
-
-| Part | Type | Writes |
-|---|---|---|
-| `plan-spec` | skill | `spec.md` and `plan.md`, the spec's row in `roadmap.md` §7 |
-| `check-spec.py` | script | nothing |
-| `implement-spec` | skill | code, tests, spec status and markers, Open findings, result docs, `INSIGHTS.md` |
-| `check.sh` | script, one per project | nothing tracked |
-| `reviewer` | agent | nothing; returns findings |
-| `dev.sh` | script | worktree, branch, commits (6.2) |
+- **1.2** Steps 4–7 can run by hand or through `dev.sh` (phase 4), with the same skills, scripts and agent.
+- **1.3** After gate 1, one session at a time writes: code, tests, findings, result docs. Agents only judge, except the step subagents of a `multi-agent` plan, one at a time (`docs/README.md` 8.9).
+- **1.4** Requirements are checked three times: mapped (step 2), met (step 6), complete per stage (step 8).
+- **1.5** Progress lives on disk, not in the session: step markers and Open findings in the spec, changes in the working tree. A new session can continue after any step, before a fix round, and before step 7.
 
 ## 2. Practices
 
@@ -135,8 +109,8 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 
 ## 4. Limits
 
-- **4.1** `check-spec.py` shows that a requirement is mapped, not that its criterion is good. Gate 1 and step 5 cover that.
-- **4.2** MT5 behaviour is proven only on the server (step 7). There is one terminal, so background runs never use it.
+- **4.1** `check-spec.py` shows that a requirement is mapped, not that its criterion is good. Gates 0 and 1 and step 6 cover that.
+- **4.2** MT5 behaviour is proven only on the server (step 8). There is one terminal, so background runs never use it.
 - **4.3** Until phase 4, the round limit and the fresh session are rules in text.
 - **4.4** The reviewer keeps Bash, so read-only is not fully enforced (accepted, `.claude/agents/README.md` Why).
 
