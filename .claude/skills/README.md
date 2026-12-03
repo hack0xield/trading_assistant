@@ -1,11 +1,11 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. `plan-spec`, dev-spec steps and the `reviewer` all use it.
+Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. This table is the one place that says when a skill applies. `plan-spec`, plan steps and the `reviewer` all use it.
 
 | Skill | What it does | Load when |
 |---|---|---|
-| [plan-spec](plan-spec/SKILL.md) | Writes one dev spec for stage items, checks it and stops | The founder asks to plan or spec a stage item, or to change a spec's scope |
-| [implement-spec](implement-spec/SKILL.md) | Carries out a dev spec: code, checks, review, fixes, result docs | The founder says to implement, continue or fix a dev spec; new session |
+| [plan-spec](plan-spec/SKILL.md) | Writes one feature spec and its plan for stage items, checks them and stops | The founder asks to plan or spec a stage item, or to change a spec's scope |
+| [implement-spec](implement-spec/SKILL.md) | Carries out a spec's plan: code, checks, review, fixes, result docs, then deletes the plan | The founder says to implement, continue or fix a spec; new session |
 | [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations | Adding, moving or wiring code in `backtester/`; reviewing its structure |
 | [codebase-design](codebase-design/SKILL.md) | Deep-module vocabulary: small interfaces, seams, testability | Creating or changing a module interface or a seam |
@@ -19,7 +19,7 @@ Skills checked into this repo. Claude Code loads each skill's `description` at s
 
 ## Notes on vendored skills
 
-- **codebase-design**: where it says `GLOSSARY.md`, use `docs/business/glossary.md`. Skip `DESIGN-IT-TWICE.md` (3+ parallel subagents) unless the founder asks for it.
+- **codebase-design**: where it says `GLOSSARY.md`, use `docs/glossary.md`. Skip `DESIGN-IT-TWICE.md` (3+ parallel subagents) unless the founder asks for it.
 - **python-testing-patterns**: in `backtester`, the `onion-architecture` testing rules win: in-memory fakes at the ports, no `mock.patch` of internals.
 - **comment-slop**: its `delete-comment` skill is not vendored here; ignore those references.
 - **modern-python**: add only the tools the root `CLAUDE.md` stack or the spec names. ty, prek, Dependabot and the security tools it suggests need a spec item first.

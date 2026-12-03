@@ -1,0 +1,25 @@
+# Plan: <stage-id> <feature title>
+
+<!-- Rules: docs/README.md §8. Temporary: deleted when the spec is done. At most 8 steps. Delete this line. -->
+
+- Spec: [spec.md](spec.md) · Project: <project> · Branch: `<branch>`
+
+## 1. Constraints
+
+- 1.1 <rule the steps must keep> — `<ID>` | `<file>:<line>` | skill `<name>`
+
+## 2. Steps
+
+### 2.1 [ ] <imperative title>
+- Files: `<path>` (new | change | remove)
+- Skills: <names from `.claude/skills/README.md`>
+- Do: <1–3 lines: names, signatures, data shapes>
+- Check: `<command run from the project dir>`
+
+## 3. Verification
+
+- AC-1 — `<command>` | <what to inspect>
+
+## 4. Open findings
+
+_None._

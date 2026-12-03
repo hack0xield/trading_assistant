@@ -1,6 +1,6 @@
 # Glossary
 
-Terms used across specs, plans and code. Code names follow these terms.
+Terms used across docs, specs and code. Code names follow these terms.
 
 ## People
 
@@ -13,7 +13,7 @@ Terms used across specs, plans and code. Code names follow these terms.
 - **Prop firm**: a firm that funds traders who pass its challenge.
 - **Challenge rules**: per-account limits set by the prop firm: daily drawdown, max drawdown, profit target, news restrictions (BIZ-2.4).
 - **Investor password**: read-only MT5 access to a trader's account. Never used to place orders (BIZ-1.4).
-- **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (DEV-2a).
+- **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
 
 ## Strategies and runs
 

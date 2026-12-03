@@ -1,6 +1,6 @@
-# Backtester Plan
+# Backtester Roadmap
 
-Stages for project 1, `backtester`. Requirements are in [backtester-spec.md](../business/backtester-spec.md) (BTS). Common rules, the MT5 constraint and deploy are in [dev-plan.md](dev-plan.md) §2–3. Decisions are in [decisions/](../decisions/).
+Stages for project 1, `backtester`. Requirements are in [product-backtester.md](product-backtester.md) (BTS). Common rules, the MT5 constraint and deploy are in [architecture.md](architecture.md) §2, §3 and §6; order and status in [roadmap.md](roadmap.md).
 
 ## 1. Stages
 
@@ -142,5 +142,5 @@ Stages for project 1, `backtester`. Requirements are in [backtester-spec.md](../
 B0 ─► B1 ─► B2 ─► B3 ─► B4 ─► B5 ...
 ```
 
-- **2.1** B4 (API and MCP) unblocks `agents` stage A1. See [dev-plan.md](dev-plan.md) §6.
+- **2.1** B4 (API and MCP) unblocks `agents` stage A1. See [roadmap.md](roadmap.md) §6.
 - **2.2** B3 signal mode plus B4.12 unblock pattern alerts in `agents` (A4.1).

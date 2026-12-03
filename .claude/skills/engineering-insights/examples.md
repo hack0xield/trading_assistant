@@ -12,7 +12,7 @@
 ## Skip these
 - "Use type hints and small functions." The model already knows it.
 - "Live mode must refuse non-demo accounts." That's already in CLAUDE.md. If it bit you anyway, promote it instead of duplicating it.
-- "B1.5 runner: added spread and commission to the fills." It's a task log; the git log and the dev spec hold it.
+- "B1.5 runner: added spread and commission to the fills." It's a task log; the git log and the spec hold it.
 - "The OpenClaw MCP client probably caches tool lists." It's an unverified guess, so write it as an Open Question: "Unverified: OpenClaw seems to cache the MCP tool list until restart. Check after adding a tool."
 
 ## One shape per section

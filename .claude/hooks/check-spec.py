@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check that a dev spec maps its requirements (docs/README.md 7.2, 7.9).
+"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2).
 
-python3 .claude/hooks/check-spec.py docs/dev/<spec>.md   check one spec
-python3 .claude/hooks/check-spec.py --coverage           BTS/BIZ items no stage item cites
-python3 .claude/hooks/check-spec.py --stage B1           stage items no done spec covers
+python3 .claude/hooks/check-spec.py docs/specs/<stage-id>-<slug>   check one spec and its plan
+python3 .claude/hooks/check-spec.py --coverage                     BTS/BIZ items no stage item cites
+python3 .claude/hooks/check-spec.py --stage B1                     stage items no done spec covers
 
 Exit 0: nothing found. Exit 1: something found. Exit 2: wrong usage.
 """
@@ -13,23 +13,25 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEV = ROOT / "docs" / "dev"
-BUSINESS = ROOT / "docs" / "business"
+DOCS = ROOT / "docs"
+SPECS = DOCS / "specs"
 NUMBERED_DOCS = {
-    "BTS": BUSINESS / "backtester-spec.md",
-    "BIZ": BUSINESS / "business-spec.md",
-    "DEV": DEV / "dev-plan.md",
-    "ARCH": DEV / "architecture.md",
+    "BTS": DOCS / "product-backtester.md",
+    "BIZ": DOCS / "product.md",
+    "DEV": DOCS / "roadmap.md",
+    "ARCH": DOCS / "architecture.md",
 }
-PLANS = (DEV / "backtester-plan.md", DEV / "agents-plan.md")
-TEMPLATE = DEV / "dev-spec-template.md"
+ROADMAPS = (DOCS / "roadmap-backtester.md", DOCS / "roadmap-agents.md")
+SPEC_TEMPLATE = SPECS / "_template" / "spec.md"
+PLAN_TEMPLATE = SPECS / "_template" / "plan.md"
 MAX_STEPS = 8
 
 NUMBER = r"\d+a?(?:\.\d+)+"
-ID = rf"(?:(?:BTS|BIZ|DEV|ARCH)-{NUMBER}|[AB]\d(?:\.\d+)+|ADR-\d{{4}})"
+ID = rf"(?:(?:BTS|BIZ|DEV|ARCH)-{NUMBER}|[AB]\d(?:\.\d+)+)"
 CITATION = re.compile(rf"(?<![\w.-])({ID})(?:`?[–-]`?({ID}|{NUMBER})(?![\w-]))?")
 ITEM = re.compile(rf"^\s*- \*\*({NUMBER}|[AB]\d(?:\.\d+)+)\*\* ?(.*)$")
 REMOVED = re.compile(r"^\*(Dropped|Moved)\b")
+CRITERION = re.compile(r"\*\*(AC-\d+)\*\*")
 
 
 def cited(text: str) -> set[str]:
@@ -72,7 +74,7 @@ def load_requirements() -> dict[str, str]:
 
 
 def load_stage_items() -> dict[str, str]:
-    return {key: text for plan in PLANS for key, text in items(plan).items() if key[0] in "AB"}
+    return {key: text for roadmap in ROADMAPS for key, text in items(roadmap).items() if key[0] in "AB"}
 
 
 def is_self_or_child(item: str, parent: str) -> bool:
@@ -122,24 +124,51 @@ def criteria_ids(parts: dict[str, str]) -> set[str]:
     return found
 
 
-def check_spec(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8")
-    parts = sections(text)
+def check_spec(folder: Path) -> list[str]:
+    spec_path, plan_path = folder / "spec.md", folder / "plan.md"
+    text = spec_path.read_text(encoding="utf-8")
+    plan = plan_path.read_text(encoding="utf-8") if plan_path.exists() else ""
+    parts, plan_parts = sections(text), sections(plan)
     requirements = load_requirements()
     stages = load_stage_items()
     known = {**requirements, **stages}
     for prefix in ("DEV", "ARCH"):
         known |= items(NUMBERED_DOCS[prefix], f"{prefix}-")
-    adrs = {f"ADR-{adr.name[:4]}" for adr in (ROOT / "docs" / "decisions").glob("[0-9]*.md")} - {"ADR-0000"}
 
-    found = [f"cited ID {item} does not exist or was removed" for item in sorted(cited(text), key=key_order) if item not in known and item not in adrs]
+    found = [f"cited ID {item} does not exist or was removed" for item in sorted(cited(text + plan), key=key_order) if item not in known]
 
-    for name in sections(TEMPLATE.read_text(encoding="utf-8")):
+    for name in sections(SPEC_TEMPLATE.read_text(encoding="utf-8")):
         if name not in parts:
-            found.append(f"section '{name}' is missing")
-    steps = len(re.findall(r"^### ", parts.get("Steps", ""), re.MULTILINE))
-    if steps > MAX_STEPS:
-        found.append(f"{steps} steps; the limit is {MAX_STEPS}")
+            found.append(f"spec.md: section '{name}' is missing")
+
+    status = re.search(r"^- Status: *(.*)$", text, re.MULTILINE)
+    status = status.group(1).strip() if status else ""
+    if status not in ("draft", "in progress", "done"):
+        found.append(f"spec.md: status '{status}' is not draft, in progress or done")
+    if status == "done" and plan:
+        found.append("plan.md must be deleted once the spec is done (docs/README.md 8.1)")
+    if status in ("draft", "in progress") and not plan:
+        found.append("plan.md is missing")
+
+    for line in text.splitlines():
+        if "[NEEDS CLARIFICATION]" in line and "[P]" not in line:
+            found.append(f"unanswered question with no [P] answer: {line.strip()}")
+
+    criteria = CRITERION.findall(parts.get("Acceptance criteria", ""))
+    for duplicate in sorted({c for c in criteria if criteria.count(c) > 1}):
+        found.append(f"{duplicate} is defined twice")
+
+    if plan:
+        for name in sections(PLAN_TEMPLATE.read_text(encoding="utf-8")):
+            if name not in plan_parts:
+                found.append(f"plan.md: section '{name}' is missing")
+        steps = len(re.findall(r"^### ", plan_parts.get("Steps", ""), re.MULTILINE))
+        if steps > MAX_STEPS:
+            found.append(f"plan.md: {steps} steps; the limit is {MAX_STEPS}")
+        verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
+        for criterion in criteria:
+            if criterion not in verified:
+                found.append(f"plan.md: {criterion} has no Verification line")
 
     on_stage_line = {item for item in stage_ids(text) if item in stages}
     if not on_stage_line:
@@ -151,21 +180,18 @@ def check_spec(path: Path) -> list[str]:
                 required |= cited(body) & requirements.keys()
 
     out_ids = set()
-    for entry in entries(parts.get("Scope", "")):
-        match = re.match(r"[\d.]+ Out:(.*)$", entry)
-        if not match:
-            continue
-        before, _, reason = match.group(1).partition("—")
+    for entry in entries(parts.get("Non-goals", "")):
+        before, _, reason = entry.partition("—")
         ids = cited(before)
         out_ids |= ids
         in_scope = [i for i in required if any(is_self_or_child(i, o) or is_self_or_child(o, i) for o in ids)]
         if in_scope and not reason.strip():
-            found.append(f"Out entry for {', '.join(sorted(ids, key=key_order))} gives no reason")
+            found.append(f"Non-goals entry for {', '.join(sorted(ids, key=key_order))} gives no reason")
 
     mapped = criteria_ids(parts) | out_ids
     for item in sorted(required, key=key_order):
         if not covered(item, mapped, known):
-            found.append(f"{item} has neither an acceptance criterion nor an Out entry")
+            found.append(f"{item} has neither an acceptance criterion nor a Non-goals entry")
     return found
 
 
@@ -175,8 +201,8 @@ def coverage() -> list[str]:
     not_planned: set[str] = set()
     for body in load_stage_items().values():
         cites |= cited(body)
-    for plan in PLANS:
-        for entry in entries(sections(plan.read_text(encoding="utf-8")).get("Not planned", "")):
+    for roadmap in ROADMAPS:
+        for entry in entries(sections(roadmap.read_text(encoding="utf-8")).get("Not planned", "")):
             not_planned |= cited(entry.partition("—")[0])
     found = []
     for item in sorted(requirements, key=key_order):
@@ -196,7 +222,7 @@ def stage(name: str) -> list[str]:
         print(f"no stage items for {name}", file=sys.stderr)
         sys.exit(2)
     done: set[str] = set()
-    for path in DEV.glob("[AB][0-9]*-*.md"):
+    for path in SPECS.glob("[AB][0-9]*-*/spec.md"):
         text = path.read_text(encoding="utf-8")
         if re.search(r"^- Status: done\b", text, re.MULTILINE):
             done |= criteria_ids(sections(text))
@@ -210,8 +236,9 @@ def main() -> int:
             found = coverage()
         case ["--stage", name]:
             found = stage(name)
-        case [path] if Path(path).is_file():
-            found = check_spec(Path(path))
+        case [path] if (Path(path) / "spec.md").is_file() or Path(path).name == "spec.md":
+            folder = Path(path) if Path(path).is_dir() else Path(path).parent
+            found = check_spec(folder)
         case _:
             print(__doc__, file=sys.stderr)
             return 2

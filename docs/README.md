@@ -2,66 +2,80 @@
 
 ## 1. Layout
 
-| Path | Holds | ID prefix |
+`docs/` is the architectural specification: what the product does and its overall structure. A feature gets a permanent spec (what and why) and a temporary plan (how), both under `specs/`.
+
+| Path | Holds | IDs |
 |---|---|---|
-| `business/business-spec.md` | Product requirements for the assistant | `BIZ` |
-| `business/backtester-spec.md` | Requirements for `backtester` | `BTS` |
-| `business/glossary.md` | Product and domain terms | — |
-| `dev/dev-plan.md` | Roadmap: projects, common rules, deploy, order of work, stage status | `DEV` |
-| `dev/backtester-plan.md`, `dev/agents-plan.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
-| `dev/<stage-id>-<slug>.md` | Dev spec and plan for one stage item, from [dev-spec-template.md](dev/dev-spec-template.md) (§7) | file name + item |
-| `decisions/NNNN-<slug>.md` | Decision records (ADRs) | `ADR-0001` |
-| `dev/architecture.md` | Architecture overview: C4 context and container diagrams and the main runtime flows, in Mermaid ([ADR-0006](decisions/0006-docs-layout-architecture-guides.md)). Result doc (3.5) | `ARCH` |
+| `product.md` | What the assistant does and for whom | `BIZ` |
+| `product-backtester.md` | What `backtester` does and for whom | `BTS` |
+| `glossary.md` | Product and domain terms | — |
+| `architecture.md` | Overall structure: projects and module boundaries, contracts, data flow, tech stack, deploy, invariants. Diagrams in Mermaid | `ARCH` |
+| `roadmap.md` | Order of work and stage status | `DEV` |
+| `roadmap-backtester.md`, `roadmap-agents.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
+| `specs/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (§7). Permanent | `AC-1`, `D-1` |
+| `specs/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
+| `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
-| `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Created with the project skeleton, then a result doc (3.5). API reference is generated from the OpenAPI schema (`B4.15`), not hand-written | — |
-| `original_context/promt.txt` | The founder's original brief, in Russian. Read-only. | — |
-| `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6, 6.3) | — |
+| `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Result doc (3.5). API reference is generated from the OpenAPI schema (B4.15), not hand-written | — |
+| `original_context/promt.txt` | The founder's original brief, in Russian. Read-only | — |
+| `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6) | — |
 
 ## 2. IDs
 
-- **2.1** Items are numbered by section (3.1, 3.2…). Inside a doc, cite the bare number. From another doc, add the prefix: `BIZ-3.1`, `BTS-1.18`, `DEV-2.5`. Stage items (`B1.27`, `A0.2`) and ADRs (`ADR-0002`) are already unique.
+- **2.1** Items are numbered by section (3.1, 3.2…). Inside a doc, cite the bare number. From another doc, add the prefix: `BIZ-3.1`, `BTS-1.18`, `ARCH-3.1`, `DEV-7.1`. Stage items (`B1.27`, `A0.2`) are already unique. Spec items are cited with the spec's folder name: `B0-onion-layout AC-2`, `B0-onion-layout D-1`. Nothing cites a plan item, because plans are deleted.
 - **2.2** IDs are stable from 2026-11-28. Never renumber. Add new items at the end of their section.
-- **2.3** To remove an item, keep its ID and replace the text with `*Dropped YYYY-MM-DD.*`, plus the ADR if one decided it. A moved item becomes `*Moved to <ID>.*`
+- **2.3** To remove an item, keep its ID and replace the text with `*Dropped YYYY-MM-DD.*`, plus the spec decision if one decided it. A moved item becomes `*Moved to <ID>.*`
 
 ## 3. One source
 
-- **3.1** Each requirement or rule is written in one doc. Other docs cite its ID instead of repeating it.
-- **3.2** Business docs say what the product does and for whom. Dev docs say how and in what order.
-- **3.3** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
-- **3.4** Requirement docs (`business/`, `decisions/`, `dev/dev-plan.md`, the project plans, dev specs) change only when the founder asks. Subagents never edit them; they propose changes in their report. When the founder asks for a spec, `plan-spec` writes it and lists it in `dev-plan.md` §7. When the founder says implement, `implement-spec` sets the spec's `Status:` line, markers and Open findings (7.8) and its stage's status (4.1–4.2).
-- **3.5** Result docs (`dev/architecture.md`, `guides/`, project READMEs) describe what is built. `implement-spec` updates them once a review has no blocking findings. Exception: a skeleton spec's `Files` may list a new project `README.md`, created in that spec's steps.
+- **3.1** Each requirement, rule or decision is written in one doc. Other docs cite its ID instead of repeating it.
+- **3.2** The product docs say what the product does and for whom. `architecture.md` says how the whole is built. A spec says what one feature does and why. A plan says how to build it and in what order.
+- **3.3** `architecture.md` holds only what shapes the whole: module boundaries, contracts, data flow, tech stack and invariants. A feature detail goes there only if it changes one of these.
+- **3.4** Requirement docs (the product docs, `glossary.md`, `architecture.md`, the roadmaps, `spec.md` files) change only when the founder asks. Subagents never edit them; they propose changes in their report. When the founder asks for a spec, `plan-spec` writes its `spec.md` and `plan.md` and lists it in `roadmap.md` §7. When the founder says implement, `implement-spec` sets the spec's `Status:` line, works through the plan (markers and Open findings, 8.7), sets its stage's status (4.1–4.2), applies the `architecture.md` changes the spec's decisions call for (5.3) and deletes the plan when done.
+- **3.5** Result docs (`guides/`, project READMEs) describe what is built. `implement-spec` updates them once a review has no blocking findings. Exception: a skeleton plan's `Files` may list a new project `README.md`, created in that plan's steps.
 - **3.6** `INSIGHTS.md` files are neither requirement nor result docs. The main session, including one running `implement-spec`, adds and edits entries with the `engineering-insights` skill. Subagents pass findings on in their report. Pruning and promoting entries needs the founder's approval.
+- **3.7** `CLAUDE.md` may summarise a rule for agents. The doc it comes from stays the source.
 
 ## 4. Statuses
 
-- **4.1** Stage (`dev-plan.md` §7): `not started` · `in progress` (set by `implement-spec` when work on the stage's first spec starts) · `done` (deployed and running on the server) · `later`.
-- **4.2** Dev spec: `draft` (written) · `in progress` (set when work starts; the founder telling Claude to implement the spec is the acceptance) · `done` (code done: all acceptance criteria pass, the review has no blocking findings and every Open findings item is `[x]` or `[-]`; set by `implement-spec`). A `done` spec found broken later goes back to `in progress`, with the problem in Open findings; if its stage was `done`, the stage goes back to `in progress` too.
-- **4.3** ADR: `proposed` · `accepted` · `accepted, amended by ADR-NNNN (<what changed>)` (the decision stands, some consequences changed) · `superseded by ADR-NNNN` (the decision was replaced) · `deprecated`.
+- **4.1** Stage (`roadmap.md` §7): `not started` · `in progress` (set by `implement-spec` when work on the stage's first spec starts) · `done` (deployed and running on the server) · `later`.
+- **4.2** Spec: `draft` (spec and plan written) · `in progress` (set when work starts; the founder telling Claude to implement the spec is the acceptance) · `done` (code done: every acceptance criterion passes, the review has no blocking findings, and the plan is deleted; set by `implement-spec`). A `done` spec found broken later goes back to `in progress` with a new plan (8.8); if its stage was `done`, the stage goes back to `in progress` too.
 
 ## 5. Decisions
 
-- **5.1** Write an ADR when a decision is hard to reverse, spans more than one module or project, or picks between real options (e.g. the A0.2 runtime gate). Skip it when a spec item already says everything.
-- **5.2** One file per decision, `decisions/NNNN-<slug>.md`, copied from [0000-template.md](decisions/0000-template.md). The number is the highest so far plus one.
-- **5.3** Never rewrite an accepted ADR. A changed decision gets a new ADR, whose `Supersedes:` or `Amends:` line names the old one and whose Consequences say what it replaces. In the same change, the old ADR's status becomes `superseded by ADR-NNNN`, or `accepted, amended by ADR-NNNN (…)` if only part of it changed. The metadata lines (`Status`, `Supersedes`, `Amends`) are the only edits allowed to an accepted ADR, plus marking a dead link in `Related` as removed.
-- **5.4** Specs state the result as items. The ADR holds the context, options and consequences that specs leave out.
-- **5.5** `.claude/hooks/check-adrs.py` checks 5.3 both ways. A hook runs it after every write to `decisions/`; run it by hand after editing ADRs outside Claude Code.
+- **5.1** Record a decision when it is hard to reverse, spans more than one module or project, or picks between real options (e.g. the A0.2 runtime gate). Skip it when an acceptance criterion or an `architecture.md` item already says everything.
+- **5.2** A feature's decisions go in its `spec.md` §9 as `**D-n**`: the decision, why, and the options rejected. Never in `plan.md`, which is deleted. Technical choices the code itself shows (versions, config values) stay in the plan.
+- **5.3** A decision that changes the overall structure (3.3) also changes `architecture.md`. `implement-spec` applies the change once the review has no blocking findings, and the `ARCH` item cites the decision (`B1-data-cache D-2`).
+- **5.4** Never rewrite a decision in a `done` spec. A changed decision gets a new `D-n` in the spec that changes it, which names the old one. In the same change, append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one and update `architecture.md`.
+- **5.5** Decisions about doc conventions and repo tooling live as rules where they apply (this file, `.claude/`), each with a one-line why.
+- **5.6** A spike (B0, A0) that decides something records it in its spec's Decisions. Otherwise its result goes in `INSIGHTS.md`.
 
 ## 6. Flow
 
-- **6.1** Founder brief → requirement items (`BIZ`, `BTS`) → stage item with "Done when" → dev spec → spec check → founder says implement → implementation → checks → review → result docs → founder merges → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
-- **6.2** A spike is a short experiment that answers one question before building (B0, A0). If its result decides something, write an ADR. Otherwise record it in `INSIGHTS.md`.
+- **6.1** Founder brief → product items (`BIZ`, `BTS`) → stage item with "Done when" → `spec.md` + `plan.md` → spec check → founder says implement → implementation → checks → review → result docs, `architecture.md`, plan deleted → founder merges → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
+- **6.2** A spike is a short experiment that answers one question before building (B0, A0). See 5.6.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
-- **6.4** *Moved to 3.5 and §1.*
-- **6.5** Repo tooling (`.claude/`, scripts for agents) needs no dev spec and no stage row. Record a significant tooling decision as an ADR.
+- **6.4** Repo tooling (`.claude/`, scripts for agents) needs no spec and no stage row. Larger tooling work may keep a temporary `specs/<slug>/plan.md` with no `spec.md`; it is deleted when done (5.5).
 
-## 7. Dev specs
+## 7. Feature specs (`spec.md`)
 
-- **7.1** Copy [dev/dev-spec-template.md](dev/dev-spec-template.md). One spec per stage item or tight group of items.
-- **7.2** At most 8 steps. A bigger item gets split into two specs.
-- **7.3** The spec describes the target, not the history. Fixes found in review change code, not the spec's steps (they pass through Open findings, 7.8); a real scope change edits the affected steps in place.
-- **7.4** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same spec will break.
-- **7.5** Open questions go to the founder in one batch before work starts. An unconfirmed choice stays a **[P]** item; saying implement accepts the **[P]** items. A blocking question with no **[P]** answer is asked first.
-- **7.6** Result docs and `INSIGHTS.md` are not spec steps; `implement-spec` updates them once nothing blocks (3.5, 3.6).
-- **7.7** After 2 review rounds that still find blocking issues, stop and ask the founder.
-- **7.8** Open findings (the spec's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. `implement-spec` appends the reviewer's blocking findings each round and fixes the `[ ]` items first. It may reject a finding about the code with `[-]` and a written reason, but not a missing or unmet requirement. The main session adds items as round 0 (`R0.<n>`) when a `done` spec is reopened, or for a non-blocking finding the founder wants fixed. When the spec is set to `done`, the section is reset to its `[-]` items, or `_None._`; git keeps the history, and nothing else cites these IDs.
-- **7.9** Every ID on the `Stage:` line, and every BTS/BIZ item those stage items cite, is in a criterion's `(covers …)` or in an Out entry with a reason. `.claude/hooks/check-spec.py <spec>` checks this, 7.2, the sections and that cited IDs exist; citing an ID covers its sub-items. `--coverage` lists BTS/BIZ items no stage item cites (those in a project plan's "Not planned" section are labelled so), `--stage B1` the stage's items no `done` spec covers.
+- **7.1** Copy [specs/_template/spec.md](specs/_template/spec.md) to `specs/<stage-id>-<slug>/spec.md` (e.g. `specs/B1-data-cache/`; a stage usually has several). One spec per stage item or tight group of items.
+- **7.2** A spec says what and why, not how: the problem and its user, goals and non-goals, user stories when they clarify behaviour, acceptance criteria, edge cases, the non-functional requirements that apply (performance, security, accessibility, observability), input sources and rules for untrusted text, decisions, open questions. Implementation details, file lists and the order of work go in the plan, unless they are part of the external contract (API, MCP tools, CLI, file or config format).
+- **7.3** A few pages is a guide, not a limit. If a spec keeps growing, check whether it mixes several features (split it) or the plan (move it).
+- **7.4** Items are short and numbered by section, with no intros. Acceptance criteria are `**AC-n**`, decisions `**D-n**`, both numbered through the spec. Mark Claude's proposals **[P]**.
+- **7.5** Each acceptance criterion is observable, can fail, and names the IDs it covers: `(covers B1.5, BTS-1.16)`.
+- **7.6** Every ID on the `Stage:` line, and every BTS/BIZ item those stage items cite, is in a criterion's `(covers …)` or in a Non-goals entry with a reason after `—`. Citing an ID covers its sub-items.
+- **7.7** Open questions are `[NEEDS CLARIFICATION]` items, asked of the founder in one batch before work starts. An answered question is removed and the answer is written where it belongs. A question with a **[P]** answer is accepted when the founder says implement; one without blocks implementation.
+- **7.8** The spec describes the target, not the history. A real scope change edits the spec in place, then the affected plan steps.
+- **7.9** `.claude/hooks/check-spec.py <spec folder>` checks 7.6, the sections, that cited IDs exist, unanswered questions (7.7) and the plan (8.2). `--coverage` lists BTS/BIZ items no stage item cites (those in a roadmap's "Not planned" section are labelled so); `--stage B1` lists the stage's items no `done` spec covers.
+
+## 8. Plans (`plan.md`)
+
+- **8.1** `plan-spec` writes the plan with the spec, from [specs/_template/plan.md](specs/_template/plan.md), before implementation. It holds what a session needs to build the spec: constraints, branch, steps with files and checks, verification per criterion, open findings. It is temporary: `implement-spec` deletes it when the spec is `done`. Git keeps it.
+- **8.2** At most 8 steps. A bigger item gets split into two specs.
+- **8.3** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. No Check that a later step in the same plan will break. Every acceptance criterion has a Verification line.
+- **8.4** Fixes found in review change code, not the plan's steps; they pass through Open findings (8.7).
+- **8.5** Result docs and `INSIGHTS.md` are not plan steps; `implement-spec` updates them once nothing blocks (3.5, 3.6).
+- **8.6** After 2 review rounds that still find blocking issues, stop and ask the founder.
+- **8.7** Open findings (the plan's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`. `implement-spec` appends the reviewer's blocking findings each round and fixes the `[ ]` items first. It may reject a finding about the code with `[-]` and a written reason, but not a missing or unmet requirement. The main session adds items as round 0 (`R0.<n>`) for a non-blocking finding the founder wants fixed. Rejected findings go into the final report before the plan is deleted.
+- **8.8** Reopen: when a `done` spec turns out broken, the main session sets it back to `in progress` and writes a new `plan.md` from the template, with the problem as `R0.<n>` in Open findings.

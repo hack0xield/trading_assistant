@@ -1,6 +1,6 @@
-# Agents Plan
+# Agents Roadmap
 
-Stages for project 2, `agents`. Requirements are in [business-spec.md](../business/business-spec.md) (BIZ). Common rules, the MT5 constraint and deploy are in [dev-plan.md](dev-plan.md) §2–3. Decisions are in [decisions/](../decisions/).
+Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BIZ). Common rules, the MT5 constraint and deploy are in [architecture.md](architecture.md) §2, §3 and §6; order and status in [roadmap.md](roadmap.md).
 
 ## 1. Stages
 
@@ -21,9 +21,9 @@ Stages for project 2, `agents`. Requirements are in [business-spec.md](../busine
     - **a** OpenClaw, one agent per trader, one gateway;
     - **b** OpenClaw, one gateway container per trader (host boundary; ops cost grows per trader);
     - **c** own Python bot: chat-app SDK + Claude API tool runner, isolation in our code; OpenClaw dropped.
-  - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision as an ADR in [decisions/](../decisions/), and update `CLAUDE.md`, [dev-plan.md](dev-plan.md) 1.3 and BIZ-1.3 if OpenClaw is dropped.
+  - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in the A0.2 spec's Decisions and in [architecture.md](architecture.md) (ARCH-1.3); update `CLAUDE.md` and BIZ-1.3 if OpenClaw is dropped.
 - **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup (BIZ-9.1, BIZ-10.2, BIZ-10.3).
-- **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, see 2a), so it needs another approach, e.g. a third-party MT5 cloud API (BIZ-1.4).
+- **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, ARCH-3), so it needs another approach, e.g. a third-party MT5 cloud API (BIZ-1.4).
 - **A0.5** Economic calendar data source. `backtester` owns the calendar dataset and serves it through its API (B1.12, B4.14).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills, after the A0.2 decision:
@@ -69,7 +69,7 @@ Stages for project 2, `agents`. Requirements are in [business-spec.md](../busine
 A0 ─► A1 ─► A2 ─► A3 ─► A4 ...
 ```
 
-- **2.1** A0 spikes can run in parallel with B2–B3; A1 starts once B4 is ready. See [dev-plan.md](dev-plan.md) §6.
+- **2.1** A0 spikes can run in parallel with B2–B3; A1 starts once B4 is ready. See [roadmap.md](roadmap.md) §6.
 
 ## 3. Not planned
 

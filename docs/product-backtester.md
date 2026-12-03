@@ -1,6 +1,6 @@
-# Backtester: Business Spec
+# Backtester: Product
 
-Requirements for project 1, `backtester`. ID prefix: **BTS** (cite as `BTS-1.18`). Stages are in [backtester-plan.md](../dev/backtester-plan.md); terms are in [glossary.md](glossary.md). Items marked **[P]** are proposals added by Claude.
+What project 1, `backtester`, does and for whom. ID prefix: **BTS** (cite as `BTS-1.18`). Stages are in [roadmap-backtester.md](roadmap-backtester.md); terms are in [glossary.md](glossary.md). Items marked **[P]** are proposals added by Claude.
 
 ## 1. Requirements
 
