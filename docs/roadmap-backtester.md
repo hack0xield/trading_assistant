@@ -48,7 +48,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.14** Shared building blocks, so a new type mostly combines existing parts: indicators, filters (session, news window, volatility), position sizing (fixed lot, % risk), exits (stop loss, take profit, trailing stop, break-even, time stop, partial close) (BTS-1.6).
 - **B1.15** Multi-timeframe and multi-symbol strategies, with data aligned so no bar sees a later bar.
 - **B1.16** Configs: `strategies/<type>/<name>.json`, holding type, instruments, timeframes, period, parameters, risk, sessions, datasets (BTS-1.7).
-- **B1.17** Config schema per type, with a description and an allowed range for each parameter. Invalid configs fail with a clear error. The schema is exported as JSON Schema for the API and MCP.
+- **B1.17** Config schema per type, with a category, a description, a default and an allowed range for each parameter (BTS-1.38). Invalid configs fail with a clear error. The schema is exported as JSON Schema for the API and MCP.
 - **B1.18** Each strategy type declares a version, bumped when its logic changes.
 - **B1.19** `bt new-type <name>` scaffolds the class, schema, example config and golden test. A project skill tells Claude how to add a strategy type.
 
@@ -65,12 +65,9 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 
 - **B1.26** Results: trade list plus metrics (trades, win rate, average R, profit factor, expectancy, max drawdown, max consecutive losses, worst day, equity curve) (BTS-1.8, BTS-1.17).
 - **B1.27** Each run records: engine version, strategy type version, code commit, config hash, data snapshot, reference dataset versions, same-bar rule and seed. Re-running with the same record gives the same result (BTS-1.10).
-- **B1.28** Run storage is a hybrid (BTS-1.9):
-  - **B1.28.1** SQLite database: one row per run (ID, strategy, instruments, period, requester, status, versions from B1.27, summary metrics, path to files). It is the only way to list and filter runs.
-  - **B1.28.2** Files under `runs/<run_id>/`: config snapshot, trade list, equity curve, data quality summary. Written once, never changed.
-  - **B1.28.3** Schema migrations are versioned in the repo and run automatically on start.
-- **B1.29** Strategy tier (BTS-1.18–1.20) is computed from the run table.
-- **B1.30** **[P]** Housekeeping: daily SQLite backup; all runs kept; disk use of runs and cache is watched.
+- **B1.28** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned. Runs stay findable by strategy, instrument, period and requester (BTS-1.9).*
+- **B1.29** Strategy tier (BTS-1.18–1.20) is computed from the stored runs.
+- **B1.30** **[P]** Housekeeping: daily backup of run storage; all runs kept; disk use of runs and cache is watched.
 
 #### CLI and tests
 
@@ -78,54 +75,67 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.32** 1–2 real strategy types from the founder, as reference implementations.
 - **B1.33** Tests: a golden-result test per strategy type on fixed data; property tests for simulator invariants (final equity equals start plus trade P&L minus costs; no strategy reads data from after the current bar).
 
+#### Chart data
+
+- **B1.34** Each strategy type declares its chart elements: indicators, levels, zones, markers and pending orders, each with a name (BTS-1.32).
+- **B1.35** A run records each chart element's value at each bar as the strategy used it to decide. Where the final value for that bar differs, it records both (BTS-1.33).
+- **B1.36** A run records its orders (placed, changed, cancelled, filled, expired) and signals as well as its trades (BTS-1.35).
+
 **Done when:** the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on.
 
-### Stage B2: HTML reports
+### Stage B2: Web UI: run viewer and data view
 
-- **B2.1** One self-contained HTML page per run, with all its data embedded (BTS-1.11, BIZ-7.2).
-- **B2.2** Content: price chart with entries and exits, equity curve, drawdown, metrics table, trade list (BTS-1.8).
-- **B2.3** Breakdowns: P&L and win rate by hour, weekday, session and direction.
-- **B2.4** Price data is downsampled over the full period, with full detail only around trades, so the page stays small.
-- **B2.5** Footer: strategy tier, run versions (B1.27), data quality summary, warnings (BTS-1.21).
-- **B2.6** Built-in web server serves reports at `/r/<random_id>`, with long unguessable IDs. The database maps each report ID to its run (BTS-1.11, BIZ-7.1, BIZ-7.3, BIZ-7.4).
-- **B2.7** CLI prints the report URL after a run.
+- **B2.1** Web UI served by `backtester`, with no login. Each run opens from its own link with the run ID in the path (BTS-1.11, BTS-1.29, BTS-1.30, BIZ-7.1, BIZ-7.3, BIZ-7.4).
+- **B2.2** Run viewer: pick a strategy type, then a run. Price chart with entries, exits, pending orders and the strategy's chart elements (B1.34), plus equity curve and drawdown (BTS-1.8, BTS-1.31, BTS-1.32, BTS-1.33).
+- **B2.3** *Moved to B5.5.*
+- **B2.4** The chart stays responsive on long runs (e.g. 5 years of M1).
+- **B2.5** Stats panel: metrics (B1.26), strategy tier, run versions (B1.27), data quality summary, warnings (BTS-1.21, BTS-1.36).
+- **B2.6** Legend menu next to the chart that shows and hides each element (BTS-1.34).
+- **B2.7** CLI prints the run link after a run.
+- **B2.8** Tables of the run's trades, orders and signals. **[P]** Clicking a row moves the chart to that time (BTS-1.35).
+- **B2.9** Data view: price data per instrument and timeframe with its range and gaps, ignoring normal market closures; reference datasets with their versions and ranges. View only (BTS-1.41, BTS-1.42).
+- **B2.10** The viewer works on phones; other parts are desktop-first (BTS-1.43).
+- **B2.11** The UI reads runs and data through REST endpoints that become part of the B4 API (ARCH-4.7).
 
-**Done when:** every run produces a link that opens in a browser from anywhere.
+**Done when:** every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats; the data view shows coverage and gaps.
 
 ### Stage B3: Live modes
 
 - **B3.1** The same strategy class and config run live in two modes: `--mode live` trades on the demo account; `--mode signal` emits signals and places no orders (BTS-1.3).
 - **B3.2** Hard safety check: live mode refuses to start on a non-demo account (BTS-1.26).
 - **B3.3** Several strategies can run at once on the demo account; each strategy's orders carry its own ID.
-- **B3.4** Start and stop of live and signal runs: **admin only** (BTS-1.12).
+- **B3.4** Live and signal runs are started and stopped from the UI and the CLI, never through the `agents` MCP access (BTS-1.12, ARCH-5.2).
 - **B3.5** Runs survive restarts: run state (strategy, mode, status, started by, start time) is kept in the database. After a restart the runner catches up on missed bars without acting on past signals.
 - **B3.6** Live mode handles rejected orders, requotes and terminal reconnects, and logs each one.
 - **B3.7** Live run log: signals, orders, fills, P&L.
-- **B3.8** A signal holds strategy, strategy version, instrument, timeframe, direction, entry, stop, target, time and a link to the strategy's latest report. Signals are stored in the database and pushed to subscribers (B4.12) (BTS-1.5).
-- **B3.9** Live run view: **open to everyone with the link**. Same format as backtest reports. **[P]** The server regenerates the page every few minutes and the page reloads itself (BTS-1.12).
+- **B3.8** A signal holds strategy, strategy version, instrument, timeframe, direction, entry, stop, target, time and a link to the strategy's latest run. Signals are stored in the database and pushed to subscribers (B4.12) (BTS-1.5).
+- **B3.9** Live view: a live or signal run opens in the run viewer (B2.2). Its chart, elements, tables and stats update on their own as new bars and events arrive, with no page reload (BTS-1.12, BTS-1.37).
 - **B3.10** Drift check: replay the live period through the backtester and compare trade by trade (missed or extra signals, entry price and cost differences). Shown in the live view (BTS-1.3).
+- **B3.11** Live launcher in the UI: pick a strategy type and its parameters, start a live or signal run, stop it. API endpoints for this and for live run status and links; MCP gets only the read ones (BTS-1.39, ARCH-5.2).
 
-**Done when:** a strategy trades on demo for a week unattended and its report matches its log; a signal run's signals for that week match a backtest over the same week.
+**Done when:** a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week.
 
 ### Stage B4: API and MCP
 
-- **B4.1** REST API (FastAPI): list strategy types and configs with their tiers; start a backtest as an async job; job status; list and filter past runs; results; report link; status and view links of live and signal runs (BTS-1.9, BTS-1.21).
-- **B4.2** Admin-only endpoints: start and stop live and signal runs; import reference data (BTS-1.23).
+- **B4.1** REST API (FastAPI): list strategy types and configs with their tiers; start a backtest as an async job; job status; list and filter past runs; results; run link (BTS-1.9, BTS-1.21).
+- **B4.2** *Moved to B3.11.*
 - **B4.3** Run with overridden parameters (base config plus changes) without editing files. Overrides must stay within each parameter's allowed range (B1.17) (BTS-1.4).
-- **B4.4** API keys with two roles, `user` and `admin`, stored hashed in the database (BTS-1.23, BTS-1.24).
-- **B4.5** MCP server as a thin layer over the same API. Tools carry each strategy type's schema, with parameter descriptions and allowed ranges. Admin tools are not exposed to the agents' MCP access.
+- **B4.4** *Moved to B5.7.*
+- **B4.5** MCP server as a thin layer over the same API. Tools carry each strategy type's schema, with parameter descriptions and allowed ranges. Starting and stopping live and signal runs is not exposed (ARCH-5.2).
 - **B4.6** Job queue with limits on parallel runs. Jobs and their status are kept in the database, so they survive restarts (BTS-1.13, BTS-1.14).
 - **B4.7** Each request carries the trader ID that `agents` got from the channel; the run records it. All runs are visible to all users (BTS-1.22).
 - **B4.8** Run reuse: a request matching an existing run's record (B1.27) returns that run instead of computing it again.
-- **B4.9** Limits per API key: parallel jobs, jobs per day, max run size (bars × instruments), timeout. Jobs can be cancelled.
+- **B4.9** Limits: parallel jobs, max run size (bars × instruments), timeout. Jobs can be cancelled. Per-user limits come with B5.7.
 - **B4.10** Idempotency key on run requests, so a retried call does not start a second job.
 - **B4.11** Short history: the API returns a warning with the available range; the caller repeats the request with confirmation (B1.5) (BTS-1.16).
 - **B4.12** **[P]** Notifications: a webhook to `agents` when a job finishes and when a signal fires. The job status endpoint stays as a fallback (BTS-1.13).
-- **B4.13** Compact analysis endpoints: metrics, breakdowns (B2.3) and a paged trade list as small JSON, so the assistant quotes numbers without reading reports (BTS-1.1).
+- **B4.13** Compact analysis endpoints: metrics and a paged trade list as small JSON, so the assistant quotes numbers without opening the UI (BTS-1.1, BTS-1.29).
 - **B4.14** Reference data read endpoints, starting with the economic calendar for `agents`.
 - **B4.15** Versioned OpenAPI schema, with contract tests in both projects.
+- **B4.16** Backtest launcher in the UI: pick a strategy type, set its parameters by category with defaults, run, see the result in the viewer (BTS-1.23, BTS-1.24, BTS-1.38).
+- **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40).
 
-**Done when:** Claude/OpenClaw can run a backtest through MCP and return the report link; two sessions asking for the same run get one job.
+**Done when:** the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job.
 
 ### Stage B5: Later (brief)
 
@@ -133,14 +143,15 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B5.2** Walk-forward and out-of-sample checks.
 - **B5.3** Tick-level backtests.
 - **B5.4** Monitoring and alerting for the service, including terminal health and demo account expiry.
-- **B5.5** Extended analysis: Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison, portfolio view, image cards for chat, notebook export.
+- **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison, portfolio view, image cards for chat, notebook export.
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
+- **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
 
 ## 2. Order of work
 
 ```
-B0 ─► B1 ─► B2 ─► B3 ─► B4 ─► B5 ...
+B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
 ```
 
-- **2.1** B4 (API and MCP) unblocks `agents` stage A1. See [roadmap.md](roadmap.md) §6.
+- **2.1** B4 (API and MCP) unblocks `agents` stage A1. It comes before B3, so the UI can start backtests before live modes exist. See [roadmap.md](roadmap.md) §6.
 - **2.2** B3 signal mode plus B4.12 unblock pattern alerts in `agents` (A4.1).

@@ -5,7 +5,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 ## People
 
 - **Trader**: a prop-firm trader who uses the assistant. Each trader's accounts, rules and memory are private (BIZ-1.2).
-- **Admin**: the founder. Adds strategies and data, runs backtests, starts and stops live runs (BTS-1.23).
+- **Admin**: the founder, for now the only user (BIZ-1.7). Adds strategies and data, runs backtests, starts and stops live runs (BTS-1.23).
 - **Requester**: the trader or admin a run was started for. Every run records it (B4.7).
 
 ## Trading
@@ -18,7 +18,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 ## Strategies and runs
 
 - **Strategy type**: one Python class with a config schema and a version. The same class runs in every mode (B1.13, B1.17, B1.18).
-- **Strategy**: one JSON config of a strategy type, at `strategies/<type>/<name>.json` (B1.16).
+- **Strategy**: one named JSON config of a strategy type, at `strategies/<type>/<name>.json`. Saved from the UI or written by hand (B1.16, BTS-1.40).
 - **Run**: one execution of a strategy. Kinds: historical run, live run, signal run.
 - **Historical run** (backtest): a run on cached past price data.
 - **Live run**: a run that trades on the demo account (B3.1).
@@ -29,11 +29,13 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Reference dataset**: named, versioned data beyond prices: instrument specs history, economic calendar, other series (B1.7).
 - **Validated**: a strategy with at least one completed historical run. Only validated strategies feed pattern alerts (BTS-1.18).
 - **Tier**: untested, rare or popular, by number of completed runs (BTS-1.19).
+- **Chart element**: something a strategy type draws on the run chart: an indicator, level, zone, marker or pending order (B1.34).
 
 ## Outputs
 
-- **Report**: one self-contained HTML page per run, at a long unguessable link with no login (B2.1, B2.6).
-- **Live view**: the report page of a live or signal run, refreshed while it runs (B3.9).
+- **Web UI**: the `backtester` website: run viewer, control panel and data view (BTS-1.29).
+- **Run link**: a web UI link that opens one run, with its run ID in the path (BTS-1.11).
+- **Live view**: the run viewer showing a live or signal run, updating on its own while it runs (B3.9).
 - **Pattern alert**: a message to a trader when a validated pattern forms, with its backtest stats (BIZ §3).
 - **Morning brief**: the daily message with key events, holidays and expected volatility (BIZ-4.1).
 - **Discipline flag**: a detected behaviour such as revenge entry, overtrading or no stop loss (BIZ-5.3).

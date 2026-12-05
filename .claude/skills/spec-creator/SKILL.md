@@ -38,7 +38,7 @@ Go through the six categories. Skip a question the sources already answer and ci
 |---|---|---|
 | **Data & loading** | Where the data comes from and how it is loaded | MT5 through the bridge (one terminal, so fetch only what the Parquet cache lacks), the cache, SQLite, backtest results, trader text; volume, time range, time zone, symbol and timeframe |
 | **Display & sorting** | What is shown or returned, and in what order | Report, API or MCP response, chat message, CLI output; units, rounding, sort order; every number comes from a backtest result |
-| **Interactions** | What each user can do: trader, admin, the assistant acting for a trader | Who may do it: admin-only tools (live runs) never reach the `agents` MCP access; one trader never sees another's data |
+| **Interactions** | What each user can do: trader, admin, the assistant acting for a trader | Who may do it: starting or stopping live runs never reaches the `agents` MCP access; one trader never sees another's data |
 | **State & persistence** | What is kept between runs and sessions, and where | `runs/<run_id>/` is never rewritten; SQLite indexes runs; per-trader isolation; what survives a restart or redeploy |
 | **Feedback** | How the system answers each action | Progress, success, error text, exit codes, logs; what the trader or admin reads, word for word when it matters |
 | **Edge cases** | Empty states, errors, limits | No data or gaps, weekends and holidays, DST, MT5 or bridge down, non-demo account, huge range, concurrent runs, bad config, untrusted text |
@@ -51,7 +51,7 @@ Go through the six categories. Skip a question the sources already answer and ci
 
 ### Acceptance criteria in EARS
 
-Each criterion is one testable statement in one of five patterns (EARS, Mavin et al., Rolls-Royce 2009). Keywords in capitals, the obligation always `shall`, and the subject is a concrete part of the system (`bt run`, the backtester API, the report), not "the system" when a narrower name exists.
+Each criterion is one testable statement in one of five patterns (EARS, Mavin et al., Rolls-Royce 2009). Keywords in capitals, the obligation always `shall`, and the subject is a concrete part of the system (`bt run`, the backtester API, the run viewer), not "the system" when a narrower name exists.
 
 | Pattern | Form |
 |---|---|
@@ -69,7 +69,7 @@ Each criterion is one testable statement in one of five patterns (EARS, Mavin et
 |---|---|
 | "Should work for long date ranges" | WHEN a run needs bars outside the Parquet cache, `bt run` shall request only the missing bars from MT5 and read the rest from the cache. |
 | "Mustn't crash if MT5 is down" | IF the MT5 bridge does not answer within 10 s, THEN `bt run` shall exit 1 with `MT5 unavailable` and write no run record. |
-| "Show useful stats" | The report shall show net profit, maximum drawdown and win rate, each computed from the run's trades. |
+| "Show useful stats" | The run viewer shall show net profit, maximum drawdown and win rate, each computed from the run's trades. |
 
 - Numbers in a criterion (timeouts, limits, thresholds) come from the founder or a source. An invented one is marked **[P]**.
 - An edge case that needs a guaranteed behaviour becomes an `IF … THEN` criterion. The Edge cases section lists the rest as `<input or state> → <expected behaviour>`.
