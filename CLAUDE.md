@@ -14,6 +14,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-agents.md` (stage items, "Done when"). `guides/`: how-to guides for traders and admins. Conventions: `docs/README.md`.
 - `docs/specs/<stage-id>-<slug>/`: one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates in `docs/specs/_template/`.
 - `docs/original_context/promt.txt`: the founder's original brief, in Russian.
+- `docs/strategies/<type>/`: the founder's strategy descriptions, one folder per strategy type; `source/` holds the originals.
 - `.claude/agents/`: the read-only `reviewer` and the flow per feature spec (`README.md`). `.claude/skills/`: project skills and when each applies (`README.md`); `spec-creator`, `implementation-planner` and `implement` run the flow.
 
 ## Commands
@@ -50,6 +51,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 
 ## Do not touch
 - `docs/original_context/promt.txt`: the founder's original brief.
+- `docs/strategies/*/source/`: the founder's original strategy files.
 - `deploy/targets/*.env`: real secrets. Edit the `.env.example` files instead.
 - Runtime output (price cache, run results): don't edit it by hand.
 

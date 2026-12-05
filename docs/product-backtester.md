@@ -26,6 +26,7 @@ What project 1, `backtester`, does and for whom. ID prefix: **BTS** (cite as `BT
 - **1.15** Strategies can use data beyond prices: historical instrument specs (margin, contract size, swaps, commission), the economic calendar and other time series. The admin adds this data from files or from external platforms.
 - **1.16** If the requested period starts before the available price history, the requester is warned and the run continues only if they agree. No other price sources are used.
 - **1.17** Strategy profit is the main measure. Checking whether a strategy would pass a prop-firm challenge is a future goal for separate tools, skipped for now.
+- **1.44** Common indicators (e.g. ZigZag) are built once in shared code and reused by every strategy type that needs them. A strategy type sets an indicator's parameters; it never carries its own copy.
 
 ### Strategy tiers
 
