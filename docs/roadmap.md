@@ -12,9 +12,9 @@ Requirements are in [product-backtester.md](product-backtester.md) (BTS). The fu
 
 - **B0** Spikes and preparation: MT5 under Wine, Python bridge, project skeleton and deploy.
 - **B1** Core backtest engine: data cache, reference data (instrument specs history, calendar), strategy types and configs, runner, metrics, versioned runs, strategy tiers, `bt` CLI.
-- **B2** HTML reports served at public, unguessable links.
-- **B3** Live modes on the single demo account: demo trading and signal-only; admin-only start/stop.
-- **B4** REST API and MCP, with `user` and `admin` roles, run reuse, per-key limits and webhooks.
+- **B2** Web UI: run viewer (chart with strategy elements, tables, stats) and data view, at run links with no login.
+- **B3** Live modes on the single demo account: demo trading and signal-only, started and stopped from the UI, with a live view that updates on its own.
+- **B4** REST API and MCP, backtest launcher in the UI, saved configs, run reuse, job limits and webhooks.
 - **B5** Later: sweeps, walk-forward, tick-level, monitoring, extended analysis; prop-challenge check skipped for now.
 
 ---
@@ -34,12 +34,12 @@ Requirements are in [product.md](product.md) (BIZ). The full stage lists are in 
 ## 6. Order of work
 
 ```
-B0 ─► B1 ─► B2 ─► B3 ─► B4 ─► B5 ...
-                         │
-                A0 ──────┴─► A1 ─► A2 ─► A3 ─► A4 ...
+B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
+                   │
+          A0 ──────┴─► A1 ─► A2 ─► A3 ─► A4 ...
 ```
 
-- **6.1** A0 spikes can run in parallel with B2–B3.
+- **6.1** A0 spikes can run in parallel with B1–B2.
 - **6.2** A1 starts once B4 (API + MCP) is ready.
 
 ## 7. Stage status

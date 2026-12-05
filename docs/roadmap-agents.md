@@ -35,11 +35,11 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
 ### Stage A1: Assistant + backtests
 
 - **A1.1** Assistant runs on the A0.2 runtime and is reachable in chat (BIZ-1.1, BIZ-8.1).
-- **A1.2** Connected to `backtester` via MCP: list strategies, run backtests, return report links (BIZ-1.6, BIZ-6.1, BIZ-10.4, BTS-1.4, BTS-1.24).
-- **A1.3** First rollout: founder only.
+- **A1.2** Connected to `backtester` via MCP: list strategies, run backtests, return run links (BIZ-1.6, BIZ-6.1, BIZ-10.4, BTS-1.4, BTS-1.24).
+- **A1.3** First rollout: founder only (BIZ-1.7).
 - **A1.4** **[P]** Behaviour evals on fixed conversations: every stat comes from a backtest result, tone matches the trader's setting, no other trader's data appears. Run before each deploy (BIZ-3.5, BIZ-5.6, BTS-1.1).
 
-**Done when:** **[P]** the founder asks the assistant in chat for a backtest and gets the report link from `backtester`, and the A1.4 evals pass against the server deploy.
+**Done when:** **[P]** the founder asks the assistant in chat for a backtest and gets the run link from `backtester`, and the A1.4 evals pass against the server deploy.
 
 ### Stage A2: Account monitoring and discipline
 
@@ -69,7 +69,7 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
 A0 ─► A1 ─► A2 ─► A3 ─► A4 ...
 ```
 
-- **2.1** A0 spikes can run in parallel with B2–B3; A1 starts once B4 is ready. See [roadmap.md](roadmap.md) §6.
+- **2.1** A0 spikes can run in parallel with B1–B2; A1 starts once B4 is ready. See [roadmap.md](roadmap.md) §6.
 
 ## 3. Not planned
 

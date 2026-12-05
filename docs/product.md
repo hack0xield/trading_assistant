@@ -10,6 +10,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 - **1.4** Connects to the trader's MT5 accounts read-only, via the investor password.
 - **1.5** Never trades on the trader's accounts. Trades only on demo accounts, for live strategy testing (§6, BTS-1.3).
 - **1.6** Core skills: pattern alerts, market context, discipline coaching, backtests.
+- **1.7** Single user first: at first only the founder uses the product. More users come later. Until then, multi-user needs (1.2) shape only the overall architecture (ARCH-7.1), not features such as login, roles or per-user limits.
 
 ## 2. Setup
 
@@ -43,7 +44,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 - **3.1** Knows every validated pattern in the backtest library. A pattern is validated once it has at least one completed backtest (BTS-1.18).
 - **3.2** Watches live quotes for covered instruments and timeframes.
 - **3.3** Notifies the trader when a pattern forms: instrument, timeframe, pattern, historical stats.
-- **3.4** Sends the full backtest report on request, as a link (§7).
+- **3.4** Sends the backtest's run link on request (§7, BTS-1.11).
 - **3.5** Every stat comes from a backtest result. The assistant never invents numbers.
 - **3.6** Trader can filter alerts by instrument, pattern and session.
 
@@ -70,10 +71,10 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 
 ## 7. Charts and reports
 
-- **7.1** Charts and reports open as HTML pages on our server.
-- **7.2** Each page is a one-page website with all its trade and chart data.
+- **7.1** Charts and reports open as web pages on our server. Backtest and live runs open in the `backtester` web UI (BTS-1.29).
+- **7.2** *Dropped 2026-12-05: replaced by the `backtester` web UI (BTS-1.29).*
 - **7.3** Anyone with the link can open it; no login.
-- **7.4** **[P]** Links are long and random, so they can't be guessed.
+- **7.4** **[P]** Links to pages with a trader's own data (e.g. trade reviews) are long and random, so they can't be guessed. Run links carry the run ID (BTS-1.11).
 - **7.5** **[P]** Used for: backtest results, pattern alerts, trade reviews, daily and weekly reviews.
 
 ## 8. Conversation

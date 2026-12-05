@@ -7,20 +7,20 @@ The product and its overall structure: projects and module boundaries, contracts
 ```mermaid
 flowchart LR
     TR["Trader"] -- chat app --> AG["agents<br/>OpenClaw (A0.2)"]
-    AD["Admin"] -- "bt CLI, admin API" --> BT
-    AG -- "REST API / MCP, user role" --> BT["backtester"]
+    AD["Founder"] -- "web UI, bt CLI" --> BT
+    AG -- "REST API / MCP" --> BT["backtester"]
     BT -- bridge --> MT5["MT5 terminal under Wine<br/>one demo account"]
     AG -- "read-only, investor password" --> SRC["account monitoring source (A0.4)"]
-    BT --> PG["reports and live views<br/>public links /r/&lt;id&gt;"]
-    ANY["Anyone with the link"] --> PG
+    BT --> UI["web UI<br/>run links with run ID"]
+    ANY["Anyone with the link"] --> UI
 ```
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
-- **1.2** **`backtester`**: runs MT5 on the server, executes strategies (historical backtests and live demo trading), holds strategy configs, renders HTML reports, exposes an API and MCP.
+- **1.2** **`backtester`**: runs MT5 on the server, executes strategies (historical backtests and live demo trading), holds strategy configs, serves the web UI, exposes an API and MCP.
 - **1.3** **`agents`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP.
 - **1.4** `backtester` is built first and works fully on its own, before `agents` exists.
 - **1.5** More projects may be added later (e.g. website/billing).
-- **1.6** `agents` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests, reports and calendar data, not MT5 or the engine.
+- **1.6** `agents` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests, run links and calendar data, not MT5 or the engine.
 - **1.7** Repo layout:
 
 ```
@@ -37,7 +37,8 @@ v2/
 - **2.3** Each project runs in Docker Compose.
 - **2.4** Secrets (MT5 logins, API keys) live in per-target `.env` files, never in git.
 - **2.5** Every stage ends deployed and running on the server, not only locally.
-- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite for the run index, Parquet for the price cache (B1.1, B1.28, B4.1, B4.5).
+- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). How runs are stored is decided when B1 is planned.
+- **2.7** **[P]** `backtester` web UI: a React single-page app served by `backtester`, using the REST API (4.7).
 
 ## 3. MT5
 
@@ -58,25 +59,26 @@ flowchart LR
     MT5["MT5 bridge"] -- missing bars --> CACHE["Parquet cache<br/>versioned snapshots"]
     CACHE --> RUN
     REF["reference datasets"] --> RUN
-    RUN --> DB[("SQLite: run index,<br/>jobs, live state, report IDs, API keys")]
-    RUN --> FILES["runs/&lt;run_id&gt;/<br/>write-once"]
-    FILES --> REP["HTML report /r/&lt;id&gt;"]
-    DB --> REP
+    RUN --> STORE[("run storage<br/>layout decided in B1 planning")]
+    STORE --> API["REST API"]
+    API --> UI["web UI"]
+    API --> MCP["MCP"]
 ```
 
 - **4.1** Onion Architecture: layers `domain`, `app`, `adapters`, `entrypoints` in `backtester/src/backtester/`, with dependencies pointing inward to a pure core. Rules: the `onion-architecture` skill. Why: `backtester` talks to many outside systems (MT5 bridge, Parquet, SQLite, files, FastAPI, MCP), and the core must be testable without MT5 or Wine. Rejected: generic API → service → repository layering.
 - **4.2** An import-linter `layers` contract runs with lint, and a violation fails it (B0.8). A failing contract means the code moves, not the contract.
 - **4.3** Wiring happens only in `entrypoints`. Safety rules live in the core, so no wiring can skip them. A port is added only where two real implementations exist.
 - **4.4** The same strategy class and config run in backtest, live and signal modes (B1.13, B3.1).
-- **4.5** Run storage is a hybrid. SQLite holds one row per run and is the only way to list and filter runs; it also holds jobs, live-run state, report IDs and API keys. Run files live under `runs/<run_id>/`, are written once and are never changed (B1.28). Why: runs are found by strategy, instrument, period or requester (BTS-1.9), and each run is a fixed record (BTS-1.10).
-- **4.6** Find runs through the database, never by scanning folders. Schema migrations are versioned in the repo and run on start (B1.28.3). The SQLite file has a daily backup (B1.30).
+- **4.5** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
+- **4.6** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
+- **4.7** The web UI and MCP both go through the same REST API, so every UI action is also an API call and the assistant can use the same functions (BTS-1.29). Exception: MCP never exposes starting or stopping live and signal runs (5.2).
 
 ## 5. Contracts
 
 - **5.1** The contract between `agents` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The MCP server is a thin layer over the same API (B4.5).
-- **5.2** API keys have two roles, `user` and `admin` (B4.4). Only admins start or stop live and signal runs (B3.4, B4.2). Admin tools are never exposed through the `agents` MCP access (B4.5).
+- **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `agents` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
 - **5.3** Each request carries the trader ID that `agents` got from the channel, and the run records it (B4.7).
-- **5.4** Reports and live views are self-contained single HTML pages at public links with long, unguessable IDs and no login (B2.1, B2.6, B3.9).
+- **5.4** Every run, historical or live, opens in the web UI from a link with its run ID in the path and no login. The assistant sends that link (B2.1, BTS-1.11).
 - **5.5** `backtester` owns the economic calendar dataset and serves it to `agents` through the API (B1.12, B4.14).
 - **5.6** **[P]** `backtester` calls an `agents` webhook when a job finishes or a signal fires; the job status endpoint stays as a fallback (B4.12).
 
@@ -87,13 +89,13 @@ flowchart LR
 - **6.3** `local` installs on this machine; any other target installs over SSH on a remote server.
 - **6.4** Deploy steps: build → copy/start containers → run health check → print status.
 - **6.5** Remote deploy uses Docker contexts over SSH, so no container registry is needed at first.
-- **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results, reports.
+- **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results.
 - **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
 
 ## 7. Invariants
 
-- **7.1** Multi-user from day one: each trader's accounts, rules and memory are isolated (BIZ-1.2). The founder-only first rollout (A1.3) is a rollout step, not a design shortcut. Trader isolation is a gate on choosing the agent runtime (A0.2). Rejected: build for the founder alone, then add multi-user support. Exception for now: all runs are visible to all traders (BTS-1.22).
+- **7.1** Single user first, multi-user by design (BIZ-1.7). At first only the founder uses the product. Multi-user needs shape only overall architectural decisions, so more users can be added without a rewrite: module boundaries, contracts, the requester recorded with each run (5.3), and trader isolation as a gate on choosing the agent runtime (A0.2). Features skip login, roles, per-user limits and per-user visibility until then (5.2, BTS-1.22, B5.7).
 - **7.2** Orders are placed only on our demo account. Live mode refuses to start on a non-demo account (B3.2). Investor-password access to traders' accounts is read-only (BIZ-1.4, BIZ-1.5).
 - **7.3** Every stat the assistant shows comes from a backtest result, never from the model (BIZ-3.5, BTS-1.1).
 - **7.4** Runs are reproducible and deterministic: each records the versions it ran on, and any randomness uses a stored seed (B1.25, B1.27).

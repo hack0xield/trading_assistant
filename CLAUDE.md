@@ -7,7 +7,7 @@ Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · SQLite · D
 Pin versions in each project's `pyproject.toml`, not here.
 
 ## Where things live
-- `backtester/`: MT5 access, strategy runner (historical backtests and live demo), HTML reports, REST API and MCP.
+- `backtester/`: MT5 access, strategy runner (historical backtests and live demo), web UI (the main interface), REST API and MCP.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
 - `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
@@ -39,11 +39,11 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Read history from the local Parquet cache and fetch only what's missing. Don't overload the single MT5 instance.
 - The official `MetaTrader5` package is Windows-only. It runs inside Wine, and Linux code reaches it through a bridge, so never import it directly in Linux-side code.
 - Live mode must refuse to start on a non-demo account. Never place orders on traders' accounts: investor-password access is read-only.
-- Only admins can start or stop live runs. Admin tools must never be exposed through the `agents` MCP access.
-- **The product is multi-user from day one.** Each trader's accounts, rules and memory are isolated. "Founder-only first rollout" is a rollout step, not a design shortcut.
+- No login for now: anyone using the web UI can do everything. Starting or stopping live runs is never exposed through the `agents` MCP access.
+- **Single user first, multi-user by design** (ARCH-7.1). Only the founder uses the product for now. Multi-user needs shape only overall architecture; don't build login, roles or per-user limits yet.
 - `agents` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
 - Every stat the assistant shows must come from a backtest result. Never estimate or make up numbers.
-- Report and live-view URLs are public to anyone with the link, so IDs must be long and unguessable. Reports are self-contained single HTML pages.
+- The web UI and MCP go through the same REST API (ARCH-4.7). Every run opens from a UI link with its run ID in the path; the assistant sends that link.
 - Secrets live only in `deploy/targets/*.env` (git-ignored). Commit `*.env.example` with placeholders instead.
 - "Clawd" in the founder's notes means OpenClaw.
 - A stage is done only when it's deployed and running on the server, not just locally.
@@ -51,7 +51,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 ## Do not touch
 - `docs/original_context/promt.txt`: the founder's original brief.
 - `deploy/targets/*.env`: real secrets. Edit the `.env.example` files instead.
-- `data/`, `runs/`, `reports/`: runtime output. `runs/<run_id>/` is a fixed record of a run; never rewrite it. Find runs through the SQLite database, not by scanning folders.
+- Runtime output (price cache, run results): don't edit it by hand.
 
 ## Read when
 - Starting or planning any task → `docs/roadmap.md`, to find the stage (B0–B5, A0–A4) and its status, then `roadmap-backtester.md` or `roadmap-agents.md` for its items and "Done when". Then follow the flow in `.claude/agents/README.md`.
