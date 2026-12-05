@@ -45,7 +45,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 #### Strategies
 
 - **B1.13** Strategy interface: one Python class per strategy **type**, with methods for setup, a new-bar hook and a signal → order step. The same class runs in backtest, live and signal modes (BTS-1.6).
-- **B1.14** Shared building blocks, so a new type mostly combines existing parts: indicators, filters (session, news window, volatility), position sizing (fixed lot, % risk), exits (stop loss, take profit, trailing stop, break-even, time stop, partial close) (BTS-1.6).
+- **B1.14** Shared building blocks, so a new type mostly combines existing parts: indicators (e.g. ZigZag), filters (session, news window, volatility), position sizing (fixed lot, % risk), exits (stop loss, take profit, trailing stop, break-even, time stop, partial close) (BTS-1.6, BTS-1.44).
 - **B1.15** Multi-timeframe and multi-symbol strategies, with data aligned so no bar sees a later bar.
 - **B1.16** Configs: `strategies/<type>/<name>.json`, holding type, instruments, timeframes, period, parameters, risk, sessions, datasets (BTS-1.7).
 - **B1.17** Config schema per type, with a category, a description, a default and an allowed range for each parameter (BTS-1.38). Invalid configs fail with a clear error. The schema is exported as JSON Schema for the API and MCP.
@@ -80,6 +80,10 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.34** Each strategy type declares its chart elements: indicators, levels, zones, markers and pending orders, each with a name (BTS-1.32).
 - **B1.35** A run records each chart element's value at each bar as the strategy used it to decide. Where the final value for that bar differs, it records both (BTS-1.33).
 - **B1.36** A run records its orders (placed, changed, cancelled, filled, expired) and signals as well as its trades (BTS-1.35).
+
+#### Spikes
+
+- **B1.37** ZigZag spike, run while implementing B1.32: define the ZigZag that `margin_zone_e50` needs (its parameters, how the first direction is set, when a new swing starts, how the provisional candidate updates), check it against the founder's charts, and record the definition as a decision in the B1.32 spec. The result becomes the first common indicator (BTS-1.44).
 
 **Done when:** the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on.
 
