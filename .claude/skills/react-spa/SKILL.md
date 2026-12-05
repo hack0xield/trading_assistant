@@ -1,0 +1,57 @@
+---
+name: react-spa
+description: Rules for the backtester web UI in backtester/web/ — a React + TypeScript single-page app on Vite, served by FastAPI. Covers the stack, folders, the API client generated from FastAPI's OpenAPI schema, server state, the Lightweight Charts wrapper, live updates over SSE, tests, checks, serving and deploy. Use when adding or changing code in backtester/web/, the FastAPI code that serves it, an endpoint the UI calls, the chart, live views, UI tests or the UI's Docker build. Overrides generic Next.js, server-rendering or global-store advice.
+---
+
+# React SPA (`backtester/web/`)
+
+The web UI is a client of the `backtester` REST API and nothing else (ARCH-2.7, ARCH-4.7). How it looks: the `ui-design` skill.
+
+## Stack
+
+React + TypeScript (strict) on Vite · TanStack Query · React Router · shadcn/ui + Tailwind v4 (`shadcn` skill) · Lightweight Charts v5 (`lightweight-charts` skill) · `openapi-typescript` + `openapi-fetch` · Vitest + Testing Library · Playwright · Biome · npm with a committed `package-lock.json`. Versions are pinned in `package.json`. A new runtime dependency needs a spec item or the founder's OK.
+
+## Folders (`backtester/web/src/`)
+
+| Folder | Holds | May import |
+|---|---|---|
+| `api/` | Generated schema, the typed client, TanStack Query hooks, the SSE subscription | `lib` |
+| `chart/` | The Lightweight Charts wrapper, one renderer per chart element kind, plugins | `api` types, `lib` |
+| `components/ui/` | shadcn components, added with its CLI | `lib` |
+| `features/<area>/` | Screens and their parts: `run-viewer`, `data-view`, `launcher` | everything above |
+| `lib/` | Formatting, time, `cn()` | nothing in `src/` |
+
+Routes live in `src/routes.tsx`. Features never import each other; a part two features need moves down to `chart/`, `components/` or `lib/`. `DESIGN.md` sits in `backtester/web/` (`ui-design`).
+
+## Rules
+
+1. Every UI action is one REST call, so the assistant can do the same through MCP (ARCH-4.7). No UI-only backdoors, no direct file or database reads.
+2. The UI shows numbers, it never computes them. Metrics, indicator values and chart elements come from the run's results (B1.26, B1.35). Formatting and unit conversion for display are fine; a new metric is an API change.
+3. API types come only from the generated schema (`api/schema.ts`). Never hand-write a copy of a response shape. When the API changes, regenerate; the check fails on a stale schema.
+4. Server state lives in TanStack Query. Component state stays local; shareable state goes in the URL. A run opens at its own path with the run ID in it (ARCH-5.4). No global store library.
+5. Chart elements render from what the strategy type declares (B1.34): one renderer per element kind (indicator, level, zone, marker, pending order), with no per-strategy-type code in the UI.
+6. The chart is imperative. Create it once in an effect that holds it in a ref, call `chart.remove()` in the cleanup (StrictMode mounts twice in dev), push data with `setData`/`update`, and never rebuild it on a React render. Bar arrays don't go into React state.
+7. Live runs (B3.9): one `EventSource` per open live run, closed on unmount. Bar and element events go to the chart with `series.update()`. Other events invalidate the matching queries (tables, stats). Disconnected and reconnecting are visible states. After a reconnect, refetch before appending again.
+8. Lightweight Charts takes UTC seconds. One helper in `lib/time.ts` converts; which time zone the UI shows is a spec decision.
+9. Long runs (B2.4): every chart change is tried on a 5-year M1 run. Whether bars load whole or by visible range is decided in the B2 spec; don't change it in passing.
+10. Run viewer screens work from 360 px wide; the control panel and data view are desktop-first (BTS-1.43).
+
+## Testing
+
+- Pure mapping (run result → series data, markers, legend entries), formatting and time: Vitest unit tests with fixtures typed by the generated schema.
+- Components with behaviour (legend toggles, table row → chart jump, forms): Testing Library, with fetch stubbed at the API client. No mocking of the project's own modules.
+- The chart canvas isn't unit-tested. Playwright runs the built app, served by FastAPI with fixture runs, at desktop (1440×900) and phone (390×844) sizes: the run opens from its link, the chart draws, the legend hides an element, live updates arrive.
+- No pixel-snapshot assertions unless a spec asks for them; screenshots are for design checks (`ui-design`).
+
+## Commands (`cd backtester/web`)
+
+- Install `npm ci` · dev server `npm run dev` (proxies API and SSE paths to the local FastAPI) · build `npm run build`
+- Unit and component tests `npm run test` (`vitest run`, single run; `npm run test -- <file>` for one file) · lint and format `npx biome check --write <files>`
+- `npm run check`: `biome ci`, `tsc -p tsconfig.app.json --noEmit` (the root tsconfig only holds references), `vitest run`, and the schema freshness check. `backtester/check.sh` runs it.
+- E2E `npm run e2e`
+
+## Serving and deploy
+
+- FastAPI in `entrypoints/` serves `web/dist` and falls back to `index.html` for client routes. An API path never falls back: an unknown API path stays a 404.
+- The Docker build is multi-stage: a Node stage runs `npm ci && npm run build`, and the Python image copies `dist/`. No Node in the runtime image.
+- SSE responses send `Cache-Control: no-cache` and `X-Accel-Buffering: no`; check streaming through every proxy in front of the server.

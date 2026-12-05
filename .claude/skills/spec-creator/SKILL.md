@@ -21,7 +21,7 @@ A spec is not a design doc written alone. It comes out of the interview: each qu
 ## Method
 
 1. **Existing spec.** Look in `docs/specs/` for a spec of the same items. If there is one, edit it in place (`docs/README.md` 7.8): the spec describes the target, not its history. Keep its `AC-n` and `D-n` numbers; add new ones at the end.
-2. **Sources.** Read the stage item, its "Done when", every BTS/BIZ item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the decisions of related specs, the glossary terms that apply, the root and project `CLAUDE.md`, and the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read).
+2. **Sources.** Read the stage item, its "Done when", every BTS/BIZ item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the decisions of related specs, the glossary terms that apply, the root and project `CLAUDE.md`, and the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read). For a spec with UI, also the approved design: `backtester/web/DESIGN.md`, or the Design artifact while there is none yet (`ui-design` skill). Cite it as an input; a screen it doesn't cover is a question for the founder.
 3. **Actual state.** Read the code, config, data formats and scripts the feature touches, so that the spec's facts come from the repo and not from memory. Note what exists and what is missing. Use a built-in read-only agent only if the reading would flood the context.
 4. **Interview** (below). Ask the founder everything the sources leave open, in one batch.
 5. **Map.** List every ID on the `Stage:` line and every BTS/BIZ item those stage items cite. Each gets an acceptance criterion `(covers …)` or its own Non-goals entry with a reason after `—`.
