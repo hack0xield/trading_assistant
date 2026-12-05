@@ -22,6 +22,8 @@ Rules the model can't know from anywhere else. A plan step names each one that m
 | Skill | What it does | Load when |
 |---|---|---|
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations, how core code is tested | Adding, moving or wiring code in `backtester/`, or testing it; reviewing its structure |
+| [react-spa](react-spa/SKILL.md) | Web UI rules: stack, folders, API client generated from OpenAPI, chart and live-update patterns, tests, serving and deploy | Adding or changing code in `backtester/web/`, the FastAPI code that serves it, or an endpoint the UI calls |
+| [ui-design](ui-design/SKILL.md) | How the UI looks and how its design is made: domain design rules, the Design artifact in Claude, `backtester/web/DESIGN.md`, building screens that match it | Designing or restyling a screen; specifying or planning a spec with UI; building a screen in `backtester/web/` |
 
 ## References
 
@@ -36,6 +38,11 @@ Generic guides to tools and practices the model mostly knows. A plan step names 
 | [ty](ty/SKILL.md) | Astral's guide to the ty type checker | The project configures ty, or a step asks for type checks |
 | [modern-python](modern-python/SKILL.md) | Project setup with uv, ruff, ty; `pyproject.toml`, PEP 723 scripts, prek | Creating a project or a standalone script, or changing a project's tooling config or layout; it covers the uv commands, so leave `uv` off that step |
 | [mcp-builder](mcp-builder/SKILL.md) | Building MCP servers (Python FastMCP), plus an evaluation harness in `scripts/` | Building or changing an MCP server or its tools |
+| [lightweight-charts](lightweight-charts/SKILL.md) | TradingView's guide to Lightweight Charts v5: series, scales, panes, markers, realtime updates, wrappers | The step builds or changes the chart |
+| [lightweight-charts-plugin-authoring](lightweight-charts-plugin-authoring/SKILL.md) | Custom series and primitives: zones, bands, anything drawn on the chart canvas | The step draws something the built-in series, markers and price lines can't |
+| [shadcn](shadcn/SKILL.md) | Official shadcn/ui guide: CLI, composition, forms, styling, theming from a `DESIGN.md` | Setting up the UI kit, adding components, or applying `DESIGN.md` to the theme |
+| [react-best-practices](react-best-practices/SKILL.md) | Vercel's React performance rules: re-renders, bundle size, rendering | The step's main work is UI performance: the live view, the long-run chart, large tables |
+| [web-design-guidelines](web-design-guidelines/SKILL.md) | Vercel's Web Interface Guidelines (accessibility, focus, forms, typography, mobile) as a `file:line` review | A step that built or changed a screen, before it reports |
 | [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The founder asks for a comment clean-up, or calls a comment useless or unclear |
 
 ## Notes on vendored skills
@@ -43,6 +50,10 @@ Generic guides to tools and practices the model mostly knows. A plan step names 
 - **codebase-design**: where it says `GLOSSARY.md`, use `docs/glossary.md`. Skip `DESIGN-IT-TWICE.md` (3+ parallel subagents) unless the founder asks for it.
 - **python-testing-patterns**: in `backtester`, the `onion-architecture` testing rules win: in-memory fakes at the ports, no `mock.patch` of internals.
 - **comment-slop**: its `delete-comment` skill is not vendored here; ignore those references.
+- **lightweight-charts**: skip the Next.js and plain-HTML recipes; the UI is a Vite SPA.
+- **react-best-practices**: the UI is a Vite SPA with no server rendering, so skip the `server-*` rules and Next.js-only advice (`next/dynamic` → `React.lazy`, SWR → TanStack Query). `AGENTS.md`, a compiled copy of `rules/`, is not vendored. Its frontmatter name is `vercel-react-best-practices`.
+- **shadcn**: local change: its load-time `npx shadcn@latest info --json` ran at the repo root, so it became an instruction with `--cwd backtester/web`. `evals/`, `agents/` and the PNG assets are not vendored. Skip `rules/chat.md` (no chat UI). Its design-system flow scaffolds a new app; here it applies to the existing `backtester/web` (`ui-design`).
+- **web-design-guidelines**: the rules are pinned in `references/command.md`, with the SHA-256 in its `SKILL.md`; to update, follow that file's "Updating" section.
 - **modern-python**: add only the tools the root `CLAUDE.md` stack or the spec names. ty, prek, Dependabot and the security tools it suggests need a spec item first.
 
 ## Third-party sources
@@ -57,3 +68,6 @@ Vendored copies, reviewed before adding. To update, re-download from the source 
 | mcp-builder | `anthropics/skills` `skills/mcp-builder/` | e4bb5d9 |
 | python-testing-patterns | `wshobson/agents` `plugins/python-development/skills/` | c96b5f6 |
 | comment-slop | `dashed/claude-marketplace` `plugins/comment-slop/skills/comment-slop/` | 9697a12 |
+| lightweight-charts, lightweight-charts-plugin-authoring | `tradingview/lightweight-charts` `.github/skills/` | 5d84360 |
+| shadcn | `shadcn-ui/ui` `skills/shadcn/` | 28ec0d7 |
+| react-best-practices, web-design-guidelines | `vercel-labs/agent-skills` `skills/` (rules from `vercel-labs/web-interface-guidelines` 434b7f9) | 5a37a63 |

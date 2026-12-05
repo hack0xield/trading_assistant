@@ -62,7 +62,7 @@ Under `multi-agent`, `implement` does the steps that run alone itself; for each 
 
 - First a step that fixes the interface between them (port, schema, data format), with the names, signatures and shapes on its `Do:` line.
 - No shared file between steps that run at the same time, including `pyproject.toml`, `uv.lock`, `conftest.py` and shared `__init__.py` files. Put such edits in the interface step or a later joining step. `check-spec.py` enforces this.
-- Each parallel step's `Check` runs only its own tests (`uv run pytest -q -x --tb=short tests/<file>`), not the whole project, because the other step is unfinished while it runs. The full `./check.sh` runs after the wave.
+- Each parallel step's `Check` runs only its own tests (`uv run pytest -q -x --tb=short tests/<file>`; in `backtester/web`, `npm run test -- <file>`), not the whole project, because the other step is unfinished while it runs. The full `./check.sh` runs after the wave.
 - At most 3 steps at the same time.
 
 ## Conflict check
@@ -71,7 +71,7 @@ For every step:
 
 1. It follows every rule found in step 1, including the invariants in `docs/architecture.md`. A step that must break one is a spec problem.
 2. It names the skills that govern it, by `.claude/skills/README.md`: every project rule that matches, and a reference only when the step's main work is that skill's subject. Name as few as that allows: each one stays in the implementing session's context until it ends.
-3. Its `Check` runs behaviour (tests, the CLI, a script) locally, needs no MT5, and passes or fails. It uses `grep -F` for literal text, and quiet output for pytest (`uv run pytest -q -x --tb=short tests/<file>`). No later step in the plan breaks it (`docs/README.md` 8.3). Each Verification line starts with a backticked command `verify-plan.py` can run, or is plain text for what only a reader can judge.
+3. Its `Check` runs behaviour (tests, the CLI, a script) locally, needs no MT5, and passes or fails. It uses `grep -F` for literal text, and quiet output for pytest (`uv run pytest -q -x --tb=short tests/<file>`). In `backtester/web`, a step's tests run with `npm run test -- <file>` (Vitest, single run) from that folder. No later step in the plan breaks it (`docs/README.md` 8.3). Each Verification line starts with a backticked command `verify-plan.py` can run, or is plain text for what only a reader can judge.
 4. Its tests follow the testing rules in the project's skills and docs. Expected values come from the spec or a hand calculation.
 5. It is the minimal version that meets the criteria. Extras go to the founder as recommendations.
 6. It needs no dependency, public interface, data format or file layout that the spec or plan doesn't name.
