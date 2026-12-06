@@ -36,7 +36,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
   - **B1.7.1** effective-dated: each value is valid from one date to the next (margin, leverage, contract size, tick value, swaps, commission, trading hours, holidays);
   - **B1.7.2** events: stamped with publication time (economic calendar with actual and forecast, expirations, rollovers);
   - **B1.7.3** series: stamped with the time each value became available (e.g. VIX, DXY, rates).
-- **B1.8** Instrument specs history is an effective-dated dataset imported from the platform picked in B0.10 (BTS-1.27).
+- **B1.8** Instrument specs come from MT5's current values for every period; no external platform (`B0-data-sources` D-2, BTS-1.27).
 - **B1.9** Import: `bt data import <dataset> <file>` (CSV or Parquet), validated against the dataset's schema. Each import creates a new version (BTS-1.15).
 - **B1.10** **[P]** Daily snapshot of current MT5 instrument specs into the specs dataset, so specs history builds up on its own from now on.
 - **B1.11** A strategy config lists the datasets it needs. The engine gives the strategy only values available at the current bar time (BTS-1.15).

@@ -48,7 +48,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
 
 | Stage | Status | Specs |
 |---|---|---|
-| B0 | in progress | [B0-onion-layout](specs/backtester/B0-onion-layout/spec.md) (B0.8), [B0-mt5-terminal](specs/backtester/B0-mt5-terminal/spec.md) (B0.1, B0.2), [B0-mt5-bridge](specs/backtester/B0-mt5-bridge/spec.md) (B0.3, B0.4, B0.9) |
+| B0 | in progress | [B0-onion-layout](specs/backtester/B0-onion-layout/spec.md) (B0.8), [B0-mt5-terminal](specs/backtester/B0-mt5-terminal/spec.md) (B0.1, B0.2), [B0-mt5-bridge](specs/backtester/B0-mt5-bridge/spec.md) (B0.3, B0.4, B0.9), [B0-data-sources](specs/backtester/B0-data-sources/spec.md) (B0.5, B0.10) |
 | B1 | not started | — |
 | B2 | not started | — |
 | B3 | not started | — |

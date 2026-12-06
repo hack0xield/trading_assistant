@@ -258,7 +258,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
   - 8.1.2.3 Trading sessions, daily break times and holidays in history (B1.7.1, strategy README 4.4). Candidates: inferred from M1 bars (the daily run of missing bars, days with no bars), checked across symbols to tell a closure from a data hole; the current schedule from an MQL5 script in the terminal as a cross-check; the broker's holiday notices.
   - 8.1.2.4 CME maintenance margin history (strategy README 4.3). Candidate: CME's historical margins page.
   - 8.1.2.5 Futures contract calendar: expiry and roll dates of the contracts behind EURUSD, GBPUSD and XAUUSD, so the founder can set the contract rule (strategy README 5.1); and the data the XAUUSD zone formula needs (strategy README 5.2).
-  - 8.1.2.6 Instrument specs history: the platform and its export format (B0.10).
+  - 8.1.2.6 Instrument specs history: none; MT5's current values for every period (`B0-data-sources` D-2, B0.10).
 - 8.1.3 Brokers often shift server time with US daylight saving while Kyiv follows EU dates, so for 2–3 weeks each spring and autumn they can differ by an hour. `B0-mt5-bridge` (2+3) confirms whether the daily break follows server midnight or Kyiv midnight in those weeks; block 4 uses the answer for 8.1.2.3.
 
 ### 8.2 Stage B1: core engine
@@ -267,7 +267,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 6 | `B1-walking-skeleton` | B1.25 | 5 | thin path, deployed: bars for one symbol fetched and cached → sample type (D-10) → engine with market orders and fixed spread → trades and basic metrics → `runs/<run_id>/` → `bt run` prints them; starts B1.1, B1.13, B1.20, B1.26, B1.31 |
 | 7 | `B1-minimal-chart` | B2.7, B2.11 | 6 | read endpoints for one run; SPA shell served by FastAPI (multi-stage Docker build); `/runs/:runId` with price, entries, exits and one indicator line; CLI prints the run link; default theme until `DESIGN.md` exists |
-| 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset; instrument specs history imported from the source block 4 chose; daily MT5 specs snapshot |
+| 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset; instrument specs from MT5's current values (`B0-data-sources` D-2); daily MT5 specs snapshot |
 | 8+10 | `B1-market-data` | B1.1, B1.2, B1.3, B1.4, B1.5, B1.6, B1.31 | 4, 6, 9+13 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13; gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
 | 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe and multi-symbol alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
 | 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
