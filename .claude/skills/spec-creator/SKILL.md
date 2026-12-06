@@ -1,6 +1,6 @@
 ---
 name: spec-creator
-description: Writes one feature spec (docs/specs/<stage-id>-<slug>/spec.md, status draft) for Spec-Driven Development. It interviews the founder across six categories, writes acceptance criteria in EARS, tags every input with its provenance, checks the spec with check-spec.py and stops. Use when the founder asks to spec, specify or define a stage item such as B1.3, or a feature that has a stage item, or to change the scope or requirements of an existing spec, including a spec problem found during implementation. It never writes plan.md, code or tests; implementation-planner plans the spec once the founder approves it.
+description: Writes one feature spec (docs/specs/<project>/<stage-id>-<slug>/spec.md, status draft) for Spec-Driven Development. It interviews the founder across six categories, writes acceptance criteria in EARS, tags every input with its provenance, checks the spec with check-spec.py and stops. Use when the founder asks to spec, specify or define a stage item such as B1.3, or a feature that has a stage item, or to change the scope or requirements of an existing spec, including a spec problem found during implementation. It never writes plan.md, code or tests; implementation-planner plans the spec once the founder approves it.
 argument-hint: <stage item IDs, e.g. B1.3> | <spec folder>
 ---
 

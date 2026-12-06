@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a plan's checks once, with compact output (docs/README.md 8.3).
 
-python3 .claude/hooks/verify-plan.py docs/specs/<stage-id>-<slug>
+python3 .claude/hooks/verify-plan.py docs/specs/<project>/<stage-id>-<slug>
 
 Runs `./check.sh` in the plan's project, then each step's `Check` that is not plain pytest
 (check.sh already ran the whole suite) and each Verification command, each once.

@@ -1,6 +1,6 @@
 # Strategies
 
-The founder's strategy descriptions: the source material a strategy type's spec is written from. Not requirement docs themselves; the spec is (`specs/<stage-id>-<slug>/spec.md`).
+The founder's strategy descriptions: the source material a strategy type's spec is written from. Not requirement docs themselves; the spec is (`specs/backtester/<stage-id>-<slug>/spec.md`).
 
 ## 1. Layout
 

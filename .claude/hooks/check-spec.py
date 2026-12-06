@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2).
 
-python3 .claude/hooks/check-spec.py docs/specs/<stage-id>-<slug>   check one spec and its plan
+python3 .claude/hooks/check-spec.py docs/specs/<project>/<stage-id>-<slug>   check one spec and its plan
 python3 .claude/hooks/check-spec.py --coverage                     BTS/BIZ items no stage item cites
 python3 .claude/hooks/check-spec.py --stage B1                     stage items no done spec covers
 
@@ -308,7 +308,7 @@ def stage(name: str) -> list[str]:
         print(f"no stage items for {name}", file=sys.stderr)
         sys.exit(2)
     done: set[str] = set()
-    for path in SPECS.glob("[AB][0-9]*-*/spec.md"):
+    for path in SPECS.glob("*/[AB][0-9]*-*/spec.md"):
         text = path.read_text(encoding="utf-8")
         if re.search(r"^- Status: done\b", text, re.MULTILINE):
             done |= criteria_ids(sections(text))
