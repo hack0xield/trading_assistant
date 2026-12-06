@@ -1,0 +1,359 @@
+# Backtester blueprint: how `backtester` is built
+
+- Status: draft
+- Scope: project `backtester`, stages B0–B5 (`roadmap-backtester.md`)
+- Kind: global plan, not a feature spec. It has no acceptance criteria and is never implemented directly. Each building block in §8 becomes one feature spec through `spec-creator`, which cites this file (`backtester-blueprint D-2`, `backtester-blueprint 4.3`).
+
+## 1. Use
+
+- 1.1 What and why stay where they are: requirements in `product-backtester.md` (BTS), stage items and "Done when" in `roadmap-backtester.md`, cross-project structure in `architecture.md` (ARCH). This file says how they are built and in what order. It cites those IDs and never restates them.
+- 1.2 Each block in §8 owns the stage items listed for it. Its spec covers exactly those items. A block that only starts an item (the walking skeleton, the minimal chart) names it in its Goals and leaves it to the owner block, so `check-spec.py --stage` never shows an item as covered while it is only half done.
+- 1.3 A block's spec may refine the decisions here, never silently contradict them. A spec that needs a different decision says so in its own `D-n` and names the one here it replaces; this file is then updated to match.
+- 1.4 Items marked **[P]** are Claude's proposals. Each one is settled at the latest in the interview of the block that first depends on it.
+
+## 2. Principles
+
+- 2.1 **One engine, three modes.** The same event loop, strategy class and config run historical, live and signal runs. Only the feed of events and the broker change (ARCH-4.4, B1.13, B3.1).
+- 2.2 **Causality by construction.** A strategy sees the world only through its context: closed bars and reference data as of the current time. It never holds an array it could index into the future (ARCH-7.5, B1.11, B1.15).
+- 2.3 **Determinism.** The core reads no clock, file, network or global random state. Time comes from events; randomness from a seed stored with the run (ARCH-7.4, B1.25).
+- 2.4 **Immutable inputs and outputs.** Data snapshots, dataset versions and finished runs are never rewritten. A change makes a new version (B1.6, B1.9, B1.27).
+- 2.5 **Walking skeleton, then widen.** A thin end-to-end path runs and is deployed first, then each part is widened (D-3).
+- 2.6 **Minimal first.** A shared part is built when the first strategy type needs it, in shared code from day one (BTS-1.44), and generalised when a second type needs more.
+- 2.7 **Deep modules, few seams.** Few modules with small interfaces (skill `codebase-design`). A port exists only where two real adapters exist; an in-memory test fake counts (skill `onion-architecture`).
+- 2.8 **One terminal.** All MT5 access goes through one gateway. Everything else reads the local cache (ARCH-3.1, ARCH-3.6).
+- 2.9 **The UI shows, never computes.** Every number on screen and in MCP comes from stored run results through the API (ARCH-7.3, skill `react-spa` rule 2).
+
+## 3. Core concepts
+
+The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A term marked *new* goes into the glossary in the spec that introduces it (skill `onion-architecture` rule 9).
+
+### 3.1 Market
+
+- 3.1.1 **Instrument**: a plain symbol (`EURUSD`) with digits, tick size, base, quote and profit currencies. The symbol map gives its broker name (B1.3). Contract size, margin, swaps and commission come from the instrument specs dataset as of a date (B1.8).
+- 3.1.2 **Timeframe** *(new)*: M1 … D1. Bar boundaries for H4 and D1 follow broker server time, not UTC, because the broker builds its bars that way; the gateway converts them (B1.2).
+- 3.1.3 **Bar**: open time (UTC), OHLC on bid, tick volume, spread in points. Its **known time** *(new)* is its close time: a strategy receives a bar only once it is complete (margin_zone_e50 source §2).
+- 3.1.4 **Price series** *(new)*: the bars of one instrument and timeframe inside one data snapshot (B1.6).
+- 3.1.5 **Trading calendar** *(new)*: per instrument, the expected sessions, the daily break and holidays. It is an effective-dated reference dataset (B1.7.1). It tells a gap from a closure (BTS-1.41), defines the daily close at the break (margin_zone_e50 README 1.3) and the triple-swap day (B1.21).
+- 3.1.6 **First instruments**: EURUSD, GBPUSD, XAUUSD (founder, 2026-12-06). More are added through the symbol map (B1.3) and need no code change.
+
+### 3.2 Reference data
+
+- 3.2.1 **Reference dataset** and its three kinds: effective-dated, events, series (B1.7). Each import is an immutable **dataset version** (B1.9).
+- 3.2.2 **As-of view** *(new)*: what a dataset says at time `t`, using only values available by `t` (B1.11). It is the only way strategies and the cost model read reference data.
+
+### 3.3 Strategies
+
+- 3.3.1 **Strategy type**, **strategy** and **parameter schema**: as in the glossary (B1.13, B1.16, B1.17). The schema is a pydantic model per type, exported as JSON Schema (B1.17).
+- 3.3.2 **Indicator** *(new)*: an incremental calculation updated once per closed bar, in shared code (B1.14, BTS-1.44). It reports the value used at decision time and, where the value later changes (a ZigZag candidate), the final value (B1.35).
+- 3.3.3 **Chart element**: as in the glossary (B1.34). Declared by the type; recorded per bar by the run (B1.35).
+- 3.3.4 **Strategy context** *(new)*: the strategy's only window on the world: closed-bar history, its indicators, as-of datasets, account and positions, order calls, chart-element recording, its log.
+
+### 3.4 Execution
+
+- 3.4.1 **Order**: market, limit, stop; expiry; one-cancels-other group; attached stop loss and take profit; partial close; scale-in (B1.20). Each order carries its strategy's ID (B3.3).
+- 3.4.2 **Fill**, **position**, **trade** (a closed round trip, possibly in parts) and **account** (balance, equity, used and free margin, account currency) *(new terms)*. Default account: USD with a starting balance of 100,000, the most common prop-challenge size; a config may set others (B1.16).
+- 3.4.3 **Broker** *(new)*: takes orders, returns fills and order updates. Three adapters (D-5): simulated, MT5 demo, signal-only.
+- 3.4.4 **Fill model** *(new)*: how the simulated broker fills against bars: ask is bid plus the bar's spread, slippage, the same-bar rule (B1.24), no fill before the first price after the order is placed.
+- 3.4.5 **Cost model** *(new)*: spread, commission, slippage and swaps as of the trade date, converted to the account currency (B1.21, B1.23).
+
+### 3.5 Runs
+
+- 3.5.1 **Run**, its kinds (historical, live, signal), **run record**: as in the glossary (B1.27).
+- 3.5.2 **Run status** *(new)*: historical `queued → running → done | failed | cancelled`; live and signal `starting → running → stopping → stopped | error`.
+- 3.5.3 **Run artifacts** *(new)*: trades, orders, signals, event log, equity curve, chart-element series, data quality summary, warnings, metrics (B1.26, B1.35, B1.36, B1.4).
+- 3.5.4 **Metrics** are computed only from a run's trades and equity curve (B1.26). **Tier** is computed only from stored runs (B1.29).
+- 3.5.5 **Job** *(new)*: a request to compute a historical run, queued with limits (B4.6, B4.9).
+- 3.5.6 **Signal** and **requester**: as in the glossary (B3.8, B4.7).
+
+## 4. Architecture
+
+### 4.1 Layers and modules
+
+- 4.1.1 Onion layers as in ARCH-4.1, enforced by the B0-onion-layout contract (D-1).
+- 4.1.2 Module map **[P]**: final names are set by each block's plan.
+
+| Module | Layer | Owns | Interface (small) |
+|---|---|---|---|
+| `domain/market` | domain | instrument, timeframe, bar, trading calendar rules | value types; `is_expected_session(instrument, t)` |
+| `domain/refdata` | domain | dataset kinds, as-of lookup | `AsOf.value(name, key, t)` |
+| `domain/strategy` | domain | strategy base class, context protocol, parameter schema base, chart-element declarations, type registry | `Strategy`, `Context` |
+| `domain/indicators` | domain | shared indicators, filters, sizing, exits (B1.14) | one class per part, `update(bar) -> value` |
+| `domain/execution` | domain | orders, fill model, cost model, margin, account, simulated broker | `SimulatedBroker` (a pure adapter of `Broker`) |
+| `domain/metrics` | domain | metrics, tier rule | `metrics(trades, equity)`, `tier(count, n)` |
+| `app/engine` | app | the event loop; ports `Feed`, `Broker`, `Recorder` | `run_engine(strategy, feed, broker, recorder)` |
+| `app/usecases` | app | sync bars, import dataset, run backtest, jobs, live control, queries; ports `MarketDataSource`, `PriceStore`, `DatasetStore`, `RunStore`, `Notifier` | one function per use case (4.4) |
+| `adapters/mt5` | adapters | client of the MT5 bridge; UTC conversion; request serialising | satisfies `MarketDataSource`, `Broker`, live `Feed` |
+| `adapters/storage` | adapters | Parquet price cache, dataset store, run files, SQLite | satisfies the store ports |
+| `adapters/notify` | adapters | webhook to `agents` (B4.12) | satisfies `Notifier` |
+| `entrypoints/*` | entrypoints | `bt` CLI, FastAPI (REST, SSE, SPA), MCP, worker, live runner; composition root | processes (4.2) |
+
+- 4.1.3 Outside the Python package **[P]**: `backtester/web/` (React SPA, skill `react-spa`) and `backtester/mt5bridge/` (the Windows-side bridge server that runs in Wine Python and is the only code importing `MetaTrader5`, ARCH-3.5). The bridge has its own minimal dependencies and image.
+
+### 4.2 Runtime processes
+
+```mermaid
+flowchart LR
+    subgraph mt5c["container mt5"]
+        TERM["MT5 terminal<br/>demo account"] --- BR["bridge server<br/>Wine Python"]
+    end
+    subgraph app["container app"]
+        API["FastAPI: REST /api/v1, SSE, SPA"] --- MCP["MCP /mcp<br/>calls REST"]
+    end
+    WK["container worker<br/>historical jobs"]
+    LV["container live<br/>live and signal runs"]
+    BR <-- RPC --> GW1["mt5 adapter"]
+    GW1 --- WK
+    GW1 --- LV
+    GW1 --- API
+    VOL[("volumes: price cache, datasets,<br/>runs, SQLite")]
+    API --- VOL
+    WK --- VOL
+    LV --- VOL
+    UI["browser: web UI"] --> API
+    AG["agents"] --> MCP
+    AG --> API
+```
+
+- 4.2.1 **[P]** Four services in one compose project: `mt5` (terminal and bridge), `app` (API, UI, MCP), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
+- 4.2.2 Only the bridge talks to the terminal. Its Linux client queues requests one at a time, with timeouts, and gives live-run requests priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
+- 4.2.3 SQLite in WAL mode is shared by `app`, `worker` and `live` for small writes; bulk data goes to files (4.3).
+- 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).
+
+### 4.3 Storage **[P]**
+
+B1.28 left the run storage layout to B1 planning; this is the proposal the `B1-run-store` spec settles (D-6).
+
+- 4.3.1 **Price cache** (B1.1, B1.6): Parquet, one immutable file per broker, symbol, timeframe and period (month for M1, year above). A **snapshot** is a manifest that lists files with their content hashes. A re-download that changes bars writes a new file and a new manifest; old ones stay.
+- 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
+- 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
+- 4.3.4 **SQLite**: what is queried or changes: the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues.
+- 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
+- 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30).
+
+### 4.4 Data flow
+
+```mermaid
+flowchart LR
+    MT5["MT5 via bridge"] -- missing bars only --> SYNC["sync bars"]
+    SYNC --> CACHE["price cache<br/>snapshots"]
+    FILES["import files"] --> DS["dataset versions"]
+    CFG["strategy config<br/>+ overrides"] --> RB["run backtest"]
+    CACHE --> RB
+    DS --> RB
+    RB --> Q["data quality<br/>short history check"]
+    Q --> ENG["engine<br/>historical feed + simulated broker"]
+    ENG --> RS["run store"]
+    RS --> API["REST API"] --> UI["web UI"]
+    API --> MCPX["MCP"]
+    MT5 -- new bars --> LENG["engine<br/>live feed + MT5 demo or signal-only broker"]
+    LENG --> RS
+    LENG -- signals --> HOOK["webhook to agents"]
+    RS -- SSE --> UI
+```
+
+- 4.4.1 Use cases, one function each **[P]**: `sync_bars`, `import_dataset`, `run_backtest`, `submit_job`, `cancel_job`, `start_live`, `stop_live`, and the queries `find_runs`, `get_run`, `chart_slice`, `data_coverage`, `strategy_types`.
+- 4.4.2 `run_backtest` order: resolve config and overrides against the schema (B4.3) → find or sync the snapshot → short-history check (B1.5) → quality check (B1.4) → run record → reuse check (B4.8) → engine → store.
+
+### 4.5 Engine
+
+- 4.5.1 One loop per run: the `Feed` yields events in known-time order; the loop lets the broker process prices up to that time, then hands the closed bars to the strategy, then sends its orders to the broker and records what happened.
+- 4.5.2 Events at the same time are handled in one fixed, documented order (broker first, then bars from the lowest timeframe up). A strategy that needs its own order inside a step (margin_zone_e50 source §8) gets all bars that closed at that time in one call.
+- 4.5.3 The simulated broker fills on the run's execution timeframe, M1 by default, and never before the first price after the order was placed (margin_zone_e50 source §5, §7).
+- 4.5.4 Multi-symbol and multi-timeframe runs merge all feeds into one stream on one account (B1.15).
+- 4.5.5 Live: the live feed emits a closed bar when MT5 shows the next one. After a restart it replays missed bars to rebuild state, with orders suppressed for past signals (B3.5).
+- 4.5.6 Performance **[P]**: 5 years of M1 for one symbol and a simple strategy finish in under 3 minutes on the server. Indicators update in constant time per bar; the loop reads Arrow or NumPy arrays, not pandas. `B1-execution` measures this; sweeps (B5.1) run several engines in parallel processes.
+
+Shape **[P]**, final in `B1-strategy-sdk`:
+
+```python
+# domain/strategy
+class Strategy(Generic[P]):
+    type_id: ClassVar[str]            # "margin_zone_e50"
+    version: ClassVar[str]            # bumped when logic changes (B1.18)
+    params: ClassVar[type[P]]         # pydantic schema (B1.17)
+    chart_elements: ClassVar[list[ChartElement]]   # (B1.34)
+    def setup(self, ctx: SetupContext) -> None: ...  # feeds, indicators, datasets
+    def on_step(self, ctx: Context, closed: list[ClosedBar]) -> None: ...
+
+# app/engine
+def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorder) -> None: ...
+```
+
+### 4.6 MT5 bridge
+
+- 4.6.1 B0.3 picks the bridge. Candidates: an existing RPC package (e.g. `mt5linux`), or a small HTTP or JSON-RPC server written around `MetaTrader5` in Wine Python. **[P]** Prefer the small own server if the package is unmaintained: its surface is a handful of calls (bars, ticks, symbols, account, orders, positions).
+- 4.6.2 The Linux client converts MT5 server time to UTC in one place, using the zone rule B0.9 finds (ARCH-7.6).
+- 4.6.3 The live broker adapter checks the account type on start and refuses a non-demo account; the check lives in the core use case, so no wiring can skip it (B3.2, ARCH-4.3).
+
+### 4.7 API, MCP and web UI
+
+- 4.7.1 REST under `/api/v1`, OpenAPI generated by FastAPI, versioned and contract-tested (B4.15, ARCH-5.1). Resources **[P]**: `strategy-types`, `strategies`, `runs` (with `trades`, `orders`, `signals`, `metrics`, `chart`), `jobs`, `live-runs`, `data/coverage`, `datasets`, `calendar`, `health`. SSE at `runs/{id}/events` (B3.9).
+- 4.7.2 Chart data is served by time range and element, so a 5-year M1 run never loads whole (B2.4).
+- 4.7.3 MCP is mounted in `app` and calls the REST API through its HTTP client, never the use cases directly, so UI and assistant share one path (ARCH-4.7, D-11). Few task-shaped tools with compact answers (skill `mcp-builder`) **[P]**: `list_strategy_types`, `get_strategy_schema`, `run_backtest`, `get_job`, `find_runs`, `get_run_summary`, `get_trades`, `list_live_runs`, `get_calendar`. No tool starts or stops a live or signal run (ARCH-5.2).
+- 4.7.4 Web UI per skills `react-spa` and `ui-design`: Vite, TanStack Query, client generated from OpenAPI, Lightweight Charts, shadcn. Routes **[P]**: `/runs/:runId`, `/strategies/:type`, `/launch`, `/data`.
+- 4.7.5 Times are shown in Kyiv time (`Europe/Kyiv`, with its DST shifts) in the UI and CLI output; storage and the API stay UTC (D-12, ARCH-7.6).
+
+### 4.8 Cross-cutting
+
+- 4.8.1 **Logs**: structured JSON lines from every service, with run ID and job ID. `health` reports the bridge, the account type and the last bar time. Alerting is B5.4.
+- 4.8.2 **Untrusted inputs**: strategy configs and overrides (validated against the type's schema and ranges), imported files (validated against the dataset schema), broker strings (symbol names, error texts: data, shown escaped), MCP arguments (same validation as the API). No input is ever run as code.
+- 4.8.3 **Tests**:
+  - core: unit tests with in-memory fakes at the ports; property tests for simulator invariants (B1.33);
+  - golden result per strategy type on small fixed bar files in the repo (B1.33);
+  - **[P]** look-ahead test: a run cut at time `t` makes the same decisions up to `t` as the full run;
+  - **[P]** parity test: a historical feed and a replayed live feed give the same trades through the same engine (supports B3.10);
+  - adapters: integration tests marked `mt5`, run on the server only (B0-onion-layout D-2);
+  - API contract tests (B4.15); UI tests per skill `react-spa`.
+
+## 5. Decisions
+
+- **D-1** Keep the onion layout and the `B0-onion-layout` spec. Why: it is done, costs nothing to keep, and gives what this design needs: a core testable without MT5, and one engine for three modes (ARCH-4.1). Rejected: dropping it and starting over — no problem found that a restart would fix.
+- **D-2** One event-driven loop runs every mode, with incremental indicators (founder, 2026-12-06). Why: live parity and no look-ahead by construction; strategy code stays simple. Rejected: vectorised backtests plus a separate live path — two code paths per strategy to keep in sync, and look-ahead guarded only by tests.
+- **D-3** Build a walking skeleton first, then widen each part; a minimal run chart comes right after the skeleton (founder, 2026-12-06). Why: integration problems (bridge, storage, deploy, UI serving) show up in the first weeks, and the founder can check the ZigZag and zones against their own charts (B1.37). Rejected: layer by layer — nothing runs end to end until late in B1; strategy-driven only — generic parts would be rebuilt later.
+- **D-4** A strategy reads data only through its context (3.3.4). Why: makes ARCH-7.5 a property of the interface, not of each strategy's care. Rejected: handing strategies dataframes with a cursor — any slice can reach the future.
+- **D-5** `Broker` is a port with three adapters: simulated, MT5 demo, signal-only. A signal run's broker turns each order into a signal (entry, stop, target from the order) and places nothing. Why: signal mode then needs no strategy code of its own (B3.1, B3.8). Rejected: a separate `emit_signal` call in strategies — a second decision path that can drift from the trading one.
+- **D-6** **[P]** SQLite holds the index and changing state; immutable Parquet and JSON files hold prices, datasets and run artifacts (4.3). Why: runs are found by query (BTS-1.9) while bulky series are read by time range. Rejected: everything in SQLite — large series, slow range reads; everything in files — no job queue or run search.
+- **D-7** **[P]** Separate processes for API, historical jobs and live runs, plus the MT5 container (4.2). Why: a long backtest must not stall the API or a live run, and a crash in one must not stop the others. Rejected: one process with threads — CPU-bound backtests block it.
+- **D-8** **[P]** One gateway serialises all MT5 access and converts time to UTC; nothing else calls the bridge (2.8). Why: one terminal (ARCH-3.1) and one place for time zones (ARCH-7.6).
+- **D-9** **[P]** Run IDs are ULIDs (4.3.5). Why: time-sortable for lists and hard to guess for open links (BIZ-7.4). Rejected: sequential integers — guessable; UUID4 — not sortable.
+- **D-10** **[P]** A test-only sample strategy type (e.g. a moving-average cross) drives the walking skeleton and engine tests, and serves as the template for `bt new-type` (B1.19). It is never shown in the UI. Why: the skeleton must not wait for the ZigZag spike.
+- **D-11** **[P]** MCP calls the REST API, not the use cases (4.7.3). Why: ARCH-4.7 says MCP goes through the same API; contract tests then cover MCP too.
+- **D-12** People see Kyiv time; machines exchange UTC (founder, 2026-12-06). The UI and CLI convert at display time; stored data and API responses are UTC. Why: the founder trades on Kyiv time, and the current broker's daily break is 00:00 Kyiv (strategy README 1.3). Rejected: storing Kyiv time — DST shifts make stored times ambiguous once a year.
+- **D-13** Take all the history MT5 offers, for every timeframe a strategy needs, and run on what exists (founder, 2026-12-06). M1 is the base: higher timeframes are built from M1, aligned to broker server time, wherever M1 covers the period, so all timeframes agree; where M1 is shorter, the broker's own bars for that timeframe fill the rest, and the snapshot records which source each range came from. Missing ranges are shown, not hidden: in the data view (B2.9) and in the run's quality summary (B1.4). Why: broker M1 history is usually shorter than H4 or D1, and the founder wants the longest tests possible. Rejected: M1 only — cuts tests to the M1 depth; broker bars only — timeframes can disagree with each other and with M1 fills. Settled in detail by `B1-market-data` after B0.5.
+
+## 6. Gaps
+
+Things the build needs that no requirement or stage item covers yet. The requirements stay as they are; each gap is raised with the founder in the interview of the block it affects.
+
+- 6.1 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.*
+- 6.2 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.*
+- 6.3 *Moved: the data to block 4 `B0-data-sources` (8.1.2); the contract rule and the XAUUSD formula to the `B1-mz-e50-core` interview, 2026-12-06.*
+- 6.4 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.* Until tick-level backtests (B5.3), fills use M1 bars with the bar spread, which limits limit-order accuracy.
+- 6.5 **Run time target.** No requirement sets one; 4.5.6 proposes it.
+- 6.6 **Minimal chart and walking skeleton.** Not stage items; they deliver parts of items owned by later blocks (D-3, 1.2).
+
+## 7. Open questions
+
+_None._ Server size is not a design factor at this scale: the worker pool size and the number of live runs are settings.
+
+## 8. Building blocks
+
+Each row is one future spec folder, in build order. "Needs" names the blocks that must be `done` first. One spec per block; a block that would need more than 8 plan steps is split when it is specified (`docs/README.md` 8.2).
+
+### 8.1 Stage B0: spikes and preparation
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 0 | `B0-onion-layout` | B0.8 | — | done: layer packages and contract |
+| 1 | `B0-mt5-terminal` | B0.1, B0.2 | — | MT5 headless under Wine in Docker, logging in to demo from a script |
+| 2 | `B0-mt5-bridge` | B0.3, B0.4 | 1 | bridge chosen and built; Python reads bars, ticks and account, opens and closes a demo order |
+| 3 | `B0-broker-facts` | B0.9 | 2 | demo expiry rules, symbol names, server time zone and DST rule (8.1.3) |
+| 4 | `B0-data-sources` | B0.5, B0.10 | 2, 3 | for each data kind in 8.1.2: the source, how it is fetched, how complete it is; recorded as decisions |
+| 5 | `B0-deploy-skeleton` | B0.7, B0.6 | 2 | compose with `mt5` and `app`; `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` for `local` and `server`; health endpoint; minimal MCP with 2 tools |
+
+- 8.1.1 Blocks 3, 4 and 5 can run at the same time; the web and manual research of block 4 can start before block 2 is done. B0 is done when its "Done when" holds on the server.
+- 8.1.2 `B0-data-sources` is a research spike (`docs/README.md` 6.2, 5.6). For each data kind below it looks at every way to get the history: MT5, web sources, manual downloads, online docs. It fetches a sample, measures how complete it is for EURUSD, GBPUSD and XAUUSD (range, holes, how far back), and records the chosen source and fetch method as a decision. A web or manual source ends as a file `bt data import` can read (B1.9).
+  - 8.1.2.1 Price history depth per timeframe: M1, M5, H1, H4, D1 (B0.5, D-13).
+  - 8.1.2.2 Ticks with bid and ask: how far back, and size per month (strategy source §2, §14.3).
+  - 8.1.2.3 Trading sessions, daily break times and holidays in history (B1.7.1, strategy README 4.4). Candidates: inferred from M1 bars (the daily run of missing bars, days with no bars), checked across symbols to tell a closure from a data hole; the current schedule from an MQL5 script in the terminal as a cross-check; the broker's holiday notices.
+  - 8.1.2.4 CME maintenance margin history (strategy README 4.3). Candidate: CME's historical margins page.
+  - 8.1.2.5 Futures contract calendar: expiry and roll dates of the contracts behind EURUSD, GBPUSD and XAUUSD, so the founder can set the contract rule (strategy README 5.1); and the data the XAUUSD zone formula needs (strategy README 5.2).
+  - 8.1.2.6 Instrument specs history: the platform and its export format (B0.10).
+- 8.1.3 Brokers often shift server time with US daylight saving while Kyiv follows EU dates, so for 2–3 weeks each spring and autumn they can differ by an hour. `B0-broker-facts` confirms whether the daily break follows server midnight or Kyiv midnight in those weeks; block 4 uses the answer for 8.1.2.3.
+
+### 8.2 Stage B1: core engine
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 6 | `B1-walking-skeleton` | B1.25 | 5 | thin path, deployed: bars for one symbol fetched and cached → sample type (D-10) → engine with market orders and fixed spread → trades and basic metrics → `runs/<run_id>/` → `bt run` prints them; starts B1.1, B1.13, B1.20, B1.26, B1.31 |
+| 7 | `B1-minimal-chart` | B2.7, B2.11 | 6 | read endpoints for one run; SPA shell served by FastAPI (multi-stage Docker build); `/runs/:runId` with price, entries, exits and one indicator line; CLI prints the run link; default theme until `DESIGN.md` exists |
+| 8 | `B1-market-data` | B1.1, B1.2, B1.3, B1.6 | 4, 6 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13 |
+| 9 | `B1-reference-data` | B1.7, B1.9, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset |
+| 10 | `B1-data-quality` | B1.4, B1.5, B1.31 | 8, 9 | gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
+| 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe and multi-symbol alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
+| 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
+| 13 | `B1-instrument-specs` | B1.8, B1.10 | 4, 9 | specs history import from the source block 4 chose; daily MT5 specs snapshot |
+| 14 | `B1-costs-margin` | B1.21, B1.22, B1.23 | 12, 13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
+| 15 | `B1-run-store` | B1.26, B1.27, B1.29, B1.30 | 10, 14 | full metrics, complete run record and a rerun check, final storage layout (D-6), find by strategy, instrument, period and requester, tiers, backups and disk watch |
+| 16 | `B1-mz-e50-core` | B1.32 (runs A–C), B1.37 | 4, 15 | ZigZag spike and shared indicator, margin zones, E50 entry, TP/SL, two-close exit, CME margins dataset, golden test; the contract rule and the XAUUSD formula (6.3) |
+| 17 | `B1-mz-e50-chain` | B1.32 (run D) | 16 | chain after TP with limit retest, run D vs C comparison |
+| 18 | `B1-shared-parts` | B1.14, B1.19 | 17 | shared filters, sizing and exits the first type did not need; `bt new-type` scaffold and the project skill for adding a type |
+
+- 8.2.1 After block 6, blocks 8, 9 and 11 can run at the same time; 7 can run beside any of them.
+- 8.2.2 Blocks 16 and 17 split B1.32 as the strategy README 6.1 already plans. Both list B1.32; `B1-mz-e50-chain` is its owner for `--stage`.
+- 8.2.3 B1 is done when its "Done when" holds on the server, after block 17. Block 18 may follow B1's "Done when" without blocking B2.
+
+### 8.3 Stage B2: web UI
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| — | design (activity, not a spec) | — | 7 | Design artifact and `backtester/web/DESIGN.md` for the run viewer (desktop, phone, live), control panel and data view (skill `ui-design`) |
+| 19 | `B2-run-viewer` | B2.1, B2.2, B2.4, B2.6 | design, 15 | strategy-type list → run list → run; full chart with every element kind and pending orders; legend; range loading for long runs |
+| 20 | `B2-run-panels` | B2.5, B2.8, B2.10 | 19 | stats panel with tier, versions, quality and warnings; trades, orders and signals tables with row → chart; phone layout |
+| 21 | `B2-data-view` | B2.9 | 10, design | price coverage and gaps per instrument and timeframe; datasets with versions and ranges |
+
+- 8.3.1 The design can start once block 7 shows a real chart. Blocks 20 and 21 can run at the same time.
+
+### 8.4 Stage B4: API and MCP
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 22 | `B4-jobs` | B4.6, B4.8, B4.9, B4.10 | 15 | `worker` service, job queue in SQLite, limits, timeout and cancel, idempotency key, run reuse |
+| 23 | `B4-api` | B4.1, B4.3, B4.7, B4.11, B4.15 | 22 | public versioned API: types and tiers, jobs, run search, overrides within ranges, requester, short-history handshake, OpenAPI contract tests |
+| 24 | `B4-analysis-endpoints` | B4.13, B4.14 | 23 | compact metrics and paged trades; reference data and calendar reads for `agents` |
+| 25 | `B4-mcp` | B4.5 | 24 | MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
+| 26 | `B4-launcher` | B4.16, B4.17 | 23, 20 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
+| 27 | `B4-webhooks` | B4.12 | 22 | job-finished webhook to `agents`; the signal webhook joins in `B3-signals` |
+
+- 8.4.1 Blocks 25 and 26 can run at the same time. Block 25 unblocks `agents` stage A1 (`roadmap.md` 6.2).
+
+### 8.5 Stage B3: live modes
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 28 | `B3-live-runner` | B3.1, B3.2, B3.3, B3.5 | 23 | `live` service, live feed, MT5 demo and signal-only brokers, demo-only refusal, strategy IDs on orders, state in SQLite, catch-up after restart |
+| 29 | `B3-live-resilience` | B3.6, B3.7 | 28 | rejects, requotes and reconnects handled and logged; live run log |
+| 30 | `B3-signals` | B3.8 | 28, 27 | signal records, push to subscribers through the webhook |
+| 31 | `B3-live-view` | B3.4, B3.9, B3.11 | 28, 26 | start and stop from UI and CLI only; SSE updates of chart, tables and stats; live launcher; read-only live endpoints in MCP |
+| 32 | `B3-drift-check` | B3.10 | 31 | replay of the live period through the backtester, trade-by-trade comparison in the live view |
+
+- 8.5.1 Blocks 29, 30 and 31 can run at the same time after 28.
+
+### 8.6 Stage B5: later
+
+Not specified now. What the design keeps open for each:
+
+- 8.6.1 B5.1 sweeps and B5.2 walk-forward: many engine runs in the worker pool, grouped under a parent run.
+- 8.6.2 B5.3 tick-level: a tick `Feed` and a tick fill model behind the same ports.
+- 8.6.3 B5.4 monitoring: built on the `health` endpoint and structured logs (4.8.1).
+- 8.6.4 B5.5 extended analysis: computed from stored run artifacts only.
+- 8.6.5 B5.6 prop-challenge check: reads run equity and trades; no engine change.
+- 8.6.6 B5.7 login and per-user limits: the requester is already on every run and job (B4.7).
+
+### 8.7 Order at a glance
+
+```mermaid
+flowchart LR
+    b1[1 mt5-terminal] --> b2[2 mt5-bridge] --> b3[3 broker-facts] & b5[5 deploy-skeleton]
+    b2 & b3 --> b4[4 data-sources]
+    b5 --> b6[6 walking-skeleton]
+    b6 --> b7[7 minimal-chart] & b8[8 market-data] & b9[9 reference-data] & b11[11 strategy-sdk]
+    b4 --> b8 & b9 & b13[13 instrument-specs] & b16
+    b8 & b9 --> b10[10 data-quality]
+    b11 --> b12[12 execution]
+    b9 --> b13
+    b12 & b13 --> b14[14 costs-margin]
+    b10 & b14 --> b15[15 run-store] --> b16[16 mz-e50-core] --> b17[17 mz-e50-chain] --> b18[18 shared-parts]
+    b7 --> D[design] --> b19[19 run-viewer] --> b20[20 run-panels]
+    b15 --> b19
+    D & b10 --> b21[21 data-view]
+    b15 --> b22[22 jobs] --> b23[23 api] --> b24[24 analysis] --> b25[25 mcp]
+    b23 & b20 --> b26[26 launcher]
+    b22 --> b27[27 webhooks]
+    b23 --> b28[28 live-runner] --> b29[29 resilience] & b30[30 signals] & b31[31 live-view]
+    b27 --> b30
+    b26 --> b31 --> b32[32 drift-check]
+```
+
+- 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3). Inside B1, block 7 brings two B2 items forward (D-3).
+- 8.7.2 Next step: `spec-creator` for block 1, `B0-mt5-terminal`.
