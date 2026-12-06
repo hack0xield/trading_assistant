@@ -29,6 +29,10 @@ PROBE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\probe.py"]
 BRIDGE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\bridge.py"]
 PROBE_TIMEOUT = 15
 STOP_TIMEOUT = 45  # below stopwaitsecs=50 in supervisord.conf
+# "Max bars in chart" also caps the bars the terminal serves per symbol and timeframe
+# (B0-data-sources AC-7, D-5); the default 100,000 holds about 3 months of M1. The deepest
+# series, EURUSD M1, held 10.13M bars on 2026-12-06 and grows by about 0.37M a year.
+MAX_BARS = 11_000_000
 SUPERVISOR_CONF = "/opt/mt5/supervisord.conf"
 
 
@@ -63,6 +67,7 @@ def startup_config(c: Credentials) -> str:
 
     `[Experts]` turns on Algo Trading, which the bridge's orders need, and keeps DLL imports
     off (B0-mt5-bridge AC-36, D-12). The bridge still refuses orders on a non-demo account (AC-5).
+    `[Charts]` raises the bars served per symbol and timeframe (B0-data-sources D-5).
     """
     lines = [
         "[Common]",
@@ -76,6 +81,8 @@ def startup_config(c: Credentials) -> str:
         "AllowLiveTrading=1",
         "Enabled=1",
         "AllowDllImport=0",
+        "[Charts]",
+        f"MaxBars={MAX_BARS}",
     ]
     return "\r\n".join(lines) + "\r\n"
 

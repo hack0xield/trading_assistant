@@ -94,6 +94,7 @@ class Tick:
 KYIV = ZoneInfo("Europe/Kyiv")
 
 
-def format_kyiv(utc: datetime) -> str:
-    """A time for people: `YYYY-MM-DD HH:MM:SS Kyiv` (backtester/main-spec D-12)."""
-    return utc.astimezone(KYIV).strftime("%Y-%m-%d %H:%M:%S Kyiv")
+def format_kyiv(utc: datetime, seconds: bool = True) -> str:
+    """A time for people: `YYYY-MM-DD HH:MM:SS Kyiv`, or without seconds (main-spec D-12)."""
+    pattern = "%Y-%m-%d %H:%M:%S Kyiv" if seconds else "%Y-%m-%d %H:%M Kyiv"
+    return utc.astimezone(KYIV).strftime(pattern)
