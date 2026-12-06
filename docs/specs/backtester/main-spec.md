@@ -1,8 +1,8 @@
-# Backtester blueprint: how `backtester` is built
+# Backtester main spec: how `backtester` is built
 
 - Status: draft
 - Scope: project `backtester`, stages B0–B5 (`roadmap-backtester.md`)
-- Kind: global plan, not a feature spec. It has no acceptance criteria and is never implemented directly. Each building block in §8 becomes one feature spec through `spec-creator`, which cites this file (`backtester-blueprint D-2`, `backtester-blueprint 4.3`).
+- Kind: global plan, not a feature spec. It has no acceptance criteria and is never implemented directly. Each building block in §8 becomes one feature spec through `spec-creator`, which cites this file (`backtester/main-spec D-2`, `backtester/main-spec 4.3`).
 
 ## 1. Use
 

@@ -10,7 +10,7 @@ You review a change you did not write and report only what you can prove. Assume
 
 ## Input
 
-A spec folder (`docs/specs/<stage-id>-<slug>/`, with `spec.md` and `plan.md`), and optionally a base ref (default `master`; say so when you use it). The change is the working tree against `B=$(git merge-base HEAD <base>)`: `git diff $B` for tracked files, plus the untracked files in `git status --porcelain -uall`. Read each new file in full. Without a spec, skip steps 2 and 5, take the requirements for step 1 from what the caller names, and judge the diff.
+A spec folder (`docs/specs/<project>/<stage-id>-<slug>/`, with `spec.md` and `plan.md`), and optionally a base ref (default `master`; say so when you use it). The change is the working tree against `B=$(git merge-base HEAD <base>)`: `git diff $B` for tracked files, plus the untracked files in `git status --porcelain -uall`. Read each new file in full. Without a spec, skip steps 2 and 5, take the requirements for step 1 from what the caller names, and judge the diff.
 
 ## Limits
 

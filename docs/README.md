@@ -12,8 +12,9 @@
 | `architecture.md` | Overall structure: projects and module boundaries, contracts, data flow, tech stack, deploy, invariants. Diagrams in Mermaid | `ARCH` |
 | `roadmap.md` | Order of work and stage status | `DEV` |
 | `roadmap-backtester.md`, `roadmap-agents.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
-| `specs/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (§7). Permanent | `AC-1`, `D-1` |
-| `specs/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
+| `specs/<project>/main-spec.md` | How one project (`backtester`, `agents`) is built: concepts, module map, decisions and the building blocks that become its feature specs. Permanent | `D-1` |
+| `specs/<project>/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (§7). Permanent | `AC-1`, `D-1` |
+| `specs/<project>/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
 | `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `strategies/<type>/` | The founder's strategy descriptions, one folder per strategy type: `README.md` and the verbatim `source/` files (read-only). Conventions: [strategies/README.md](strategies/README.md) | — |
 | `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
@@ -23,7 +24,7 @@
 
 ## 2. IDs
 
-- **2.1** Items are numbered by section (3.1, 3.2…). Inside a doc, cite the bare number. From another doc, add the prefix: `BIZ-3.1`, `BTS-1.18`, `ARCH-3.1`, `DEV-7.1`. Stage items (`B1.27`, `A0.2`) are already unique. Spec items are cited with the spec's folder name: `B0-onion-layout AC-2`, `B0-onion-layout D-1`. Nothing cites a plan item, because plans are deleted.
+- **2.1** Items are numbered by section (3.1, 3.2…). Inside a doc, cite the bare number. From another doc, add the prefix: `BIZ-3.1`, `BTS-1.18`, `ARCH-3.1`, `DEV-7.1`. Stage items (`B1.27`, `A0.2`) are already unique. Spec items are cited with the spec's folder name: `B0-onion-layout AC-2`, `B0-onion-layout D-1`; a project's main spec with its path under `specs/`: `backtester/main-spec D-2`. Nothing cites a plan item, because plans are deleted.
 - **2.2** IDs are stable from 2026-11-28. Never renumber. Add new items at the end of their section.
 - **2.3** To remove an item, keep its ID and replace the text with `*Dropped YYYY-MM-DD.*`, plus the spec decision if one decided it. A moved item becomes `*Moved to <ID>.*`
 
@@ -60,7 +61,7 @@
 
 ## 7. Feature specs (`spec.md`)
 
-- **7.1** Copy [specs/_template/spec.md](specs/_template/spec.md) to `specs/<stage-id>-<slug>/spec.md` (e.g. `specs/B1-data-cache/`; a stage usually has several). One spec per stage item or tight group of items.
+- **7.1** Copy [specs/_template/spec.md](specs/_template/spec.md) to `specs/<project>/<stage-id>-<slug>/spec.md` (e.g. `specs/backtester/B1-data-cache/`; a stage usually has several). One spec per stage item or tight group of items.
 - **7.2** A spec says what and why, not how: the problem and its user, goals and non-goals, user stories when they clarify behaviour, acceptance criteria, edge cases, the non-functional requirements that apply (performance, security, accessibility, observability), inputs with their provenance (7.11), untrusted inputs and how they are handled, decisions, open questions. Implementation details, file lists and the order of work go in the plan, unless they are part of the external contract (API, MCP tools, CLI, file or config format).
 - **7.3** A few pages is a guide, not a limit. If a spec keeps growing, check whether it mixes several features (split it) or the plan (move it).
 - **7.4** Items are short and numbered by section, with no intros. Acceptance criteria are `**AC-n**`, decisions `**D-n**`, both numbered through the spec. Mark Claude's proposals **[P]**.
