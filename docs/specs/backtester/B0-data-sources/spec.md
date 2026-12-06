@@ -1,6 +1,6 @@
 # B0: Data sources spike
 
-- Status: draft
+- Status: approved
 - Stage: `B0.5`, `B0.10` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
 

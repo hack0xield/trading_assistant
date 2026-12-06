@@ -17,7 +17,7 @@
 | `specs/<project>/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
 | `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `strategies/<type>/` | The founder's strategy descriptions, one folder per strategy type: `README.md` and the verbatim `source/` files (read-only). Conventions: [strategies/README.md](strategies/README.md) | — |
-| `guides/<audience>-<slug>.md` | How-to guides for traders and admins, one task each. Result doc (3.5) | — |
+| `guides/<slug>.md` | How-to guides, one task each. Result doc (3.5) | — |
 | `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Result doc (3.5). API reference is generated from the OpenAPI schema (B4.15), not hand-written | — |
 | `original_context/promt.txt` | The founder's original brief, in Russian. Read-only | — |
 | `../INSIGHTS.md`, `../<project>/INSIGHTS.md` | Engineering findings (3.6) | — |

@@ -11,7 +11,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
 - `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
-- `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-agents.md` (stage items, "Done when"). `guides/`: how-to guides for traders and admins. Conventions: `docs/README.md`.
+- `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-agents.md` (stage items, "Done when"). `guides/`: how-to guides. Conventions: `docs/README.md`.
 - `docs/specs/<project>/`: one folder per project (`backtester`, `agents`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates in `docs/specs/_template/`.
 - `docs/original_context/promt.txt`: the founder's original brief, in Russian.
 - `docs/strategies/<type>/`: the founder's strategy descriptions, one folder per strategy type; `source/` holds the originals.
