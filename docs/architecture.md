@@ -50,6 +50,9 @@ v2/
 - **3.6** History is read from the local Parquet cache, and only missing bars are fetched, to keep load off the terminal (B1.1).
 - **3.7** Traders' own accounts need a separate read-only source, such as a cloud MT5 API (A0.4).
 - **3.8** Strategies share the demo account; each one's orders carry its own ID (B3.3).
+- **3.9** The bridge is our own JSON-over-HTTP server in Wine Python inside the `mt5` container, with a fixed list of operations, on port 8100 of the compose network only, never published (B0-mt5-bridge D-1). It passes calls to `MetaTrader5` one at a time behind one lock, since the package is not thread-safe and its clients are separate processes (B0-mt5-bridge D-9). It never starts a terminal: it connects only after the supervisor reports the terminal running and exits when it loses it (B0-mt5-bridge D-10).
+- **3.10** The bridge is broker-agnostic: raw server times and broker symbol names. The Linux-side client converts both through the broker profile, `backtester/brokers/<id>.json`, picked by the server the account is logged in to; every run records its profile (B0-mt5-bridge D-2, D-3).
+- **3.11** The bridge refuses `open` and `close` unless the account is a demo account, checked before every order, on top of the core check (7.2; B0-mt5-bridge D-5).
 
 ## 4. `backtester` structure
 
@@ -92,6 +95,7 @@ flowchart LR
 - **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results.
 - **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
+- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6).
 
 ## 7. Invariants
 
@@ -100,4 +104,4 @@ flowchart LR
 - **7.3** Every stat the assistant shows comes from a backtest result, never from the model (BIZ-3.5, BTS-1.1).
 - **7.4** Runs are reproducible and deterministic: each records the versions it ran on, and any randomness uses a stored seed (B1.25, B1.27).
 - **7.5** No strategy sees data from after the current bar, prices or reference data (B1.11, B1.15).
-- **7.6** Stored timestamps are UTC; MT5 server time is converted in one place (B1.2).
+- **7.6** Stored timestamps are UTC; MT5 server time is converted in one place (B1.2): the Linux-side bridge client, through the broker profile (3.10).

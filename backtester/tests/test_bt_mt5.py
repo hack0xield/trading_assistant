@@ -476,3 +476,30 @@ def test_smoke_closes_its_own_position_when_its_ticket_differs_from_the_order(
     assert fake.positions == [older, other]
     assert f"opened: ticket={closed['position']} " in out
     assert f"closed: ticket={closed['position']} " in out
+
+
+@pytest.mark.usefixtures("env")
+def test_smoke_leaves_others_open_when_it_cannot_find_its_position(
+    bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str], monkeypatch
+) -> None:
+    # The order is filled, but no new position shows: smoke closes nothing (AC-22, AC-25).
+    fake = bridge.fake
+    other = {"ticket": 8, "symbol": "EURUSD", "type": 1, "volume": 0.5, "magic": 3, "comment": "x"}
+    fake.positions = [dict(other)]
+    send = fake.order_send
+
+    def fill_without_position(request: dict):
+        result = send(request)
+        if "position" not in request:
+            fake.positions = [p for p in fake.positions if p["ticket"] != result.order]
+        return result
+
+    monkeypatch.setattr(fake, "order_send", fill_without_position)
+
+    code = run(clock, "smoke")
+
+    out = capsys.readouterr().out.splitlines()
+    assert code == 1
+    assert out[-1] == "position 900001 left open"
+    assert len(fake.sent_orders()) == 1  # the open; no close order reached the terminal
+    assert fake.positions == [other]

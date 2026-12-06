@@ -1,6 +1,6 @@
 # B0: MT5 bridge, broker profile and broker facts
 
-- Status: in progress
+- Status: done
 - Stage: `B0.3`, `B0.4`, `B0.9` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
 
