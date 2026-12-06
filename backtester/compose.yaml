@@ -1,0 +1,34 @@
+# The backtester stack. B0-mt5-terminal adds the mt5 service; B0-deploy-skeleton adds the rest.
+name: backtester
+
+services:
+  mt5:
+    image: backtester-mt5:${IMAGE_TAG:-dev}
+    build: ./mt5bridge
+    container_name: backtester-mt5 # one terminal per host (ARCH-3.1)
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    environment:
+      TZ: UTC
+      MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
+      MT5_PASSWORD: ${MT5_PASSWORD:?MT5_PASSWORD is missing or empty}
+      MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
+    tmpfs:
+      - /run/mt5:uid=10001,gid=10001,mode=0700 # the startup config with the password (D-3)
+    ports:
+      - "127.0.0.1:5900:5900" # debug VNC, reached through an SSH tunnel on the server
+    volumes:
+      - type: volume
+        source: mt5-terminal
+        target: "/home/mt5/.wine/drive_c/Program Files/MetaTrader 5" # D-6
+    healthcheck:
+      test: ["CMD", "mt5-check"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 180s
+      start_interval: 5s
+
+volumes:
+  mt5-terminal:

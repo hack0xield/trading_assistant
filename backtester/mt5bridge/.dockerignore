@@ -1,0 +1,5 @@
+*
+!mt5ctl.py
+!probe.py
+!mt5-check
+!supervisord.conf
