@@ -238,20 +238,19 @@ _None._ Server size is not a design factor at this scale: the worker pool size a
 
 ## 8. Building blocks
 
-Each row is one future spec folder, in build order. "Needs" names the blocks that must be `done` first. One spec per block; a block that would need more than 8 plan steps is split when it is specified (`docs/README.md` 8.2).
+Each row is one future spec folder, in build order. "Needs" names the blocks that must be `done` first. One spec per row. A row numbered `a+b` merges two blocks into one spec (founder, 2026-12-06), and other text cites it by that number. A row whose plan would need more than 8 steps is split when it is specified (`docs/README.md` 8.2); a merged row splits back along its original blocks.
 
 ### 8.1 Stage B0: spikes and preparation
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 0 | `B0-onion-layout` | B0.8 | — | done: layer packages and contract |
-| 1 | `B0-mt5-terminal` | B0.1, B0.2 | — | MT5 headless under Wine in Docker, logging in to demo from a script |
-| 2 | `B0-mt5-bridge` | B0.3, B0.4 | 1 | bridge chosen and built; Python reads bars, ticks and account, opens and closes a demo order |
-| 3 | `B0-broker-facts` | B0.9 | 2 | demo expiry rules, symbol names, server time zone and DST rule (8.1.3) |
-| 4 | `B0-data-sources` | B0.5, B0.10 | 2, 3 | for each data kind in 8.1.2: the source, how it is fetched, how complete it is; recorded as decisions |
-| 5 | `B0-deploy-skeleton` | B0.7, B0.6 | 2 | compose with `mt5` and `app`; `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` for `local` and `server`; health endpoint; minimal MCP with 2 tools |
+| 1 | `B0-mt5-terminal` | B0.1, B0.2 | — | done: MT5 headless under Wine in Docker, logging in to demo from a script |
+| 2+3 | `B0-mt5-bridge` | B0.3, B0.4, B0.9 | 1 | bridge chosen and built; Python reads bars, ticks and account, opens and closes a demo order; demo expiry rules, symbol names, server time zone and DST rule (8.1.3) |
+| 4 | `B0-data-sources` | B0.5, B0.10 | 2+3 | for each data kind in 8.1.2: the source, how it is fetched, how complete it is; recorded as decisions |
+| 5 | `B0-deploy-skeleton` | B0.7, B0.6 | 2+3 | compose with `mt5` and `app`; `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` for `local` and `server`; health endpoint; minimal MCP with 2 tools |
 
-- 8.1.1 Blocks 3, 4 and 5 can run at the same time; the web and manual research of block 4 can start before block 2 is done. B0 is done when its "Done when" holds on the server.
+- 8.1.1 Blocks 4 and 5 can run at the same time after 2+3; the web and manual research of block 4 can start before 2+3 is done. B0 is done when its "Done when" holds on the server.
 - 8.1.2 `B0-data-sources` is a research spike (`docs/README.md` 6.2, 5.6). For each data kind below it looks at every way to get the history: MT5, web sources, manual downloads, online docs. It fetches a sample, measures how complete it is for EURUSD, GBPUSD and XAUUSD (range, holes, how far back), and records the chosen source and fetch method as a decision. A web or manual source ends as a file `bt data import` can read (B1.9).
   - 8.1.2.1 Price history depth per timeframe: M1, M5, H1, H4, D1 (B0.5, D-13).
   - 8.1.2.2 Ticks with bid and ask: how far back, and size per month (strategy source §2, §14.3).
@@ -259,7 +258,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
   - 8.1.2.4 CME maintenance margin history (strategy README 4.3). Candidate: CME's historical margins page.
   - 8.1.2.5 Futures contract calendar: expiry and roll dates of the contracts behind EURUSD, GBPUSD and XAUUSD, so the founder can set the contract rule (strategy README 5.1); and the data the XAUUSD zone formula needs (strategy README 5.2).
   - 8.1.2.6 Instrument specs history: the platform and its export format (B0.10).
-- 8.1.3 Brokers often shift server time with US daylight saving while Kyiv follows EU dates, so for 2–3 weeks each spring and autumn they can differ by an hour. `B0-broker-facts` confirms whether the daily break follows server midnight or Kyiv midnight in those weeks; block 4 uses the answer for 8.1.2.3.
+- 8.1.3 Brokers often shift server time with US daylight saving while Kyiv follows EU dates, so for 2–3 weeks each spring and autumn they can differ by an hour. `B0-mt5-bridge` (2+3) confirms whether the daily break follows server midnight or Kyiv midnight in those weeks; block 4 uses the answer for 8.1.2.3.
 
 ### 8.2 Stage B1: core engine
 
@@ -267,21 +266,20 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 6 | `B1-walking-skeleton` | B1.25 | 5 | thin path, deployed: bars for one symbol fetched and cached → sample type (D-10) → engine with market orders and fixed spread → trades and basic metrics → `runs/<run_id>/` → `bt run` prints them; starts B1.1, B1.13, B1.20, B1.26, B1.31 |
 | 7 | `B1-minimal-chart` | B2.7, B2.11 | 6 | read endpoints for one run; SPA shell served by FastAPI (multi-stage Docker build); `/runs/:runId` with price, entries, exits and one indicator line; CLI prints the run link; default theme until `DESIGN.md` exists |
-| 8 | `B1-market-data` | B1.1, B1.2, B1.3, B1.6 | 4, 6 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13 |
-| 9 | `B1-reference-data` | B1.7, B1.9, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset |
-| 10 | `B1-data-quality` | B1.4, B1.5, B1.31 | 8, 9 | gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
+| 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset; instrument specs history imported from the source block 4 chose; daily MT5 specs snapshot |
+| 8+10 | `B1-market-data` | B1.1, B1.2, B1.3, B1.4, B1.5, B1.6, B1.31 | 4, 6, 9+13 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13; gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
 | 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe and multi-symbol alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
 | 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
-| 13 | `B1-instrument-specs` | B1.8, B1.10 | 4, 9 | specs history import from the source block 4 chose; daily MT5 specs snapshot |
-| 14 | `B1-costs-margin` | B1.21, B1.22, B1.23 | 12, 13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
-| 15 | `B1-run-store` | B1.26, B1.27, B1.29, B1.30 | 10, 14 | full metrics, complete run record and a rerun check, final storage layout (D-6), find by strategy, instrument, period and requester, tiers, backups and disk watch |
+| 14 | `B1-costs-margin` | B1.21, B1.22, B1.23 | 12, 9+13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
+| 15 | `B1-run-store` | B1.26, B1.27, B1.29, B1.30 | 8+10, 14 | full metrics, complete run record and a rerun check, final storage layout (D-6), find by strategy, instrument, period and requester, tiers, backups and disk watch |
 | 16 | `B1-mz-e50-core` | B1.32 (runs A–C), B1.37 | 4, 15 | ZigZag spike and shared indicator, margin zones, E50 entry, TP/SL, two-close exit, CME margins dataset, golden test; the contract rule and the XAUUSD formula (6.3) |
 | 17 | `B1-mz-e50-chain` | B1.32 (run D) | 16 | chain after TP with limit retest, run D vs C comparison |
 | 18 | `B1-shared-parts` | B1.14, B1.19 | 17 | shared filters, sizing and exits the first type did not need; `bt new-type` scaffold and the project skill for adding a type |
 
-- 8.2.1 After block 6, blocks 8, 9 and 11 can run at the same time; 7 can run beside any of them.
+- 8.2.1 After block 6, blocks 9+13 and 11 can run at the same time; 8+10 follows 9+13, which gives it the trading calendar; 7 can run beside any of them.
 - 8.2.2 Blocks 16 and 17 split B1.32 as the strategy README 6.1 already plans. Both list B1.32; `B1-mz-e50-chain` is its owner for `--stage`.
 - 8.2.3 B1 is done when its "Done when" holds on the server, after block 17. Block 18 may follow B1's "Done when" without blocking B2.
+- 8.2.4 Rows 9+13 and 8+10 are the largest merges; their planner checks the 8-step limit first.
 
 ### 8.3 Stage B2: web UI
 
@@ -289,35 +287,31 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | — | design (activity, not a spec) | — | 7 | Design artifact and `backtester/web/DESIGN.md` for the run viewer (desktop, phone, live), control panel and data view (skill `ui-design`) |
 | 19 | `B2-run-viewer` | B2.1, B2.2, B2.4, B2.6 | design, 15 | strategy-type list → run list → run; full chart with every element kind and pending orders; legend; range loading for long runs |
-| 20 | `B2-run-panels` | B2.5, B2.8, B2.10 | 19 | stats panel with tier, versions, quality and warnings; trades, orders and signals tables with row → chart; phone layout |
-| 21 | `B2-data-view` | B2.9 | 10, design | price coverage and gaps per instrument and timeframe; datasets with versions and ranges |
+| 20+21 | `B2-run-panels` | B2.5, B2.8, B2.9, B2.10 | 19, 8+10 | stats panel with tier, versions, quality and warnings; trades, orders and signals tables with row → chart; phone layout; data view with price coverage and gaps per instrument and timeframe, datasets with versions and ranges |
 
-- 8.3.1 The design can start once block 7 shows a real chart. Blocks 20 and 21 can run at the same time.
+- 8.3.1 The design can start once block 7 shows a real chart.
 
 ### 8.4 Stage B4: API and MCP
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
-| 22 | `B4-jobs` | B4.6, B4.8, B4.9, B4.10 | 15 | `worker` service, job queue in SQLite, limits, timeout and cancel, idempotency key, run reuse |
-| 23 | `B4-api` | B4.1, B4.3, B4.7, B4.11, B4.15 | 22 | public versioned API: types and tiers, jobs, run search, overrides within ranges, requester, short-history handshake, OpenAPI contract tests |
-| 24 | `B4-analysis-endpoints` | B4.13, B4.14 | 23 | compact metrics and paged trades; reference data and calendar reads for `agents` |
-| 25 | `B4-mcp` | B4.5 | 24 | MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
-| 26 | `B4-launcher` | B4.16, B4.17 | 23, 20 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
-| 27 | `B4-webhooks` | B4.12 | 22 | job-finished webhook to `agents`; the signal webhook joins in `B3-signals` |
+| 22+27 | `B4-jobs` | B4.6, B4.8, B4.9, B4.10, B4.12 | 15 | `worker` service, job queue in SQLite, limits, timeout and cancel, idempotency key, run reuse; job-finished webhook to `agents` (the signal webhook joins in 29+30) |
+| 23 | `B4-api` | B4.1, B4.3, B4.7, B4.11, B4.15 | 22+27 | public versioned API: types and tiers, jobs, run search, overrides within ranges, requester, short-history handshake, OpenAPI contract tests |
+| 24+25 | `B4-mcp` | B4.5, B4.13, B4.14 | 23 | compact metrics and paged trades; reference data and calendar reads for `agents`; MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
+| 26 | `B4-launcher` | B4.16, B4.17 | 23, 20+21 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
 
-- 8.4.1 Blocks 25 and 26 can run at the same time. Block 25 unblocks `agents` stage A1 (`roadmap.md` 6.2).
+- 8.4.1 Blocks 24+25 and 26 can run at the same time. Block 24+25 unblocks `agents` stage A1 (`roadmap.md` 6.2).
 
 ### 8.5 Stage B3: live modes
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 28 | `B3-live-runner` | B3.1, B3.2, B3.3, B3.5 | 23 | `live` service, live feed, MT5 demo and signal-only brokers, demo-only refusal, strategy IDs on orders, state in SQLite, catch-up after restart |
-| 29 | `B3-live-resilience` | B3.6, B3.7 | 28 | rejects, requotes and reconnects handled and logged; live run log |
-| 30 | `B3-signals` | B3.8 | 28, 27 | signal records, push to subscribers through the webhook |
+| 29+30 | `B3-live-events` | B3.6, B3.7, B3.8 | 28, 22+27 | rejects, requotes and reconnects handled and logged; live run log; signal records, push to subscribers through the webhook |
 | 31 | `B3-live-view` | B3.4, B3.9, B3.11 | 28, 26 | start and stop from UI and CLI only; SSE updates of chart, tables and stats; live launcher; read-only live endpoints in MCP |
 | 32 | `B3-drift-check` | B3.10 | 31 | replay of the live period through the backtester, trade-by-trade comparison in the live view |
 
-- 8.5.1 Blocks 29, 30 and 31 can run at the same time after 28.
+- 8.5.1 Blocks 29+30 and 31 can run at the same time after 28.
 
 ### 8.6 Stage B5: later
 
@@ -334,26 +328,23 @@ Not specified now. What the design keeps open for each:
 
 ```mermaid
 flowchart LR
-    b1[1 mt5-terminal] --> b2[2 mt5-bridge] --> b3[3 broker-facts] & b5[5 deploy-skeleton]
-    b2 & b3 --> b4[4 data-sources]
+    b1[1 mt5-terminal] --> b2_3[2+3 mt5-bridge] --> b4[4 data-sources] & b5[5 deploy-skeleton]
     b5 --> b6[6 walking-skeleton]
-    b6 --> b7[7 minimal-chart] & b8[8 market-data] & b9[9 reference-data] & b11[11 strategy-sdk]
-    b4 --> b8 & b9 & b13[13 instrument-specs] & b16
-    b8 & b9 --> b10[10 data-quality]
+    b6 --> b7[7 minimal-chart] & b9_13[9+13 reference-data] & b11[11 strategy-sdk]
+    b4 --> b9_13 & b8_10[8+10 market-data] & b16
+    b6 & b9_13 --> b8_10
     b11 --> b12[12 execution]
-    b9 --> b13
-    b12 & b13 --> b14[14 costs-margin]
-    b10 & b14 --> b15[15 run-store] --> b16[16 mz-e50-core] --> b17[17 mz-e50-chain] --> b18[18 shared-parts]
-    b7 --> D[design] --> b19[19 run-viewer] --> b20[20 run-panels]
+    b12 & b9_13 --> b14[14 costs-margin]
+    b8_10 & b14 --> b15[15 run-store] --> b16[16 mz-e50-core] --> b17[17 mz-e50-chain] --> b18[18 shared-parts]
+    b7 --> D[design] --> b19[19 run-viewer] --> b20_21[20+21 run-panels]
     b15 --> b19
-    D & b10 --> b21[21 data-view]
-    b15 --> b22[22 jobs] --> b23[23 api] --> b24[24 analysis] --> b25[25 mcp]
-    b23 & b20 --> b26[26 launcher]
-    b22 --> b27[27 webhooks]
-    b23 --> b28[28 live-runner] --> b29[29 resilience] & b30[30 signals] & b31[31 live-view]
-    b27 --> b30
+    b8_10 --> b20_21
+    b15 --> b22_27[22+27 jobs] --> b23[23 api] --> b24_25[24+25 mcp]
+    b23 & b20_21 --> b26[26 launcher]
+    b23 --> b28[28 live-runner] --> b29_30[29+30 live-events] & b31[31 live-view]
+    b22_27 --> b29_30
     b26 --> b31 --> b32[32 drift-check]
 ```
 
 - 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3). Inside B1, block 7 brings two B2 items forward (D-3).
-- 8.7.2 Next step: `spec-creator` for block 1, `B0-mt5-terminal`.
+- 8.7.2 Next step: `spec-creator` for block 2+3, `B0-mt5-bridge`.
