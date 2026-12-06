@@ -1,0 +1,10 @@
+{
+  "id": "metaquotes-demo",
+  "mt5_server": "MetaQuotes-Demo",
+  "server_time": {"zone": "Europe/Athens", "shift_hours": 0},
+  "symbols": {"EURUSD": "EURUSD", "GBPUSD": "GBPUSD", "XAUUSD": "XAUUSD"},
+  "demo_expiry": {
+    "rule": "unconfirmed: no official rule; reported deleted after about 1 month without a login, then the journal says the demo account was deleted on the trade server",
+    "source": "B0.9 spike 2026-12-06: MetaTrader 5 help 'Manage Trading Accounts' (https://metatrader5.com/en/terminal/help/start_advanced/account_manage) and MQL5 forum reports (https://www.mql5.com/en/forum/271539); see backtester/INSIGHTS.md"
+  }
+}

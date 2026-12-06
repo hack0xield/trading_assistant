@@ -26,6 +26,7 @@ TERMINAL_CMD = [
     r"/config:Z:\run\mt5\startup.ini",
 ]
 PROBE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\probe.py"]
+BRIDGE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\bridge.py"]
 PROBE_TIMEOUT = 15
 STOP_TIMEOUT = 45  # below stopwaitsecs=50 in supervisord.conf
 SUPERVISOR_CONF = "/opt/mt5/supervisord.conf"
@@ -58,7 +59,11 @@ def read_credentials(env: Mapping[str, str]) -> Credentials:
 
 
 def startup_config(c: Credentials) -> str:
-    """The terminal's `/config:` file: log in, and skip the news and proxy dialogs (spec 6.5)."""
+    """The terminal's `/config:` file: log in, and skip the news and proxy dialogs (spec 6.5).
+
+    `[Experts]` turns on Algo Trading, which the bridge's orders need, and keeps DLL imports
+    off (B0-mt5-bridge AC-36, D-12). The bridge still refuses orders on a non-demo account (AC-5).
+    """
     lines = [
         "[Common]",
         f"Login={c.login}",
@@ -67,6 +72,10 @@ def startup_config(c: Credentials) -> str:
         "ProxyEnable=0",
         "CertInstall=0",
         "NewsEnable=0",
+        "[Experts]",
+        "AllowLiveTrading=1",
+        "Enabled=1",
+        "AllowDllImport=0",
     ]
     return "\r\n".join(lines) + "\r\n"
 
@@ -225,6 +234,14 @@ def terminal_running() -> bool:
     return "RUNNING" in result.stdout
 
 
+def wait_for_terminal(
+    is_running: Callable[[], bool], sleep: Callable[[float], None], poll: float = 2
+) -> None:
+    """Return once the supervisor reports the terminal running (B0-mt5-bridge AC-34, D-10)."""
+    while not is_running():
+        sleep(poll)
+
+
 def terminal_dir() -> Path:
     prefix = Path(os.environ.get("WINEPREFIX", Path.home() / ".wine"))
     return prefix / "drive_c" / "Program Files" / "MetaTrader 5"
@@ -244,6 +261,11 @@ def main(argv: list[str]) -> int:
             return check(run_probe(), None, creds.login)[0] == 0
 
         return launch(creds, CONFIG_PATH, TERMINAL_CMD, logged_in)
+    if command == "bridge":
+        # The bridge's initialize() starts a terminal when none runs, so start it only once
+        # the supervisor's terminal runs (B0-mt5-bridge D-10).
+        wait_for_terminal(terminal_running, time.sleep)
+        os.execvp(BRIDGE_CMD[0], BRIDGE_CMD)
     if command == "journal":
         follow_journal(terminal_dir() / "logs", sys.stdout, poll=2, stop=lambda: False)
         return 0
@@ -256,7 +278,7 @@ def main(argv: list[str]) -> int:
         if code:
             _to_container_log(f"mt5-check: {message}")
         return code
-    print("usage: mt5ctl.py launch|journal|check", file=sys.stderr)
+    print("usage: mt5ctl.py launch|bridge|journal|check", file=sys.stderr)
     return 2
 
 
