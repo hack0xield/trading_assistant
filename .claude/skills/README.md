@@ -23,6 +23,7 @@ Rules the model can't know from anywhere else. A plan step names each one that m
 |---|---|---|
 | [onion-architecture](onion-architecture/SKILL.md) | Project rules: layers, inward dependencies, ports only with two real implementations, how core code is tested | Adding, moving or wiring code in `backtester/`, or testing it; reviewing its structure |
 | [react-spa](react-spa/SKILL.md) | Web UI rules: stack, folders, API client generated from OpenAPI, chart and live-update patterns, tests, serving and deploy | Adding or changing code in `backtester/web/`, the FastAPI code that serves it, or an endpoint the UI calls |
+| [deploy-ops](deploy-ops/SKILL.md) | Deploy and run rules: one compose file per project, SHA-tagged images over Docker contexts, `deploy.sh` steps, restart and health settings, the MT5 container, ports and secrets, backups, rollback, server bootstrap; copy-ready shapes in [TEMPLATES.md](deploy-ops/TEMPLATES.md) | Writing or changing Dockerfiles, compose files, the deploy and ops scripts or the bootstrap; specifying or planning a deploy item (B0.7, A0.6, B1.30, B5.4); a failed deploy or a service down on a target |
 | [ui-design](ui-design/SKILL.md) | How the UI looks and how its design is made: domain design rules, the Design artifact in Claude, `backtester/web/DESIGN.md`, building screens that match it | Designing or restyling a screen; specifying or planning a spec with UI; building a screen in `backtester/web/` |
 
 ## References
