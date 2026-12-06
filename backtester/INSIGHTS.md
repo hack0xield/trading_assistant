@@ -51,5 +51,5 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 
 ## Open Questions
 
-- **2026-12-06**: On `docker stop` the terminal (Wine) exits about 20 ms after SIGTERM, so the 60 s grace period goes unused. Unverified whether MT5 saves its data then; a WM_CLOSE (`wine taskkill /im terminal64.exe`, no `/f`) may be the graceful path. Check before B0-mt5-bridge or the server deploy. Ref: `mt5bridge/mt5ctl.py` `launch`
+- **2026-12-06**: On `docker stop` the terminal (Wine) exits about 20 ms after SIGTERM, so the 60 s grace period goes unused. Unverified whether MT5 saves its data then; a WM_CLOSE (`wine taskkill /im terminal64.exe`, no `/f`) may be the graceful path. Check before the server deploy (B0-deploy-skeleton). Ref: `mt5bridge/mt5ctl.py` `launch`
 - **2026-12-06**: `app` waits for `mt5` healthy, but `mt5-check` doesn't prove the bridge listens: right after a cold start `bt mt5 …` may get `MT5 bridge unavailable` while the bridge runs `initialize()`. Unverified; B0-deploy-skeleton's health checks should cover it. Ref: `compose.yaml` `app.depends_on`
