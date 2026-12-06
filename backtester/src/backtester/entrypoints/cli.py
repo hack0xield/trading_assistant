@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from backtester.adapters.mt5 import checks
+from backtester.adapters.mt5 import checks, depth
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
 
@@ -33,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     smoke.add_argument("--symbol", default="EURUSD", help="plain symbol (default EURUSD)")
     commands.add_parser("info", help="show the account and check the broker profile")
+    commands.add_parser(
+        "depth", help="show how far back each symbol and timeframe goes, and its gaps"
+    )
     return parser
 
 
@@ -55,6 +58,8 @@ def main(
         mt5 = Mt5(client, profile)
         if args.command == "smoke":
             return checks.smoke(mt5, args.symbol, now, sleep, monotonic, out)
+        if args.command == "depth":
+            return depth.depth(mt5, profile, now(), out)
         return checks.info(mt5, profile, now, sleep, monotonic, out)
     except (Mt5Error, ProfileError) as e:
         print(clean(str(e)), file=sys.stderr)

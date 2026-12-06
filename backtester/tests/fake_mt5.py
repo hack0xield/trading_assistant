@@ -61,6 +61,9 @@ class FakeMt5:
     margin_mode: int = ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
     build: int = 6380
     delay: float = 0.0
+    # True: copy_rates_range returns nothing when its start is before the symbol's first rate,
+    # like the terminal before its local history (backtester/INSIGHTS.md).
+    empty_before_history: bool = False
     # name -> {volume_min, digits, filling_mode}; a name not here is unknown.
     symbols: dict[str, dict] = field(
         default_factory=lambda: {
@@ -153,7 +156,10 @@ class FakeMt5:
     def copy_rates_range(self, name: str, timeframe: int, start: datetime, end: datetime):
         self._record("copy_rates_range", (name, timeframe, start, end), {}, time.perf_counter())
         lo, hi = start.timestamp(), end.timestamp()
-        return [r for r in self.rates.get(name, []) if lo <= r["time"] <= hi]
+        rates = self.rates.get(name, [])
+        if self.empty_before_history and rates and lo < min(r["time"] for r in rates):
+            return []
+        return [r for r in rates if lo <= r["time"] <= hi]
 
     def copy_ticks_range(self, name: str, start: datetime, end: datetime, flags: int):
         self._record("copy_ticks_range", (name, start, end, flags), {}, time.perf_counter())

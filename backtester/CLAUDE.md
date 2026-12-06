@@ -18,5 +18,9 @@ Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `py
 - Layers, outermost first: `entrypoints`, `adapters`, `app`, `domain` in `src/backtester/`. The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
 - Tests that need the MT5 terminal carry `@pytest.mark.mt5`; they are deselected by default.
 
+## Data sources
+- Need history (bars, ticks, trading sessions, CME margins, contract dates, instrument specs), missing data, or a new symbol or broker → `../docs/guides/data-sources.md`: the source of each data kind, the manual fetch steps, and how complete it is.
+- Files fetched by hand live in `data/sources/` (git-ignored, local only); format samples in `tests/data/sources/`.
+
 ## Gotchas
 - A test that copies the project to a temporary directory and runs a tool there sets `PYTHONPATH` to the copy's `src`. Otherwise the tool reads the installed original.

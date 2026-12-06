@@ -16,11 +16,12 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: `MetaQuotes-Demo` daily break follows New York, not server or Kyiv midnight. Normal weeks: FX has no M1 gap at 00:00 server, XAUUSD breaks 23:00–01:00 server. Gap week 2026-10-26..30 (M1): FX rollover gaps 22:54–23:01 and Friday close 23:00 server; XAUUSD break 23:00–00:00 (CME 18:00 ET reopen). Ref: B0-mt5-bridge AC-29
 - **2026-12-06**: `MetaQuotes-Demo` gap-week opens over 2024–2026 (H1, spring has no M1): FX weeks always open Monday 00:00 server; Friday closes at 23:00 server in spring gap weeks (17:00 EDT under EET). Ref: weekly first H1 bars via `bars`
 - **2026-12-06**: `MetaQuotes-Demo` broker names are `EURUSD`, `GBPUSD`, `XAUUSD` with no suffix (bridge `symbols`: known); no crypto symbols. The demo account is hedging (`margin_mode` 2 from `account`). Ref: `brokers/metaquotes-demo.json`
-- **2026-12-06**: Bridge timings on `local` (spec 7.4): 71,063 EURUSD M1 bars in 0.42 s; 873,727 ticks in 3.25 s (a 1,460,875-tick range is refused in 1.45 s). A 100,000-bar M1 request isn't possible: the terminal held only ~71k M1 bars. Ref: `tests/test_mt5_bridge_container.py`
+- **2026-12-06**: Bridge timings on `local` (spec 7.4): 71,063 EURUSD M1 bars in 0.42 s; 873,727 ticks in 3.25 s (a 1,460,875-tick range is refused in 1.45 s). Ref: `tests/test_mt5_bridge_container.py`
 
 ## What Doesn't Work
 
 - **2026-12-06**: WineHQ stable 9.0, 10.0 and 11.0 can't run MT5 build 6380: `terminal64.exe` (and on 11.0 also `mt5setup.exe`) stops at "A debugger has been found running in your system". `seccomp=unconfined`, `--privileged` and Windows version win10/win11 don't help. Use staging. Ref: WineHQ bug 57950
+- **2026-12-06**: Fetching anything from cmegroup.com doesn't work: `curl` gets `403`, WebFetch times out, and the permission classifier denies more fetch attempts. Ask the founder for a manual download (`docs/guides/data-sources.md` 4.2), and read clearing advisories through WebSearch results. Ref: guide 4.8
 
 ## Codebase Patterns
 
@@ -31,7 +32,16 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: The MT5 portable folder's `logs/` also holds `metaeditor.log`; the terminal journal is only `YYYYMMDD.log` (UTF-16 LE), so glob `[0-9]{8}.log`, not `*.log`. The account store is `Config/accounts.dat` (capital C). Ref: `mt5bridge/mt5ctl.py` `_newest_log`
 - **2026-12-06**: MT5 build 6380 starts a built-in MCP server on `127.0.0.1:22346` inside the container (journal line `MCP started on ...`); it is not published. Ref: B0-mt5-terminal AC-10
 - **2026-12-06**: `copy_rates_range` returns nothing when `from` is before the terminal's local history, even if the range overlaps it, or one stray bar from outside the range; the bridge drops out-of-range rows. Fetch history from the newest end. Ref: `mt5bridge/bridge.py` `_op_bars`
-- **2026-12-06**: The terminal keeps ~3 months of M1 (from 2026-08-31, then 2026-09-28 after a restart), M5 from 2026-03, H1 from 2024-01-02. Input for B0.5 (`B0-data-sources`). Ref: spike `bars` probes
+- **2026-12-06**: "Max bars in chart" (`[Charts] MaxBars`, default 100,000) also caps the bars `copy_rates_range` serves per symbol and timeframe; the history files on disk go deeper. `MaxBars=11000000` serves all of it. Ref: `mt5bridge/mt5ctl.py` `MAX_BARS`
+- **2026-12-06**: `bt mt5 depth` on `local`, default MaxBars (100,000), run 2 (oldest bar Kyiv, bars), newest 2026-12-04: EURUSD M1 2026-08-31 11:32, 100,000; M5 2025-08-04 02:25, 100,000; H1 2015-07-13 00:00, 70,868; H4 1987-01-05 01:00, 46,590; D1 1981-06-29 01:00, 11,776.
+- **2026-12-06**: Same run, GBPUSD M1 2026-08-31 11:04, 100,000; M5 2025-08-04 03:25, 100,000; H1 2015-07-13 00:00, 70,873; H4 and D1 1993-05-12 00:00, 44,951 and 8,728. XAUUSD M1 2026-08-21 06:55, 100,000; M5 2025-06-27 04:15, 100,000; H1 2015-07-13 01:00, 67,076; H4 2004-06-11 04:00, 34,452; D1 2004-06-11 00:00, 5,778.
+- **2026-12-06**: Run 1 (first after start) matched run 2 except H4 and D1, still downloading: EURUSD H4 2009-10-27 (26,611), D1 2002-06-19 (6,358); GBPUSD H4 2011-04-01 (24,388), D1 2002-06-19 (6,357); XAUUSD H4 2009-10-27 (26,351). Read depth twice after a start.
+- **2026-12-06**: `bt mt5 depth` on `local`, `MaxBars=11000000`, 2 identical runs, newest 2026-12-04: EURUSD M1/M5/H1/H4/D1 all from 1971-01-04 01:00 Kyiv, 10,127,691 / 2,077,399 / 180,536 / 50,649 / 14,421 bars; GBPUSD all from 1993-05-12 00:00, 9,977,093 / 2,064,424 / 174,761 / 44,951 / 8,728 bars.
+- **2026-12-06**: Same runs, XAUUSD from 2004-06-11 (M1 07:18, M5 07:15, H1 07:00, H4 04:00, D1 00:00 Kyiv), 7,120,036 / 1,509,632 / 130,743 / 34,452 / 5,778 bars. Gap counts and longest gaps: `docs/guides/data-sources.md` 1.
+- **2026-12-06**: Cost of full depth on `local`: `mt5` memory 434 MiB idle and ~600 MiB after `depth` with MaxBars 100,000; 476 MiB idle, 2.5 GiB peak and 2.4 GiB after with 11M. `app` peaks at 1.8 GiB; a run takes 6–7 min (9 min right after a restart). Terminal `history/` is 3.6 GB.
+- **2026-12-06**: `MetaQuotes-Demo` oldest tick with bid and ask (`local`, bridge `ticks`, 1 h weekday probes then narrowed, boundary checked by whole days): EURUSD and GBPUSD 2011-12-18 22:00:08 UTC (Sunday open), XAUUSD 2025-05-27 07:36:28.082 UTC; none in the weeks before.
+- **2026-12-06**: Ticks of 2026-11 (`local`), all with bid and ask, as Parquet (`time_msc` int64, `bid`, `ask` float64, pyarrow 26.0.1): EURUSD 5,522,913 ticks, 34.1 MiB snappy / 19.2 MiB zstd; GBPUSD 6,353,507, 38.7 / 21.4 MiB; XAUUSD 8,343,857, 67.1 / 43.8 MiB.
+- **2026-12-06**: A `ticks` read of a month the terminal hasn't downloaded takes 20–90 s and may return nothing the first time; repeat it, and raise the 60 s read timeout for old ranges. After the probes `ticks/` held EURUSD 1.6 GB, GBPUSD 1.9 GB, XAUUSD 705 MB.
 - **2026-12-06**: `MetaQuotes-Demo` demo expiry has no official rule: MQL5 forum reports deletion after about 1 month without a login; MT5 help says an expired demo is deleted and the journal says so. Ref: https://metatrader5.com/en/terminal/help/start_advanced/account_manage, https://www.mql5.com/en/forum/271539
 
 ## Recurring Errors & Fixes
