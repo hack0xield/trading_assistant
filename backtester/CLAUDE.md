@@ -9,7 +9,7 @@ Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `py
 
 ## Commands
 - Install: `uv sync`
-- Test: `uv run pytest` · on the server, tests that need MT5: `uv run pytest -m mt5`
+- Test: `uv run pytest` · tests that need the `mt5` container: `uv run pytest -m mt5` (needs `deploy/targets/local.env`; about 2 min; deletes and recreates the `backtester_mt5-terminal` volume)
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
 - All checks, check-only: `./check.sh` (ruff, ruff format, import-linter, pytest; stops at the first failure)
 
