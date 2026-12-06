@@ -1,5 +1,6 @@
 *
 !mt5ctl.py
 !probe.py
+!bridge.py
 !mt5-check
 !supervisord.conf

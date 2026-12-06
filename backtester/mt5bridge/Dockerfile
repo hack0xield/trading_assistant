@@ -57,7 +57,7 @@ RUN curl -fsSL -o /tmp/mt5setup.exe \
  && rm -rf /tmp/mt5setup.exe "$WINEPREFIX/drive_c/users/mt5/AppData/Roaming/MetaQuotes" \
  && test -f "$WINEPREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe"
 
-COPY mt5ctl.py probe.py mt5-check supervisord.conf /opt/mt5/
+COPY mt5ctl.py probe.py bridge.py mt5-check supervisord.conf /opt/mt5/
 ENV PATH="/opt/mt5:$PATH" DISPLAY=:99 WINEPATH="C:\\Python312"
-EXPOSE 5900
+EXPOSE 5900 8100
 CMD ["supervisord", "-c", "/opt/mt5/supervisord.conf"]

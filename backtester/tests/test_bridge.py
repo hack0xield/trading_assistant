@@ -1,0 +1,588 @@
+import io
+import json
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+
+import bridge
+import pytest
+from fake_mt5 import ACCOUNT_TRADE_MODE_REAL, ORDER_FILLING_FOK, ORDER_FILLING_IOC, FakeMt5
+
+T0 = 1_782_900_000  # 2026-07-01 10:00:00 as server time counted as UTC
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Server:
+    def __init__(self, fake: FakeMt5, clock: Clock, out: io.StringIO) -> None:
+        self.fake, self.clock, self.out = fake, clock, out
+        self.bridge = bridge.Bridge(fake, clock=clock, out=out)
+        self.httpd = bridge.make_server(self.bridge, "127.0.0.1", 0)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def call(self, op: str, args: dict | None = None) -> tuple[int, dict]:
+        body = json.dumps(args or {}).encode()
+        req = urllib.request.Request(f"{self.url}/{op}", data=body, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def log(self) -> list[dict]:
+        return [json.loads(line) for line in self.out.getvalue().splitlines()]
+
+
+@pytest.fixture
+def fake() -> FakeMt5:
+    return FakeMt5()
+
+
+@pytest.fixture
+def server(fake: FakeMt5) -> Iterator[Server]:
+    s = Server(fake, Clock(), io.StringIO())
+    assert s.bridge.watch() is False  # initialize() succeeds
+    thread = threading.Thread(target=s.httpd.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+    yield s
+    s.httpd.shutdown()
+    s.httpd.server_close()
+
+
+def rate(t: int) -> dict:
+    return {
+        "time": t,
+        "open": 1.1,
+        "high": 1.2,
+        "low": 1.0,
+        "close": 1.15,
+        "tick_volume": 7,
+        "spread": 3,
+        "real_volume": 0,
+    }
+
+
+# AC-1
+
+
+def test_unknown_operation(server: Server) -> None:
+    assert server.call("order_send") == (404, {"error": "unknown operation: order_send"})
+
+
+def test_allowed_operations() -> None:
+    assert bridge.OPERATIONS == {
+        "health",
+        "account",
+        "symbols",
+        "bars",
+        "ticks",
+        "positions",
+        "open",
+        "close",
+    }
+
+
+# AC-3, AC-6
+
+
+def test_health_while_connected(server: Server) -> None:
+    status, body = server.call("health")
+
+    assert status == 200
+    assert body == {"result": {"connected": True, "server": "MetaQuotes-Demo", "build": 6380}}
+
+
+def test_health_while_not_connected(server: Server, fake: FakeMt5) -> None:
+    fake.connected = False
+
+    assert server.call("health") == (
+        200,
+        {"result": {"connected": False, "server": "MetaQuotes-Demo", "build": 6380}},
+    )
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("account", {}),
+        ("symbols", {"names": ["EURUSD"]}),
+        ("bars", {"symbol": "EURUSD", "timeframe": "M1", "from": T0, "to": T0 + 60}),
+        ("ticks", {"symbol": "EURUSD", "from": T0, "to": T0 + 60}),
+        ("positions", {}),
+        ("open", {"symbol": "EURUSD", "side": "buy", "volume": 0.01, "magic": 1, "comment": "x"}),
+        ("close", {"ticket": 5}),
+    ],
+)
+def test_not_connected_for_every_operation_but_health(
+    server: Server, fake: FakeMt5, op: str, args: dict
+) -> None:
+    fake.connected = False
+
+    assert server.call(op, args) == (503, {"error": "MT5 not connected"})
+    assert fake.count("order_send") == 0
+
+
+# AC-4
+
+
+def test_calls_never_overlap(server: Server, fake: FakeMt5) -> None:
+    fake.delay = 0.005
+    fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(10)]
+    results: list[int] = []
+
+    def worker() -> None:
+        status, _ = server.call(
+            "bars", {"symbol": "EURUSD", "timeframe": "M1", "from": T0, "to": T0 + 600}
+        )
+        results.append(status)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert results == [200] * 8
+    calls = sorted(fake.calls, key=lambda c: c.start)
+    assert len(calls) > 8
+    for before, after in zip(calls, calls[1:], strict=False):
+        assert after.start >= before.end
+
+
+# AC-5
+
+
+def test_open_refused_on_non_demo_account(server: Server, fake: FakeMt5) -> None:
+    fake.trade_mode = ACCOUNT_TRADE_MODE_REAL
+
+    status, body = server.call(
+        "open", {"symbol": "EURUSD", "side": "buy", "volume": 0.01, "magic": 1, "comment": "x"}
+    )
+
+    assert (status, body) == (422, {"error": "not a demo account, no order placed"})
+    assert fake.count("order_send") == 0
+
+
+def test_open_on_demo_sends_a_market_buy(server: Server, fake: FakeMt5) -> None:
+    status, body = server.call(
+        "open",
+        {"symbol": "EURUSD", "side": "buy", "volume": 0.01, "magic": 990001, "comment": "bt-smoke"},
+    )
+
+    assert status == 200
+    assert body["result"]["retcode"] == 10009
+    [request] = fake.sent_orders()
+    assert request["symbol"] == "EURUSD"
+    assert request["type"] == fake.ORDER_TYPE_BUY
+    assert request["volume"] == 0.01
+    assert request["magic"] == 990001
+    assert request["comment"] == "bt-smoke"
+    assert request["price"] == 1.1002  # the ask
+    assert request["type_filling"] == ORDER_FILLING_FOK  # EURUSD's filling_mode is 1 (FOK)
+    assert body["result"]["order"] == fake.positions[0]["ticket"]
+
+
+def test_open_uses_ioc_when_fok_is_not_allowed(server: Server, fake: FakeMt5) -> None:
+    server.call(
+        "open", {"symbol": "XAUUSD", "side": "sell", "volume": 0.01, "magic": 1, "comment": "x"}
+    )
+
+    [request] = fake.sent_orders()
+    assert request["type_filling"] == ORDER_FILLING_IOC
+    assert request["type"] == fake.ORDER_TYPE_SELL
+    assert request["price"] == 1.1  # the bid
+
+
+def test_open_returns_the_broker_rejection(server: Server, fake: FakeMt5) -> None:
+    fake.open_retcode = 10018
+
+    status, body = server.call(
+        "open", {"symbol": "EURUSD", "side": "buy", "volume": 0.01, "magic": 1, "comment": "x"}
+    )
+
+    assert (status, body) == (
+        200,
+        {"result": {"retcode": 10018, "comment": "Market closed", "order": 0}},
+    )
+
+
+def test_close_closes_only_that_ticket(server: Server, fake: FakeMt5) -> None:
+    fake.positions = [
+        {"ticket": 11, "symbol": "EURUSD", "type": 0, "volume": 0.1, "magic": 7, "comment": "a"},
+        {"ticket": 12, "symbol": "EURUSD", "type": 0, "volume": 0.01, "magic": 1, "comment": "b"},
+    ]
+
+    status, body = server.call("close", {"ticket": 12})
+
+    assert status == 200
+    assert body["result"]["retcode"] == 10009
+    [request] = fake.sent_orders()
+    assert request["position"] == 12
+    assert request["type"] == fake.ORDER_TYPE_SELL
+    assert request["volume"] == 0.01
+    assert [p["ticket"] for p in fake.positions] == [11]
+
+
+def test_close_refused_on_non_demo_account(server: Server, fake: FakeMt5) -> None:
+    fake.trade_mode = ACCOUNT_TRADE_MODE_REAL
+    fake.positions = [
+        {"ticket": 12, "symbol": "EURUSD", "type": 0, "volume": 0.01, "magic": 1, "comment": "b"}
+    ]
+
+    assert server.call("close", {"ticket": 12}) == (
+        422,
+        {"error": "not a demo account, no order placed"},
+    )
+    assert fake.count("order_send") == 0
+
+
+def test_close_unknown_position(server: Server) -> None:
+    assert server.call("close", {"ticket": 99}) == (400, {"error": "unknown position: 99"})
+
+
+# AC-7
+
+
+def test_too_many_bars(server: Server, fake: FakeMt5) -> None:
+    fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(100_001)]
+
+    status, body = server.call(
+        "bars", {"symbol": "EURUSD", "timeframe": "M1", "from": T0, "to": T0 + 60 * 200_000}
+    )
+
+    assert (status, body) == (422, {"error": "too many rows: 100001 > 100000, split the range"})
+
+
+def test_bars_at_the_limit(server: Server, fake: FakeMt5) -> None:
+    fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(100_000)]
+
+    status, body = server.call(
+        "bars", {"symbol": "EURUSD", "timeframe": "M1", "from": T0, "to": T0 + 60 * 200_000}
+    )
+
+    assert status == 200
+    assert len(body["result"]) == 100_000
+
+
+def test_too_many_ticks(server: Server, fake: FakeMt5) -> None:
+    fake.ticks["EURUSD"] = [{"time_msc": T0 * 1000, "bid": 1.1, "ask": 1.2}] * 1_000_001
+
+    status, body = server.call("ticks", {"symbol": "EURUSD", "from": T0, "to": T0 + 1})
+
+    assert (status, body) == (
+        422,
+        {"error": "too many rows: 1000001 > 1000000, split the range"},
+    )
+
+
+# AC-8, AC-9, spec 6.1, 6.2, 9.2
+
+
+def test_bars_rows_in_raw_server_time(server: Server, fake: FakeMt5) -> None:
+    fake.rates["EURUSD"] = [rate(T0), rate(T0 + 60), rate(T0 + 7200)]
+
+    status, body = server.call(
+        "bars", {"symbol": "EURUSD", "timeframe": "H1", "from": T0, "to": T0 + 3600}
+    )
+
+    assert status == 200
+    assert body["result"] == [
+        [T0, 1.1, 1.2, 1.0, 1.15, 7, 3],
+        [T0 + 60, 1.1, 1.2, 1.0, 1.15, 7, 3],
+    ]
+    [call] = [c for c in fake.calls if c.name == "copy_rates_range"]
+    assert call.args[1] == fake.TIMEFRAME_H1
+    assert call.args[2].timestamp() == T0
+    assert call.args[2].tzinfo is not None
+
+
+def test_ticks_rows(server: Server, fake: FakeMt5) -> None:
+    fake.ticks["EURUSD"] = [
+        {"time_msc": T0 * 1000 + 5, "bid": 1.1, "ask": 1.2},
+        {"time_msc": T0 * 1000 + 900, "bid": 1.1, "ask": 0.0},
+    ]
+
+    status, body = server.call("ticks", {"symbol": "EURUSD", "from": T0, "to": T0 + 1})
+
+    assert status == 200
+    assert body["result"] == [[T0 * 1000 + 5, 1.1, 1.2], [T0 * 1000 + 900, 1.1, 0.0]]
+
+
+@pytest.mark.parametrize("op", ["bars", "ticks"])
+def test_unknown_symbol(server: Server, fake: FakeMt5, op: str) -> None:
+    args = {"symbol": "NOPE", "from": T0, "to": T0 + 60}
+    if op == "bars":
+        args["timeframe"] = "M1"
+
+    assert server.call(op, args) == (400, {"error": "unknown symbol: NOPE"})
+
+
+def test_unknown_symbol_on_open(server: Server, fake: FakeMt5) -> None:
+    args = {"symbol": "NOPE", "side": "buy", "volume": 0.01, "magic": 1, "comment": "x"}
+
+    assert server.call("open", args) == (400, {"error": "unknown symbol: NOPE"})
+    assert fake.count("order_send") == 0
+
+
+@pytest.mark.parametrize("op", ["bars", "ticks"])
+def test_symbol_selected_into_market_watch_first(server: Server, fake: FakeMt5, op: str) -> None:
+    args = {"symbol": "EURUSD", "from": T0, "to": T0 + 60}
+    if op == "bars":
+        args["timeframe"] = "M1"
+
+    status, body = server.call(op, args)
+
+    assert (status, body) == (200, {"result": []})  # spec 6.1: no data is not an error
+    names = fake.names()
+    fetch = "copy_rates_range" if op == "bars" else "copy_ticks_range"
+    assert names.index("symbol_select") < names.index(fetch)
+    assert "EURUSD" in fake.selected
+
+
+def test_from_after_to(server: Server, fake: FakeMt5) -> None:
+    calls_before = len(fake.calls)
+
+    status, body = server.call("ticks", {"symbol": "EURUSD", "from": T0 + 1, "to": T0})
+
+    assert (status, body) == (400, {"error": "from is after to"})
+    assert len(fake.calls) == calls_before
+
+
+@pytest.mark.parametrize(
+    ("op", "args", "error"),
+    [
+        ("bars", {"symbol": "EURUSD", "timeframe": "W1", "from": T0, "to": T0}, "timeframe"),
+        ("bars", {"symbol": "EURUSD", "timeframe": "M1", "from": "x", "to": T0}, "from"),
+        ("bars", {"symbol": "EURUSD", "timeframe": "M1", "from": 1.5, "to": T0}, "from"),
+        ("ticks", {"symbol": "A" * 33, "from": T0, "to": T0}, "symbol"),
+        ("ticks", {"symbol": "EUR\nUSD", "from": T0, "to": T0}, "symbol"),
+        ("ticks", {"symbol": "EURUSD", "from": T0, "to": T0, "x": 1}, "x"),
+        (
+            "open",
+            {"symbol": "EURUSD", "side": "buy", "volume": 0, "magic": 1, "comment": "x"},
+            "volume",
+        ),
+        (
+            "open",
+            {"symbol": "EURUSD", "side": "up", "volume": 1, "magic": 1, "comment": "x"},
+            "side",
+        ),
+        ("close", {"ticket": "12"}, "ticket"),
+        ("close", {"ticket": True}, "ticket"),
+        ("symbols", {"names": "EURUSD"}, "names"),
+    ],
+)
+def test_bad_arguments_rejected_before_any_terminal_call(
+    server: Server, fake: FakeMt5, op: str, args: dict, error: str
+) -> None:
+    calls_before = len(fake.calls)
+
+    status, body = server.call(op, args)
+
+    assert status == 400
+    assert body["error"].startswith("bad argument")
+    assert error in body["error"]
+    assert len(fake.calls) == calls_before
+
+
+def test_body_must_be_a_json_object(server: Server) -> None:
+    req = urllib.request.Request(f"{server.url}/health", data=b"[1]", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=10)
+    assert e.value.code == 400
+
+
+def test_account(server: Server) -> None:
+    assert server.call("account") == (
+        200,
+        {
+            "result": {
+                "login": 5012345,
+                "server": "MetaQuotes-Demo",
+                "trade_mode": 0,
+                "margin_mode": 2,
+                "leverage": 100,
+                "currency": "USD",
+            }
+        },
+    )
+
+
+def test_symbols(server: Server, fake: FakeMt5) -> None:
+    fake.last_tick_msc["EURUSD"] = T0 * 1000 + 250
+
+    status, body = server.call("symbols", {"names": ["EURUSD", "GBPUSD.x"]})
+
+    assert status == 200
+    assert body["result"] == [
+        {
+            "name": "EURUSD",
+            "known": True,
+            "volume_min": 0.01,
+            "digits": 5,
+            "last_tick_msc": T0 * 1000 + 250,
+        },
+        {
+            "name": "GBPUSD.x",
+            "known": False,
+            "volume_min": None,
+            "digits": None,
+            "last_tick_msc": None,
+        },
+    ]
+
+
+def test_positions(server: Server, fake: FakeMt5) -> None:
+    fake.positions = [
+        {"ticket": 11, "symbol": "EURUSD", "type": 0, "volume": 0.1, "magic": 7, "comment": "a"},
+        {"ticket": 12, "symbol": "XAUUSD", "type": 1, "volume": 0.01, "magic": 1, "comment": "b"},
+    ]
+
+    assert server.call("positions", {"symbol": "XAUUSD"}) == (
+        200,
+        {
+            "result": [
+                {
+                    "ticket": 12,
+                    "symbol": "XAUUSD",
+                    "type": 1,
+                    "volume": 0.01,
+                    "magic": 1,
+                    "comment": "b",
+                }
+            ]
+        },
+    )
+    assert len(server.call("positions")[1]["result"]) == 2
+
+
+# AC-11
+
+
+def test_one_json_log_line_per_request(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MT5_PASSWORD", "s3cret-pass")
+    server.call("health")
+    server.call("bars", {"symbol": "NOPE", "timeframe": "M1", "from": T0, "to": T0})
+
+    log = server.log()
+
+    assert [line["op"] for line in log] == ["health", "bars"]
+    assert log[0]["result"] == "ok"
+    assert log[1]["result"] == "unknown symbol: NOPE"
+    assert all(isinstance(line["ms"], int) for line in log)
+    assert set(log[0]) == {"op", "ms", "result"}
+    assert "s3cret-pass" not in server.out.getvalue()
+
+
+# AC-10, AC-35
+
+
+def test_exits_after_initialize_fails_for_60_s() -> None:
+    fake, clock = FakeMt5(init_ok=False), Clock()
+    b = bridge.Bridge(fake, clock=clock, out=io.StringIO())
+
+    assert b.watch() is False
+    clock.now += 59
+    assert b.watch() is False
+    clock.now += 1
+    assert b.watch() is True
+
+
+def test_initialize_retried_until_it_works() -> None:
+    fake, clock = FakeMt5(init_ok=False), Clock()
+    b = bridge.Bridge(fake, clock=clock, out=io.StringIO())
+
+    assert b.watch() is False
+    clock.now += 30
+    fake.init_ok = True
+    assert b.watch() is False
+    assert b.ready
+    assert fake.count("initialize") == 2
+
+
+def test_exits_after_terminal_lost_for_60_s(server: Server, fake: FakeMt5) -> None:
+    fake.alive = False
+
+    assert server.bridge.watch() is False
+    assert server.call("account") == (503, {"error": "MT5 not connected"})
+    assert server.call("health")[1]["result"]["connected"] is False
+    server.clock.now += 59
+    assert server.bridge.watch() is False
+    server.clock.now += 1
+    assert server.bridge.watch() is True
+    assert fake.count("initialize") == 1
+
+
+def test_lost_terminal_never_initialized_again(server: Server, fake: FakeMt5) -> None:
+    fake.alive = False
+    for _ in range(5):
+        server.bridge.watch()
+        server.clock.now += 5
+    fake.alive = True
+    fake.connected = True
+
+    server.call("account")
+    server.bridge.watch()
+
+    assert fake.count("initialize") == 1
+
+
+def test_loss_timer_resets_when_the_terminal_answers_again(server: Server, fake: FakeMt5) -> None:
+    fake.alive = False
+    server.bridge.watch()
+    server.clock.now += 50
+    fake.alive = True
+    assert server.bridge.watch() is False
+    fake.alive = False
+    server.clock.now += 10
+    assert server.bridge.watch() is False
+    server.clock.now += 59
+    assert server.bridge.watch() is False
+    server.clock.now += 1
+    assert server.bridge.watch() is True
+
+
+@pytest.mark.parametrize("op", ["bars", "ticks"])
+def test_rows_outside_the_range_are_dropped(server: Server, fake: FakeMt5, op: str) -> None:
+    # Before its local history the terminal answers with a stray row from later (spec 6.1).
+    stray_bar = rate(T0 + 10**7)
+    stray_tick = {"time_msc": (T0 + 10**7) * 1000, "bid": 1.1, "ask": 1.2}
+    edge_tick = {"time_msc": (T0 + 60) * 1000 + 999, "bid": 1.1, "ask": 1.2}
+    fake.copy_rates_range = lambda *args: [stray_bar, rate(T0)]
+    fake.copy_ticks_range = lambda *args: [stray_tick, edge_tick]
+    args = {"symbol": "EURUSD", "from": T0, "to": T0 + 60}
+    if op == "bars":
+        args["timeframe"] = "M1"
+
+    status, body = server.call(op, args)
+
+    assert status == 200
+    if op == "bars":
+        assert body["result"] == [[T0, 1.1, 1.2, 1.0, 1.15, 7, 3]]
+    else:
+        assert body["result"] == [[(T0 + 60) * 1000 + 999, 1.1, 1.2]]
+
+
+def test_unknown_operation_with_a_bad_body(server: Server) -> None:
+    req = urllib.request.Request(f"{server.url}/order_send", data=b"[1]", method="POST")
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=10)
+
+    assert e.value.code == 404
+    assert json.loads(e.value.read()) == {"error": "unknown operation: order_send"}
+
+
+def test_bad_body_is_logged(server: Server) -> None:
+    req = urllib.request.Request(f"{server.url}/health", data=b"not json", method="POST")
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(req, timeout=10)
+
+    [line] = server.log()
+    assert (line["op"], line["result"]) == ("health", "bad request: body is not JSON")

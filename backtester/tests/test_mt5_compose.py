@@ -1,4 +1,4 @@
-"""The mt5 service as `docker compose config` resolves it, with dummy credentials."""
+"""The mt5 and app services as `docker compose config` resolves them, with dummy credentials."""
 
 import json
 import os
@@ -20,7 +20,17 @@ def compose_config(tmp_path: Path, values: dict[str, str]) -> subprocess.Complet
     env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
     env = {k: v for k, v in os.environ.items() if k not in VARS and k != "IMAGE_TAG"}
     return subprocess.run(
-        ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(env_file),
+            "--profile",
+            "cli",
+            "config",
+            "--format",
+            "json",
+        ],
         cwd=PROJECT,
         env=env,
         capture_output=True,
@@ -29,13 +39,23 @@ def compose_config(tmp_path: Path, values: dict[str, str]) -> subprocess.Complet
 
 
 @pytest.fixture
-def mt5(tmp_path: Path) -> dict:
+def services(tmp_path: Path) -> dict:
     result = compose_config(tmp_path, DUMMY)
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["name"] == "backtester"
-    assert list(config["services"]) == ["mt5"]
-    return config["services"]["mt5"]
+    assert sorted(config["services"]) == ["app", "mt5"]
+    return config["services"]
+
+
+@pytest.fixture
+def mt5(services: dict) -> dict:
+    return services["mt5"]
+
+
+@pytest.fixture
+def app(services: dict) -> dict:
+    return services["app"]
 
 
 def test_health_check_runs_mt5_check(mt5: dict) -> None:
@@ -50,6 +70,29 @@ def test_port_only_debug_vnc_on_localhost(mt5: dict) -> None:
         ("127.0.0.1", "5900", 5900)
     ]
     assert "network_mode" not in mt5
+
+
+def test_bridge_port_on_the_compose_network_only(services: dict) -> None:
+    assert services["mt5"]["expose"] == ["8100"]
+    for service in services.values():
+        assert all(p["target"] != 8100 for p in service.get("ports", []))
+        assert all(p.get("published") != "8100" for p in service.get("ports", []))
+
+
+def test_app_runs_bt_on_demand(app: dict) -> None:
+    assert app["profiles"] == ["cli"]
+    assert app["image"] == "backtester-app:dev"
+    assert app["init"] is True
+    assert app["restart"] == "no"
+    assert "ports" not in app
+    assert app["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
+    assert "env_file" not in app
+
+
+def test_app_waits_for_a_healthy_mt5(app: dict) -> None:
+    mt5 = app["depends_on"]["mt5"]
+    assert mt5["condition"] == "service_healthy"
+    assert mt5["restart"] is True
 
 
 def test_single_container(mt5: dict) -> None:

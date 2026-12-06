@@ -1,4 +1,5 @@
-# The backtester stack. B0-mt5-terminal adds the mt5 service; B0-deploy-skeleton adds the rest.
+# The backtester stack. B0-mt5-terminal adds the mt5 service, B0-mt5-bridge the bridge and the
+# app image for `bt`; B0-deploy-skeleton adds the rest.
 name: backtester
 
 services:
@@ -18,6 +19,8 @@ services:
       - /run/mt5:uid=10001,gid=10001,mode=0700 # the startup config with the password (D-3)
     ports:
       - "127.0.0.1:5900:5900" # debug VNC, reached through an SSH tunnel on the server
+    expose:
+      - "8100" # the bridge, on the compose network only (B0-mt5-bridge AC-2)
     volumes:
       - type: volume
         source: mt5-terminal
@@ -29,6 +32,21 @@ services:
       retries: 3
       start_period: 180s
       start_interval: 5s
+
+  # `docker compose run --rm app bt mt5 <command>` (B0-mt5-bridge D-6).
+  app:
+    profiles: [cli]
+    image: backtester-app:${IMAGE_TAG:-dev}
+    build: .
+    init: true
+    restart: "no"
+    environment:
+      TZ: UTC
+      MT5_BRIDGE_URL: http://mt5:8100
+    depends_on:
+      mt5:
+        condition: service_healthy
+        restart: true
 
 volumes:
   mt5-terminal:

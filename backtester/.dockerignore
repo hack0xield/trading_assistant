@@ -1,0 +1,7 @@
+# The app image needs only the project and the broker profiles.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!brokers/
+**/__pycache__
