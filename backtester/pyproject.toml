@@ -23,7 +23,8 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "-m", "not mt5"]
-markers = ["mt5: needs the MT5 terminal, server only"]
+pythonpath = ["mt5bridge"]
+markers = ["mt5: needs the MT5 container"]
 
 [tool.importlinter]
 root_package = "backtester"
