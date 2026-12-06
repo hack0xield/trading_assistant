@@ -35,6 +35,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.1.4 **Price series** *(new)*: the bars of one instrument and timeframe inside one data snapshot (B1.6).
 - 3.1.5 **Trading calendar** *(new)*: per instrument, the expected sessions, the daily break and holidays. It is an effective-dated reference dataset (B1.7.1). It tells a gap from a closure (BTS-1.41), defines the daily close at the break (margin_zone_e50 README 1.3) and the triple-swap day (B1.21).
 - 3.1.6 **First instruments**: EURUSD, GBPUSD, XAUUSD (founder, 2026-12-06). More are added through the symbol map (B1.3) and need no code change.
+- 3.1.7 **Broker profile**: as in the glossary (`B0-mt5-bridge` D-3). Every run is tied to one; the price cache is already kept per broker (4.3.1).
 
 ### 3.2 Reference data
 
@@ -82,7 +83,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `domain/metrics` | domain | metrics, tier rule | `metrics(trades, equity)`, `tier(count, n)` |
 | `app/engine` | app | the event loop; ports `Feed`, `Broker`, `Recorder` | `run_engine(strategy, feed, broker, recorder)` |
 | `app/usecases` | app | sync bars, import dataset, run backtest, jobs, live control, queries; ports `MarketDataSource`, `PriceStore`, `DatasetStore`, `RunStore`, `Notifier` | one function per use case (4.4) |
-| `adapters/mt5` | adapters | client of the MT5 bridge; UTC conversion; request serialising | satisfies `MarketDataSource`, `Broker`, live `Feed` |
+| `adapters/mt5` | adapters | client of the MT5 bridge; UTC conversion and broker names through the broker profile | satisfies `MarketDataSource`, `Broker`, live `Feed` |
 | `adapters/storage` | adapters | Parquet price cache, dataset store, run files, SQLite | satisfies the store ports |
 | `adapters/notify` | adapters | webhook to `agents` (B4.12) | satisfies `Notifier` |
 | `entrypoints/*` | entrypoints | `bt` CLI, FastAPI (REST, SSE, SPA), MCP, worker, live runner; composition root | processes (4.2) |
@@ -115,7 +116,7 @@ flowchart LR
 ```
 
 - 4.2.1 **[P]** Four services in one compose project: `mt5` (terminal and bridge), `app` (API, UI, MCP), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
-- 4.2.2 Only the bridge talks to the terminal. Its Linux client queues requests one at a time, with timeouts, and gives live-run requests priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
+- 4.2.2 Only the bridge talks to the terminal, and it passes calls to it one at a time (`B0-mt5-bridge` D-9). Clients use timeouts; live-run requests get priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
 - 4.2.3 SQLite in WAL mode is shared by `app`, `worker` and `live` for small writes; bulk data goes to files (4.3).
 - 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).
 
@@ -181,8 +182,8 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 
 ### 4.6 MT5 bridge
 
-- 4.6.1 B0.3 picks the bridge. Candidates: an existing RPC package (e.g. `mt5linux`), or a small HTTP or JSON-RPC server written around `MetaTrader5` in Wine Python. **[P]** Prefer the small own server if the package is unmaintained: its surface is a handful of calls (bars, ticks, symbols, account, orders, positions).
-- 4.6.2 The Linux client converts MT5 server time to UTC in one place, using the zone rule B0.9 finds (ARCH-7.6).
+- 4.6.1 The bridge is a small JSON-over-HTTP server of our own around `MetaTrader5` in Wine Python, with a fixed list of operations (`B0-mt5-bridge` D-1).
+- 4.6.2 The Linux client converts MT5 server time to UTC in one place, using the broker profile's rule (ARCH-7.6, `B0-mt5-bridge` D-2, D-3).
 - 4.6.3 The live broker adapter checks the account type on start and refuses a non-demo account; the check lives in the core use case, so no wiring can skip it (B3.2, ARCH-4.3).
 
 ### 4.7 API, MCP and web UI
@@ -214,7 +215,7 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 - **D-5** `Broker` is a port with three adapters: simulated, MT5 demo, signal-only. A signal run's broker turns each order into a signal (entry, stop, target from the order) and places nothing. Why: signal mode then needs no strategy code of its own (B3.1, B3.8). Rejected: a separate `emit_signal` call in strategies — a second decision path that can drift from the trading one.
 - **D-6** **[P]** SQLite holds the index and changing state; immutable Parquet and JSON files hold prices, datasets and run artifacts (4.3). Why: runs are found by query (BTS-1.9) while bulky series are read by time range. Rejected: everything in SQLite — large series, slow range reads; everything in files — no job queue or run search.
 - **D-7** **[P]** Separate processes for API, historical jobs and live runs, plus the MT5 container (4.2). Why: a long backtest must not stall the API or a live run, and a crash in one must not stop the others. Rejected: one process with threads — CPU-bound backtests block it.
-- **D-8** **[P]** One gateway serialises all MT5 access and converts time to UTC; nothing else calls the bridge (2.8). Why: one terminal (ARCH-3.1) and one place for time zones (ARCH-7.6).
+- **D-8** **[P]** All MT5 access goes through the bridge, which serialises it; its one Linux client converts time to UTC; nothing else calls the terminal (2.8). Refined by `B0-mt5-bridge` D-9, which moved serialising from the client into the bridge. Why: one terminal (ARCH-3.1) and one place for time zones (ARCH-7.6).
 - **D-9** **[P]** Run IDs are ULIDs (4.3.5). Why: time-sortable for lists and hard to guess for open links (BIZ-7.4). Rejected: sequential integers — guessable; UUID4 — not sortable.
 - **D-10** **[P]** A test-only sample strategy type (e.g. a moving-average cross) drives the walking skeleton and engine tests, and serves as the template for `bt new-type` (B1.19). It is never shown in the UI. Why: the skeleton must not wait for the ZigZag spike.
 - **D-11** **[P]** MCP calls the REST API, not the use cases (4.7.3). Why: ARCH-4.7 says MCP goes through the same API; contract tests then cover MCP too.

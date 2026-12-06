@@ -50,7 +50,7 @@
 - **5.3** A decision that changes the overall structure (3.3) also changes `architecture.md`. `implement` applies the change once the review has no blocking findings, and the `ARCH` item cites the decision (`B1-data-cache D-2`).
 - **5.4** Never rewrite a decision in a `done` spec. A changed decision gets a new `D-n` in the spec that changes it, which names the old one. In the same change, append `*Replaced by <spec> D-n, YYYY-MM-DD.*` to the old one, name it on the new spec's `Supersedes:` line, and update `architecture.md`.
 - **5.5** Decisions about doc conventions and repo tooling live as rules where they apply (this file, `.claude/`), each with a one-line why.
-- **5.6** A spike (B0, A0) that decides something records it in its spec's Decisions. Otherwise its result goes in `INSIGHTS.md`.
+- **5.6** A spike (B0, A0) that decides something records it in its spec's Decisions. Facts it measures (a broker's time rule, how deep history goes) go in `INSIGHTS.md` and in the config files code reads them from, such as a broker profile; the spec names where, and `implement` writes them (`B0-mt5-bridge` D-7).
 
 ## 6. Flow
 

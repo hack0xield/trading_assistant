@@ -64,7 +64,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 #### Results and storage
 
 - **B1.26** Results: trade list plus metrics (trades, win rate, average R, profit factor, expectancy, max drawdown, max consecutive losses, worst day, equity curve) (BTS-1.8, BTS-1.17).
-- **B1.27** Each run records: engine version, strategy type version, code commit, config hash, data snapshot, reference dataset versions, same-bar rule and seed. Re-running with the same record gives the same result (BTS-1.10).
+- **B1.27** Each run records: broker profile, engine version, strategy type version, code commit, config hash, data snapshot, reference dataset versions, same-bar rule and seed. Re-running with the same record gives the same result (BTS-1.10).
 - **B1.28** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned. Runs stay findable by strategy, instrument, period and requester (BTS-1.9).*
 - **B1.29** Strategy tier (BTS-1.18–1.20) is computed from the stored runs.
 - **B1.30** **[P]** Housekeeping: daily backup of run storage; all runs kept; disk use of runs and cache is watched.
