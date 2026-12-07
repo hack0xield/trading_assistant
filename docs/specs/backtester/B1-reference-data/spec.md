@@ -46,7 +46,7 @@
 
 ### Definitions
 
-- **AC-1** The backtester shall read each dataset's definition from `backtester/datasets/<name>.json`, holding `name` (matching `^[a-z][a-z0-9_]{0,39}$` and the file name), `kind` (`effective_dated`, `events` or `series`), `scope` (`global` or `broker`), `description`, `key` (a list of column names, possibly empty), `columns` (column name → `number`, `integer`, `text`, `bool` or `time`, with a trailing `?` when the column may be empty, or `{"type": "text", "values": [...]}`), and optionally `earliest_applies_before` (default `false`). (covers `B1.7`, `BTS-1.15`)
+- **AC-1** The backtester shall read each dataset's definition from `backtester/datasets/<name>.json`, holding `name` (matching `^[a-z][a-z0-9_]{0,39}$` and the file name), `kind` (`effective_dated`, `events` or `series`), `scope` (`global` or `broker`), `description`, `key` (a list, possibly empty, of declared columns that may not be empty and are not of type `time`), `columns` (column name → `number`, `integer`, `text`, `bool` or `time`, with a trailing `?` when the column may be empty, or `{"type": "text", "values": [...]}`), and optionally `earliest_applies_before` (default `false`). (covers `B1.7`, `BTS-1.15`)
 - **AC-2** The backtester shall require a non-empty `time` column `valid_from` in an `effective_dated` definition, `time` in a `series` definition, and `time` plus an optional, possibly empty `time` column `published` in an `events` definition. (covers `B1.7`)
 - **AC-3** IF a definition file breaks AC-1 or AC-2, THEN every `bt data` command and `bt run` shall exit 1 with `bad dataset definition <file>: <reason>`. (covers `B1.7`)
 - **AC-4** IF a committed definition file breaks AC-1 or AC-2, THEN `./check.sh` shall fail. (covers `B1.7`)
@@ -56,12 +56,14 @@
 - **AC-5** WHEN `bt data import <dataset> <file>` runs with a file that passes AC-8, `bt data import` shall store it as the dataset's next version `v<n>`, numbered from 1 per dataset and, for scope `broker`, per broker profile, print `imported <dataset> v<n>: <rows> rows, <first> – <last>` (with ` for <profile>` after `v<n>` for scope `broker`) and exit 0. (covers `B1.9`, `BTS-1.15`)
 - **AC-6** WHERE the file argument is `-`, `bt data import` shall read the file from stdin, so that `./bt.sh <target> data import <dataset> - < <file>` imports a file from the caller's machine (D-10). (covers `B1.9`)
 - **AC-7** The `bt data import` command shall read a file that starts with the bytes `PAR1` as Parquet, and any other file as UTF-8 CSV, with or without a byte order mark, with a header row, comma separators, standard CSV quoting and `.` as the decimal mark. (covers `B1.9`)
+- **AC-47** The `bt data import` command shall accept in a CSV field: for `bool` only `true` or `false`; for `integer` digits with an optional sign (`3.0` is refused); for `number` a decimal or exponent form (`1e-5`), never `nan` or `inf`; for `time` ISO 8601 with `Z` or `±HH:MM`, seconds and a fraction optional; and an empty field as no value. In a Parquet file it shall accept the matching native types (a `time` as a timestamp with a time zone) or the same text forms. (covers `B1.9`)
 - **AC-8** IF the file has a column the definition lacks, lacks a column that may not be empty, has a value of the wrong type, an empty value in a column that may not be empty, a NaN or infinite number, a `text` value outside its `values`, a time without a UTC offset or `Z`, two rows with the same key and time, or no rows, THEN `bt data import` shall exit 1, print up to 10 **[P]** lines `<source>:<row>: <column>: <message>` (source is the file name or `stdin`, row the data row counted from 1), then `… and <n> more` when there are more, and store no version. (covers `B1.9`)
 - **AC-9** IF the dataset has no definition, THEN `bt data import` shall exit 1 with `unknown dataset: <name>; known: <names>`. (covers `B1.9`)
-- **AC-10** IF the file is larger than 200 MB **[P]**, THEN `bt data import` shall exit 1 with `file too large: <size> MB > 200 MB` and parse nothing. (covers `B1.9`)
-- **AC-11** WHEN `bt data import`, `bt data snapshot-specs` or `bt data infer-calendar` produces rows equal to the latest version's rows, the command shall store no version, print `unchanged: <dataset> v<n>` and exit 0. (covers `B1.9`)
+- **AC-10** IF the file is larger than 200 MB **[P]** (1 MB = 1,000,000 bytes), THEN `bt data import` shall exit 1 with `file too large: <size> MB > 200 MB`, the size with one decimal rounded up (`200.1 MB`), and parse nothing; from stdin it reads to the end, counting the bytes and keeping none past 200 MB, so the size is exact. (covers `B1.9`)
+- **AC-11** WHEN `bt data import`, `bt data snapshot-specs` or `bt data infer-calendar` produces rows equal to the latest version's rows under a definition equal to that version's copy (AC-13), the command shall store no version, print `unchanged: <dataset> v<n>` and exit 0. (covers `B1.9`)
 - **AC-12** The `bt data` commands shall store every time as UTC and the rows sorted by key, then time, so that the same rows in any order and with any UTC offsets give the same stored rows and the same SHA-256. (covers `B1.9`)
 - **AC-13** WHEN a version is stored, the backtester shall keep with its rows: a copy of the definition, the source name, the SHA-256 of the source bytes, the SHA-256 of the stored rows, the row count, the first and last time, the import time (UTC) and, for scope `broker`, the profile. (covers `B1.7`, `B1.9`)
+- **AC-48** The as-of view and `bt data list` shall read each version with the definition copy stored with it, never with the current definition file. (covers `B1.7`)
 - **AC-14** The `bt` CLI shall offer no command that changes or deletes a stored version (D-3). (covers `B1.7`)
 - **AC-15** IF two imports of one dataset run at once, THEN `bt data import` shall give each its own version number, and neither shall change the other's version. (covers `B1.9`)
 - **AC-16** WHERE the dataset's scope is `broker`, `bt data import` shall store the version for the profile named by `--profile <id>`, or, without it, for the profile of the account in `MT5_LOGIN` and `MT5_SERVER`, found as `bt run` finds it (`B1-walking-skeleton` D-3), with no terminal request (D-4). (covers `B1.9`)
@@ -69,18 +71,20 @@
 
 ### Listing
 
-- **AC-18** WHEN `bt data list` runs, it shall print one line per dataset, and per profile for scope `broker`: name, kind, the profile or `global`, latest version, row count, first and last time and import time; or `<name> <kind> <profile or global>: no versions`. A `broker` dataset with no version for the current account's profile gets that line too. (covers `B1.7`, `BTS-1.15`)
-- **AC-19** WHEN `bt data list <dataset>` runs, it shall print one line per version, newest first, with the fields of AC-18 and the source name. (covers `B1.7`)
+- **AC-18** WHEN `bt data list` runs, it shall print one line per dataset, and per profile for scope `broker`, as `<name> <kind> <profile or global> v<n>: <rows> rows, <first> – <last>, imported <time>` for its latest version (`instrument_specs effective_dated metaquotes-demo v3: 3 rows, …`), or `<name> <kind> <profile or global>: no versions`. A `broker` dataset with no version for the current account's profile gets that line too. (covers `B1.7`, `BTS-1.15`)
+- **AC-19** WHEN `bt data list <dataset>` runs, it shall print one line per version, newest first, in the form of AC-18 followed by `, source <source name>`. (covers `B1.7`)
 - **AC-20** The `bt data` commands shall show times in the person's local time zone with the UTC offset (`B1-walking-skeleton` AC-40). (covers `B1.7`)
 
 ### Configs and as-of reads
 
 - **AC-21** WHERE a config has `datasets`, a list of dataset names each optionally pinned as `<name>@<n>`, `bt run` shall give the strategy as-of reads of those datasets only: the pinned version, or the latest version when the run starts (D-11). (covers `B1.11`, `BTS-1.15`)
+- **AC-49** The strategy context shall offer `dataset(<name>)`, a view with `row(*key)`, which returns a dict of column → value (times as UTC datetimes) or `None` (AC-24, AC-25), and `events(start, end)`, which returns the events of AC-26 with `start ≤ time < end`. `B1-strategy-sdk` may rename them (3.5). (covers `B1.11`)
+- **AC-50** IF a config lists one dataset twice (`a` and `a@2`), THEN `bt run` shall exit 1 with `<config>: datasets: <name> is listed twice` before it requests any bars. (covers `B1.11`)
 - **AC-22** IF a listed dataset has no definition, no version, no version for the run's broker profile, or not the pinned version, THEN `bt run` shall exit 1 with `unknown dataset: <name>`, `dataset <name> has no versions; import it with bt data import`, `dataset <name> has no version for broker profile <id>`, or `dataset <name> has no version <n>`, before it requests any bars. (covers `B1.11`)
 - **AC-23** The as-of view shall read every dataset at the bar's known time: its open time plus its timeframe's length (`backtester/main-spec` 3.1.3). (covers `B1.11`, `ARCH-7.5`)
 - **AC-24** WHEN the strategy reads an `effective_dated` or `series` dataset for a key at time `t`, the as-of view shall return the row with that key and the latest `valid_from` or `time` not after `t`, or no value when there is none. (covers `B1.7`, `B1.11`)
 - **AC-25** WHERE a definition sets `earliest_applies_before`, WHEN a read at `t` finds no row for its key at or before `t`, the as-of view shall return that key's earliest row (D-6). (covers `B1.8`)
-- **AC-26** WHEN the strategy asks an `events` dataset for the events whose `time` falls in a range, the as-of view shall return those whose `published` is empty or not after the bar's known time, including events whose `time` is later. (covers `B1.7`, `B1.11`)
+- **AC-26** WHEN the strategy asks an `events` dataset for the events whose `time` falls in a range `[start, end)`, the as-of view shall return those whose `published` is empty or not after the bar's known time, including events whose `time` is later. (covers `B1.7`, `B1.11`)
 - **AC-27** WHEN a dataset gains rows whose times are after `t` in a newer version, the as-of reads of every bar whose known time is up to `t` shall return the same values with that version as with the older one. (covers `B1.11`, `ARCH-7.5`)
 - **AC-28** IF the strategy reads a dataset its config does not list, THEN `bt run` shall exit 1 with `strategy <type> failed at <bar time>: dataset <name> is not listed in the config` and write no run folder. (covers `B1.11`)
 - **AC-29** The run's `record.json` shall hold, for every dataset the run read (those listed and `instrument_specs`), its name, its profile or `global`, its version, the SHA-256 of its rows and whether any read returned a row through AC-25. (covers `B1.11`, `BTS-1.15`)
@@ -92,18 +96,21 @@
 - **AC-32** The `instrument_specs` definition shall be `effective_dated`, scope `broker`, key `symbol`, `earliest_applies_before: true`, with the columns `symbol`, `valid_from`, `digits`, `contract_size`, `currency_base`, `currency_profit`, `currency_margin`, `calc_mode`, `margin_initial`, `margin_maintenance`, `margin_hedged`, `tick_size`, `tick_value`, `swap_mode`, `swap_long`, `swap_short`, `swap_rollover3days`, `volume_min` and `volume_step`, named after MT5's symbol properties. (covers `B1.7`, `B1.8`, `BTS-1.27`)
 - **AC-33** The bridge's `symbols` operation shall return the AC-32 symbol properties of each known symbol. (covers `B1.8`)
 - **AC-34** WHEN `bt data snapshot-specs` runs and a value of a profile symbol differs from that symbol's latest row, or the profile has no version yet, `bt data snapshot-specs` shall store a new version holding the previous version's rows plus one row per changed or new symbol with `valid_from` set to the snapshot time (UTC), after the account check of ARCH-3.10, and print the line of AC-5. (covers `B1.8`, `B1.10`, `BTS-1.27`)
+- **AC-51** IF the terminal does not know a profile symbol, THEN `bt data snapshot-specs`, and `bt run` taking the snapshot of AC-36, shall exit 1 with `unknown symbol: <name>` and store no version. (covers `B1.8`)
 - **AC-35** WHEN `bt run` starts, it shall take its symbol's digits, contract size and profit currency from the `instrument_specs` row the as-of view returns at its first bar's known time (AC-24, AC-25). (covers `B1.8`)
 - **AC-36** IF the run's profile has no `instrument_specs` row for its symbol, THEN `bt run` shall take a snapshot as in AC-34 before it reads any bars. (covers `B1.8`)
 - **AC-37** WHEN `bt` opens the SQLite database, it shall drop the `instruments` table if present (D-9). (covers `B1.8`)
 - **AC-38** WHILE the `refdata` service runs, it shall run `bt data snapshot-specs` every day at 00:30 UTC **[P]**, and at start when no snapshot has succeeded on the current UTC day (D-7). (covers `B1.10`)
 - **AC-39** IF a `refdata` snapshot fails, THEN the service shall log one JSON line with the error and retry every 15 min **[P]** until one succeeds that UTC day. (covers `B1.10`)
+- **AC-52** WHILE the `refdata` service runs, its health check shall report healthy only when a snapshot of the profile of the target's account succeeded within the last 25 h (D-13). (covers `B1.10`, `ARCH-2.5`)
 
 ### Trading calendar
 
 - **AC-40** The `trading_calendar` definition shall be `effective_dated`, scope `broker`, key `symbol`, with the columns `symbol`, `valid_from` (the start of a broker day, UTC), `status` (`open`, `closed` or `unknown`), `break_start` and `break_end` (UTC times, possibly empty). (covers `B1.7`)
-- **AC-41** WHEN `bt data infer-calendar` runs, it shall read the M1 bars of every symbol of the account's broker profile through the price cache, fetching through the bridge only the ended M1 cache periods the cache lacks (`B1-walking-skeleton` D-7), and store a `trading_calendar` version for the profile with one row per symbol and broker day, from the symbol's first M1 day to the last day of its last ended M1 cache period (D-8). (covers `B1.7`)
+- **AC-41** WHEN `bt data infer-calendar` runs, it shall read the M1 bars of every symbol of the account's broker profile through the price cache, fetching through the bridge only the ended M1 cache periods the cache lacks (`B1-walking-skeleton` D-7), and store a `trading_calendar` version for the profile with one row per symbol and broker day, from the symbol's first M1 day (AC-53) to the last day of its last ended M1 cache period (D-8). (covers `B1.7`)
+- **AC-53** WHEN `bt data infer-calendar` runs for a symbol with no `trading_calendar` row in the profile's latest version, it shall request ended M1 cache periods from the newest back to the first that returns no bars, then find that period's oldest bar by halving the start of the requested range (D-12); WHERE the latest version has rows for the symbol, it shall request no period before the one holding its first row. (covers `B1.7`, `ARCH-3.6`)
 - **AC-42** The `bt data infer-calendar` command shall set `status` to `unknown` for days before the symbol's first broker day with at least 60 **[P]** M1 bars, `closed` for a later day with no M1 bar (weekends included), and `open` otherwise (guide 1.5, 3.2). (covers `B1.7`)
-- **AC-43** WHEN a Monday to Thursday is `open` and so is the next day, `bt data infer-calendar` shall set its `break_start` and `break_end` to the start of the longest run of at least 30 missing minutes between 20:00 that day and 03:00 the next day in broker server time, and to the first bar after it, in UTC; with no such run, both stay empty (guide 3.2). (covers `B1.7`)
+- **AC-43** WHEN a Monday to Thursday is `open` and so is the next day, `bt data infer-calendar` shall set its `break_start` and `break_end` to the start of the longest run of at least 30 missing minutes between 20:00 that day and 03:00 the next day in broker server time, and to the open time of the first bar after it, in UTC; with no such run, both stay empty (guide 3.2). Only minutes inside that window count (a hole from 19:50 starts at 20:00), of two equal runs the earlier wins, and `break_end` may fall after 03:00. (covers `B1.7`)
 
 ### Deploy
 
@@ -125,11 +132,14 @@
 - 6.10 The bridge is down when `bt run` needs a snapshot (AC-36) → the bridge client's `MT5 bridge unavailable` text, exit 1, no run folder.
 - 6.11 A date without a time (`2024-10-04`) in a time column → refused as a time without an offset (AC-8).
 - 6.12 An empty stdin → `no rows` (AC-8).
+- 6.13 A definition file edited after versions exist → older versions are still read with their own definition copy (AC-48); importing the same file again makes a new version under the new definition (AC-11).
+- 6.14 The bridge is down during a deploy → `refdata` stays unhealthy and `./deploy.sh` fails after its wait (AC-52, D-13).
+- 6.15 A hole of a whole month inside a symbol's history → the first run of `bt data infer-calendar` takes it for the start of the history (AC-53); none is known for the profile's symbols (guide 1.4).
 
 ## 7. Non-functional requirements
 
-- 7.1 Performance **[P]**: importing 1,000,000 CSV rows takes under 60 s on the server; one as-of read costs O(log n), and a 5-year M1 run that reads one dataset value per bar takes at most 10 % longer than without.
-- 7.2 Load on the terminal: `refdata` makes 2 bridge requests a day; `bt data infer-calendar` requests only missing ended M1 periods, one at a time (ARCH-3.6).
+- 7.1 Performance **[P]**: importing 1,000,000 CSV rows takes under 60 s on the server; one as-of read costs O(log n), and a 5-year M1 run that reads one dataset value per bar takes at most 10 % longer than without. Measured once on a real run and reported, not a timing test.
+- 7.2 Load on the terminal: `refdata` makes 2 bridge requests a day; `bt data infer-calendar` requests only missing ended M1 periods, one at a time, plus the one-time search for each symbol's first bar (AC-53, ARCH-3.6).
 - 7.3 Memory **[P]**: `bt data infer-calendar` works one symbol and cache period at a time and stays under 1 GiB.
 - 7.4 Observability: `refdata` logs one JSON line per snapshot attempt with its outcome (`backtester/main-spec` 4.8.1).
 
@@ -138,7 +148,7 @@
 - 8.1 Dataset definitions — [deterministic: `backtester/datasets/*.json` in the repo]
 - 8.2 Imported files — [deterministic: files the admin provides]
 - 8.3 Instrument specs — [external: MT5 terminal through the bridge, 1 `account` and 1 `symbols` request per snapshot: daily from `refdata`, and per `bt data snapshot-specs` or AC-36]
-- 8.4 M1 bars for the trading calendar — [external: MT5 terminal through the bridge, about 1 request per missing ended month per symbol; about 1,000 on the first run for the 3 profile symbols, then a few per month]
+- 8.4 M1 bars for the trading calendar — [external: MT5 terminal through the bridge, about 1 request per missing ended month per symbol, plus about 16 per symbol once to find its first bar (AC-53); about 1,400 on the first run for the 3 profile symbols, then a few per month]
 - 8.5 Price cache, account-to-profile catalogue, broker profiles, engine, strategy context and run record — [reused: `B1-walking-skeleton` D-3, D-7]
 - 8.6 Inference rules for the trading calendar — [reused: `docs/guides/data-sources.md` 3.2]
 
@@ -160,6 +170,8 @@
 - **D-9** `instrument_specs` replaces the SQLite `instruments` table of `B1-walking-skeleton` D-4 (AC-35–AC-37). Why: D-4 said this spec would replace it, and one source of specs avoids two that disagree.
 - **D-10** **[P]** `bt data import` reads a file from stdin with `-` and detects its format from its first bytes (AC-6, AC-7). Why: `bt` runs in a container on the target, which can't see a file on the caller's machine; stdin passes through `./bt.sh` and Docker contexts. Rejected: copying files to the server first — one more manual step per import.
 - **D-11** **[P]** A config lists datasets by name, optionally pinned as `<name>@<n>`; unpinned means the latest version at run start, and the record names the version read (AC-21, AC-29). Why: new data is used by default, and any run can still be repeated from its record (BTS-1.10). Rejected: always pinned — every import would mean editing configs.
+- **D-12** `bt data infer-calendar` finds a symbol's first M1 bar once, by halving the start of the first empty month's range, and later runs start from the previous version's first day (AC-53) (founder, 2026-12-08). Why: the terminal returns nothing for a range that starts before its history (`backtester/INSIGHTS.md`, 2026-12-06), so monthly requests alone lose the first partial month (XAUUSD 2004-06-11 to 06-30), and repeating the search would cost about 16 requests per symbol on every run. Rejected: losing the first partial month — the calendar would not start at the first M1 day; finding the oldest bar on every run — load on the one terminal (ARCH-3.6).
+- **D-13** `refdata` is healthy only after a snapshot succeeded within 25 h (AC-52), so `./deploy.sh --wait` waits for the first snapshot (founder, 2026-12-08). Why: every long-running service checks its job, not its process (`deploy-ops` 2.1, 2.3), and AC-44 then holds when the deploy exits. Rejected: healthy while the loop runs — a service that never snapshots would pass.
 
 ## 11. Open questions
 
