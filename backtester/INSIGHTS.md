@@ -30,6 +30,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 
 - **2026-12-06**: `mt5` container tests may delete the `backtester_mt5-terminal` volume, with `deploy/targets/local.env` only, to prove a fresh start; any other target file is refused. Why: founder's exception to `deploy-ops` 5.2 for AC-1. Ref: `docs/specs/backtester/B0-mt5-terminal/spec.md` AC-1
 - **2026-12-07**: `verify-plan.py` on B0-deploy-skeleton and `uv run pytest -m mt5 tests/test_deploy_local.py` redeploy the local stack several times and stop `backtester-mt5` once (AC-33); expect about 1 min per run and a terminal relogin. Ref: `tests/test_deploy_local.py`
+- **2026-12-07**: Lightweight Charts gets UTC seconds unchanged; show local time only through `tickMarkFormatter` and `localization.timeFormatter` with `Intl`. Never use the docs' recipe of shifting bar times by the local offset (founder). Why: at a DST fall-back two H1/M1 bars get the same time and `setData` refuses the run. Ref: B1-minimal-chart AC-24, `web/src/lib/time.ts`
 - **2026-12-07**: In tests on the `bridge` fixture, count bridge operations from `bridge.out` (one JSON log line per op), not `FakeMt5.count`: the bridge's `bars` op also calls `symbol_info`, so it looks like a second `symbols`. Ref: `tests/test_bt_run.py` `bridge_ops`
 
 ## Tool & Library Notes
