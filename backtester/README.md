@@ -84,7 +84,21 @@ Run from `backtester/`; `<target>` is `local` or `server`. Each script prints ev
 - `./logs.sh <target> [service] [--since <duration>]`: the last 200 lines, then follows (AC-15).
 - `./stop.sh <target>`: `compose stop`, then stops any other running container of the project, such as a `bt` run; removes no container or volume (AC-16).
 - `deploy/bootstrap.sh server`: hardens the server once, safe to run again (ARCH-6.8, D-7). It refuses with `no SSH key for <user>; refusing to turn off password login` when the SSH user has no key (AC-37), then runs its remote part with `sudo` (it asks for the password through `ssh -t`). The remote part checks, changes only what differs and prints `ok <item>` or `changed <item>`: Docker from Docker's apt repository with the compose plugin, enabled at boot, the user in the `docker` group; `/etc/docker/daemon.json` with `live-restore` and the `local` log driver (20 MB × 5), restarting Docker only when it changed; `/etc/ssh/sshd_config.d/00-hardening.conf` with password, keyboard-interactive and root login off; ufw deny incoming, allow only `22/tcp`; at least 2 GB of swap; clock sync (AC-34 to AC-36, AC-38).
-- Server access: published ports bind to `127.0.0.1` on every target (AC-23, D-3). Reach the API and MCP on the server through `ssh -L 8000:127.0.0.1:8000 vultr-trading-app`, debug VNC through `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
+- Server access: published ports bind to `127.0.0.1` on every target (AC-23, D-3). Reach the API and MCP on the server through `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use another local port, e.g. `18000:127.0.0.1:8000`, while the local stack holds 8000), debug VNC through `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
+- SSH alias for the server, in `~/.ssh/config` on the admin's machine. The `Control*` lines reuse one SSH connection for all the `docker --context server` calls of a deploy: 0.3 s per call instead of 1.9 s (deploy-ops 8.3).
+
+  ```
+  Host vultr-trading-app
+      HostName <server IP>
+      User trading
+      IdentityFile ~/.ssh/<key>
+      IdentitiesOnly yes
+      ControlMaster auto
+      ControlPath ~/.ssh/cm-%r@%h:%p
+      ControlPersist 10m
+  ```
+
+  The first call after 10 idle minutes opens a new shared connection. If the server's SSH settings change, close the old one with `ssh -O exit vultr-trading-app`.
 
 ## Commands
 
