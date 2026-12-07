@@ -24,7 +24,7 @@ The planner plans; it does not specify. The spec says what and why, and only `sp
 
 ## Method
 
-1. **Read** the spec, every item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the root and project `CLAUDE.md`, the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read), the skills that `.claude/skills/README.md` lists for this kind of work, and the modules, tests, config, build and deploy files the spec touches.
+1. **Read** the spec, every item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the root and project `CLAUDE.md`, the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read), the skills that `.claude/skills/README.md` lists for this kind of work (each project rule that matches, and each reference a step will name, in full with the files it links, such as `TEMPLATES.md`; grepping is not reading), and the modules, tests, config, build and deploy files the spec touches.
 2. **Review the requirements** (below).
 3. **Ask** the founder in one message, numbered, each item with a recommended answer marked **[P]**:
    - the questions from the review (what is unclear);
