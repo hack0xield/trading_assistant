@@ -233,6 +233,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 6.4 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.* Until tick-level backtests (B5.3), fills use M1 bars with the bar spread, which limits limit-order accuracy.
 - 6.5 **Run time target.** No requirement sets one; 4.5.6 proposes it.
 - 6.6 **Minimal chart and walking skeleton.** Not stage items; they deliver parts of items owned by later blocks (D-3, 1.2).
+- 6.7 **Access without the SSH tunnel.** The server's API and web UI are reached only through the tunnel, and run links use `WEB_BASE_URL` (ARCH-6.10, `B1-minimal-chart` D-5). B2's "Done when" needs links that open on a phone, and traders open links from chat (ARCH-5.4, BTS-1.43), but no stage item says how. `B2-run-viewer` decides it: opening the port to the public, Tailscale, or a public read-only run viewer in front of a private API. The founder judges opening it to the public low-risk (2026-12-08). Whatever is chosen, the spec decides again what stays private before B3 adds live and signal run controls.
 
 ## 7. Open questions
 
@@ -288,7 +289,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | — | design (activity, not a spec) | — | 7 | Design artifact and `backtester/web/DESIGN.md` for the run viewer (desktop, phone, live), control panel and data view (skill `ui-design`) |
-| 19 | `B2-run-viewer` | B2.1, B2.2, B2.4, B2.6 | design, 15 | strategy-type list → run list → run; full chart with every element kind and pending orders; legend; range loading for long runs |
+| 19 | `B2-run-viewer` | B2.1, B2.2, B2.4, B2.6 | design, 15 | strategy-type list → run list → run; full chart with every element kind and pending orders; legend; range loading for long runs; access without the SSH tunnel (6.7) |
 | 20+21 | `B2-run-panels` | B2.5, B2.8, B2.9, B2.10 | 19, 8+10 | stats panel with tier, versions, quality and warnings; trades, orders and signals tables with row → chart; phone layout; data view with price coverage and gaps per instrument and timeframe, datasets with versions and ranges |
 
 - 8.3.1 The design can start once block 7 shows a real chart.
