@@ -8,6 +8,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 |---|---|---|---|
 | 1 | Spec | skill [spec-creator](../skills/spec-creator/SKILL.md), session A | an interview with the founder, a `draft` `spec.md` in EARS with input provenance, listed in its `roadmap.md` §7 row |
 | 2 | Spec check | `python3 .claude/hooks/check-spec.py <spec folder>` (run by `spec-creator`) | every requirement in scope is mapped; criteria in EARS; inputs tagged |
+| — | Spec commit | founder says commit; the main session commits the spec on `docs/<folder>-spec` (`spec-creator` step 10) | the spec is committed; `implementation-planner` refuses an uncommitted one |
 | — | Gate 0 | founder says plan it | the spec and its **[P]** items are accepted |
 | 3 | Plan | skill [implementation-planner](../skills/implementation-planner/SKILL.md), session A or another | a requirements review and the founder's answers, the workflow (`single-agent`, or `multi-agent` when the founder accepts parallel steps), `plan.md`, an `approved` spec; `check-spec.py` passes |
 | — | Gate 1 | founder says implement | the plan and its **[P]** items are accepted |

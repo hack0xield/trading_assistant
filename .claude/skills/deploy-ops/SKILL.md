@@ -1,6 +1,6 @@
 ---
 name: deploy-ops
-description: How backtester and agents are deployed to the local and server targets and kept running there — Docker Compose files, Dockerfiles, deploy.sh, status.sh, logs.sh and stop.sh, Docker contexts over SSH, health checks, restart and log settings, the MT5 container under Wine, secrets, ports and firewall, backups, rollback and the server bootstrap script. Use when writing or changing any of these, when specifying or planning a deploy item (B0.7, A0.6, ARCH-6.8, B1.30, B5.4), when a deploy fails, or when a service on a target is down, restarting or filling the disk. Overrides generic Kubernetes, Swarm, registry or CI/CD advice.
+description: How backtester and agents are deployed to the local and server targets and kept running there — Docker Compose files, Dockerfiles, deploy.sh, status.sh, logs.sh, stop.sh and bt.sh, Docker contexts over SSH, health checks, restart and log settings, the MT5 container under Wine, secrets, ports and firewall, backups, rollback and the server bootstrap script. Use when writing or changing any of these, when specifying or planning a deploy item (B0.7, A0.6, ARCH-6.8, B1.30, B5.4), when a deploy fails, or when a service on a target is down, restarting or filling the disk. Overrides generic Kubernetes, Swarm, registry or CI/CD advice.
 ---
 
 # Deploy and keep running
@@ -10,7 +10,7 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 ## Model
 
 - **1.1** Each project (`backtester`, `agents`) has one `compose.yaml` with a fixed `name:`, used by every target. Targets differ only in `deploy/targets/<target>.env`, plus an optional `compose.<target>.yaml` override when a value can't be a variable.
-- **1.2** The scripts sit in the project root: `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh`, each taking `<target>`. They pick the Docker context from the target file and run `docker --context <ctx> compose ...`. Nothing runs by hand on the server except the bootstrap script.
+- **1.2** The scripts sit in the project root: `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` and `bt.sh` (7.5), each taking `<target>`. They pick the Docker context from the target file and run `docker --context <ctx> compose ...`. Nothing runs by hand on the server except the bootstrap script.
 - **1.3** `local` uses the `default` context. Any other target uses an SSH context (`docker context create <target> --docker host=ssh://<user>@<host>`); `deploy.sh` creates it when it's missing.
 - **1.4** Images build on the target's daemon through the context. The app image is tagged with the git short SHA (`backtester-app:<sha>`), the `mt5` image with the short git tree hash of `mt5bridge/` (`backtester-mt5:<tree>`), so a commit that doesn't touch `mt5bridge/` never restarts the terminal (B0-deploy-skeleton D-2). Services run a `current` tag that `deploy.sh` moves to the deployed one; `build.tags` adds the versioned tag. Old images stay on the host for rollback without a registry.
 - **1.5** Everyday development runs outside Docker (`uv run`, `npm run dev`). `./deploy.sh local` checks the real image and compose file before a server deploy.
@@ -79,10 +79,11 @@ An idempotent `deploy/bootstrap.sh <target>`, run from the founder's machine: it
 
 ## Ops scripts
 
-- **7.1** `status.sh <target>`: the deployed SHA (the image tag), `compose ps` with health, the health endpoint's body, the last restart time of each container, and disk use.
+- **7.1** `status.sh <target>`: the deployed SHA (the image tag), `compose ps` with health, the health endpoint's body, the last restart time of each container in the caller's local time zone with its UTC offset (B1-walking-skeleton AC-45), and disk use.
 - **7.2** `logs.sh <target> [service] [--since 1h]`: `compose logs -f --tail 200`.
 - **7.3** `stop.sh <target>`: stops everything; data stays (5.2).
-- **7.4** All four scripts are `bash` with `set -euo pipefail`, read the target file the same way, and print the command they run before running it.
+- **7.4** All the ops scripts are `bash` with `set -euo pipefail`, read the target file the same way, and print the command they run before running it.
+- **7.5** `bt.sh <target> <bt arguments>`: `compose run --rm app bt …` on that target, with `BT_TIMEZONE` set to the caller's machine time zone, so `bt` shows the caller's local time (B1-walking-skeleton AC-43, D-1). Without a known zone it says so and `bt` shows UTC.
 
 ## Done and debugging
 

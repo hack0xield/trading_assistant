@@ -29,13 +29,13 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 
 ### 3.1 Market
 
-- 3.1.1 **Instrument**: a plain symbol (`EURUSD`) with digits, tick size, base, quote and profit currencies. The symbol map gives its broker name (B1.3). Contract size, margin, swaps and commission come from the instrument specs dataset as of a date (B1.8).
+- 3.1.1 **Instrument**: a plain symbol (`EURUSD`) with digits, tick size, base, quote and profit currencies. The symbol map gives its broker name (B1.3). Contract size, margin, swaps and commission come from the instrument specs dataset as of a date (B1.8). Until that dataset exists, digits, contract size and profit currency are read from MT5 once per broker and symbol and kept in SQLite (`B1-walking-skeleton` D-4).
 - 3.1.2 **Timeframe** *(new)*: M1 … D1. Bar boundaries for H4 and D1 follow broker server time, not UTC, because the broker builds its bars that way; the gateway converts them (B1.2).
 - 3.1.3 **Bar**: open time (UTC), OHLC on bid, tick volume, spread in points. Its **known time** *(new)* is its close time: a strategy receives a bar only once it is complete (margin_zone_e50 source §2).
 - 3.1.4 **Price series** *(new)*: the bars of one instrument and timeframe inside one data snapshot (B1.6).
 - 3.1.5 **Trading calendar** *(new)*: per instrument, the expected sessions, the daily break and holidays. It is an effective-dated reference dataset (B1.7.1). It tells a gap from a closure (BTS-1.41), defines the daily close at the break (margin_zone_e50 README 1.3) and the triple-swap day (B1.21).
 - 3.1.6 **First instruments**: EURUSD, GBPUSD, XAUUSD (founder, 2026-12-06). More are added through the symbol map (B1.3) and need no code change.
-- 3.1.7 **Broker profile**: as in the glossary (`B0-mt5-bridge` D-3). Every run is tied to one; the price cache is already kept per broker (4.3.1).
+- 3.1.7 **Broker profile**: as in the glossary (`B0-mt5-bridge` D-3). Every run is tied to one; the price cache is already kept per broker (4.3.1). SQLite maps each MT5 account (login, server) to its profile, so `bt run` finds it without the terminal and checks the logged-in account before any bridge request (`B1-walking-skeleton` D-3).
 
 ### 3.2 Reference data
 
@@ -62,9 +62,10 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.5.1 **Run**, its kinds (historical, live, signal), **run record**: as in the glossary (B1.27).
 - 3.5.2 **Run status** *(new)*: historical `queued → running → done | failed | cancelled`; live and signal `starting → running → stopping → stopped | error`.
 - 3.5.3 **Run artifacts** *(new)*: trades, orders, signals, event log, equity curve, chart-element series, data quality summary, warnings, metrics (B1.26, B1.35, B1.36, B1.4).
-- 3.5.4 **Metrics** are computed only from a run's trades and equity curve (B1.26). **Tier** is computed only from stored runs (B1.29).
+- 3.5.4 **Metrics** are computed only from a run's trades and equity curve (B1.26), in points and in the account currency (`B1-walking-skeleton` D-5). **Tier** is computed only from stored runs (B1.29).
 - 3.5.5 **Job** *(new)*: a request to compute a historical run, queued with limits (B4.6, B4.9).
 - 3.5.6 **Signal** and **requester**: as in the glossary (B3.8, B4.7).
+- 3.5.7 **Run period** *(new)*: a range of broker trading days in broker server time, so the same request picks the same bars whoever sends it (`B1-walking-skeleton` D-2).
 
 ## 4. Architecture
 
@@ -127,7 +128,7 @@ B1.28 left the run storage layout to B1 planning; this is the proposal the `B1-r
 - 4.3.1 **Price cache** (B1.1, B1.6): Parquet, one immutable file per broker, symbol, timeframe and period (month for M1, year above). A **snapshot** is a manifest that lists files with their content hashes. A re-download that changes bars writes a new file and a new manifest; old ones stay.
 - 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
-- 4.3.4 **SQLite**: what is queried or changes: the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues.
+- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles and instrument data (`B1-walking-skeleton` D-3, D-4), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues.
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
 - 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30).
 
@@ -192,7 +193,7 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 - 4.7.2 Chart data is served by time range and element, so a 5-year M1 run never loads whole (B2.4).
 - 4.7.3 MCP is mounted in `app` and calls the REST API through its HTTP client, never the use cases directly, so UI and assistant share one path (ARCH-4.7, D-11). Few task-shaped tools with compact answers (skill `mcp-builder`) **[P]**: `list_strategy_types`, `get_strategy_schema`, `run_backtest`, `get_job`, `find_runs`, `get_run_summary`, `get_trades`, `list_live_runs`, `get_calendar`. No tool starts or stops a live or signal run (ARCH-5.2).
 - 4.7.4 Web UI per skills `react-spa` and `ui-design`: Vite, TanStack Query, client generated from OpenAPI, Lightweight Charts, shadcn. Routes **[P]**: `/runs/:runId`, `/strategies/:type`, `/launch`, `/data`.
-- 4.7.5 Times are shown in Kyiv time (`Europe/Kyiv`, with its DST shifts) in the UI and CLI output; storage and the API stay UTC (D-12, ARCH-7.6).
+- 4.7.5 Times for people are shown in the person's local time zone with their UTC offset; storage and the API stay UTC (`B1-walking-skeleton` D-1, ARCH-7.6). The UI takes the zone from the browser and always shows which zone it uses; `bt` takes it from `BT_TIMEZONE`, which `./bt.sh` sets from the caller's machine. Wherever a person sets or reads a run period (3.5.7), the UI and CLI show it in broker time and local time together, and the UI converts as it is typed (`B1-walking-skeleton` D-2).
 
 ### 4.8 Cross-cutting
 
@@ -217,9 +218,9 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 - **D-7** **[P]** Separate processes for API, historical jobs and live runs, plus the MT5 container (4.2). Why: a long backtest must not stall the API or a live run, and a crash in one must not stop the others. Rejected: one process with threads — CPU-bound backtests block it.
 - **D-8** **[P]** All MT5 access goes through the bridge, which serialises it; its one Linux client converts time to UTC; nothing else calls the terminal (2.8). Refined by `B0-mt5-bridge` D-9, which moved serialising from the client into the bridge. Why: one terminal (ARCH-3.1) and one place for time zones (ARCH-7.6).
 - **D-9** **[P]** Run IDs are ULIDs (4.3.5). Why: time-sortable for lists and hard to guess for open links (BIZ-7.4). Rejected: sequential integers — guessable; UUID4 — not sortable.
-- **D-10** **[P]** A test-only sample strategy type (e.g. a moving-average cross) drives the walking skeleton and engine tests, and serves as the template for `bt new-type` (B1.19). It is never shown in the UI. Why: the skeleton must not wait for the ZigZag spike.
+- **D-10** **[P]** A test-only sample strategy type (e.g. a moving-average cross) drives the walking skeleton and engine tests, and serves as the template for `bt new-type` (B1.19). It is never shown in the UI. Why: the skeleton must not wait for the ZigZag spike. *"Never shown in the UI" replaced by B1-walking-skeleton D-6, 2026-12-07: the sample type is shown as an example.*
 - **D-11** **[P]** MCP calls the REST API, not the use cases (4.7.3). Why: ARCH-4.7 says MCP goes through the same API; contract tests then cover MCP too.
-- **D-12** People see Kyiv time; machines exchange UTC (founder, 2026-12-06). The UI and CLI convert at display time; stored data and API responses are UTC. Why: the founder trades on Kyiv time, and the current broker's daily break is 00:00 Kyiv (strategy README 1.3). Rejected: storing Kyiv time — DST shifts make stored times ambiguous once a year.
+- **D-12** People see Kyiv time; machines exchange UTC (founder, 2026-12-06). The UI and CLI convert at display time; stored data and API responses are UTC. Why: the founder trades on Kyiv time, and the current broker's daily break is 00:00 Kyiv (strategy README 1.3). Rejected: storing Kyiv time — DST shifts make stored times ambiguous once a year. *Replaced by B1-walking-skeleton D-1, 2026-12-07.*
 - **D-13** Take all the history MT5 offers, for every timeframe a strategy needs, and run on what exists (founder, 2026-12-06). M1 is the base: higher timeframes are built from M1, aligned to broker server time, wherever M1 covers the period, so all timeframes agree; where M1 is shorter, the broker's own bars for that timeframe fill the rest, and the snapshot records which source each range came from. Missing ranges are shown, not hidden: in the data view (B2.9) and in the run's quality summary (B1.4). Why: broker M1 history is usually shorter than H4 or D1, and the founder wants the longest tests possible. Rejected: M1 only — cuts tests to the M1 depth; broker bars only — timeframes can disagree with each other and with M1 fills. Settled in detail by `B1-market-data` after B0.5.
 
 ## 6. Gaps
