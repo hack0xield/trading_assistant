@@ -20,7 +20,7 @@ flowchart LR
 - **1.3** **`agents`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP.
 - **1.4** `backtester` is built first and works fully on its own, before `agents` exists.
 - **1.5** More projects may be added later (e.g. website/billing).
-- **1.6** `agents` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests, run links and calendar data, not MT5 or the engine.
+- **1.6** `agents` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests and run links, not MT5 or the engine.
 - **1.7** Repo layout:
 
 ```
@@ -82,7 +82,7 @@ flowchart LR
 - **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `agents` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
 - **5.3** Each request carries the trader ID that `agents` got from the channel, and the run records it (B4.7).
 - **5.4** Every run, historical or live, opens in the web UI from a link with its run ID in the path and no login. The assistant sends that link (B2.1, BTS-1.11).
-- **5.5** `backtester` owns the economic calendar dataset and serves it to `agents` through the API (B1.12, B4.14).
+- **5.5** `agents` owns the economic calendar: it picks the source, fetches it and stores it for the morning brief and news warnings (A0.5). `backtester` holds no economic calendar; a strategy that needs past events imports them as an events dataset (B1.7.2, B1.9), and its spec picks their source (`B1-reference-data` D-1).
 - **5.6** **[P]** `backtester` calls an `agents` webhook when a job finishes or a signal fires; the job status endpoint stays as a fallback (B4.12).
 
 ## 6. Deploy and run

@@ -24,7 +24,7 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
   - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in the A0.2 spec's Decisions and in [architecture.md](architecture.md) (ARCH-1.3); update `CLAUDE.md` and BIZ-1.3 if OpenClaw is dropped.
 - **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup (BIZ-9.1, BIZ-10.2, BIZ-10.3).
 - **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, ARCH-3), so it needs another approach, e.g. a third-party MT5 cloud API (BIZ-1.4).
-- **A0.5** Economic calendar data source. `backtester` owns the calendar dataset and serves it through its API (B1.12, B4.14).
+- **A0.5** Economic calendar: pick the data source, then fetch and store the calendar in `agents` for the morning brief and news warnings. `agents` owns it; `backtester` holds none (ARCH-5.5).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills, after the A0.2 decision:
   - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
@@ -54,7 +54,7 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
 - **A3.1** Morning brief (BIZ-1.6, BIZ-4.1, BIZ-9.1).
 - **A3.2** Expirations, period ends, holidays, news warnings (BIZ-4.2, BIZ-4.3, BIZ-10.4).
 
-**Done when:** **[P]** the morning brief arrives in chat every trading day for a week, and its events match the `backtester` calendar (B4.14).
+**Done when:** **[P]** the morning brief arrives in chat every trading day for a week, and its events match the calendar source of A0.5.
 
 ### Stage A4: Later (brief)
 
