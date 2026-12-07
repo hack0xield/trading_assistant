@@ -1,0 +1,69 @@
+# Shared by deploy.sh, status.sh, logs.sh, stop.sh and deploy/bootstrap.sh; sourced, never run.
+# The target file is read as KEY=VALUE lines, never with `source` or `eval`, and no secret value
+# is ever printed (B0-deploy-skeleton 9.3, AC-18).
+
+BT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+# load_target <target>: checks and reads deploy/targets/<target>.env, then sets TARGET, ENV_FILE,
+# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT and API_PORT. Runs no docker command.
+load_target() {
+    local target=${1:-}
+    [[ $target =~ ^[A-Za-z0-9_-]+$ ]] || die "usage: $(basename "$0") <target>"
+    local rel="deploy/targets/$target.env"
+    local file="$BT_ROOT/$rel"
+    [[ -f $file ]] || die "missing $rel (copy $rel.example)"
+    local mode
+    mode=$(stat -c %a "$file")
+    (((8#$mode & 8#077) == 0)) || die "$rel must be chmod 600"
+
+    local line key value n=0
+    local -A settings=()
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ -z ${line//[[:space:]]/} || $line =~ ^[[:space:]]*# ]] && continue
+        [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "$rel line $n is not KEY=VALUE"
+        key=${BASH_REMATCH[1]}
+        value=${BASH_REMATCH[2]}
+        [[ $value == *[[:cntrl:]]* ]] && die "$rel: $key has a control character"
+        case $key in
+        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | API_PORT) settings[$key]=$value ;;
+        esac
+    done <"$file"
+
+    TARGET=$target
+    ENV_FILE=$file
+    export TARGET ENV_FILE
+    DOCKER_CONTEXT=${settings[DOCKER_CONTEXT]:-}
+    SSH_TARGET=${settings[SSH_TARGET]:-}
+    WAIT_TIMEOUT=${settings[WAIT_TIMEOUT]:-300}
+    API_PORT=${settings[API_PORT]:-8000}
+    if [[ $target == local ]]; then
+        DOCKER_CONTEXT=${DOCKER_CONTEXT:-default}
+    else
+        [[ -n $DOCKER_CONTEXT ]] || die "$rel: DOCKER_CONTEXT is missing or empty"
+        [[ -n $SSH_TARGET ]] || die "$rel: SSH_TARGET is missing or empty"
+    fi
+    [[ $WAIT_TIMEOUT =~ ^[0-9]+$ ]] || die "$rel: WAIT_TIMEOUT must be an integer"
+    [[ $API_PORT =~ ^[0-9]+$ ]] || die "$rel: API_PORT must be an integer"
+}
+
+# run <cmd…>: prints the command to stderr, then runs it (AC-17).
+run() {
+    echo "+ $*" >&2
+    "$@"
+}
+
+# dc <args…>: docker compose on the target's context with its target file.
+dc() {
+    run docker --context "$DOCKER_CONTEXT" compose --env-file "$ENV_FILE" "$@"
+}
+
+# kyiv <iso-utc>: a time for people, `YYYY-MM-DD HH:MM:SS Kyiv` (backtester/main-spec D-12).
+kyiv() {
+    TZ=Europe/Kyiv date -d "$1" '+%Y-%m-%d %H:%M:%S Kyiv'
+}

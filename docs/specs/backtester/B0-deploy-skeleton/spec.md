@@ -1,6 +1,6 @@
 # B0: Deploy skeleton, health endpoint and minimal MCP
 
-- Status: approved
+- Status: done
 - Stage: `B0.7`, `B0.6` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
 

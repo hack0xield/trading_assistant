@@ -25,6 +25,10 @@ class Mt5Error(Exception):
     """The bridge is unreachable, too slow, or answered with an error. One line of text."""
 
 
+class Mt5Unavailable(Mt5Error):
+    """The bridge did not accept the connection or did not answer in time."""
+
+
 def clean(text: str) -> str:
     """One line of plain text: whitespace controls become spaces, other controls are dropped.
 
@@ -70,9 +74,9 @@ class BridgeClient:
         try:
             response = self._http.post(f"/{op}", json=args or {}, timeout=timeout)
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
-            raise Mt5Error(f"MT5 bridge unavailable at {self.address}") from e
+            raise Mt5Unavailable(f"MT5 bridge unavailable at {self.address}") from e
         except httpx.TimeoutException as e:
-            raise Mt5Error(self.timeout_text(op, read)) from e
+            raise Mt5Unavailable(self.timeout_text(op, read)) from e
         except httpx.HTTPError as e:
             raise Mt5Error(f"MT5 bridge request failed: {op}: {type(e).__name__}") from e
         try:

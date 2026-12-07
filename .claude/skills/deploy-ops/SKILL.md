@@ -12,16 +12,16 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 - **1.1** Each project (`backtester`, `agents`) has one `compose.yaml` with a fixed `name:`, used by every target. Targets differ only in `deploy/targets/<target>.env`, plus an optional `compose.<target>.yaml` override when a value can't be a variable.
 - **1.2** The scripts sit in the project root: `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh`, each taking `<target>`. They pick the Docker context from the target file and run `docker --context <ctx> compose ...`. Nothing runs by hand on the server except the bootstrap script.
 - **1.3** `local` uses the `default` context. Any other target uses an SSH context (`docker context create <target> --docker host=ssh://<user>@<host>`); `deploy.sh` creates it when it's missing.
-- **1.4** Images build on the target's daemon through the context and are tagged with the git short SHA (`backtester-app:<sha>`). That keeps old images on the host for rollback without a registry.
+- **1.4** Images build on the target's daemon through the context. The app image is tagged with the git short SHA (`backtester-app:<sha>`), the `mt5` image with the short git tree hash of `mt5bridge/` (`backtester-mt5:<tree>`), so a commit that doesn't touch `mt5bridge/` never restarts the terminal (B0-deploy-skeleton D-2). Services run a `current` tag that `deploy.sh` moves to the deployed one; `build.tags` adds the versioned tag. Old images stay on the host for rollback without a registry.
 - **1.5** Everyday development runs outside Docker (`uv run`, `npm run dev`). `./deploy.sh local` checks the real image and compose file before a server deploy.
 
 ## deploy.sh steps
 
-1. Preflight: the target file exists; the git tree is clean (otherwise refuse, or tag `<sha>-dirty` and say so); the context reaches the daemon (`docker --context <ctx> info`). Note the running SHA (`compose images`) as the rollback point.
-2. Build: `compose build` with `IMAGE_TAG=<sha>`.
+1. Preflight: the target file exists; the git tree is clean (otherwise refuse on any target but `local`, which tags `<tag>-dirty` and says so, B0-deploy-skeleton D-9); the context reaches the daemon (`docker --context <ctx> info`); a compose command reads the target file, so a missing variable stops the deploy before any image moves.
+2. Images: a clean tag already on the target is reused with `docker tag <repo>:<tag> <repo>:current`; a missing or dirty one is built with `compose build <service>` and `APP_TAG`/`MT5_TAG` set. `up` runs without them, so an unchanged service keeps its container.
 3. Start: `compose up -d --remove-orphans --wait --wait-timeout <s>`. `--wait` blocks until every service with a health check is healthy, so a broken release fails the deploy instead of passing it.
 4. On failure: print `compose ps`, the last 100 log lines of each unhealthy service, and the rollback command with the SHA from step 1 (6.3). Exit non-zero.
-5. On success: prune this project's images, keeping the last 3 SHAs. The running image tag is the deployed SHA, so no state file is needed.
+5. On success: prune this project's images, keeping the last 3 tags of each and never one a container uses, plus the project's untagged leftovers. The running image's tag is the deployed one, so no state file is needed.
 6. Print status: the same output as `status.sh`.
 
 ## Keep it running
@@ -46,7 +46,7 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 ## Network, ports and secrets
 
 - **4.1** Published ports bind to `127.0.0.1` (`"127.0.0.1:8000:8000"`). Docker writes its own iptables rules, so a port published on `0.0.0.0` is open to the internet even when ufw says it is blocked.
-- **4.2** **[P]** How the founder reaches the server is a decision for the deploy spec, because there is no login (ARCH-5.2) and anyone who reaches the UI can start live runs. Default until then: Tailscale on the server and the founder's devices, with the app bound to the Tailscale address or reached through `tailscale serve`; an SSH tunnel works as a fallback. Public access for run links (ARCH-5.4) would need Caddy with HTTPS in front, and a spec decision on what stays private.
+- **4.2** The founder reaches the server's API and MCP through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <alias>`), since there is no login (ARCH-5.2) and anyone who reaches the UI can start live runs (ARCH-6.10, B0-deploy-skeleton D-3). Tailscale or public access is decided by the B2 spec that serves the web UI; public access for run links (ARCH-5.4) would need Caddy with HTTPS in front, and a spec decision on what stays private.
 - **4.3** Test exposure from another machine (`nc -zv <public-ip> <port>`), never from the server itself.
 - **4.4** The target file is `chmod 600` and git-ignored. Each service gets only its own variables, listed in `environment:` with `${VAR:?}` so a missing one stops the deploy. Never pass the whole target file to a container with `env_file:`, since it also holds SSH settings and other services' secrets.
 - **4.5** Never print `docker compose config` output in scripts or logs: it shows every secret with its value.
@@ -67,15 +67,15 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 
 ## Server bootstrap (ARCH-6.8)
 
-An idempotent `deploy/bootstrap.sh <target>`, run once over SSH as root on a fresh Ubuntu LTS host. It is safe to run again.
+An idempotent `deploy/bootstrap.sh <target>`, run from the founder's machine: it copies itself to the host and runs there with `sudo` over `ssh -t`. It is safe to run again.
 
-1. A `deploy` user with the founder's SSH key, in the `docker` group. That group is root-equivalent, so the key is the server's real lock.
+1. The SSH user of the target file (`trading` on the server, B0-deploy-skeleton D-7) has the founder's SSH key and is in the `docker` group; the script refuses to turn off password login when the user has no key. That group is root-equivalent, so the key is the server's real lock.
 2. sshd: key login only, no root login, no passwords.
 3. ufw: deny incoming, allow SSH; 80 and 443 only if 4.2 chose public access. Use the provider's cloud firewall too if it has one: it applies before Docker's rules.
 4. `unattended-upgrades` for security updates, with no automatic reboot. Reboots happen by hand, outside trading hours.
 5. Docker Engine and the compose plugin from Docker's apt repository, `daemon.json` (2.6), `systemctl enable --now docker`.
 6. Swap of at least 2 GB if RAM is under 8 GB: Wine and the terminal spike at start.
-7. Clock sync on (2.7); Tailscale if 4.2 chose it.
+7. Clock sync on (2.7).
 
 ## Ops scripts
 

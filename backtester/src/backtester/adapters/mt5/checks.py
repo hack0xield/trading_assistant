@@ -8,12 +8,12 @@ from typing import TextIO
 
 from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
 from backtester.domain.market.broker import BrokerProfile, format_kyiv
+from backtester.domain.market.terminal import TRADE_MODES
 
 SMOKE_MAGIC = 990001  # AC-21
 SMOKE_COMMENT = "bt-smoke"
 RETCODE_DONE = 10009  # TRADE_RETCODE_DONE
 MARGIN_MODE_NETTING = 0  # ACCOUNT_MARGIN_MODE_RETAIL_NETTING
-TRADE_MODES = {0: "demo", 1: "contest", 2: "real"}
 TICK_POLL = 5.0  # AC-31
 OPEN_WITHIN = 120.0
 CLOSE_TRIES = 3  # AC-25

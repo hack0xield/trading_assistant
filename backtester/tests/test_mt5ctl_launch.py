@@ -1,9 +1,12 @@
 import io
 import json
+import re
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from mt5ctl import TERMINAL_CMD, Credentials, follow_journal, launch
 
 CREDS = Credentials("5012345", "s3cret*-=;pw", "MetaQuotes-Demo")
@@ -87,7 +90,8 @@ def test_launch_waits_for_terminal_to_stop_when_interrupted(tmp_path: Path) -> N
         raise SystemExit(143)
 
     try:
-        launch(CREDS, config, cmd, interrupted, poll=0.5)
+        # A do-nothing close_cmd: never the host's real `wine taskkill` (B0-deploy-skeleton D-8).
+        launch(CREDS, config, cmd, interrupted, poll=0.5, close_cmd=["true"], stop_timeout=1)
     except SystemExit:
         pass
     assert done.read_text() == "saved"
@@ -153,3 +157,139 @@ def test_follow_journal_waits_for_complete_lines(tmp_path: Path) -> None:
         lambda: day.write_bytes(half + "\r\n".encode("utf-16-le")),
     ]
     assert run_follower(tmp_path, steps) == "partial\n"
+
+
+# Clean stop (B0-deploy-skeleton D-8, AC-33): on SIGTERM, which `main` turns into SystemExit(143),
+# `launch` asks the terminal to close with `close_cmd` and waits up to `stop_timeout` for it,
+# then falls back to terminate() and kill().
+
+# A fake terminal: says it is ready once its SIGTERM handler is set; exits by itself once the
+# close marker exists (a WM_CLOSE); on SIGTERM writes `terminated` and exits.
+CLOSABLE_TERMINAL = """
+import os, signal, sys, time
+marker, ready, terminated = sys.argv[1], sys.argv[2], sys.argv[3]
+def stop(*_):
+    open(terminated, "w").write("terminated")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+open(ready, "w").write(str(os.getpid()))
+end = time.monotonic() + 30
+while not os.path.exists(marker) and time.monotonic() < end:
+    time.sleep(0.02)
+sys.exit(0)
+"""
+
+# A terminal that ignores both the close request and SIGTERM.
+STUBBORN_TERMINAL = """
+import os, signal, sys, time
+ready = sys.argv[1]
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+open(ready, "w").write(str(os.getpid()))
+time.sleep(60)
+"""
+
+
+def interrupted_when_ready(ready: Path) -> Callable[[], bool]:
+    """`is_logged_in` that waits for the fake terminal, then acts like SIGTERM in `main`."""
+
+    def check() -> bool:
+        end = time.monotonic() + 10
+        while not ready.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        raise SystemExit(143)
+
+    return check
+
+
+def stop_terminal(
+    config: Path, cmd: list[str], ready: Path, close_cmd: list[str], stop_timeout: float
+) -> float:
+    """Run `launch` until the fake SIGTERM; return the seconds it took."""
+    start = time.monotonic()
+    try:
+        launch(
+            CREDS,
+            config,
+            cmd,
+            interrupted_when_ready(ready),
+            poll=0.05,
+            close_cmd=close_cmd,
+            stop_timeout=stop_timeout,
+        )
+    except SystemExit:
+        pass
+    return time.monotonic() - start
+
+
+def gone(pid: int) -> bool:
+    """True when the process no longer runs (reaped, or a zombie)."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return True
+    return state == "Z"
+
+
+EXITED = re.compile(r"mt5ctl: terminal exited after \d+(\.\d+)? s")
+
+
+def test_ac33_close_cmd_asks_the_terminal_without_force() -> None:
+    import mt5ctl
+
+    assert mt5ctl.CLOSE_CMD == ["wine", "taskkill", "/im", "terminal64.exe"]
+    assert not any(arg.lower() in ("/f", "-f") for arg in mt5ctl.CLOSE_CMD)
+    assert mt5ctl.STOP_TIMEOUT == 45
+
+
+def test_ac33_terminal_closed_by_close_cmd_is_not_terminated(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config, marker = tmp_path / "startup.ini", tmp_path / "closed"
+    ready, terminated = tmp_path / "ready", tmp_path / "terminated"
+    cmd = [sys.executable, "-c", CLOSABLE_TERMINAL, str(marker), str(ready), str(terminated)]
+    close_cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w')", str(marker)]
+
+    elapsed = stop_terminal(config, cmd, ready, close_cmd, stop_timeout=10)
+
+    assert marker.exists()  # close_cmd ran
+    assert not terminated.exists()  # no terminate()
+    assert gone(int(ready.read_text()))
+    assert elapsed < 5
+    assert not config.exists()
+    out = capfd.readouterr()
+    text = out.out + out.err
+    assert "mt5ctl: closing terminal" in text
+    assert EXITED.search(text), text
+    assert text.index("mt5ctl: closing terminal") < EXITED.search(text).start()
+
+
+def test_ac33_terminal_that_ignores_close_cmd_is_terminated_after_stop_timeout(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config, marker = tmp_path / "startup.ini", tmp_path / "never-written"
+    ready, terminated = tmp_path / "ready", tmp_path / "terminated"
+    cmd = [sys.executable, "-c", CLOSABLE_TERMINAL, str(marker), str(ready), str(terminated)]
+    close_cmd = [sys.executable, "-c", "pass"]  # does nothing
+
+    elapsed = stop_terminal(config, cmd, ready, close_cmd, stop_timeout=1)
+
+    assert terminated.read_text() == "terminated"  # the terminate() fallback ran
+    assert gone(int(ready.read_text()))
+    assert 1 <= elapsed < 6
+    assert not config.exists()
+    out = capfd.readouterr()
+    text = out.out + out.err
+    assert "mt5ctl: closing terminal" in text
+    assert EXITED.search(text), text
+
+
+def test_ac33_terminal_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
+    config, ready = tmp_path / "startup.ini", tmp_path / "ready"
+    cmd = [sys.executable, "-c", STUBBORN_TERMINAL, str(ready)]
+    close_cmd = [sys.executable, "-c", "pass"]
+
+    elapsed = stop_terminal(config, cmd, ready, close_cmd, stop_timeout=1)
+
+    assert gone(int(ready.read_text()))
+    assert elapsed < 20
+    assert not config.exists()

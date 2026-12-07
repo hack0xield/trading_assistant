@@ -1,0 +1,359 @@
+"""`deploy.sh` against the fake `docker`, in a git copy of the project (B0-deploy-skeleton 2.5).
+
+The fake answers by argv words (`tests/bin/docker`): an entry matches when its words appear in
+argv in that order. Entries are tried in order, so the more specific ones come first.
+"""
+
+from pathlib import Path
+
+import pytest
+from scripts import PASSWORD, git, project_copy, run_script
+
+CONTEXTS = {"local": "default", "server": "server"}
+
+
+def healthy_status() -> list[dict]:
+    """Answers that make the final `status.sh` report both services healthy."""
+    return [
+        {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
+        {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
+        {
+            "match": ["inspect", "cid-mt5"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:m\n",
+        },
+        {
+            "match": ["inspect", "cid-api"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
+        {"match": ["image", "inspect", "sha256:m"], "stdout": "backtester-mt5:current\n"},
+        {"match": ["image", "inspect", "sha256:a"], "stdout": "backtester-app:current\n"},
+        {"match": ["exec", "-T", "api"], "stdout": '{"status": "ok"}\n'},
+    ]
+
+
+def missing_images() -> list[dict]:
+    return [{"match": ["image", "inspect", "--format"], "exit": 1}]
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    return project_copy(tmp_path)
+
+
+def deploy(project: Path, target: str, scenario: list[dict], path_first: Path | None = None):
+    return run_script(project, "deploy.sh", target, scenario=scenario, path_first=path_first)
+
+
+def tags(project: Path) -> tuple[str, str]:
+    return (
+        git(project, "rev-parse", "--short", "HEAD").strip(),
+        git(project, "rev-parse", "--short", "HEAD:./mt5bridge").strip(),
+    )
+
+
+def docker_calls(calls: list[list[str]]) -> list[list[str]]:
+    return [c for c in calls if c[0] == "docker"]
+
+
+def compose_calls(calls: list[list[str]], word: str) -> list[list[str]]:
+    """Compose calls whose subcommand (the word after `--env-file <file>`) is `word`."""
+    found = []
+    for c in docker_calls(calls):
+        if "compose" in c and "--env-file" in c:
+            rest = c[c.index("--env-file") + 2 :]
+            if rest and rest[0] == word:
+                found.append(rest)
+    return found
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_deploy_exits_with_status_code(project: Path, target: str) -> None:
+    result, calls = deploy(project, target, healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "images: app" in result.stdout
+    assert "mt5 running healthy" in result.stdout
+    up = compose_calls(calls, "up")
+    assert up == [["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "300"]]
+
+
+def test_ac2_missing_target_file(project: Path) -> None:
+    (project / "deploy/targets/server.env").unlink()
+    result, calls = deploy(project, "server", [])
+    assert result.returncode == 1
+    assert (
+        "missing deploy/targets/server.env (copy deploy/targets/server.env.example)"
+        in result.stderr
+    )
+    assert calls == []
+
+
+def test_ac3_target_file_readable_by_others(project: Path) -> None:
+    (project / "deploy/targets/local.env").chmod(0o640)
+    result, calls = deploy(project, "local", [])
+    assert result.returncode == 1
+    assert "deploy/targets/local.env must be chmod 600" in result.stderr
+    assert calls == []
+
+
+def test_ac4_missing_variable_stops_the_deploy_before_any_image_moves(project: Path) -> None:
+    error = "required variable MT5_PASSWORD is missing a value: MT5_PASSWORD is missing or empty\n"
+    scenario = [{"match": ["compose", "ps", "-a", "-q"], "exit": 1, "stderr": error}]
+    result, calls = deploy(project, "server", [*scenario, *healthy_status()])
+    assert result.returncode != 0
+    assert "MT5_PASSWORD is missing or empty" in result.stderr
+    for word in ("build", "up"):
+        assert compose_calls(calls, word) == []
+    assert not [c for c in calls if c[3:4] == ["tag"]]
+
+
+def test_ac11_prunes_untagged_project_images(project: Path) -> None:
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    prune = ["image", "prune", "-f", "--filter", "label=com.docker.compose.project=backtester"]
+    assert ["docker", "--context", "default", *prune] in calls
+
+
+def test_ac5_creates_the_missing_docker_context(project: Path) -> None:
+    scenario = [{"match": ["context", "inspect", "server"], "exit": 1}, *healthy_status()]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 0, result.stdout + result.stderr
+    create = ["docker", "context", "create", "server", "--docker", "host=ssh://vultr-trading-app"]
+    assert create in calls
+    assert calls.index(create) < next(i for i, c in enumerate(calls) if "info" in c)
+
+
+def test_ac5_existing_context_is_kept(project: Path) -> None:
+    result, calls = deploy(project, "server", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [c for c in calls if c[1:3] == ["context", "create"]]
+
+
+def test_ac5_local_uses_the_default_context(project: Path) -> None:
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [c for c in calls if c[1:2] == ["context"]]
+    assert all(c[1:3] == ["--context", "default"] for c in docker_calls(calls))
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_ac6_docker_not_answering(project: Path, target: str) -> None:
+    scenario = [{"match": ["info"], "exit": 1}, *missing_images(), *healthy_status()]
+    result, calls = deploy(project, target, scenario)
+    assert result.returncode == 1
+    assert f"cannot reach Docker on {target}" in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == []
+    assert compose_calls(calls, "up") == []
+
+
+@pytest.mark.parametrize("change", ["modified", "untracked"])
+def test_ac7_server_refuses_uncommitted_changes(project: Path, change: str) -> None:
+    if change == "modified":
+        (project / "README.md").write_text("changed\n")
+    else:
+        (project / "notes.txt").write_text("new\n")
+    result, calls = deploy(project, "server", missing_images())
+    assert result.returncode == 1
+    assert "working tree not clean" in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == []
+    assert docker_calls(calls) == []
+
+
+def test_ac7_change_outside_the_project_also_refused(project: Path) -> None:
+    (project.parent / "other.txt").write_text("new\n")
+    result, _ = deploy(project, "server", missing_images())
+    assert result.returncode == 1
+    assert "working tree not clean" in result.stdout + result.stderr
+
+
+def test_ac8_local_tags_only_the_changed_image_dirty(project: Path) -> None:
+    app, tree = tags(project)
+    (project / "mt5bridge" / "mt5ctl.py").write_text("# changed\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    out = result.stdout + result.stderr
+    assert f"deploying uncommitted changes as {tree}-dirty" in out
+    assert "deploying uncommitted changes as " + app not in out
+    # The dirty mt5 image is always rebuilt; the app image is reused from its plain tag.
+    assert compose_calls(calls, "build") == [["build", "mt5"]]
+    assert [
+        "docker",
+        "--context",
+        "default",
+        "tag",
+        f"backtester-app:{app}",
+        "backtester-app:current",
+    ] in calls
+
+
+def test_ac8_local_app_change_tags_the_app_image_dirty(project: Path) -> None:
+    app, tree = tags(project)
+    (project / "src" / "backtester" / "__init__.py").write_text("# changed\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"deploying uncommitted changes as {app}-dirty" in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == [["build", "api"]]
+    assert [
+        "docker",
+        "--context",
+        "default",
+        "tag",
+        f"backtester-mt5:{tree}",
+        "backtester-mt5:current",
+    ] in calls
+
+
+def test_ac8_local_change_outside_the_images_tags_nothing_dirty(project: Path) -> None:
+    (project / "README.md").write_text("changed\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "deploying uncommitted changes" not in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == []
+
+
+def test_ac9_tags_are_the_commit_and_the_mt5bridge_tree(project: Path) -> None:
+    app, tree = tags(project)
+    result, calls = deploy(project, "server", [*missing_images(), *healthy_status()])
+    assert result.returncode == 0, result.stdout + result.stderr
+    inspected = [c[-1] for c in calls if c[3:5] == ["image", "inspect"] and "--format" in c]
+    assert f"backtester-app:{app}" in inspected
+    assert f"backtester-mt5:{tree}" in inspected
+    assert f"building backtester-app:{app}" in result.stdout
+    assert f"building backtester-mt5:{tree}" in result.stdout
+    assert sorted(compose_calls(calls, "build")) == [["build", "api"], ["build", "mt5"]]
+
+
+def test_ac9_build_gets_the_tags_in_its_environment(project: Path, tmp_path: Path) -> None:
+    """The fake docker records argv only, so a wrapper records the tag variables of `build`."""
+    app, tree = tags(project)
+    log = tmp_path / "build-env.txt"
+    wrapper = tmp_path / "bin" / "docker"
+    wrapper.parent.mkdir()
+    fake = Path(__file__).resolve().parent / "bin" / "docker"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        f'[[ " $* " == *" build "* ]] && echo "${{APP_TAG:-}} ${{MT5_TAG:-}}" >> {log}\n'
+        f'[[ " $* " == *" up "* ]] && echo "up ${{APP_TAG:-}}${{MT5_TAG:-}}" >> {log}\n'
+        f'exec {fake} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    scenario = [*missing_images(), *healthy_status()]
+    result, _ = deploy(project, "server", scenario, path_first=wrapper.parent)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = log.read_text().splitlines()
+    assert f"{app} {tree}" in lines
+    assert "up " in lines  # `up` runs without the tag variables (plan 1.3)
+
+
+def test_ac10_existing_tags_are_reused_not_built(project: Path) -> None:
+    app, tree = tags(project)
+    result, calls = deploy(project, "server", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert compose_calls(calls, "build") == []
+    ctx = ["docker", "--context", "server"]
+    assert [*ctx, "tag", f"backtester-app:{app}", "backtester-app:current"] in calls
+    assert [*ctx, "tag", f"backtester-mt5:{tree}", "backtester-mt5:current"] in calls
+
+
+def test_ac11_prunes_beyond_the_3_newest_tags_but_never_one_in_use(project: Path) -> None:
+    images = (
+        "current sha256:a5\n"
+        "t5 sha256:a5\n"
+        "t4 sha256:a4\n"
+        "<none> sha256:x\n"
+        "t3 sha256:a3\n"
+        "t2 sha256:a2\n"
+        "t1 sha256:a1\n"
+    )
+    scenario = [
+        {"match": ["image", "ls", "backtester-app"], "stdout": images},
+        {"match": ["image", "ls", "backtester-mt5"], "stdout": "current sha256:m1\nm1 sha256:m1\n"},
+        {"match": ["inspect", "--format", "{{.Image}}"], "stdout": "sha256:a5\nsha256:a1\n"},
+        {"match": ["--context", "server", "ps", "-a", "-q"], "stdout": "cid-api\ncid-run\n"},
+        *healthy_status(),
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 0, result.stdout + result.stderr
+    removed = [c[5:] for c in calls if c[3:5] == ["image", "rm"]]
+    assert removed == [["backtester-app:t2"]]
+
+
+def test_ac11_no_prune_when_the_deploy_fails(project: Path) -> None:
+    scenario = [
+        {"match": ["compose", "up"], "exit": 1},
+        {"match": ["image", "ls", "backtester-app"], "stdout": "t5 a\nt4 b\nt3 c\nt2 d\nt1 e\n"},
+        *healthy_status(),
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert not [c for c in calls if c[3:5] == ["image", "rm"]]
+    assert not [c for c in calls if c[3:5] == ["image", "prune"]]
+
+
+def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
+    scenario = [
+        {"match": ["compose", "up"], "exit": 1, "stderr": "backtester-api-1 is unhealthy\n"},
+        {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
+        {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
+        {"match": ["inspect", "cid-mt5"], "stdout": "healthy\n"},
+        {"match": ["inspect", "cid-api"], "stdout": "unhealthy\n"},
+        {"match": ["compose", "logs", "api"], "stdout": "api log line\n"},
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert ["ps", "-a"] in compose_calls(calls, "ps")
+    assert compose_calls(calls, "logs") == [["logs", "--no-color", "--tail", "100", "api"]]
+    assert "api log line" in result.stdout
+    for word in ("stop", "down", "rm", "kill"):
+        assert compose_calls(calls, word) == []
+    assert not [c for c in calls if c[3:4] in (["stop"], ["rm"], ["kill"])]
+    assert "images: app" not in result.stdout  # status.sh is not run
+
+
+def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
+    scenario = [
+        {"match": ["compose", "up"], "exit": 1},
+        {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
+        {"match": ["inspect", "cid-mt5"], "stdout": "unhealthy\n"},
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert compose_calls(calls, "logs") == [
+        ["logs", "--no-color", "--tail", "100", "mt5"],
+        ["logs", "--no-color", "--tail", "100", "api"],
+    ]
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.parametrize("outcome", ["ok", "build", "failed"])
+def test_ac17_every_docker_command_printed_to_stderr_first(
+    project: Path, target: str, outcome: str
+) -> None:
+    scenario = healthy_status()
+    if outcome == "build":
+        scenario = [*missing_images(), *scenario]
+    if outcome == "failed":
+        scenario = [{"match": ["compose", "up"], "exit": 1}, *scenario]
+    result, calls = deploy(project, target, scenario)
+    printed = [line[2:] for line in result.stderr.splitlines() if line.startswith("+ ")]
+    for call in docker_calls(calls):
+        command = " ".join(call)
+        assert any(p == command or p.endswith(" " + command) for p in printed), command
+    assert all(
+        c[1:3] == ["--context", CONTEXTS[target]]
+        for c in docker_calls(calls)
+        if c[1:2] != ["context"]
+    )
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.parametrize("outcome", ["ok", "build", "failed"])
+def test_ac18_password_in_no_output(project: Path, target: str, outcome: str) -> None:
+    scenario = healthy_status()
+    if outcome == "build":
+        scenario = [*missing_images(), *scenario]
+    if outcome == "failed":
+        scenario = [{"match": ["compose", "up"], "exit": 1}, *scenario]
+    result, calls = deploy(project, target, scenario)
+    assert PASSWORD not in result.stdout + result.stderr
+    assert compose_calls(calls, "config") == []
+    assert all(PASSWORD not in " ".join(c) for c in calls)

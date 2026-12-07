@@ -1,0 +1,247 @@
+"""The `api` service: health, spike MT5 endpoints, MCP and the request log (B0-deploy-skeleton).
+
+Composition root for the REST API; `uvicorn --factory` calls `create_app`. Handlers that call
+the bridge are plain `def`, so they run in the thread pool and a loopback request from an MCP
+tool can't block the event loop (plan 1.2).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+
+from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
+from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
+from backtester.domain.market.broker import BrokerProfile
+from backtester.domain.market.terminal import (
+    MARGIN_MODES,
+    NOT_CONNECTED,
+    TRADE_MODES,
+    health_reason,
+    mode_name,
+)
+from backtester.entrypoints.cli import settings
+from backtester.entrypoints.mcp_server import build_mcp
+
+Now = Callable[[], datetime]
+
+HEALTH_TIMEOUT = 5.0  # AC-21, connect and read, per bridge call
+PRICE_DAYS = 7  # AC-26
+BRIDGE_UNAVAILABLE = "bridge unavailable"
+UNAVAILABLE_DETAIL = "MT5 bridge unavailable"  # AC-31
+DEFAULT_SELF_URL = "http://127.0.0.1:8000"
+
+
+def _utc_iso(t: datetime, ms: bool = False) -> str:
+    t = t.astimezone(UTC)
+    if ms:
+        return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class RequestLog:
+    """ASGI middleware: one JSON line per HTTP request on stdout (AC-24).
+
+    Plain ASGI, not `BaseHTTPMiddleware`, so streamed answers (MCP) pass through unchanged.
+    """
+
+    def __init__(self, app: Any, now: Now) -> None:
+        self.app = app
+        self.now = now
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+        status = 500
+
+        async def send_status(message: dict) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_status)
+        finally:
+            line = {
+                "time": _utc_iso(self.now(), ms=True),
+                "method": scope["method"],
+                "path": scope["path"],
+                "status": status,
+                "ms": round((time.perf_counter() - started) * 1000),
+            }
+            sys.stdout.write(json.dumps(line) + "\n")
+            sys.stdout.flush()
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Log records as JSON lines, tracebacks included (spec 7.4, deploy-ops 2.8)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = {
+            "time": _utc_iso(datetime.fromtimestamp(record.created, UTC), ms=True),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            line["exc"] = self.formatException(record.exc_info)
+        return json.dumps(line)
+
+
+def json_logs() -> None:
+    """Send uvicorn's and every library's log records to stderr as JSON lines.
+
+    uvicorn sets up its plain-text logging before it calls the factory, so this replaces it.
+    """
+    root = logging.getLogger()
+    for handler in [h for h in root.handlers if isinstance(h.formatter, JsonLogFormatter)]:
+        root.removeHandler(handler)
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(JsonLogFormatter())
+    root.addHandler(handler)
+    uvicorn = logging.getLogger("uvicorn")
+    uvicorn.handlers.clear()
+    uvicorn.propagate = True
+    uvicorn.setLevel(logging.INFO)
+
+
+def create_app(
+    *,
+    bridge_url: str | None = None,
+    brokers_dir: Path | str | None = None,
+    version: str | None = None,
+    self_url: str | None = None,
+    now: Now | None = None,
+) -> FastAPI:
+    """The app; each argument left out comes from its env var (plan 2.2)."""
+    env_url, env_brokers = settings()
+    bridge_url = bridge_url or env_url
+    profiles = load_profiles(Path(brokers_dir) if brokers_dir else env_brokers)
+    version = version or os.environ.get("APP_VERSION") or "dev"
+    self_url = self_url or os.environ.get("API_SELF_URL") or DEFAULT_SELF_URL
+    clock: Now = now or (lambda: datetime.now(UTC))
+    json_logs()
+
+    health_client = BridgeClient(
+        bridge_url,
+        connect_timeout=HEALTH_TIMEOUT,
+        read_timeouts={"health": HEALTH_TIMEOUT, "account": HEALTH_TIMEOUT},
+    )
+    client = BridgeClient(bridge_url)
+    all_symbols = {s for p in profiles for s in p.symbols}
+    cached: dict[str, BrokerProfile] = {}  # "profile": the account's, once read
+
+    def remember_profile(server: Any) -> BrokerProfile | None:
+        try:
+            cached["profile"] = find_profile(profiles, str(server))
+        except ProfileError:
+            return None
+        return cached["profile"]
+
+    mcp = build_mcp(self_url)
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/mcp", stateless_http=True, json_response=True
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="backtester", version=version, lifespan=lifespan)
+    app.state.self_url = self_url
+    app.add_middleware(RequestLog, now=clock)
+
+    @app.get("/api/v1/health")
+    def health() -> Any:
+        """200 only while the bridge answers, the terminal is connected and the account is demo."""
+        build: Any = None
+        account: dict = {}
+        try:
+            terminal = health_client.call("health")
+            connected = bool(terminal.get("connected"))
+            build = terminal.get("build")
+            if connected:
+                account = health_client.call("account")
+            reason = health_reason(connected, account.get("trade_mode"))
+        except Mt5Unavailable:
+            reason = BRIDGE_UNAVAILABLE
+        except Mt5Error as e:
+            reason = NOT_CONNECTED if str(e) == "MT5 not connected" else BRIDGE_UNAVAILABLE
+        if reason is not None:
+            body = {"status": "degraded", "version": version, "reason": reason}
+            return JSONResponse(body, status_code=503)
+        remember_profile(account["server"])
+        return {
+            "status": "ok",
+            "version": version,
+            "mt5": {
+                "connected": True,
+                "server": clean(str(account["server"])),
+                "build": build,
+                "mode": TRADE_MODES[account["trade_mode"]],
+            },
+        }
+
+    @app.get("/api/v1/mt5/account")
+    def mt5_account() -> dict:
+        a = _bridge(lambda: client.call("account"))
+        return {
+            "login": a["login"],
+            "server": clean(str(a["server"])),
+            "trade_mode": mode_name(TRADE_MODES, a["trade_mode"]),
+            "margin_mode": mode_name(MARGIN_MODES, a["margin_mode"]),
+            "leverage": a["leverage"],
+            "currency": clean(str(a["currency"])),
+        }
+
+    @app.get("/api/v1/mt5/price")
+    def mt5_price(symbol: str) -> dict:
+        """The close of the newest M1 bar in the last 7 days (AC-26, D-6)."""
+        unknown = HTTPException(422, f"unknown symbol: {clean(symbol)}")
+        profile = cached.get("profile")
+        if symbol not in (profile.symbols if profile else all_symbols):
+            raise unknown
+        if profile is None:
+            server = _bridge(lambda: client.call("account"))["server"]
+            profile = remember_profile(server)
+            if profile is None:
+                raise HTTPException(503, clean(f"no broker profile for server {server}"))
+            if symbol not in profile.symbols:
+                raise unknown
+        end = clock()
+        start = end - timedelta(days=PRICE_DAYS)
+        bars = _bridge(lambda: Mt5(client, profile).bars(symbol, "M1", start, end))
+        bars = [b for b in bars if start <= b.time_utc <= end]
+        if not bars:
+            raise HTTPException(404, f"no bars in the last {PRICE_DAYS} days for {symbol}")
+        newest = max(bars, key=lambda b: b.time_utc)
+        return {"symbol": symbol, "close": newest.close, "time": _utc_iso(newest.time_utc)}
+
+    # The MCP route itself, not a mount, so the URL is exactly /mcp with no redirect (D-5).
+    app.router.routes.extend(mcp_app.routes)
+    return app
+
+
+def _bridge(call: Callable[[], Any]) -> Any:
+    """`call()`, with bridge errors as 503 (AC-31)."""
+    try:
+        return call()
+    except Mt5Unavailable as e:
+        raise HTTPException(503, UNAVAILABLE_DETAIL) from e
+    except Mt5Error as e:
+        raise HTTPException(503, clean(str(e))) from e

@@ -1,7 +1,8 @@
-"""The mt5 and app services as `docker compose config` resolves them, with dummy credentials."""
+"""The mt5, api and app services as `docker compose config` resolves them, with dummy secrets."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,10 +16,16 @@ DUMMY = {"MT5_LOGIN": "5012345", "MT5_PASSWORD": "dummy-pw", "MT5_SERVER": "Meta
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
 
 
-def compose_config(tmp_path: Path, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+HOST_VARS = ("IMAGE_TAG", "APP_TAG", "MT5_TAG", "API_PORT")
+LIB_SETTINGS = ("DOCKER_CONTEXT", "SSH_TARGET", "WAIT_TIMEOUT", "API_PORT")
+
+
+def compose_config(
+    tmp_path: Path, values: dict[str, str], *services: str
+) -> subprocess.CompletedProcess[str]:
     env_file = tmp_path / "target.env"
     env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
-    env = {k: v for k, v in os.environ.items() if k not in VARS and k != "IMAGE_TAG"}
+    env = {k: v for k, v in os.environ.items() if k not in VARS + HOST_VARS}
     return subprocess.run(
         [
             "docker",
@@ -30,6 +37,7 @@ def compose_config(tmp_path: Path, values: dict[str, str]) -> subprocess.Complet
             "config",
             "--format",
             "json",
+            *services,
         ],
         cwd=PROJECT,
         env=env,
@@ -44,7 +52,7 @@ def services(tmp_path: Path) -> dict:
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["name"] == "backtester"
-    assert sorted(config["services"]) == ["app", "mt5"]
+    assert sorted(config["services"]) == ["api", "app", "mt5"]
     return config["services"]
 
 
@@ -56,6 +64,11 @@ def mt5(services: dict) -> dict:
 @pytest.fixture
 def app(services: dict) -> dict:
     return services["app"]
+
+
+@pytest.fixture
+def api(services: dict) -> dict:
+    return services["api"]
 
 
 def test_health_check_runs_mt5_check(mt5: dict) -> None:
@@ -81,7 +94,7 @@ def test_bridge_port_on_the_compose_network_only(services: dict) -> None:
 
 def test_app_runs_bt_on_demand(app: dict) -> None:
     assert app["profiles"] == ["cli"]
-    assert app["image"] == "backtester-app:dev"
+    assert app["image"] == "backtester-app:current"
     assert app["init"] is True
     assert app["restart"] == "no"
     assert "ports" not in app
@@ -124,19 +137,171 @@ def test_volume_holds_terminal_folder_and_config_on_tmpfs(mt5: dict) -> None:
     assert mt5["tmpfs"] == ["/run/mt5:uid=10001,gid=10001,mode=0700"]
 
 
+@pytest.mark.parametrize("services", [(), ("api",)], ids=["all", "api-alone"])
 @pytest.mark.parametrize("var", VARS)
 @pytest.mark.parametrize("how", ["missing", "empty"])
-def test_missing_or_empty_credential_refused(tmp_path: Path, var: str, how: str) -> None:
+def test_ac4_missing_or_empty_credential_refused(
+    tmp_path: Path, var: str, how: str, services: tuple[str, ...]
+) -> None:
     values = {k: v for k, v in DUMMY.items() if k != var}
     if how == "empty":
         values[var] = ""
-    result = compose_config(tmp_path, values)
+    result = compose_config(tmp_path, values, *services)
     assert result.returncode != 0
     assert f"{var} is missing or empty" in result.stderr
     assert DUMMY["MT5_PASSWORD"] not in result.stderr
 
 
-def test_example_target_file_has_placeholders_only() -> None:
-    lines = (PROJECT / "deploy/targets/local.env.example").read_text().splitlines()
-    values = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
-    assert values == {"MT5_LOGIN": "", "MT5_PASSWORD": "", "MT5_SERVER": "MetaQuotes-Demo"}
+def example_values(target: str) -> dict[str, str]:
+    lines = (PROJECT / f"deploy/targets/{target}.env.example").read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+
+def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> None:
+    assert example_values("local") == {
+        "DOCKER_CONTEXT": "default",
+        "API_PORT": "8000",
+        "WAIT_TIMEOUT": "300",
+        "MT5_LOGIN": "",
+        "MT5_PASSWORD": "",
+        "MT5_SERVER": "MetaQuotes-Demo",
+    }
+    assert example_values("server") == {
+        "DOCKER_CONTEXT": "server",
+        "SSH_TARGET": "vultr-trading-app",
+        "API_PORT": "8000",
+        "WAIT_TIMEOUT": "300",
+        "MT5_LOGIN": "",
+        "MT5_PASSWORD": "",
+        "MT5_SERVER": "MetaQuotes-Demo",
+    }
+
+
+def test_ac19_example_files_cover_compose_and_script_variables() -> None:
+    compose = (PROJECT / "compose.yaml").read_text()
+    compose_vars = set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)", compose))
+    # APP_TAG and MT5_TAG come from deploy.sh, not from the target file (plan 1.3).
+    needed = (compose_vars - {"APP_TAG", "MT5_TAG"}) | (set(LIB_SETTINGS) - {"SSH_TARGET"})
+    assert needed <= set(example_values("local"))
+    assert needed | {"SSH_TARGET"} <= set(example_values("server"))
+
+
+def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> None:
+    assert services["mt5"]["image"] == "backtester-mt5:current"
+    assert services["mt5"]["build"]["tags"] == ["backtester-mt5:dev"]
+    for name in ("api", "app"):
+        assert services[name]["image"] == "backtester-app:current"
+        assert services[name]["build"]["tags"] == ["backtester-app:dev"]
+        assert services[name]["build"]["args"] == {"APP_VERSION": "dev"}
+
+
+def test_deploy_tags_reach_the_build(tmp_path: Path) -> None:
+    env_file = tmp_path / "target.env"
+    env_file.write_text("".join(f"{k}={v}\n" for k, v in DUMMY.items()))
+    env = {k: v for k, v in os.environ.items() if k not in VARS + HOST_VARS}
+    env |= {"APP_TAG": "abc1234", "MT5_TAG": "def5678-dirty"}
+    result = subprocess.run(
+        ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
+        cwd=PROJECT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert services["mt5"]["image"] == "backtester-mt5:current"
+    assert services["mt5"]["build"]["tags"] == ["backtester-mt5:def5678-dirty"]
+    assert services["api"]["build"]["tags"] == ["backtester-app:abc1234"]
+    assert services["api"]["build"]["args"] == {"APP_VERSION": "abc1234"}
+
+
+def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
+    assert "profiles" not in api
+    assert api["restart"] == "unless-stopped"
+    assert api["init"] is True
+    assert api["stop_grace_period"] == "30s"
+    assert api["command"] == [
+        "uvicorn",
+        "--factory",
+        "backtester.entrypoints.api:create_app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--no-access-log",
+        "--timeout-graceful-shutdown",
+        "20",
+    ]
+
+
+def test_api_gets_no_mt5_credentials(api: dict) -> None:
+    assert api["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
+    assert "env_file" not in api
+
+
+def test_api_waits_for_a_healthy_mt5(api: dict) -> None:
+    mt5 = api["depends_on"]["mt5"]
+    assert mt5["condition"] == "service_healthy"
+    assert mt5["restart"] is True
+
+
+def test_ac22_api_health_check_passes_only_on_a_200_health_endpoint(api: dict) -> None:
+    health = api["healthcheck"]
+    test = health["test"]
+    assert test[:3] == ["CMD", "python", "-c"]
+    assert "http://127.0.0.1:8000/api/v1/health" in test[3]
+    assert "timeout=12" in test[3]
+    assert "!= 200" in test[3]
+    assert (health["interval"], health["timeout"], health["retries"]) == ("30s", "15s", 3)
+    assert (health["start_period"], health["start_interval"]) == ("30s", "2s")
+
+
+def test_ac22_health_check_command_exit_codes() -> None:
+    """The health check's Python line exits 0 on 200 and non-zero on 503 or no answer."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        status = 200
+
+        def do_GET(self) -> None:  # noqa: N802
+            self.send_response(Handler.status)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    raw = (PROJECT / "compose.yaml").read_text()
+    line = re.search(r'- "(import sys, urllib.*?)"\n', raw).group(1)
+    line = line.replace("127.0.0.1:8000", f"127.0.0.1:{httpd.server_address[1]}")
+    try:
+        assert subprocess.run(["python3", "-c", line], capture_output=True).returncode == 0
+        Handler.status = 503
+        assert subprocess.run(["python3", "-c", line], capture_output=True).returncode != 0
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert subprocess.run(["python3", "-c", line], capture_output=True).returncode != 0
+
+
+def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(services: dict) -> None:
+    published = {
+        name: [(p["host_ip"], p["published"], p["target"]) for p in s.get("ports", [])]
+        for name, s in services.items()
+    }
+    assert published == {
+        "mt5": [("127.0.0.1", "5900", 5900)],
+        "api": [("127.0.0.1", "8000", 8000)],
+        "app": [],
+    }
+
+
+def test_ac23_api_port_comes_from_the_target_file(tmp_path: Path) -> None:
+    result = compose_config(tmp_path, {**DUMMY, "API_PORT": "8123"})
+    assert result.returncode == 0, result.stderr
+    ports = json.loads(result.stdout)["services"]["api"]["ports"]
+    assert [(p["host_ip"], p["published"], p["target"]) for p in ports] == [
+        ("127.0.0.1", "8123", 8000)
+    ]

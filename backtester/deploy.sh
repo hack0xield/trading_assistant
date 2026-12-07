@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# ./deploy.sh <target>: builds the missing images on the target's Docker daemon, starts the
+# long-running services, waits until they are healthy, prunes old images and prints the status
+# (B0-deploy-skeleton AC-1–AC-12, plan 1.3).
+set -euo pipefail
+cd "$(dirname "$0")"
+# shellcheck source=deploy/lib.sh
+source deploy/lib.sh
+
+load_target "${1:-}"
+[[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
+unset APP_TAG MT5_TAG # set only for `build`, so `up` never changes an unchanged service
+
+d() { run docker --context "$DOCKER_CONTEXT" "$@"; }
+# quiet <cmd…>: like `run`, with the command's own output and errors dropped.
+quiet() {
+    echo "+ $*" >&2
+    "$@" >/dev/null 2>&1
+}
+
+# Git and tags (D-2, D-9).
+if [[ $TARGET != local && -n $(git status --porcelain) ]]; then
+    die "working tree not clean"
+fi
+app_tag=$(git rev-parse --short HEAD)
+mt5_tag=$(git rev-parse --short HEAD:./mt5bridge)
+if [[ $TARGET == local ]]; then
+    if [[ -n $(git status --porcelain -- Dockerfile .dockerignore pyproject.toml uv.lock src brokers) ]]; then
+        app_tag+=-dirty
+        echo "deploying uncommitted changes as $app_tag"
+    fi
+    if [[ -n $(git status --porcelain -- mt5bridge) ]]; then
+        mt5_tag+=-dirty
+        echo "deploying uncommitted changes as $mt5_tag"
+    fi
+fi
+
+# Docker (AC-5, AC-6).
+if [[ $TARGET != local ]] && ! quiet docker context inspect "$DOCKER_CONTEXT"; then
+    run docker context create "$DOCKER_CONTEXT" --docker "host=ssh://$SSH_TARGET"
+fi
+if ! run timeout 60 docker --context "$DOCKER_CONTEXT" info --format '{{.ServerVersion}}' >/dev/null; then
+    die "cannot reach Docker on $TARGET"
+fi
+# Compose reads the target file here, so a missing or empty variable stops the deploy before
+# any `current` tag moves (AC-4).
+dc ps -a -q >/dev/null
+
+# Images: reuse a clean tag that exists on the target, build the rest (plan 1.3).
+build=()
+for spec in "api backtester-app $app_tag" "mt5 backtester-mt5 $mt5_tag"; do
+    read -r service repo tag <<<"$spec"
+    if [[ $tag != *-dirty ]] && quiet docker --context "$DOCKER_CONTEXT" image inspect --format '{{.Id}}' "$repo:$tag"; then
+        d tag "$repo:$tag" "$repo:current"
+    else
+        echo "building $repo:$tag"
+        build+=("$service")
+    fi
+done
+for service in "${build[@]}"; do
+    APP_TAG=$app_tag MT5_TAG=$mt5_tag dc build "$service"
+done
+
+# Start and wait (AC-1, AC-12).
+if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
+    echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
+    dc ps -a
+    for service in mt5 api; do
+        cid=$(dc ps -a -q "$service") || cid=
+        cid=${cid%%$'\n'*}
+        health=
+        if [[ -n $cid ]]; then
+            health=$(d inspect --format \
+                '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+                "$cid") || health=
+        fi
+        [[ ${health%% *} == healthy ]] || dc logs --no-color --tail 100 "$service"
+    done
+    exit 1
+fi
+
+# Prune: keep the 3 newest tags of each image, never one a container uses (AC-11).
+used=" "
+cids=$(d ps -a -q) || cids=
+if [[ -n $cids ]]; then
+    mapfile -t ids <<<"$cids"
+    used+=$(d inspect --format '{{.Image}}' "${ids[@]}" | tr '\n' ' ') || true
+fi
+for repo in backtester-app backtester-mt5; do
+    kept=0
+    while read -r tag id; do
+        [[ -z $tag || $tag == current || $tag == '<none>' ]] && continue
+        if ((kept < 3)); then
+            kept=$((kept + 1))
+        elif [[ $used != *" $id "* ]]; then
+            d image rm "$repo:$tag" >/dev/null
+        fi
+    done < <(d image ls --no-trunc --format '{{.Tag}} {{.ID}}' "$repo")
+done
+# Untagged leftovers of this project's rebuilds, such as an old `-dirty` image.
+d image prune -f --filter label=com.docker.compose.project=backtester >/dev/null
+
+exec ./status.sh "$TARGET"
