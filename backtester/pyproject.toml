@@ -6,6 +6,7 @@ dependencies = [
     "fastapi==0.165.2",
     "httpx==0.29.0",
     "mcp==2.3.0",
+    "pyarrow==26.0.1",
     "pydantic==2.14.4",
     "tzdata==2026.6",
     "uvicorn==0.55.0",
@@ -29,7 +30,25 @@ build-backend = "uv_build"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "TID251"]
+
+[tool.ruff.lint.per-file-ignores]
+# Only the core must be deterministic (B1-walking-skeleton AC-33, D-8).
+"src/backtester/entrypoints/**" = ["TID251"]
+"src/backtester/adapters/**" = ["TID251"]
+"tests/**" = ["TID251"]
+"mt5bridge/**" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# `domain` and `app` read no clock and no global randomness: pass time and seeds in (D-8).
+"time".msg = "no clock in domain or app: pass the time in"
+"random".msg = "no global randomness in domain or app: use the context's seeded rng"
+"secrets".msg = "no randomness in domain or app: use the context's seeded rng"
+"uuid".msg = "no random IDs in domain or app: pass the ID in"
+"datetime.datetime.now".msg = "no clock in domain or app: pass the time in"
+"datetime.datetime.utcnow".msg = "no clock in domain or app: pass the time in"
+"datetime.datetime.today".msg = "no clock in domain or app: pass the time in"
+"datetime.date.today".msg = "no clock in domain or app: pass the time in"
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "-m", "not mt5"]

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ./status.sh <target>: image tags, state and health of each long-running service, the health
-# endpoint's body, start times in Kyiv time and disk use. Exits 0 only when every long-running
-# service is running and healthy (B0-deploy-skeleton AC-13, AC-14).
+# endpoint's body, start times in the caller's time zone (B1-walking-skeleton AC-45) and disk use.
+# Exits 0 only when every long-running service is running and healthy (B0-deploy-skeleton AC-13,
+# AC-14).
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=deploy/lib.sh
@@ -41,7 +42,7 @@ for svc in "${SERVICES[@]}"; do
         continue
     fi
     read -r state health started img <<<"$info"
-    t=$(kyiv "$started" 2>/dev/null) && started=$t
+    t=$(local_time "$started" 2>/dev/null) && started=$t
     line[$svc]="$svc $state $health started $started"
     image[$svc]=$img
     [[ $state == running && $health == healthy ]] || ok=0

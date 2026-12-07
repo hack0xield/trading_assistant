@@ -1,4 +1,4 @@
-# Shared by deploy.sh, status.sh, logs.sh, stop.sh and deploy/bootstrap.sh; sourced, never run.
+# Shared by deploy.sh, status.sh, logs.sh, stop.sh, bt.sh and deploy/bootstrap.sh; sourced, never run.
 # The target file is read as KEY=VALUE lines, never with `source` or `eval`, and no secret value
 # is ever printed (B0-deploy-skeleton 9.3, AC-18).
 
@@ -63,7 +63,8 @@ dc() {
     run docker --context "$DOCKER_CONTEXT" compose --env-file "$ENV_FILE" "$@"
 }
 
-# kyiv <iso-utc>: a time for people, `YYYY-MM-DD HH:MM:SS Kyiv` (backtester/main-spec D-12).
-kyiv() {
-    TZ=Europe/Kyiv date -d "$1" '+%Y-%m-%d %H:%M:%S Kyiv'
+# local_time <iso-utc>: a time for people in the caller's time zone, with the offset valid then:
+# `YYYY-MM-DD HH:MM:SS ±HH:MM` (B1-walking-skeleton AC-45, D-1).
+local_time() {
+    date -d "$1" '+%Y-%m-%d %H:%M:%S %:z'
 }

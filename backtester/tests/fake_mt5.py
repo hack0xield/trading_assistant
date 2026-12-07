@@ -64,11 +64,24 @@ class FakeMt5:
     # True: copy_rates_range returns nothing when its start is before the symbol's first rate,
     # like the terminal before its local history (backtester/INSIGHTS.md).
     empty_before_history: bool = False
-    # name -> {volume_min, digits, filling_mode}; a name not here is unknown.
+    # name -> {volume_min, digits, filling_mode, trade_contract_size, currency_profit};
+    # a name not here is unknown.
     symbols: dict[str, dict] = field(
         default_factory=lambda: {
-            "EURUSD": {"volume_min": 0.01, "digits": 5, "filling_mode": 1},
-            "XAUUSD": {"volume_min": 0.01, "digits": 2, "filling_mode": 2},
+            "EURUSD": {
+                "volume_min": 0.01,
+                "digits": 5,
+                "filling_mode": 1,
+                "trade_contract_size": 100000.0,
+                "currency_profit": "USD",
+            },
+            "XAUUSD": {
+                "volume_min": 0.01,
+                "digits": 2,
+                "filling_mode": 2,
+                "trade_contract_size": 100.0,
+                "currency_profit": "USD",
+            },
         }
     )
     selected: set[str] = field(default_factory=set)

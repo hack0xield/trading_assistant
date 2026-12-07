@@ -1,6 +1,6 @@
 # B1: Walking skeleton: cached bars to a stored run, deployed
 
-- Status: approved
+- Status: done
 - Stage: `B1.25` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `backtester/main-spec` D-12 and D-10 in part (D-1, D-6); `B0-mt5-bridge` D-3 in part: how `bt run` picks the broker profile (D-3)
 

@@ -218,6 +218,8 @@ class Bridge:
                             "volume_min": None,
                             "digits": None,
                             "last_tick_msc": None,
+                            "contract_size": None,
+                            "currency_profit": None,
                         }
                     )
                     continue
@@ -231,6 +233,9 @@ class Bridge:
                         "volume_min": float(info.volume_min),
                         "digits": int(info.digits),
                         "last_tick_msc": int(tick.time_msc) if tick is not None else None,
+                        # B1-walking-skeleton AC-16: what a run needs for points and USD.
+                        "contract_size": float(info.trade_contract_size),
+                        "currency_profit": str(info.currency_profit),
                     }
                 )
         return out

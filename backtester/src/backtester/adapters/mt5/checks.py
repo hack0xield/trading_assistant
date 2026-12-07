@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TextIO
+from zoneinfo import ZoneInfo
 
 from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
-from backtester.domain.market.broker import BrokerProfile, format_kyiv
+from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.market.terminal import TRADE_MODES
 
 SMOKE_MAGIC = 990001  # AC-21
@@ -71,13 +72,21 @@ def _account_line(account: dict) -> str:
     )
 
 
-def smoke(mt5: Mt5, symbol: str, now: Now, sleep: Sleep, monotonic: Monotonic, out: TextIO) -> int:
+def smoke(
+    mt5: Mt5,
+    symbol: str,
+    now: Now,
+    sleep: Sleep,
+    monotonic: Monotonic,
+    out: TextIO,
+    zone: ZoneInfo | None = None,
+) -> int:
     """Account, bars, ticks, then a demo buy of the minimum volume, opened and closed."""
 
     def say(line: str) -> None:
         print(line, file=out, flush=True)
 
-    say(f"smoke: {symbol} at {format_kyiv(now())}")
+    say(f"smoke: {symbol} at {format_time(now(), zone)}")
     account = mt5.account()
     say(_account_line(account))
 
@@ -86,7 +95,7 @@ def smoke(mt5: Mt5, symbol: str, now: Now, sleep: Sleep, monotonic: Monotonic, o
     say(f"bars: {len(bars)} M1 bars of the last {BARS_DAYS} days")
     for b in bars[-NEWEST_BARS:]:
         say(
-            f"  {format_kyiv(b.time_utc)}  O={b.open} H={b.high} L={b.low} C={b.close} "
+            f"  {format_time(b.time_utc, zone)}  O={b.open} H={b.high} L={b.low} C={b.close} "
             f"ticks={b.tick_volume} spread={b.spread}"
         )
 
@@ -118,18 +127,18 @@ def smoke(mt5: Mt5, symbol: str, now: Now, sleep: Sleep, monotonic: Monotonic, o
         say(f"order rejected: {opened['retcode']} {clean(str(opened['comment']))}")
         return 1
     ticket = _own_position(mt5, symbol, opened["order"], before)
-    say(f"opened: ticket={ticket} buy {volume} {symbol} at {format_kyiv(now())}")
+    say(f"opened: ticket={ticket} buy {volume} {symbol} at {format_time(now(), zone)}")
 
     answer_lost = False
     for attempt in range(1, CLOSE_TRIES + 1):
         # A close whose answer was lost may have worked: then the position is gone.
         if answer_lost and all(p["ticket"] != ticket for p in mt5.positions(symbol)):
-            say(f"closed: ticket={ticket} at {format_kyiv(now())}")
+            say(f"closed: ticket={ticket} at {format_time(now(), zone)}")
             return 0
         try:
             closed = mt5.close(ticket)
             if closed["retcode"] == RETCODE_DONE:
-                say(f"closed: ticket={ticket} at {format_kyiv(now())}")
+                say(f"closed: ticket={ticket} at {format_time(now(), zone)}")
                 return 0
             reason = f"{closed['retcode']} {clean(str(closed['comment']))}"
             answer_lost = False
@@ -156,6 +165,7 @@ def info(
     sleep: Sleep,
     monotonic: Monotonic,
     out: TextIO,
+    zone: ZoneInfo | None = None,
 ) -> int:
     """The account, the profile's symbols, and the server time rule checked (AC-27, AC-28)."""
 
@@ -164,7 +174,7 @@ def info(
 
     code = 0
     say(_account_line(mt5.account()))
-    say(f"profile={profile.id} ({format_kyiv(now())})")
+    say(f"profile={profile.id} ({format_time(now(), zone)})")
     plain = list(profile.symbols)
     for s in mt5.symbols(plain):
         state = "known" if s["known"] else "unknown"

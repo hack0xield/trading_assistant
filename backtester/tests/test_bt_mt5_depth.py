@@ -44,6 +44,7 @@ def set_up(fake: FakeMt5) -> None:
 @pytest.fixture
 def env(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "metaquotes-demo.json").write_text(json.dumps(PROFILE))
+    monkeypatch.setenv("BT_TIMEZONE", "America/New_York")  # two offsets (B1-walking-skeleton 6.12)
     monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     monkeypatch.setenv("BT_BROKERS_DIR", str(tmp_path))
     return tmp_path
@@ -53,17 +54,19 @@ def run_depth() -> int:
     return cli.main(["mt5", "depth"], now=lambda: NOW)
 
 
+EURUSD = "2023-12-31 17:00 -05:00 .. 2026-06-29 17:00 -04:00, 912 bars, 0 gaps, longest - h"
+GOLD = "2024-12-31 17:00 -05:00 .. 2026-06-29 17:00 -04:00, 545 bars, 1 gaps, longest {} h"
 EXPECTED = [
-    "EURUSD M1: 2024-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 912 bars, 0 gaps, longest - h",
-    "EURUSD M5: 2024-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 912 bars, 0 gaps, longest - h",
-    "EURUSD H1: 2024-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 912 bars, 0 gaps, longest - h",
-    "EURUSD H4: 2024-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 912 bars, 0 gaps, longest - h",
-    "EURUSD D1: 2024-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 912 bars, 0 gaps, longest - h",
-    "XAUUSD M1: 2025-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 545 bars, 1 gaps, longest 48.0 h",
-    "XAUUSD M5: 2025-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 545 bars, 1 gaps, longest 47.9 h",
-    "XAUUSD H1: 2025-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 545 bars, 1 gaps, longest 47.0 h",
-    "XAUUSD H4: 2025-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 545 bars, 1 gaps, longest 44.0 h",
-    "XAUUSD D1: 2025-01-01 00:00 Kyiv .. 2026-06-30 00:00 Kyiv, 545 bars, 1 gaps, longest 24.0 h",
+    f"EURUSD M1: {EURUSD}",
+    f"EURUSD M5: {EURUSD}",
+    f"EURUSD H1: {EURUSD}",
+    f"EURUSD H4: {EURUSD}",
+    f"EURUSD D1: {EURUSD}",
+    "XAUUSD M1: " + GOLD.format("48.0"),
+    "XAUUSD M5: " + GOLD.format("47.9"),
+    "XAUUSD H1: " + GOLD.format("47.0"),
+    "XAUUSD H4: " + GOLD.format("44.0"),
+    "XAUUSD D1: " + GOLD.format("24.0"),
 ]
 
 

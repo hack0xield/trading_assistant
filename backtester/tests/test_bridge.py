@@ -428,6 +428,8 @@ def test_symbols(server: Server, fake: FakeMt5) -> None:
             "volume_min": 0.01,
             "digits": 5,
             "last_tick_msc": T0 * 1000 + 250,
+            "contract_size": 100000.0,  # B1-walking-skeleton AC-16
+            "currency_profit": "USD",
         },
         {
             "name": "GBPUSD.x",
@@ -435,8 +437,24 @@ def test_symbols(server: Server, fake: FakeMt5) -> None:
             "volume_min": None,
             "digits": None,
             "last_tick_msc": None,
+            "contract_size": None,
+            "currency_profit": None,
         },
     ]
+
+
+def test_symbols_gives_contract_size_and_profit_currency(server: Server, fake: FakeMt5) -> None:
+    fake.symbols["XAUUSD"] |= {"trade_contract_size": 100, "currency_profit": "USD"}
+    dax = {"trade_contract_size": 1, "currency_profit": "EUR"}
+    fake.symbols["DE40"] = fake.symbols["XAUUSD"] | dax
+
+    status, body = server.call("symbols", {"names": ["XAUUSD", "DE40"]})
+
+    assert status == 200
+    gold, dax = body["result"]
+    assert (gold["contract_size"], gold["currency_profit"]) == (100.0, "USD")
+    assert isinstance(gold["contract_size"], float)
+    assert (dax["contract_size"], dax["currency_profit"]) == (1.0, "EUR")
 
 
 def test_positions(server: Server, fake: FakeMt5) -> None:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from backtester.app.backtest import ProfileFile
 from backtester.domain.market.broker import BrokerProfile
 
 
@@ -16,12 +18,19 @@ class ProfileError(Exception):
 
 def load_profiles(directory: Path) -> list[BrokerProfile]:
     """Every `*.json` profile in `directory`, validated (AC-17)."""
-    profiles: list[BrokerProfile] = []
+    return [f.profile for f in load_profile_files(directory)]
+
+
+def load_profile_files(directory: Path) -> list[ProfileFile]:
+    """Every `*.json` profile in `directory`, validated, with its file's SHA-256
+    (B1-walking-skeleton AC-35)."""
+    profiles: list[ProfileFile] = []
     seen: dict[str, str] = {}
     files = sorted(directory.glob("*.json")) if directory.is_dir() else []
     for path in files:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            raw = path.read_bytes()
+            data = json.loads(raw.decode("utf-8"))
         except (OSError, UnicodeDecodeError, ValueError) as e:
             raise ProfileError(f"{path.name}: not a readable JSON file: {e}") from e
         try:
@@ -36,7 +45,7 @@ def load_profiles(directory: Path) -> list[BrokerProfile]:
                 f"{seen[profile.mt5_server]}"
             )
         seen[profile.mt5_server] = path.name
-        profiles.append(profile)
+        profiles.append(ProfileFile(profile, hashlib.sha256(raw).hexdigest()))
     return profiles
 
 

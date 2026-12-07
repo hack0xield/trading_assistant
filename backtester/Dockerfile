@@ -18,6 +18,10 @@ RUN useradd --system --uid 10001 --create-home app
 WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app brokers /app/brokers
+COPY --chown=app:app strategies /app/strategies
+# Mount points of the price-cache, db and runs volumes: a new volume takes their owner
+# (B1-walking-skeleton AC-48).
+RUN install -d -o app -g app /app/data /app/data/price-cache /app/data/db /app/runs
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
 CMD ["bt", "--help"]

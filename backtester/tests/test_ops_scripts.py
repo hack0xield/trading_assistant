@@ -23,8 +23,8 @@ from scripts import PASSWORD, project_copy, run_script
 
 CONTEXTS = {"local": "default", "server": "server"}
 
-MT5_STARTED = "2026-12-07T10:02:11.123456789Z"  # EET (UTC+2): 12:02:11 Kyiv
-API_STARTED = "2026-07-07T10:02:11Z"  # EEST (UTC+3): 13:02:11 Kyiv
+MT5_STARTED = "2026-12-07T10:02:11.123456789Z"  # EST (UTC-5): 05:02:11 in New York
+API_STARTED = "2026-07-07T10:02:11Z"  # EDT (UTC-4): 06:02:11 in New York
 HEALTH_OK = json.dumps(
     {
         "status": "ok",
@@ -136,6 +136,12 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return project_copy(tmp_path_factory.mktemp("ops"))
 
 
+@pytest.fixture(autouse=True)
+def caller_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripts run in this machine's zone; pin it (B1-walking-skeleton AC-45)."""
+    monkeypatch.setenv("TZ", "America/New_York")
+
+
 def docker_calls(calls: list[list[str]]) -> list[list[str]]:
     return [c for c in calls if c[0] == "docker"]
 
@@ -226,9 +232,19 @@ def test_ac13_status_prints_tags_states_health_and_start_times(project: Path) ->
     result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     out = lines(result.stdout)
     assert "images: app 1a2b3c4 mt5 3f9e2c1" in out
-    assert "mt5 running healthy started 2026-12-07 12:02:11 Kyiv" in out
-    assert "api running healthy started 2026-07-07 13:02:11 Kyiv" in out
+    assert "mt5 running healthy started 2026-12-07 05:02:11 -05:00" in out
+    assert "api running healthy started 2026-07-07 06:02:11 -04:00" in out
     assert f"health: {HEALTH_OK}" in out
+
+
+def test_status_start_times_follow_the_callers_zone(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TZ", "Europe/Kyiv")
+    result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
+    out = lines(result.stdout)
+    assert "mt5 running healthy started 2026-12-07 12:02:11 +02:00" in out
+    assert "api running healthy started 2026-07-07 13:02:11 +03:00" in out
 
 
 def test_ac13_status_prints_disk_use_of_project_volumes_and_root(project: Path) -> None:
@@ -250,7 +266,7 @@ def test_ac13_status_prints_health_body_on_503(project: Path) -> None:
     scenario = status_scenario(api=("running", "unhealthy"), body=HEALTH_DEGRADED, body_exit=1)
     result, _calls = run_script(project, "status.sh", "local", scenario=scenario)
     assert f"health: {HEALTH_DEGRADED}" in lines(result.stdout)
-    assert "api running unhealthy started 2026-07-07 13:02:11 Kyiv" in lines(result.stdout)
+    assert "api running unhealthy started 2026-07-07 06:02:11 -04:00" in lines(result.stdout)
 
 
 def test_ac14_status_exits_0_when_mt5_and_api_are_healthy(project: Path) -> None:
@@ -344,3 +360,25 @@ def test_ac16_stop_removes_nothing(project: Path) -> None:
     _result, calls = run_script(project, "stop.sh", "local", scenario=scenario)
     for call in docker_calls(calls):
         assert not FORBIDDEN & set(call), call
+
+
+# B1-walking-skeleton AC-48: the price-cache, db and runs volumes survive deploy and stop.
+
+VOLUME_REMOVAL = re.compile(
+    r"down\b[^\n]*(-v\b|--volumes)|volume\s+(rm|prune)|system\s+prune|--volumes"
+)
+
+
+@pytest.mark.parametrize("name", ["deploy.sh", "stop.sh", "deploy/lib.sh"])
+def test_ac48_scripts_never_remove_volumes(name: str) -> None:
+    text = (Path(__file__).resolve().parent.parent / name).read_text()
+    assert not VOLUME_REMOVAL.search(text), VOLUME_REMOVAL.search(text)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["dc down -v", "dc down --remove-orphans --volumes", "d volume rm backtester_runs",
+     "d volume prune -f", "d system prune -af"],
+)  # fmt: skip
+def test_volume_removal_pattern_catches(line: str) -> None:
+    assert VOLUME_REMOVAL.search(line)
