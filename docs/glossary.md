@@ -29,6 +29,10 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Run period**: the range of a historical run, in broker trading days (broker server time), so the same request picks the same bars whoever sends it. Shown in broker time and the person's local time together (B1-walking-skeleton D-2).
 - **Data snapshot**: a version of the cached price data. A re-download that changes stored bars creates a new one (B1.6).
 - **Reference dataset**: named, versioned data beyond prices: instrument specs history, events, other series (B1.7).
+- **Dataset definition**: the file `backtester/datasets/<name>.json` that declares a reference dataset: its kind (effective-dated, events or series), its scope (global, or per broker profile), its key and its typed columns (B1-reference-data D-2, D-4).
+- **Dataset version**: one immutable import of a whole reference dataset, cited as `<name>@<n>`, numbered per dataset and, for a broker dataset, per broker profile. A run records the versions it read (B1.9, B1-reference-data D-3, D-11).
+- **As-of view**: the only way a strategy reads reference data: what a dataset says at the bar's known time, using only values available by then (B1.11, ARCH-7.5). The one exception: the instrument specs' earliest values also apply before their date (B1-reference-data D-6).
+- **Trading calendar**: per instrument and broker day, whether the market is open, closed or unknown, and its daily break; inferred from the broker's M1 bars. It tells a gap from a closure (BTS-1.41, B1-reference-data D-8).
 - **Validated**: a strategy with at least one completed historical run. Only validated strategies feed pattern alerts (BTS-1.18).
 - **Tier**: untested, rare or popular, by number of completed runs (BTS-1.19).
 - **Chart element**: something a strategy type draws on the run chart: an indicator, level, zone, marker or pending order (B1.34).
