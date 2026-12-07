@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B0.5`, `B0.10` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
+- Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-6 and 8.1; each changed item says how.
 
 ## 1. Problem and motivation
 
@@ -44,7 +45,7 @@
 - **AC-3** The `bt mt5 depth` command shall count as a gap each break between two consecutive bars of one symbol that is longer than 3 h **[P]**, beyond the timeframe's own length, while at least one other profile symbol has a bar inside it; a break that all profile symbols share shall count as a closure and not as a gap. (covers `B0.5`)
 - **AC-4** IF the bridge returns no bars for a symbol and timeframe, THEN `bt mt5 depth` shall print `<symbol> <timeframe>: no bars` for it and go on to the next one. (covers `B0.5`)
 - **AC-5** IF the bridge does not answer, THEN `bt mt5 depth` shall print the bridge client's `MT5 bridge unavailable` message and exit 1. (covers `B0.5`)
-- **AC-6** The output of `bt mt5 depth` shall show times as `YYYY-MM-DD HH:MM Kyiv` in `Europe/Kyiv` time (main-spec D-12) and gap lengths in hours. (covers `B0.5`)
+- **AC-6** The output of `bt mt5 depth` shall show times as `YYYY-MM-DD HH:MM Kyiv` in `Europe/Kyiv` time (main-spec D-12) and gap lengths in hours. (covers `B0.5`) *Changed after this spec was done, by `B1-walking-skeleton` AC-40 (D-1), 2026-12-07: `bt mt5 depth` and its gap list show times in the person's local time zone with the UTC offset (`YYYY-MM-DD HH:MM[:SS] ±HH:MM`) instead of Kyiv.*
 
 ### Terminal history
 
@@ -82,7 +83,7 @@
 
 ## 8. Inputs (provenance)
 
-- 8.1 Bridge client, broker profile and Kyiv time formatting — [reused: `B0-mt5-bridge` AC-12, AC-26, D-3]
+- 8.1 Bridge client, broker profile and Kyiv time formatting — [reused: `B0-mt5-bridge` AC-12, AC-26, D-3] *Time formatting changed to local time by `B1-walking-skeleton` D-1, 2026-12-07.*
 - 8.2 Bars for `bt mt5 depth` — [external: the MT5 terminal through the bridge, about 1 request per 100,000 bars per symbol and timeframe, per run of the command; a few runs during the spike, then once per broker change] **[P]**
 - 8.3 Ticks for AC-9 — [external: the MT5 terminal through the bridge, a few hundred requests of at most 1,000,000 ticks, during the spike only] **[P]**
 - 8.4 Measured break and DST facts — [reused: `backtester/INSIGHTS.md`, `B0-mt5-bridge` AC-29]

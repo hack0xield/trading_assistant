@@ -18,7 +18,7 @@ The planner plans; it does not specify. The spec says what and why, and only `sp
 
 ## Start
 
-- `draft`: `python3 .claude/hooks/check-spec.py <folder>` must pass; otherwise stop and report. The founder asking to plan the spec approves it and its **[P]** items.
+- `draft`: the spec must be committed: `git status --porcelain <folder>` prints nothing. Otherwise stop and reply "The spec is not committed. Say *commit* first (`spec-creator` step 10)." Then `python3 .claude/hooks/check-spec.py <folder>` must pass; otherwise stop and report. The founder asking to plan the spec approves it and its **[P]** items.
 - `approved` or `in progress`: update the existing plan. Never change a step marked `[x]`. When a spec change makes an `[x]` step wrong, add `- [ ] R0.<n> spec: <what changed> — <step>` to Open findings (`docs/README.md` 8.7).
 - `done`: stop. The founder reopens it (`docs/README.md` 8.8).
 

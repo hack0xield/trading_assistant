@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B0.7`, `B0.6` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
+- Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-13; each changed item says how.
 
 ## 1. Problem and motivation
 
@@ -58,7 +59,7 @@
 
 ### Ops scripts
 
-- **AC-13** WHEN `./status.sh <target>` runs, it shall print the `app` and `mt5` image tags in use, each service's state and health, the body of `GET /api/v1/health`, each container's last start time in Kyiv time (`backtester/main-spec` D-12), and the disk use of each project volume and of `/`. (covers `B0.7`)
+- **AC-13** WHEN `./status.sh <target>` runs, it shall print the `app` and `mt5` image tags in use, each service's state and health, the body of `GET /api/v1/health`, each container's last start time in Kyiv time (`backtester/main-spec` D-12), and the disk use of each project volume and of `/`. (covers `B0.7`) *Changed after this spec was done, by `B1-walking-skeleton` AC-45 (D-1), 2026-12-07: `status.sh` shows the container start times in the time zone of the machine `status.sh` runs on with the UTC offset (`YYYY-MM-DD HH:MM[:SS] ±HH:MM`) instead of Kyiv.*
 - **AC-14** WHEN `./status.sh <target>` finishes, it shall exit 0 if every long-running service is healthy and 1 otherwise. (covers `B0.7`)
 - **AC-15** WHEN `./logs.sh <target> [service] [--since <duration>]` runs, it shall print the last 200 log lines of that service, or of all services, from `--since` if given, and follow new lines. (covers `B0.7`)
 - **AC-16** WHEN `./stop.sh <target>` runs, it shall stop every container of the project and remove no volume. (covers `B0.7`)
