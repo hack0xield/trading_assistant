@@ -19,7 +19,6 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: Bridge timings on `local` (spec 7.4): 71,063 EURUSD M1 bars in 0.42 s; 873,727 ticks in 3.25 s (a 1,460,875-tick range is refused in 1.45 s). Ref: `tests/test_mt5_bridge_container.py`
 - **2026-12-07**: The terminal closes cleanly on `docker stop backtester-mt5` in about 4 s, exit code 0, via `wine taskkill /im terminal64.exe` (no `/f`), only because `mt5ctl` starts it with `Popen(process_group=0)`: supervisord's `stopasgroup=true` would SIGTERM Wine directly and it dies in 20 ms. Ref: `mt5bridge/mt5ctl.py` `launch`
 - **2026-12-07**: `compose up` doesn't recreate a container when only `build:` (args, tags) changes, and a fully cached `compose build` gives the same image ID; so `deploy.sh` keeps `mt5` running even when its `-dirty` tag is rebuilt (unchanged deploy 3.4 s on `local`). Ref: `deploy.sh`, `tests/test_deploy_local.py`
-- **2026-12-07**: On the server (Vultr, 2 vCPU, 3.3 GiB) the first `./deploy.sh server` took 423 s (both images built there); an unchanged one 53 s, most of it the 22 `docker --context server` calls, each a new 1.9 s SSH connection. Connection reuse on the alias (README, SSH alias) cuts a call to 0.3 s; `status.sh server` then takes 8 s. Ref: deploy-ops 8.3
 - **2026-12-07**: Server memory right after the first deploy: `api` 90 MiB (budget 300 MiB, spec 7.5), `mt5` 747 MiB at 16 % CPU while the terminal syncs after its first login. Ref: `docker --context server stats --no-stream`
 
 ## What Doesn't Work
