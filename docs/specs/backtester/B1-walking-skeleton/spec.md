@@ -1,6 +1,6 @@
 # B1: Walking skeleton: cached bars to a stored run, deployed
 
-- Status: draft
+- Status: approved
 - Stage: `B1.25` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `backtester/main-spec` D-12 and D-10 in part (D-1, D-6); `B0-mt5-bridge` D-3 in part: how `bt run` picks the broker profile (D-3)
 
@@ -59,7 +59,7 @@
 - **AC-10** WHEN the MT5 accounts table holds the account `MT5_LOGIN` on `MT5_SERVER`, `bt run` shall use the broker profile stored for it and make no bridge request to find it (D-3). (covers `ARCH-3.10`)
 - **AC-11** WHEN the MT5 accounts table does not hold that account, `bt run` shall pick the broker profile whose `mt5_server` equals `MT5_SERVER` and store the login, the server, the profile id and the time it was added (UTC) (D-3). (covers `ARCH-3.10`)
 - **AC-12** IF no broker profile's `mt5_server` equals `MT5_SERVER`, or the profile stored for the account has no file in `brokers/`, THEN `bt run` shall exit 1 with `no broker profile for server <server>` or `broker profile <id> of account <login> on <server> not found`. (covers `ARCH-3.10`)
-- **AC-13** IF the account the bridge reports differs in login or server from `MT5_LOGIN` and `MT5_SERVER`, THEN `bt run` shall exit 1 with `the terminal is logged in to <login> on <server>, not MT5_LOGIN on MT5_SERVER`, before it requests any bars or symbol data (D-3). (covers `ARCH-3.10`)
+- **AC-13** IF the account the bridge reports differs in login or server from `MT5_LOGIN` and `MT5_SERVER`, THEN `bt run` shall exit 1 with `the terminal is logged in to <login> on <server>, not <MT5_LOGIN> on <MT5_SERVER>`, with the values of both variables, before it requests any bars or symbol data (D-3). (covers `ARCH-3.10`)
 
 ### Instrument data
 
