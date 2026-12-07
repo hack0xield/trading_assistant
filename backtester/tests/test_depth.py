@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 
-from backtester.domain.market.broker import format_kyiv
 from backtester.domain.market.depth import GAP_THRESHOLD, SeriesDepth, measure
 
 M1 = timedelta(minutes=1)
@@ -82,9 +81,3 @@ def test_no_bars_is_none() -> None:
     result = measure({"A": [], "B": [MON]}, H1)
     assert result["A"] is None
     assert result["B"] == SeriesDepth(MON, MON, 1, 0, None)
-
-
-def test_format_kyiv_without_seconds() -> None:
-    utc = datetime(2026, 7, 1, 9, 5, 42, tzinfo=UTC)  # EEST, UTC+3
-    assert format_kyiv(utc, seconds=False) == "2026-07-01 12:05 Kyiv"
-    assert format_kyiv(utc) == "2026-07-01 12:05:42 Kyiv"

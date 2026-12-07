@@ -3,17 +3,41 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import random
+import re
+import signal
 import sys
 import time
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TextIO
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel
 
 from backtester.adapters.mt5 import checks, depth
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, clean
-from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
+from backtester.adapters.mt5.profiles import (
+    ProfileError,
+    find_profile,
+    load_profile_files,
+    load_profiles,
+)
+from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
+from backtester.adapters.storage.catalog import SqliteCatalog
+from backtester.adapters.storage.price_cache import ParquetPriceCache
+from backtester.adapters.storage.run_files import RunFiles
+from backtester.adapters.storage.ulid import new_run_id
+from backtester.app.backtest import RunError, RunRequest, RunResult, run_backtest
+from backtester.app.engine import StrategyFailed
+from backtester.domain.market.broker import BrokerProfile, format_time
+from backtester.domain.strategy.config import ConfigError, RunConfig, UnknownType, parse_config
+
+SIGTERM_EXIT = 143
 
 
 def settings() -> tuple[str, Path]:
@@ -23,9 +47,33 @@ def settings() -> tuple[str, Path]:
     return url, brokers
 
 
+def _env_path(name: str, default: str) -> Path:
+    return Path(os.environ.get(name) or default)
+
+
+class SettingsError(Exception):
+    """An env var or argument `bt` reads is unusable. One line of text."""
+
+
+def display_zone() -> ZoneInfo | None:
+    """The zone of `BT_TIMEZONE` for times shown to people; None (UTC) when unset (AC-40, AC-41)."""
+    name = os.environ.get("BT_TIMEZONE") or ""
+    if not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError) as e:
+        raise SettingsError(f"unknown time zone in BT_TIMEZONE: {clean(name)}") from e
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bt", description="Trading assistant backtester.")
     groups = parser.add_subparsers(dest="group", required=True)
+    run = groups.add_parser("run", help="run a strategy config on cached bars and store the run")
+    run.add_argument("config", help="strategy config, strategies/<type>/<name>.json")
+    run.add_argument("--from", dest="from_day", required=True, help="first broker day, YYYY-MM-DD")
+    run.add_argument("--to", dest="to_day", required=True, help="last broker day, YYYY-MM-DD")
+    run.add_argument("--seed", type=int, default=0, help="seed of the strategy's rng (default 0)")
     mt5 = groups.add_parser("mt5", help="check the MT5 terminal, bridge and broker")
     commands = mt5.add_subparsers(dest="command", required=True)
     smoke = commands.add_parser(
@@ -39,6 +87,158 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+# bt run
+
+
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _day(value: str) -> date:
+    try:
+        if not _DAY.match(value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except ValueError:
+        raise SettingsError(f"bad date: {clean(value)}") from None
+
+
+def _read_config(path: str) -> tuple[RunConfig, BaseModel]:
+    """The config and its params, or SettingsError naming the file and the field (AC-3, AC-4)."""
+    name = clean(path)
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        raise SettingsError(f"{name}: not a readable JSON file: {e}") from e
+    try:
+        return parse_config(data)
+    except ConfigError as e:
+        raise SettingsError(f"{name}: {e.field}: {e.message}") from e
+    except UnknownType as e:
+        raise SettingsError(str(e)) from e
+
+
+def _account() -> tuple[int, str]:
+    login = os.environ.get("MT5_LOGIN") or ""
+    server = os.environ.get("MT5_SERVER") or ""
+    if not login or not server:
+        raise SettingsError("MT5_LOGIN and MT5_SERVER must be set")
+    if not re.fullmatch(r"\d+", login):
+        raise SettingsError("MT5_LOGIN must be a number")
+    return int(login), server
+
+
+@contextmanager
+def _sigterm_exits() -> Iterator[None]:
+    """SIGTERM ends the run like Ctrl-C, so a half-written run is removed (AC-38)."""
+
+    def stop(signum: int, frame: object) -> None:
+        raise SystemExit(SIGTERM_EXIT)
+
+    old = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+
+def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
+    """The run summary in the order of AC-39; times by plan 1.6."""
+
+    def local(t: datetime) -> str:
+        return format_time(t, zone, seconds=False)
+
+    m = result.metrics
+    win_rate = "-" if m.win_rate is None else f"{m.win_rate * 100:.1f} %"
+    after = result.to_day + timedelta(days=1)
+    return [
+        f"times: {zone.key if zone else 'UTC'}",
+        f"run: {result.run_id}",
+        f"strategy: {result.strategy_type} {result.strategy_version}",
+        f"symbol: {result.symbol} {result.timeframe}",
+        f"period: {result.from_day.isoformat()} 00:00 server .. {after.isoformat()} 00:00 server",
+        f"period: {local(result.start_utc)} .. {local(result.end_utc)}",
+        f"bars: {result.bar_count}, first {local(result.first_bar_utc)}, "
+        f"last {local(result.last_bar_utc)}",
+        f"trades: {m.trades}, wins {m.wins}, win rate {win_rate}",
+        f"net: {m.net_points:.1f} points, {m.net_usd:.2f} USD",
+        f"balance: {m.starting_balance:.2f} -> {m.final_balance:.2f} USD",
+        f"max drawdown: {m.max_drawdown_points:.1f} points, {m.max_drawdown_usd:.2f} USD",
+        f"folder: {result.folder}",
+    ]
+
+
+def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> int:
+    """`bt run`: every check that needs no bridge first (AC-3, AC-4, AC-6, AC-9, AC-41)."""
+    zone = display_zone()
+    config, params = _read_config(args.config)
+    first, last = _day(args.from_day), _day(args.to_day)
+    if first > last:
+        raise SettingsError("--from is after --to")
+    login, server = _account()
+
+    url, brokers = settings()
+    profiles = load_profile_files(brokers)
+    catalog = SqliteCatalog(_env_path("BT_DB_PATH", "data/db/backtester.sqlite3"))
+
+    def terminal_for(profile: BrokerProfile) -> Mt5Terminal:
+        return Mt5Terminal(Mt5(BridgeClient(url), profile))
+
+    def progress(line: str) -> None:
+        print(clean(line), file=sys.stderr, flush=True)
+
+    request = RunRequest(config, params, first, last, args.seed, login, server)
+    try:
+        with _sigterm_exits():
+            result = run_backtest(
+                request,
+                profiles=profiles,
+                catalog=catalog,
+                cache=ParquetPriceCache(_env_path("BT_CACHE_DIR", "data/price-cache")),
+                terminal_for=terminal_for,
+                runs=RunFiles(_env_path("BT_RUNS_DIR", "runs")),
+                now=now(),
+                run_id=new_run_id(),
+                make_rng=random.Random,
+                app_version=os.environ.get("APP_VERSION") or "dev",
+                progress=progress,
+            )
+    except StrategyFailed as e:
+        when = format_time(e.bar_time_utc, zone, seconds=False)
+        raise RunError(f"strategy {e.type_id} failed at {when}: {e.error}") from e
+    except BadBar as e:
+        when = format_time(e.time_utc, zone, seconds=False)
+        raise RunError(f"bad bar from MT5: {e.symbol} {e.tf} {when}") from e
+    finally:
+        catalog.close()
+    for line in _summary(result, zone):
+        print(line, file=out, flush=True)
+    return 0
+
+
+# bt mt5
+
+
+def _mt5(
+    args: argparse.Namespace,
+    now: Callable[[], datetime],
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
+    out: TextIO,
+) -> int:
+    url, brokers = settings()
+    zone = display_zone()
+    profiles = load_profiles(brokers)
+    client = BridgeClient(url)
+    server = str(client.call("account")["server"])
+    profile = find_profile(profiles, server)
+    mt5 = Mt5(client, profile)
+    if args.command == "smoke":
+        return checks.smoke(mt5, args.symbol, now, sleep, monotonic, out, zone)
+    if args.command == "depth":
+        return depth.depth(mt5, profile, now(), out, zone)
+    return checks.info(mt5, profile, now, sleep, monotonic, out, zone)
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -49,19 +249,11 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     out = out or sys.stdout
-    url, brokers = settings()
     try:
-        profiles = load_profiles(brokers)
-        client = BridgeClient(url)
-        server = str(client.call("account")["server"])
-        profile = find_profile(profiles, server)
-        mt5 = Mt5(client, profile)
-        if args.command == "smoke":
-            return checks.smoke(mt5, args.symbol, now, sleep, monotonic, out)
-        if args.command == "depth":
-            return depth.depth(mt5, profile, now(), out)
-        return checks.info(mt5, profile, now, sleep, monotonic, out)
-    except (Mt5Error, ProfileError) as e:
+        if args.group == "run":
+            return _run(args, now, out)
+        return _mt5(args, now, sleep, monotonic, out)
+    except (Mt5Error, ProfileError, SettingsError, RunError) as e:
         print(clean(str(e)), file=sys.stderr)
         return 1
 

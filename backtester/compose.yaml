@@ -82,7 +82,9 @@ services:
       start_period: 30s
       start_interval: 2s
 
-  # `docker compose run --rm app bt mt5 <command>` (B0-mt5-bridge D-6).
+  # `docker compose run --rm app bt <command>`, or `./bt.sh <target> <command>` (B0-mt5-bridge
+  # D-6, B1-walking-skeleton AC-43). `bt run` finds the account's broker profile by MT5_LOGIN and
+  # MT5_SERVER; it never gets the password (AC-48).
   app:
     profiles: [cli]
     image: backtester-app:current
@@ -92,6 +94,18 @@ services:
     environment:
       TZ: UTC
       MT5_BRIDGE_URL: http://mt5:8100
+      MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
+      MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
+    volumes:
+      - type: volume
+        source: price-cache
+        target: /app/data/price-cache
+      - type: volume
+        source: db
+        target: /app/data/db
+      - type: volume
+        source: runs
+        target: /app/runs
     depends_on:
       mt5:
         condition: service_healthy
@@ -99,3 +113,6 @@ services:
 
 volumes:
   mt5-terminal:
+  price-cache: # ARCH-6.6
+  db:
+  runs:

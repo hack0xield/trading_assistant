@@ -98,8 +98,42 @@ def test_app_runs_bt_on_demand(app: dict) -> None:
     assert app["init"] is True
     assert app["restart"] == "no"
     assert "ports" not in app
-    assert app["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
+    assert app["environment"] == {
+        "TZ": "UTC",
+        "MT5_BRIDGE_URL": "http://mt5:8100",
+        # `bt run` finds the account by them (B1-walking-skeleton AC-9, AC-48).
+        "MT5_LOGIN": DUMMY["MT5_LOGIN"],
+        "MT5_SERVER": DUMMY["MT5_SERVER"],
+    }
     assert "env_file" not in app
+
+
+def test_ac48_app_mounts_the_price_cache_db_and_runs_volumes(app: dict) -> None:
+    assert app["volumes"] == [
+        {"type": "volume", "source": "price-cache", "target": "/app/data/price-cache"},
+        {"type": "volume", "source": "db", "target": "/app/data/db"},
+        {"type": "volume", "source": "runs", "target": "/app/runs"},
+    ]
+
+
+def test_ac48_volumes_are_named_and_declared(tmp_path: Path) -> None:
+    result = compose_config(tmp_path, DUMMY)
+    volumes = json.loads(result.stdout)["volumes"]
+    for name in ("mt5-terminal", "price-cache", "db", "runs"):
+        assert volumes[name]["name"] == f"backtester_{name}"
+
+
+def test_ac48_app_never_gets_the_password(app: dict) -> None:
+    assert "MT5_PASSWORD" not in app["environment"]
+    assert DUMMY["MT5_PASSWORD"] not in json.dumps(app)
+
+
+@pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER"])
+def test_ac48_app_refused_without_login_or_server(tmp_path: Path, var: str) -> None:
+    values = {k: v for k, v in DUMMY.items() if k != var}
+    result = compose_config(tmp_path, values, "app")
+    assert result.returncode != 0
+    assert f"{var} is missing or empty" in result.stderr
 
 
 def test_app_waits_for_a_healthy_mt5(app: dict) -> None:

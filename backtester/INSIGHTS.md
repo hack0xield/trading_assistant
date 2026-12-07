@@ -30,6 +30,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 
 - **2026-12-06**: `mt5` container tests may delete the `backtester_mt5-terminal` volume, with `deploy/targets/local.env` only, to prove a fresh start; any other target file is refused. Why: founder's exception to `deploy-ops` 5.2 for AC-1. Ref: `docs/specs/backtester/B0-mt5-terminal/spec.md` AC-1
 - **2026-12-07**: `verify-plan.py` on B0-deploy-skeleton and `uv run pytest -m mt5 tests/test_deploy_local.py` redeploy the local stack several times and stop `backtester-mt5` once (AC-33); expect about 1 min per run and a terminal relogin. Ref: `tests/test_deploy_local.py`
+- **2026-12-07**: In tests on the `bridge` fixture, count bridge operations from `bridge.out` (one JSON log line per op), not `FakeMt5.count`: the bridge's `bars` op also calls `symbol_info`, so it looks like a second `symbols`. Ref: `tests/test_bt_run.py` `bridge_ops`
 
 ## Tool & Library Notes
 
@@ -51,11 +52,14 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: Wine is installed on the dev host (`/usr/bin/wine`), so a unit test that calls `mt5ctl.launch` with the default `CLOSE_CMD` runs a real `wine taskkill /im terminal64.exe` there and waits the full 45 s `STOP_TIMEOUT`. Always pass a fake `close_cmd` and a short `stop_timeout`. Ref: `tests/test_mt5ctl_launch.py`
 - **2026-12-07**: `mcp` 2.x: FastMCP is `mcp.server.mcpserver.MCPServer`; a raised `ToolError` reaches the client as `Error executing tool <name>: <text>` and arg models ignore extra keys. For exact error text return `CallToolResult(is_error=True)`; refuse extras via `_strict`. Ref: `src/backtester/entrypoints/mcp_server.py`
 - **2026-12-07**: `uvicorn --factory` sets up its plain-text logging before it calls `create_app`, so JSON log lines must be configured inside the factory (`json_logs()`), not with `logging.basicConfig` at import. Ref: `src/backtester/entrypoints/api.py`
+- **2026-12-07**: pydantic strict mode refuses a JSON string for a `StrEnum` field in `model_validate(dict)`; give that field `Field(strict=False)`. `gt=0` lets `Infinity` from `json.loads` through; add `allow_inf_nan=False`. Ref: `src/backtester/domain/strategy/config.py` `RunConfig`
+- **2026-12-07**: `docker compose run` without `-T` works with stdout piped (compose detects the TTY): `./bt.sh local run … | grep` exited 0. Ref: `bt.sh`
 
 ## Recurring Errors & Fixes
 
 - **2026-12-06**: `wine python.exe ...` fails with "ShellExecuteEx failed: File not found" because the Python installer runs with `PrependPath=0`. Call `C:\Python312\python.exe`, or rely on `WINEPATH=C:\Python312` set in the image. Ref: `mt5bridge/Dockerfile` ENV
 - **2026-12-06**: `order_send` answers retcode 10027 `AutoTrading disabled by client` until Algo Trading is on: the startup config sets `[Experts] AllowLiveTrading=1`, `Enabled=1` (founder, 2026-12-06). Ref: `mt5bridge/mt5ctl.py` `startup_config`
+- **2026-12-07**: A test that drives `bt mt5 info` or `smoke` hangs forever when its fake `monotonic` never advances: `checks.changed_tick` waits until 120 s pass. Make the fake `sleep` advance `monotonic`. Ref: `tests/test_local_time.py` `test_info_shows_its_time_in_bt_timezone`
 
 ## Open Questions
 

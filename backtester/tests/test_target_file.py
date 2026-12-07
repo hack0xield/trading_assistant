@@ -1,5 +1,9 @@
-"""`deploy/lib.sh`: the target file, `run`, `dc` and `kyiv` (B0-deploy-skeleton plan 2.1)."""
+"""`deploy/lib.sh`: the target file, `run`, `dc` and `local_time` (B0-deploy-skeleton plan 2.1).
 
+`local_time` follows B1-walking-skeleton AC-45.
+"""
+
+import os
 import subprocess
 from pathlib import Path
 
@@ -9,13 +13,16 @@ from scripts import PASSWORD, project_copy, run_script
 PROJECT = Path(__file__).resolve().parent.parent
 
 
-def lib(project: Path, script: str) -> subprocess.CompletedProcess[str]:
+def lib(
+    project: Path, script: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Source the copy's `deploy/lib.sh` in `bash -c` and run `script` after it."""
     return subprocess.run(
         ["bash", "-c", f"set -euo pipefail; source deploy/lib.sh; {script}"],
         cwd=project,
         capture_output=True,
         text=True,
+        env=None if env is None else os.environ | env,
     )
 
 
@@ -151,13 +158,15 @@ def test_dc_runs_compose_on_the_context_with_the_target_file(project: Path) -> N
 
 
 @pytest.mark.parametrize(
-    ("utc", "kyiv"),
+    ("zone", "utc", "local"),
     [
-        ("2026-12-07T10:02:11.123456789Z", "2026-12-07 12:02:11 Kyiv"),  # EET, UTC+2
-        ("2026-07-07T10:02:11Z", "2026-07-07 13:02:11 Kyiv"),  # EEST, UTC+3
+        ("America/New_York", "2026-12-07T10:02:11.123456789Z", "2026-12-07 05:02:11 -05:00"),
+        ("America/New_York", "2026-07-07T10:02:11Z", "2026-07-07 06:02:11 -04:00"),
+        ("Europe/Kyiv", "2026-12-07T10:02:11Z", "2026-12-07 12:02:11 +02:00"),
+        ("UTC", "2026-07-07T10:02:11Z", "2026-07-07 10:02:11 +00:00"),
     ],
 )
-def test_kyiv_time(project: Path, utc: str, kyiv: str) -> None:
-    result = lib(project, f"kyiv {utc}")
+def test_local_time_in_the_callers_zone(project: Path, zone: str, utc: str, local: str) -> None:
+    result = lib(project, f"local_time {utc}", env={"TZ": zone})
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == kyiv
+    assert result.stdout.strip() == local

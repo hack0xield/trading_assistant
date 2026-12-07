@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import TextIO
+from zoneinfo import ZoneInfo
 
 from backtester.adapters.mt5.client import Mt5, clean
-from backtester.domain.market.broker import BrokerProfile, format_kyiv
+from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.market.depth import SeriesDepth, measure
 
 BAR = {
@@ -69,19 +70,21 @@ def bar_times(mt5: Mt5, symbol: str, tf: str, now: datetime) -> list[datetime]:
     return [t for chunk in chunks for t in chunk]
 
 
-def _line(symbol: str, tf: str, d: SeriesDepth | None) -> str:
+def _line(symbol: str, tf: str, d: SeriesDepth | None, zone: ZoneInfo | None) -> str:
     name = f"{clean(symbol)} {tf}"
     if d is None:
         return f"{name}: no bars"
     longest = "-" if d.longest_gap is None else f"{d.longest_gap.total_seconds() / 3600:.1f}"
     return (
-        f"{name}: {format_kyiv(d.oldest, seconds=False)} .. "
-        f"{format_kyiv(d.newest, seconds=False)}, {d.count} bars, {d.gaps} gaps, "
+        f"{name}: {format_time(d.oldest, zone, seconds=False)} .. "
+        f"{format_time(d.newest, zone, seconds=False)}, {d.count} bars, {d.gaps} gaps, "
         f"longest {longest} h"
     )
 
 
-def depth(mt5: Mt5, profile: BrokerProfile, now: datetime, out: TextIO) -> int:
+def depth(
+    mt5: Mt5, profile: BrokerProfile, now: datetime, out: TextIO, zone: ZoneInfo | None = None
+) -> int:
     """One line per profile symbol and timeframe (AC-1, AC-4, AC-6, plan 1.6)."""
     symbols = list(profile.symbols)
     found: dict[str, dict[str, SeriesDepth | None]] = {}
@@ -89,5 +92,5 @@ def depth(mt5: Mt5, profile: BrokerProfile, now: datetime, out: TextIO) -> int:
         found[tf] = measure({s: bar_times(mt5, s, tf, now) for s in symbols}, bar)
     for s in symbols:
         for tf in BAR:
-            print(_line(s, tf, found[tf][s]), file=out, flush=True)
+            print(_line(s, tf, found[tf][s], zone), file=out, flush=True)
     return 0

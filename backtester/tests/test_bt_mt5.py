@@ -6,7 +6,6 @@ import pytest
 from conftest import RunningBridge
 from fake_mt5 import ACCOUNT_MARGIN_MODE_RETAIL_NETTING, FakeMt5
 
-from backtester.domain.market.broker import format_kyiv
 from backtester.entrypoints import cli
 
 NOW = datetime(2026, 7, 1, 9, 0, 0, tzinfo=UTC)  # 12:00 on an Athens-time server (EEST)
@@ -81,14 +80,6 @@ def bar(server_seconds: int, close: float = 1.15) -> dict:
     }
 
 
-# AC-26
-
-
-def test_format_kyiv_summer_and_winter() -> None:
-    assert format_kyiv(datetime(2026, 7, 1, 9, 0, tzinfo=UTC)) == "2026-07-01 12:00:00 Kyiv"
-    assert format_kyiv(datetime(2026, 1, 15, 10, 0, 5, tzinfo=UTC)) == "2026-01-15 12:00:05 Kyiv"
-
-
 # AC-20, AC-21, AC-22, AC-26, AC-31
 
 
@@ -108,10 +99,11 @@ def test_smoke_runs_every_step(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "15 M1 bars" in out
-    assert out.count("Kyiv") >= 10
-    assert "2026-07-01 12:00:00 Kyiv" in out  # the newest bar, 09:00 UTC
-    assert "2026-07-01 11:51:00 Kyiv" in out  # the 10th newest
-    assert "2026-07-01 11:50:00 Kyiv" not in out  # the 11th is not printed
+    # Without BT_TIMEZONE every time is UTC (B1-walking-skeleton AC-41).
+    assert out.count("+00:00") >= 10
+    assert "2026-07-01 09:00:00 +00:00" in out  # the newest bar
+    assert "2026-07-01 08:51:00 +00:00" in out  # the 10th newest
+    assert "2026-07-01 08:50:00 +00:00" not in out  # the 11th is not printed
     assert "4 ticks" in out
     [opened, closed] = fake.sent_orders()
     assert opened["magic"] == 990001
