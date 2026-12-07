@@ -1,0 +1,49 @@
+"""`web/openapi.json` is the API's schema as it is now, so `web/src/api/schema.ts`, generated from
+it, can't go stale (skill `react-spa` rule 3, B1-minimal-chart plan 2.5)."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from backtester.entrypoints.openapi import schema_text
+
+PROJECT = Path(__file__).resolve().parent.parent
+FILE = PROJECT / "web" / "openapi.json"
+
+
+def test_web_openapi_json_matches_the_app() -> None:
+    assert FILE.read_text(encoding="utf-8") == schema_text(), (
+        "web/openapi.json is stale: run `uv run python -m backtester.entrypoints.openapi"
+        " > web/openapi.json`, then `npm run gen:api` in web/"
+    )
+
+
+def test_module_prints_the_schema() -> None:
+    out = subprocess.run(
+        [sys.executable, "-m", "backtester.entrypoints.openapi"],
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert out == schema_text()
+
+
+def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
+    paths = json.loads(schema_text())["paths"]
+    for path in (
+        "/api/v1/runs/{run_id}",
+        "/api/v1/runs/{run_id}/trades",
+        "/api/v1/runs/{run_id}/chart",
+    ):
+        assert set(paths[path]) == {"get"}
+    assert all(p.startswith("/api/") for p in paths)
+
+
+def test_chart_schema_is_declared_although_it_skips_validation() -> None:
+    schema = json.loads(schema_text())
+    chart = schema["paths"]["/api/v1/runs/{run_id}/chart"]["get"]["responses"]["200"]
+    ref = chart["content"]["application/json"]["schema"]["$ref"]
+    assert ref.endswith("/ChartOut")
+    assert set(schema["components"]["schemas"]["ChartOut"]["properties"]) == {"bars", "elements"}

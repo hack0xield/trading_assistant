@@ -12,6 +12,7 @@ from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.base import Recorded
 
 
 class Terminal(Protocol):
@@ -59,6 +60,15 @@ class Catalog(Protocol):
 class RunStore(Protocol):
     """Finished runs, each written whole or not at all (AC-34, AC-38)."""
 
-    def write(self, run_id: str, record: dict, metrics: dict, trades: list[Trade]) -> str:
-        """Writes the run and returns its folder."""
+    def write(
+        self,
+        run_id: str,
+        record: dict,
+        metrics: dict,
+        trades: list[Trade],
+        bars: list[Bar],
+        elements: list[Recorded],
+    ) -> str:
+        """Writes the run with the bars it ran on and its recorded values (B1-minimal-chart AC-1,
+        AC-4) and returns its folder."""
         ...

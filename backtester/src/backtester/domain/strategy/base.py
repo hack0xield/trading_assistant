@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from typing import ClassVar, Literal, Protocol
 
 from pydantic import BaseModel
@@ -19,6 +21,16 @@ class Rng(Protocol):
     """A random number generator seeded only from the run's seed (D-8)."""
 
     def random(self) -> float: ...
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """One value of the line `name` at the open time of the bar it was recorded on
+    (B1-minimal-chart AC-2)."""
+
+    name: str
+    time_utc: datetime
+    value: float
 
 
 class OrderRefused(Exception):
@@ -54,6 +66,14 @@ class Context(Protocol):
 
     def close(self) -> None:
         """Close the open position at the next bar's open."""
+        ...
+
+    def record(self, name: str, value: float) -> None:
+        """Store `value` as the line `name` at this bar (B1-minimal-chart AC-2, D-2).
+
+        Raises ValueError for a value that is not a finite number, or a name recorded twice on
+        one bar (AC-3).
+        """
         ...
 
 

@@ -1,0 +1,741 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "backtester",
+    "version": "dev"
+  },
+  "paths": {
+    "/api/v1/runs/{run_id}": {
+      "get": {
+        "summary": "Get Run",
+        "operationId": "get_run_api_v1_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/trades": {
+      "get": {
+        "summary": "Get Trades",
+        "operationId": "get_trades_api_v1_runs__run_id__trades_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/chart": {
+      "get": {
+        "summary": "Get Chart",
+        "description": "JSON the reader encodes, so the bar arrays skip pydantic validation (spec 7.2).",
+        "operationId": "get_chart_api_v1_runs__run_id__chart_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "summary": "Health",
+        "description": "200 only while the bridge answers, the terminal is connected and the account is demo.",
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Health Api V1 Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mt5/account": {
+      "get": {
+        "summary": "Mt5 Account",
+        "operationId": "mt5_account_api_v1_mt5_account_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Mt5 Account Api V1 Mt5 Account Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mt5/price": {
+      "get": {
+        "summary": "Mt5 Price",
+        "description": "The close of the newest M1 bar in the last 7 days (AC-26, D-6).",
+        "operationId": "mt5_price_api_v1_mt5_price_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Mt5 Price Api V1 Mt5 Price Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountOut": {
+        "properties": {
+          "login": {
+            "type": "integer",
+            "title": "Login"
+          },
+          "server": {
+            "type": "string",
+            "title": "Server"
+          }
+        },
+        "type": "object",
+        "required": [
+          "login",
+          "server"
+        ],
+        "title": "AccountOut"
+      },
+      "BarsInfoOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "first_utc": {
+            "type": "string",
+            "title": "First Utc"
+          },
+          "last_utc": {
+            "type": "string",
+            "title": "Last Utc"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "first_utc",
+          "last_utc",
+          "sha256"
+        ],
+        "title": "BarsInfoOut"
+      },
+      "BrokerProfileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "sha256"
+        ],
+        "title": "BrokerProfileOut"
+      },
+      "ChartBarsOut": {
+        "properties": {
+          "time": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Time",
+            "description": "bar open times, Unix seconds (UTC)"
+          },
+          "open": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Open"
+          },
+          "high": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "High"
+          },
+          "low": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Low"
+          },
+          "close": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Close"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "ChartBarsOut"
+      },
+      "ChartOut": {
+        "properties": {
+          "bars": {
+            "$ref": "#/components/schemas/ChartBarsOut"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/ElementOut"
+            },
+            "type": "array",
+            "title": "Elements",
+            "description": "sorted by name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bars",
+          "elements"
+        ],
+        "title": "ChartOut"
+      },
+      "ElementOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "time": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Time",
+            "description": "Unix seconds (UTC)"
+          },
+          "value": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "time",
+          "value"
+        ],
+        "title": "ElementOut"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "InstrumentOut": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "digits": {
+            "type": "integer",
+            "title": "Digits"
+          },
+          "contract_size": {
+            "type": "number",
+            "title": "Contract Size"
+          },
+          "currency_profit": {
+            "type": "string",
+            "title": "Currency Profit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "digits",
+          "contract_size",
+          "currency_profit"
+        ],
+        "title": "InstrumentOut"
+      },
+      "MetricsOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "net_points": {
+            "type": "number",
+            "title": "Net Points"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd"
+          },
+          "starting_balance": {
+            "type": "number",
+            "title": "Starting Balance"
+          },
+          "final_balance": {
+            "type": "number",
+            "title": "Final Balance"
+          },
+          "max_drawdown_points": {
+            "type": "number",
+            "title": "Max Drawdown Points"
+          },
+          "max_drawdown_usd": {
+            "type": "number",
+            "title": "Max Drawdown Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "net_points",
+          "net_usd",
+          "starting_balance",
+          "final_balance",
+          "max_drawdown_points",
+          "max_drawdown_usd"
+        ],
+        "title": "MetricsOut",
+        "description": "`metrics.json` as stored (B1-walking-skeleton AC-37)."
+      },
+      "PeriodOut": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "first broker day, YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "title": "To",
+            "description": "last broker day, YYYY-MM-DD"
+          },
+          "start_utc": {
+            "type": "string",
+            "title": "Start Utc"
+          },
+          "end_utc": {
+            "type": "string",
+            "title": "End Utc"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "start_utc",
+          "end_utc"
+        ],
+        "title": "PeriodOut"
+      },
+      "RecordOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "created_utc": {
+            "type": "string",
+            "title": "Created Utc"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/StrategyOut"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "app_version": {
+            "type": "string",
+            "title": "App Version"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountOut"
+          },
+          "broker_profile": {
+            "$ref": "#/components/schemas/BrokerProfileOut"
+          },
+          "instrument": {
+            "$ref": "#/components/schemas/InstrumentOut"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodOut"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          },
+          "config_sha256": {
+            "type": "string",
+            "title": "Config Sha256"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          },
+          "bars": {
+            "$ref": "#/components/schemas/BarsInfoOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "created_utc",
+          "strategy",
+          "engine_version",
+          "app_version",
+          "account",
+          "broker_profile",
+          "instrument",
+          "timeframe",
+          "period",
+          "config",
+          "config_sha256",
+          "seed",
+          "bars"
+        ],
+        "title": "RecordOut",
+        "description": "`record.json` as stored (B1-walking-skeleton AC-35)."
+      },
+      "RunOut": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/RecordOut"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/MetricsOut"
+          },
+          "chart": {
+            "type": "boolean",
+            "title": "Chart",
+            "description": "whether the run folder holds bars.parquet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "record",
+          "metrics",
+          "chart"
+        ],
+        "title": "RunOut"
+      },
+      "StrategyOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "version"
+        ],
+        "title": "StrategyOut"
+      },
+      "TradeOut": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Direction"
+          },
+          "entry_time": {
+            "type": "string",
+            "title": "Entry Time",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ"
+          },
+          "entry_price": {
+            "type": "number",
+            "title": "Entry Price"
+          },
+          "exit_time": {
+            "type": "string",
+            "title": "Exit Time",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ"
+          },
+          "exit_price": {
+            "type": "number",
+            "title": "Exit Price"
+          },
+          "volume": {
+            "type": "number",
+            "title": "Volume"
+          },
+          "points": {
+            "type": "number",
+            "title": "Points"
+          },
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          },
+          "exit_reason": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "end_of_run"
+            ],
+            "title": "Exit Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "entry_time",
+          "entry_price",
+          "exit_time",
+          "exit_price",
+          "volume",
+          "points",
+          "usd",
+          "exit_reason"
+        ],
+        "title": "TradeOut"
+      },
+      "TradesOut": {
+        "properties": {
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/TradeOut"
+            },
+            "type": "array",
+            "title": "Trades"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades"
+        ],
+        "title": "TradesOut"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

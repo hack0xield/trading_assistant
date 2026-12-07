@@ -10,6 +10,7 @@ import re
 import signal
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -127,6 +128,20 @@ def _account() -> tuple[int, str]:
     return int(login), server
 
 
+def _web_base_url() -> str | None:
+    """`WEB_BASE_URL` without trailing `/`, or None when unset or empty (B1-minimal-chart AC-8,
+    AC-9)."""
+    value = os.environ.get("WEB_BASE_URL") or ""
+    if not value:
+        return None
+    bad = not value.startswith(("http://", "https://")) or any(
+        ch.isspace() or unicodedata.category(ch).startswith("C") for ch in value
+    )
+    if bad:
+        raise SettingsError(f"bad WEB_BASE_URL: {clean(value)}")
+    return value.rstrip("/")
+
+
 @contextmanager
 def _sigterm_exits() -> Iterator[None]:
     """SIGTERM ends the run like Ctrl-C, so a half-written run is removed (AC-38)."""
@@ -175,6 +190,7 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
     if first > last:
         raise SettingsError("--from is after --to")
     login, server = _account()
+    base_url = _web_base_url()
 
     url, brokers = settings()
     profiles = load_profile_files(brokers)
@@ -212,6 +228,10 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
         catalog.close()
     for line in _summary(result, zone):
         print(line, file=out, flush=True)
+    if base_url is None:
+        print("WEB_BASE_URL not set; no run link", file=sys.stderr, flush=True)
+    else:
+        print(f"link: {base_url}/runs/{result.run_id}", file=out, flush=True)
     return 0
 
 

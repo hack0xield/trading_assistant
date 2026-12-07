@@ -16,5 +16,11 @@ def ulid(ms: int, rand: bytes) -> str:
     return "".join(ALPHABET[(n >> (5 * (25 - i))) & 31] for i in range(26))
 
 
+def is_run_id(s: str) -> bool:
+    """26 characters of the alphabet, upper case: the only IDs that may reach a path
+    (B1-minimal-chart AC-17)."""
+    return len(s) == 26 and all(c in ALPHABET for c in s)
+
+
 def new_run_id() -> str:
     return ulid(time.time_ns() // 1_000_000, os.urandom(10))

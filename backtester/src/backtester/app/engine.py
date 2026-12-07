@@ -1,9 +1,11 @@
-"""The bar loop: hands bars 0…i to the strategy, fills its orders, closes at the end
-(B1-walking-skeleton AC-23–AC-27, AC-32)."""
+"""The bar loop: hands bars 0…i to the strategy, fills its orders, keeps its recorded values,
+closes at the end (B1-walking-skeleton AC-23–AC-27, AC-32; B1-minimal-chart AC-2, AC-3)."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import overload
 
@@ -12,9 +14,17 @@ from pydantic import BaseModel
 from backtester.domain.execution.simulated import SimulatedBroker, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
-from backtester.domain.strategy.base import Position, Rng, Strategy
+from backtester.domain.strategy.base import Position, Recorded, Rng, Strategy
 
 ENGINE_VERSION = "1"
+
+
+@dataclass(frozen=True)
+class EngineResult:
+    """The run's closed trades and recorded values, both oldest first."""
+
+    trades: list[Trade]
+    elements: list[Recorded]
 
 
 class StrategyFailed(Exception):
@@ -59,6 +69,11 @@ class _Context:
         self._broker = broker
         self._rng = rng
         self._params = params
+        self.elements: list[Recorded] = []
+        self._names_on_bar: set[str] = set()
+
+    def _start_bar(self) -> None:
+        self._names_on_bar.clear()
 
     @property
     def bars(self) -> Sequence[Bar]:
@@ -85,6 +100,17 @@ class _Context:
     def close(self) -> None:
         self._broker.place("close")
 
+    def record(self, name: str, value: float) -> None:
+        finite = (
+            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+        )
+        if not finite:
+            raise ValueError(f"record: {name} = {value} is not a finite number")
+        if name in self._names_on_bar:
+            raise ValueError(f"record: {name} recorded twice on one bar")
+        self._names_on_bar.add(name)
+        self.elements.append(Recorded(name, self._view[-1].time_utc, float(value)))
+
 
 def _error_text(e: Exception) -> str:
     text = str(e)
@@ -99,19 +125,20 @@ def run_engine(
     spread_points: int,
     seed: int,
     make_rng: Callable[[int], Rng],
-) -> list[Trade]:
-    """The run's closed trades, oldest first. Raises StrategyFailed."""
+) -> EngineResult:
+    """The run's closed trades and recorded values. Raises StrategyFailed."""
     if not bars:
-        return []
+        return EngineResult(trades=[], elements=[])
     broker = SimulatedBroker(instrument, volume, spread_points)
     view = BarView(bars)
     ctx = _Context(view, broker, make_rng(seed), strategy.params)
     for i, bar in enumerate(bars):
         broker.fill(bar)
         view._advance(i)
+        ctx._start_bar()
         try:
             strategy.on_bar(ctx)
         except Exception as e:
             raise StrategyFailed(strategy.type_id, bar.time_utc, _error_text(e)) from e
     broker.finish(bars[-1])
-    return broker.trades
+    return EngineResult(trades=broker.trades, elements=ctx.elements)

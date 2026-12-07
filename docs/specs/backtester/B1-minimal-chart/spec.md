@@ -1,6 +1,6 @@
 # B1: Minimal chart: a run opens from its link with price, trades and lines
 
-- Status: approved
+- Status: done
 - Stage: `B2.7`, `B2.11` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats; the data view shows coverage and gaps."
 - Supersedes: —
 

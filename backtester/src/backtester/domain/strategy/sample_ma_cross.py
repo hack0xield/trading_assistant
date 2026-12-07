@@ -1,5 +1,6 @@
 """`sample_ma_cross`: long when the fast SMA of the close crosses above the slow one, short when it
-crosses below (B1-walking-skeleton AC-28, AC-29, D-6)."""
+crosses below (B1-walking-skeleton AC-28, AC-29, D-6). Records both averages as `SMA <fast>` and
+`SMA <slow>` from the first bar each is defined on (B1-minimal-chart AC-5)."""
 
 from __future__ import annotations
 
@@ -49,9 +50,12 @@ class SampleMaCross(Strategy):
             self._fast_sum -= bars[i - self.fast].close
         if i >= self.slow:
             self._slow_sum -= bars[i - self.slow].close
+        if i >= self.fast - 1:
+            ctx.record(f"SMA {self.fast}", self._fast_sum / self.fast)
         if i < self.slow - 1:
             return
         now = (self._fast_sum / self.fast, self._slow_sum / self.slow)
+        ctx.record(f"SMA {self.slow}", now[1])
         prev, self._prev = self._prev, now
         if prev is None:
             return

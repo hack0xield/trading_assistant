@@ -20,11 +20,13 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: The terminal closes cleanly on `docker stop backtester-mt5` in about 4 s, exit code 0, via `wine taskkill /im terminal64.exe` (no `/f`), only because `mt5ctl` starts it with `Popen(process_group=0)`: supervisord's `stopasgroup=true` would SIGTERM Wine directly and it dies in 20 ms. Ref: `mt5bridge/mt5ctl.py` `launch`
 - **2026-12-07**: `compose up` doesn't recreate a container when only `build:` (args, tags) changes, and a fully cached `compose build` gives the same image ID; so `deploy.sh` keeps `mt5` running even when its `-dirty` tag is rebuilt (unchanged deploy 3.4 s on `local`). Ref: `deploy.sh`, `tests/test_deploy_local.py`
 - **2026-12-07**: Server memory right after the first deploy: `api` 90 MiB (budget 300 MiB, spec 7.5), `mt5` 747 MiB at 16 % CPU while the terminal syncs after its first login. Ref: `docker --context server stats --no-stream`
+- **2026-12-08**: Serve the SPA from `app.router.default`, not a `/{path:path}` route: a catch-all route full-matches every path, so Starlette's 405 for a known path and its trailing-slash redirect stop working. Wrap `Path.resolve()` in `try/except (ValueError, OSError)`: `GET /%00` raises there (500). Ref: `src/backtester/entrypoints/api.py` `_spa`
 
 ## What Doesn't Work
 
 - **2026-12-06**: WineHQ stable 9.0, 10.0 and 11.0 can't run MT5 build 6380: `terminal64.exe` (and on 11.0 also `mt5setup.exe`) stops at "A debugger has been found running in your system". `seccomp=unconfined`, `--privileged` and Windows version win10/win11 don't help. Use staging. Ref: WineHQ bug 57950
 - **2026-12-06**: Fetching anything from cmegroup.com doesn't work: `curl` gets `403`, WebFetch times out, and the permission classifier denies more fetch attempts. Ask the founder for a manual download (`docs/guides/data-sources.md` 4.2), and read clearing advisories through WebSearch results. Ref: guide 4.8
+- **2026-12-08**: The chart endpoint for 200,000 bars peaked at 285 MiB (budget 300, spec 7.2) as a `JSONResponse` of Python lists; JSON built one Parquet column at a time with `json.dumps` and sent as bytes peaks at 226 MiB. Keep it that way until range loading (B2.4). Ref: `RunReader.chart_json`, `test_api_runs.py`
 
 ## Codebase Patterns
 
@@ -55,6 +57,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: `uvicorn --factory` sets up its plain-text logging before it calls `create_app`, so JSON log lines must be configured inside the factory (`json_logs()`), not with `logging.basicConfig` at import. Ref: `src/backtester/entrypoints/api.py`
 - **2026-12-07**: pydantic strict mode refuses a JSON string for a `StrEnum` field in `model_validate(dict)`; give that field `Field(strict=False)`. `gt=0` lets `Infinity` from `json.loads` through; add `allow_inf_nan=False`. Ref: `src/backtester/domain/strategy/config.py` `RunConfig`
 - **2026-12-07**: `docker compose run` without `-T` works with stdout piped (compose detects the TTY): `./bt.sh local run … | grep` exited 0. Ref: `bt.sh`
+- **2026-12-08**: `GET /mcp` opens an event stream that never ends, so a test that GETs it hangs; probe MCP with POST and `Accept: application/json, text/event-stream`. Ref: `tests/test_api_spa.py`
+- **2026-12-08**: `openapi-fetch` `createClient` keeps the `fetch` it saw at creation, so `vi.stubGlobal('fetch', …)` in a test is ignored; the client passes `fetch: (r) => globalThis.fetch(r)`. `openapi-typescript` 7.13 needs TypeScript 5 (pinned 5.9.3). Ref: `web/src/api/client.ts`
 
 ## Recurring Errors & Fixes
 

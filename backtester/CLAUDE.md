@@ -5,13 +5,13 @@ MT5 access, strategy runner, HTML reports, REST API and MCP. Root `../CLAUDE.md`
 Before starting → `INSIGHTS.md`.
 
 ## Stack
-Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `pyproject.toml`.
+Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `pyproject.toml`. Web UI in `web/`: React + TypeScript on Vite, pinned in `web/package.json` (`react-spa` skill).
 
 ## Commands
 - Install: `uv sync`
 - Test: `uv run pytest` · tests that need the `mt5` container: `uv run pytest -m mt5` (needs `deploy/targets/local.env`; about 2 min; deletes and recreates the `backtester_mt5-terminal` volume)
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
-- All checks, check-only: `./check.sh` (ruff, ruff format, import-linter, pytest; stops at the first failure)
+- All checks, check-only: `./check.sh` (ruff, ruff format, import-linter, pytest, then `npm run check` in `web/`; stops at the first failure; needs `npm ci` in `web/` once)
 
 ## Conventions
 - **`backtester` follows Onion Architecture**: dependencies point inward to the core; ports only where two real implementations exist. Use the `onion-architecture` skill.

@@ -9,11 +9,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import BaseModel
 
-from backtester.app.engine import StrategyFailed, run_engine
+from backtester.app.engine import EngineResult, StrategyFailed, run_engine
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
-from backtester.domain.strategy.base import Context, Strategy
+from backtester.domain.strategy.base import Context, Recorded, Strategy
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
@@ -52,9 +52,15 @@ class Scripted(Strategy):
             getattr(ctx, order)()
 
 
-def run(strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0) -> list[Trade]:
+def run_full(
+    strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0
+) -> EngineResult:
     bars = series() if bars is None else bars
     return run_engine(strategy, bars, EURUSD, volume, 10, 0, random.Random)
+
+
+def run(strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0) -> list[Trade]:
+    return run_full(strategy, bars, volume).trades
 
 
 # AC-24, AC-30
@@ -232,4 +238,72 @@ def test_rng_is_made_from_the_run_seed_once() -> None:
 
 
 def test_no_bars_no_trades() -> None:
-    assert run(Scripted({}), bars=[]) == []
+    assert run_full(Scripted({}), bars=[]) == EngineResult(trades=[], elements=[])
+
+
+# B1-minimal-chart AC-2, AC-3
+
+
+class Recorder(Strategy):
+    """Records the (name, value) pairs of `script[i]` on bar i."""
+
+    type_id = "recorder"
+    version = "1"
+    Params = NoParams
+
+    def __init__(self, script: dict[int, list[tuple[object, object]]]) -> None:
+        super().__init__(NoParams())
+        self.script = script
+
+    def on_bar(self, ctx: Context) -> None:
+        for name, value in self.script.get(len(ctx.bars) - 1, []):
+            ctx.record(name, value)  # type: ignore[arg-type]
+
+
+def test_record_stores_the_value_at_the_current_bar_open_time() -> None:
+    result = run_full(Recorder({0: [("a", 1.5)], 2: [("a", 2.0), ("b", -3)], 4: [("a", 0.0)]}))
+    assert result.elements == [
+        Recorded("a", t(0), 1.5),
+        Recorded("a", t(2), 2.0),
+        Recorded("b", t(2), -3.0),
+        Recorded("a", t(4), 0.0),
+    ]
+    assert all(type(e.value) is float for e in result.elements)
+
+
+def test_no_record_no_elements() -> None:
+    assert run_full(Scripted({})).elements == []
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (float("nan"), "nan"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (True, "True"),
+        ("1.5", "1.5"),
+        (None, "None"),
+    ],
+)
+def test_record_of_a_non_finite_or_non_number_fails_the_run(value: object, shown: str) -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_full(Recorder({3: [("SMA 2", value)]}))
+    assert (e.value.bar_time_utc, e.value.error) == (
+        t(3),
+        f"ValueError: record: SMA 2 = {shown} is not a finite number",
+    )
+
+
+def test_record_of_one_name_twice_on_one_bar_fails_the_run() -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_full(Recorder({1: [("x", 1.0), ("y", 2.0), ("x", 1.0)]}))
+    assert (e.value.bar_time_utc, e.value.error) == (
+        t(1),
+        "ValueError: record: x recorded twice on one bar",
+    )
+
+
+def test_one_name_on_two_bars_is_fine() -> None:
+    result = run_full(Recorder({1: [("x", 1.0)], 2: [("x", 1.0)]}))
+    assert [e.time_utc for e in result.elements] == [t(1), t(2)]

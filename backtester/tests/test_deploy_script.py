@@ -202,6 +202,17 @@ def test_ac8_local_app_change_tags_the_app_image_dirty(project: Path) -> None:
     ] in calls
 
 
+def test_ac8_local_web_change_tags_the_app_image_dirty(project: Path) -> None:
+    """B1-minimal-chart plan 2.8: the app image holds the built UI."""
+    app, tree = tags(project)
+    (project / "web" / "src" / "routes.tsx").write_text("// changed\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"deploying uncommitted changes as {app}-dirty" in result.stdout + result.stderr
+    assert "deploying uncommitted changes as " + tree not in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == [["build", "api"]]
+
+
 def test_ac8_local_change_outside_the_images_tags_nothing_dirty(project: Path) -> None:
     (project / "README.md").write_text("changed\n")
     result, calls = deploy(project, "local", healthy_status())

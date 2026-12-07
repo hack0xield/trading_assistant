@@ -9,6 +9,7 @@ from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.base import Recorded
 
 
 @dataclass
@@ -79,13 +80,23 @@ class StoredRun:
     record: dict
     metrics: dict
     trades: list[Trade]
+    bars: list[Bar]
+    elements: list[Recorded]
 
 
 @dataclass
 class FakeRunStore:
     runs: dict[str, StoredRun] = field(default_factory=dict)
 
-    def write(self, run_id: str, record: dict, metrics: dict, trades: list[Trade]) -> str:
+    def write(
+        self,
+        run_id: str,
+        record: dict,
+        metrics: dict,
+        trades: list[Trade],
+        bars: list[Bar],
+        elements: list[Recorded],
+    ) -> str:
         assert run_id not in self.runs
-        self.runs[run_id] = StoredRun(record, metrics, list(trades))
+        self.runs[run_id] = StoredRun(record, metrics, list(trades), list(bars), list(elements))
         return f"runs/{run_id}"

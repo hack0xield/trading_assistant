@@ -10,8 +10,14 @@ from pathlib import Path
 import pytest
 
 PROJECT = Path(__file__).resolve().parent.parent
-VARS = ("MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER")
-DUMMY = {"MT5_LOGIN": "5012345", "MT5_PASSWORD": "dummy-pw", "MT5_SERVER": "MetaQuotes-Demo"}
+MT5_VARS = ("MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER")
+VARS = (*MT5_VARS, "WEB_BASE_URL")  # never taken from the host's environment
+DUMMY = {
+    "MT5_LOGIN": "5012345",
+    "MT5_PASSWORD": "dummy-pw",
+    "MT5_SERVER": "MetaQuotes-Demo",
+    "WEB_BASE_URL": "http://localhost:8000",
+}
 
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
 
@@ -104,6 +110,8 @@ def test_app_runs_bt_on_demand(app: dict) -> None:
         # `bt run` finds the account by them (B1-walking-skeleton AC-9, AC-48).
         "MT5_LOGIN": DUMMY["MT5_LOGIN"],
         "MT5_SERVER": DUMMY["MT5_SERVER"],
+        # `bt run` prints the run link with it (B1-minimal-chart AC-7).
+        "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
     }
     assert "env_file" not in app
 
@@ -136,6 +144,20 @@ def test_ac48_app_refused_without_login_or_server(tmp_path: Path, var: str) -> N
     assert f"{var} is missing or empty" in result.stderr
 
 
+@pytest.mark.parametrize("services", [(), ("app",), ("api",)], ids=["all", "app", "api"])
+@pytest.mark.parametrize("how", ["missing", "empty"])
+def test_ac10_target_without_web_base_url_refused(
+    tmp_path: Path, how: str, services: tuple[str, ...]
+) -> None:
+    """B1-minimal-chart AC-10: every compose command of an ops script reads the whole file."""
+    values = {k: v for k, v in DUMMY.items() if k != "WEB_BASE_URL"}
+    if how == "empty":
+        values["WEB_BASE_URL"] = ""
+    result = compose_config(tmp_path, values, *services)
+    assert result.returncode != 0
+    assert "WEB_BASE_URL is missing or empty" in result.stderr
+
+
 def test_app_waits_for_a_healthy_mt5(app: dict) -> None:
     mt5 = app["depends_on"]["mt5"]
     assert mt5["condition"] == "service_healthy"
@@ -150,7 +172,8 @@ def test_single_container(mt5: dict) -> None:
 
 def test_credentials_only_through_environment(mt5: dict) -> None:
     assert "env_file" not in mt5
-    assert {k: mt5["environment"][k] for k in VARS} == DUMMY
+    assert {k: mt5["environment"][k] for k in MT5_VARS} == {k: DUMMY[k] for k in MT5_VARS}
+    assert "WEB_BASE_URL" not in mt5["environment"]
 
 
 def test_reliability_and_observability_settings(mt5: dict) -> None:
@@ -172,7 +195,7 @@ def test_volume_holds_terminal_folder_and_config_on_tmpfs(mt5: dict) -> None:
 
 
 @pytest.mark.parametrize("services", [(), ("api",)], ids=["all", "api-alone"])
-@pytest.mark.parametrize("var", VARS)
+@pytest.mark.parametrize("var", MT5_VARS)
 @pytest.mark.parametrize("how", ["missing", "empty"])
 def test_ac4_missing_or_empty_credential_refused(
     tmp_path: Path, var: str, how: str, services: tuple[str, ...]
@@ -199,6 +222,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_LOGIN": "",
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
+        "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
     }
     assert example_values("server") == {
         "DOCKER_CONTEXT": "server",
@@ -208,6 +232,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_LOGIN": "",
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
+        "WEB_BASE_URL": "http://localhost:8000",
     }
 
 
@@ -266,6 +291,15 @@ def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
         "--timeout-graceful-shutdown",
         "20",
     ]
+
+
+def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app: dict) -> None:
+    """B1-minimal-chart AC-19: the app service's `runs` mount is where `bt run` writes."""
+    assert api["volumes"] == [
+        {"type": "volume", "source": "runs", "target": "/app/runs", "read_only": True}
+    ]
+    [app_runs] = [v for v in app["volumes"] if v["source"] == "runs"]
+    assert app_runs["target"] == api["volumes"][0]["target"]
 
 
 def test_api_gets_no_mt5_credentials(api: dict) -> None:

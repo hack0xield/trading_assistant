@@ -25,7 +25,7 @@ fi
 app_tag=$(git rev-parse --short HEAD)
 mt5_tag=$(git rev-parse --short HEAD:./mt5bridge)
 if [[ $TARGET == local ]]; then
-    if [[ -n $(git status --porcelain -- Dockerfile .dockerignore pyproject.toml uv.lock src brokers) ]]; then
+    if [[ -n $(git status --porcelain -- Dockerfile .dockerignore pyproject.toml uv.lock src brokers web) ]]; then
         app_tag+=-dirty
         echo "deploying uncommitted changes as $app_tag"
     fi

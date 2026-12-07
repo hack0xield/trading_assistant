@@ -178,7 +178,7 @@ def run_backtest(
 
     strategy_type = STRATEGY_TYPES[config.type]
     strategy = strategy_type(request.params)
-    trades = run_engine(
+    engine = run_engine(
         strategy,
         bars,
         instrument,
@@ -187,11 +187,11 @@ def run_backtest(
         request.seed,
         make_rng,
     )
-    result = metrics(trades)
+    result = metrics(engine.trades)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
-    folder = runs.write(run_id, record, result.as_dict(), trades)
+    folder = runs.write(run_id, record, result.as_dict(), engine.trades, bars, engine.elements)
     return RunResult(
         run_id=run_id,
         folder=folder,

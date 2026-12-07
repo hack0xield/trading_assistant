@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from pydantic import BaseModel
 
 from backtester.domain.market.broker import Bar
@@ -21,6 +22,10 @@ class FakeContext:
         self.params = params
         self.rng = None
         self.orders: list[tuple[int, str]] = []
+        self.recorded: list[tuple[int, str, float]] = []
+
+    def record(self, name: str, value: float) -> None:
+        self.recorded.append((len(self.bars) - 1, name, value))
 
     def _order(self, name: str) -> None:
         self.orders.append((len(self.bars) - 1, name))
@@ -39,9 +44,9 @@ def bars(closes: list[float]) -> list[Bar]:
     return [Bar(T0 + timedelta(hours=i), c, c, c, c, 1, 0) for i, c in enumerate(closes)]
 
 
-def drive(
+def drive_ctx(
     closes: list[float], fast: int = 2, slow: int = 3, position: Position = None
-) -> list[tuple[int, str]]:
+) -> FakeContext:
     params = SampleMaCrossParams(fast=fast, slow=slow)
     strategy, ctx = SampleMaCross(params), FakeContext(params)
     ctx.position = position
@@ -49,7 +54,13 @@ def drive(
     for i in range(len(series)):
         ctx.bars = series[: i + 1]
         strategy.on_bar(ctx)
-    return ctx.orders
+    return ctx
+
+
+def drive(
+    closes: list[float], fast: int = 2, slow: int = 3, position: Position = None
+) -> list[tuple[int, str]]:
+    return drive_ctx(closes, fast, slow, position).orders
 
 
 def test_type_id_and_version() -> None:
@@ -139,3 +150,39 @@ def test_running_sums_match_the_naive_rule_on_a_long_series() -> None:
     expected = naive(closes, 4, 11)
     assert len(expected) > 10
     assert ctx.orders == expected
+
+
+# B1-minimal-chart AC-5, edge case 6.1
+
+
+def test_records_both_averages_from_the_first_bar_each_is_defined_on() -> None:
+    # fast 2: (1+2)/2, (2+3)/2, (3+4)/2 on bars 1-3; slow 3: (1+2+3)/3, (2+3+4)/3 on bars 2-3.
+    ctx = drive_ctx([1, 2, 3, 4], fast=2, slow=3)
+    assert sorted(ctx.recorded) == [
+        (1, "SMA 2", 1.5),
+        (2, "SMA 2", 2.5),
+        (2, "SMA 3", 2.0),
+        (3, "SMA 2", 3.5),
+        (3, "SMA 3", 3.0),
+    ]
+
+
+def test_one_bar_records_nothing() -> None:
+    assert drive_ctx([5]).recorded == []
+
+
+def test_recording_leaves_the_trades_unchanged() -> None:
+    closes = [float((i * 37) % 23 + (i // 40) % 7) for i in range(400)]
+    params = SampleMaCrossParams(fast=4, slow=11)
+    strategy, ctx = SampleMaCross(params), TrackingContext(params)
+    series = bars(closes)
+    for i in range(len(series)):
+        ctx.bars = series[: i + 1]
+        strategy.on_bar(ctx)
+    assert ctx.orders == naive(closes, 4, 11)
+    fast = {i: v for i, n, v in ctx.recorded if n == "SMA 4"}
+    slow = {i: v for i, n, v in ctx.recorded if n == "SMA 11"}
+    assert sorted(fast) == list(range(3, 400))
+    assert sorted(slow) == list(range(10, 400))
+    assert fast[50] == pytest.approx(sum(closes[47:51]) / 4)
+    assert slow[50] == pytest.approx(sum(closes[40:51]) / 11)
