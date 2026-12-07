@@ -1,6 +1,6 @@
 # B1: Reference data: datasets, import, as-of reads, instrument specs and trading calendar
 
-- Status: draft
+- Status: approved
 - Stage: `B1.7`, `B1.8`, `B1.9`, `B1.10`, `B1.11` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-walking-skeleton` D-4 (D-9)
 
