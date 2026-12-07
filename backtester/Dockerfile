@@ -21,3 +21,6 @@ COPY --chown=app:app brokers /app/brokers
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
 CMD ["bt", "--help"]
+# The app image tag, reported by GET /api/v1/health (B0-deploy-skeleton AC-20).
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION

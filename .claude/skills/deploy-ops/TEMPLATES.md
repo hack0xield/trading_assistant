@@ -19,9 +19,8 @@ Apply with `systemctl restart docker` on a fresh host. Existing containers keep 
 ```sh
 # Deploy settings
 DOCKER_CONTEXT=server
-SSH_TARGET=deploy@203.0.113.10
-APP_BIND=127.0.0.1          # 4.2: Tailscale address once the spec picks it
-APP_PORT=8000
+SSH_TARGET=vultr-trading-app   # an alias in ~/.ssh/config: host, user trading, key
+API_PORT=8000                   # published on 127.0.0.1 only (4.2)
 WAIT_TIMEOUT=300
 
 # Secrets (placeholders only in the .example file)
@@ -46,8 +45,10 @@ x-service: &service
 services:
   mt5:
     <<: *service
-    image: backtester-mt5:${IMAGE_TAG:?}
-    build: ./mt5bridge
+    image: backtester-mt5:current       # 1.4: deploy.sh moves `current`
+    build:
+      context: ./mt5bridge
+      tags: [backtester-mt5:${MT5_TAG:-dev}]
     container_name: backtester-mt5        # 3.1: one terminal only
     environment:
       <<: *env
@@ -67,13 +68,15 @@ services:
 
   app:
     <<: *service
-    image: backtester-app:${IMAGE_TAG:?}
-    build: .
+    image: backtester-app:current
+    build:
+      context: .
+      tags: [backtester-app:${APP_TAG:-dev}]
     environment:
       <<: *env
       MT5_BRIDGE_URL: http://mt5:18812
     ports:
-      - "${APP_BIND:?}:${APP_PORT:?}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - db:/data/db
       - cache:/data/cache
@@ -126,48 +129,7 @@ The web UI adds a Node stage before the final one (`react-spa`, "Serving and dep
 
 ## `deploy.sh` outline
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")"
-
-target="${1:?usage: ./deploy.sh <target> [--ref <sha>]}"; shift
-ref=""
-[[ "${1:-}" == "--ref" ]] && ref="${2:?}"
-env_file="deploy/targets/${target}.env"
-[[ -f "$env_file" ]] || { echo "missing $env_file (copy ${env_file}.example)"; exit 1; }
-set -a; source "$env_file"; set +a
-
-run() { echo "+ $*" >&2; "$@"; }   # stderr, so $(dc ...) captures only output
-dc() { run docker --context "$DOCKER_CONTEXT" compose --env-file "$env_file" "$@"; }
-
-if [[ "$DOCKER_CONTEXT" != default ]] && ! docker context inspect "$DOCKER_CONTEXT" >/dev/null 2>&1; then
-  run docker context create "$DOCKER_CONTEXT" --docker "host=ssh://${SSH_TARGET}"
-fi
-run docker --context "$DOCKER_CONTEXT" info --format '{{.ServerVersion}}' >/dev/null
-
-[[ -n "$ref" ]] && run git checkout --detach "$ref"   # restore the branch after, in a trap
-[[ -z "$(git status --porcelain)" ]] || { echo "working tree not clean"; exit 1; }
-export IMAGE_TAG="$(git rev-parse --short HEAD)"
-previous="$(dc images --format json app 2>/dev/null | jq -r '.[0].Tag // empty' || true)"
-
-dc build
-if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
-  dc ps
-  for s in $(dc ps --format '{{.Service}} {{.Health}}' | awk '$2!="healthy"{print $1}'); do dc logs --tail 100 "$s"; done
-  echo "deploy failed; roll back with: ./deploy.sh $target --ref ${previous:-<sha>}"
-  exit 1
-fi
-
-# keep the last 3 tags of each project image
-for img in backtester-app backtester-mt5; do
-  docker --context "$DOCKER_CONTEXT" image ls "$img" --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' \
-    | sort -r | tail -n +4 | cut -f2 | xargs -r docker --context "$DOCKER_CONTEXT" image rm
-done
-./status.sh "$target"
-```
-
-An outline, not a finished script: the plan adds the `--ref` trap, `jq` as a dependency or a parse without it, and a test run against `local`.
+`backtester/deploy.sh` is the working shape: it reads the target file with `deploy/lib.sh` (`KEY=VALUE` lines, never `source`), prints every `docker` command before it runs it, tags `backtester-app` with the commit SHA and `backtester-mt5` with the tree hash of `mt5bridge/` (1.4), reuses tags already on the target, runs `up --wait`, prunes, and ends with `status.sh`. Copy its structure for `agents`. Rollback with `--ref <sha>` (6.3) is not built yet.
 
 ## Backup job (5.3, 5.4)
 

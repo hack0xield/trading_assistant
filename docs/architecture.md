@@ -95,7 +95,8 @@ flowchart LR
 - **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results.
 - **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
-- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6).
+- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1).
+- **6.10** **[P]** Published ports bind to `127.0.0.1` on every target. The founder reaches the server's API and MCP through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Tailscale or public access is decided by the B2 spec that serves the web UI (B0-deploy-skeleton D-3).
 
 ## 7. Invariants
 

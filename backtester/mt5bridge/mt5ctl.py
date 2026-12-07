@@ -28,7 +28,12 @@ TERMINAL_CMD = [
 PROBE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\probe.py"]
 BRIDGE_CMD = ["wine", r"C:\Python312\python.exe", r"Z:\opt\mt5\bridge.py"]
 PROBE_TIMEOUT = 15
-STOP_TIMEOUT = 45  # below stopwaitsecs=50 in supervisord.conf
+# WM_CLOSE, so the terminal saves its data; no /f (B0-deploy-skeleton D-8).
+CLOSE_CMD = ["wine", "taskkill", "/im", "terminal64.exe"]
+# STOP_TIMEOUT for the close, then TERM_TIMEOUT after SIGTERM: together below stopwaitsecs=50
+# in supervisord.conf.
+STOP_TIMEOUT = 45
+TERM_TIMEOUT = 3
 # "Max bars in chart" also caps the bars the terminal serves per symbol and timeframe
 # (B0-data-sources AC-7, D-5); the default 100,000 holds about 3 months of M1. The deepest
 # series, EURUSD M1, held 10.13M bars on 2026-12-06 and grows by about 0.37M a year.
@@ -136,10 +141,14 @@ def launch(
     is_logged_in: Callable[[], bool],
     timeout: float = 180,
     poll: float = 5,
+    close_cmd: list[str] = CLOSE_CMD,
+    stop_timeout: float = STOP_TIMEOUT,
 ) -> int:
     """Start the terminal with a startup config that exists only until login or `timeout` (D-3).
 
-    Returns the terminal's exit code, so the supervisor restarts it (AC-7).
+    Returns the terminal's exit code, so the supervisor restarts it (AC-7). When interrupted
+    (SIGTERM becomes SystemExit in `main`), closes the terminal with `close_cmd` first and
+    waits up to `stop_timeout` before it signals the terminal (B0-deploy-skeleton D-8).
     """
     fd = os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
@@ -147,7 +156,9 @@ def launch(
         f.write(startup_config(creds))
     proc = None
     try:
-        proc = subprocess.Popen(terminal_cmd)
+        # Its own process group: supervisord's stopasgroup SIGTERM would otherwise reach the
+        # terminal directly, and Wine exits about 20 ms after it, before the close request.
+        proc = subprocess.Popen(terminal_cmd, process_group=0)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
@@ -160,17 +171,42 @@ def launch(
         config_path.unlink(missing_ok=True)
         return proc.wait()
     except BaseException:
-        # Give the terminal time to save its data before the supervisor sees us gone
-        # (spec 7.2); stay under supervisord's stopwaitsecs.
         if proc is not None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=STOP_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            _stop(proc, close_cmd, stop_timeout)
         raise
     finally:
         config_path.unlink(missing_ok=True)
+
+
+def _stop(proc: subprocess.Popen, close_cmd: list[str], stop_timeout: float) -> None:
+    """Close the terminal, then SIGTERM and SIGKILL its process group if it hangs on."""
+    if proc.poll() is not None:
+        return
+    print("mt5ctl: closing terminal", file=sys.stderr, flush=True)
+    start = time.monotonic()
+    try:
+        subprocess.run(close_cmd, timeout=stop_timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"mt5ctl: close command failed: {clean(str(e))}", file=sys.stderr, flush=True)
+    try:
+        proc.wait(timeout=max(0.0, stop_timeout - (time.monotonic() - start)))
+    except subprocess.TimeoutExpired:
+        print("mt5ctl: terminal did not close, terminating", file=sys.stderr, flush=True)
+        _signal_group(proc, signal.SIGTERM)
+        try:
+            proc.wait(timeout=TERM_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            _signal_group(proc, signal.SIGKILL)
+            proc.wait()
+    elapsed = time.monotonic() - start
+    print(f"mt5ctl: terminal exited after {elapsed:.1f} s", file=sys.stderr, flush=True)
+
+
+def _signal_group(proc: subprocess.Popen, sig: signal.Signals) -> None:
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass
 
 
 def follow_journal(logs_dir: Path, out: TextIO, poll: float, stop: Callable[[], bool]) -> None:
@@ -262,7 +298,13 @@ def main(argv: list[str]) -> int:
         except ConfigError as e:
             print(f"mt5ctl: {e}", file=sys.stderr)
             return 2
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+
+        def on_sigterm(*_: object) -> None:
+            # A second SIGTERM must not cut the clean stop short (D-8).
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            sys.exit(143)
+
+        signal.signal(signal.SIGTERM, on_sigterm)
 
         def logged_in() -> bool:
             return check(run_probe(), None, creds.login)[0] == 0

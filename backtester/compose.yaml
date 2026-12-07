@@ -1,11 +1,16 @@
 # The backtester stack. B0-mt5-terminal adds the mt5 service, B0-mt5-bridge the bridge and the
-# app image for `bt`; B0-deploy-skeleton adds the rest.
+# app image for `bt`, B0-deploy-skeleton the api service.
+# Every service runs the `current` tag; deploy.sh moves it to the tag of the deployed commit and
+# builds with APP_TAG and MT5_TAG set (B0-deploy-skeleton D-2).
 name: backtester
 
 services:
   mt5:
-    image: backtester-mt5:${IMAGE_TAG:-dev}
-    build: ./mt5bridge
+    image: backtester-mt5:current
+    build:
+      context: ./mt5bridge
+      tags:
+        - backtester-mt5:${MT5_TAG:-dev}
     container_name: backtester-mt5 # one terminal per host (ARCH-3.1)
     restart: unless-stopped
     init: true
@@ -33,11 +38,55 @@ services:
       start_period: 180s
       start_interval: 5s
 
+  # REST API, health endpoint and MCP at /mcp (B0-deploy-skeleton D-1, D-5).
+  api:
+    image: backtester-app:current
+    build: &app-build
+      context: .
+      args:
+        APP_VERSION: ${APP_TAG:-dev}
+      tags:
+        - backtester-app:${APP_TAG:-dev}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command:
+      - uvicorn
+      - --factory
+      - backtester.entrypoints.api:create_app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-access-log
+      - --timeout-graceful-shutdown
+      - "20"
+    environment:
+      TZ: UTC
+      MT5_BRIDGE_URL: http://mt5:8100
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000" # reached through an SSH tunnel on the server (D-3)
+    depends_on:
+      mt5:
+        condition: service_healthy
+        restart: true
+    healthcheck: # 200 only while the bridge answers and the account is demo (D-4)
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request as u; sys.exit(u.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=12).status != 200)"
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
   # `docker compose run --rm app bt mt5 <command>` (B0-mt5-bridge D-6).
   app:
     profiles: [cli]
-    image: backtester-app:${IMAGE_TAG:-dev}
-    build: .
+    image: backtester-app:current
+    build: *app-build
     init: true
     restart: "no"
     environment:

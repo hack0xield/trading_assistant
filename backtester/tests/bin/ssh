@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""A fake `ssh` for script tests (B0-deploy-skeleton plan 1.7).
+
+Appends its argv, program name first, as a JSON line to `$FAKE_DOCKER_DIR/calls.jsonl`. A remote
+command that runs `sudo` is only recorded (exit 0). Any other one runs locally in `bash -c`, with
+`HOME` and the working folder set to `$FAKE_SSH_HOME`, and passes on its stdin, output and status.
+"""
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+FLAGS_WITH_VALUE = set("BbcDEeFIiJLlmOopQRSWw")
+
+
+def split(args: list[str]) -> tuple[str, list[str]]:
+    """Return the host and the remote command words."""
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "--":
+        flag = args[i]
+        i += 2 if len(flag) == 2 and flag[1] in FLAGS_WITH_VALUE else 1
+    if i < len(args) and args[i] == "--":
+        i += 1
+    return args[i], args[i + 1 :]
+
+
+def main() -> int:
+    argv = ["ssh", *sys.argv[1:]]
+    with (Path(os.environ["FAKE_DOCKER_DIR"]) / "calls.jsonl").open("a") as f:
+        f.write(json.dumps(argv) + "\n")
+    _host, words = split(sys.argv[1:])
+    command = " ".join(words)
+    if "sudo" in shlex.split(command):
+        return 0
+    home = os.environ["FAKE_SSH_HOME"]
+    env = {**os.environ, "HOME": home}
+    return subprocess.run(["bash", "-c", command], cwd=home, env=env).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

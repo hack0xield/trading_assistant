@@ -17,6 +17,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: `MetaQuotes-Demo` gap-week opens over 2024–2026 (H1, spring has no M1): FX weeks always open Monday 00:00 server; Friday closes at 23:00 server in spring gap weeks (17:00 EDT under EET). Ref: weekly first H1 bars via `bars`
 - **2026-12-06**: `MetaQuotes-Demo` broker names are `EURUSD`, `GBPUSD`, `XAUUSD` with no suffix (bridge `symbols`: known); no crypto symbols. The demo account is hedging (`margin_mode` 2 from `account`). Ref: `brokers/metaquotes-demo.json`
 - **2026-12-06**: Bridge timings on `local` (spec 7.4): 71,063 EURUSD M1 bars in 0.42 s; 873,727 ticks in 3.25 s (a 1,460,875-tick range is refused in 1.45 s). Ref: `tests/test_mt5_bridge_container.py`
+- **2026-12-07**: The terminal closes cleanly on `docker stop backtester-mt5` in about 4 s, exit code 0, via `wine taskkill /im terminal64.exe` (no `/f`), only because `mt5ctl` starts it with `Popen(process_group=0)`: supervisord's `stopasgroup=true` would SIGTERM Wine directly and it dies in 20 ms. Ref: `mt5bridge/mt5ctl.py` `launch`
+- **2026-12-07**: `compose up` doesn't recreate a container when only `build:` (args, tags) changes, and a fully cached `compose build` gives the same image ID; so `deploy.sh` keeps `mt5` running even when its `-dirty` tag is rebuilt (unchanged deploy 3.4 s on `local`). Ref: `deploy.sh`, `tests/test_deploy_local.py`
 
 ## What Doesn't Work
 
@@ -26,6 +28,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 ## Codebase Patterns
 
 - **2026-12-06**: `mt5` container tests may delete the `backtester_mt5-terminal` volume, with `deploy/targets/local.env` only, to prove a fresh start; any other target file is refused. Why: founder's exception to `deploy-ops` 5.2 for AC-1. Ref: `docs/specs/backtester/B0-mt5-terminal/spec.md` AC-1
+- **2026-12-07**: `verify-plan.py` on B0-deploy-skeleton and `uv run pytest -m mt5 tests/test_deploy_local.py` redeploy the local stack several times and stop `backtester-mt5` once (AC-33); expect about 1 min per run and a terminal relogin. Ref: `tests/test_deploy_local.py`
 
 ## Tool & Library Notes
 
@@ -44,6 +47,10 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: A `ticks` read of a month the terminal hasn't downloaded takes 20–90 s and may return nothing the first time; repeat it, and raise the 60 s read timeout for old ranges. After the probes `ticks/` held EURUSD 1.6 GB, GBPUSD 1.9 GB, XAUUSD 705 MB.
 - **2026-12-06**: `MetaQuotes-Demo` demo expiry has no official rule: MQL5 forum reports deletion after about 1 month without a login; MT5 help says an expired demo is deleted and the journal says so. Ref: https://metatrader5.com/en/terminal/help/start_advanced/account_manage, https://www.mql5.com/en/forum/271539
 
+- **2026-12-07**: Wine is installed on the dev host (`/usr/bin/wine`), so a unit test that calls `mt5ctl.launch` with the default `CLOSE_CMD` runs a real `wine taskkill /im terminal64.exe` there and waits the full 45 s `STOP_TIMEOUT`. Always pass a fake `close_cmd` and a short `stop_timeout`. Ref: `tests/test_mt5ctl_launch.py`
+- **2026-12-07**: `mcp` 2.x: FastMCP is `mcp.server.mcpserver.MCPServer`; a raised `ToolError` reaches the client as `Error executing tool <name>: <text>` and arg models ignore extra keys. For exact error text return `CallToolResult(is_error=True)`; refuse extras via `_strict`. Ref: `src/backtester/entrypoints/mcp_server.py`
+- **2026-12-07**: `uvicorn --factory` sets up its plain-text logging before it calls `create_app`, so JSON log lines must be configured inside the factory (`json_logs()`), not with `logging.basicConfig` at import. Ref: `src/backtester/entrypoints/api.py`
+
 ## Recurring Errors & Fixes
 
 - **2026-12-06**: `wine python.exe ...` fails with "ShellExecuteEx failed: File not found" because the Python installer runs with `PrependPath=0`. Call `C:\Python312\python.exe`, or rely on `WINEPATH=C:\Python312` set in the image. Ref: `mt5bridge/Dockerfile` ENV
@@ -51,5 +58,4 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 
 ## Open Questions
 
-- **2026-12-06**: On `docker stop` the terminal (Wine) exits about 20 ms after SIGTERM, so the 60 s grace period goes unused. Unverified whether MT5 saves its data then; a WM_CLOSE (`wine taskkill /im terminal64.exe`, no `/f`) may be the graceful path. Check before the server deploy (B0-deploy-skeleton). Ref: `mt5bridge/mt5ctl.py` `launch`
-- **2026-12-06**: `app` waits for `mt5` healthy, but `mt5-check` doesn't prove the bridge listens: right after a cold start `bt mt5 …` may get `MT5 bridge unavailable` while the bridge runs `initialize()`. Unverified; B0-deploy-skeleton's health checks should cover it. Ref: `compose.yaml` `app.depends_on`
+_None yet._
