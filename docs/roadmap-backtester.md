@@ -34,13 +34,13 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 
 - **B1.7** Reference datasets: named, versioned, time-stamped data beyond prices, used by strategies and the simulator. Three kinds (BTS-1.15):
   - **B1.7.1** effective-dated: each value is valid from one date to the next (margin, leverage, contract size, tick value, swaps, commission, trading hours, holidays);
-  - **B1.7.2** events: stamped with publication time (economic calendar with actual and forecast, expirations, rollovers);
+  - **B1.7.2** events: stamped with publication time (e.g. expirations, rollovers);
   - **B1.7.3** series: stamped with the time each value became available (e.g. VIX, DXY, rates).
 - **B1.8** Instrument specs come from MT5's current values for every period; no external platform (`B0-data-sources` D-2, BTS-1.27).
 - **B1.9** Import: `bt data import <dataset> <file>` (CSV or Parquet), validated against the dataset's schema. Each import creates a new version (BTS-1.15).
 - **B1.10** **[P]** Daily snapshot of current MT5 instrument specs into the specs dataset, so specs history builds up on its own from now on.
 - **B1.11** A strategy config lists the datasets it needs. The engine gives the strategy only values available at the current bar time (BTS-1.15).
-- **B1.12** The economic calendar dataset is owned by `backtester` and served to `agents` through the API (B4.14).
+- **B1.12** *Moved to A0.5, 2026-12-08: `agents` owns the economic calendar (ARCH-5.5).*
 
 #### Strategies
 
@@ -134,7 +134,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B4.11** Short history: the API returns a warning with the available range; the caller repeats the request with confirmation (B1.5) (BTS-1.16).
 - **B4.12** **[P]** Notifications: a webhook to `agents` when a job finishes and when a signal fires. The job status endpoint stays as a fallback (BTS-1.13).
 - **B4.13** Compact analysis endpoints: metrics and a paged trade list as small JSON, so the assistant quotes numbers without opening the UI (BTS-1.1, BTS-1.29).
-- **B4.14** Reference data read endpoints, starting with the economic calendar for `agents`.
+- **B4.14** Reference data read endpoints: datasets with their versions and ranges.
 - **B4.15** Versioned OpenAPI schema, with contract tests in both projects.
 - **B4.16** Backtest launcher in the UI: pick a strategy type, set its parameters by category with defaults, run, see the result in the viewer (BTS-1.23, BTS-1.24, BTS-1.38).
 - **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40).

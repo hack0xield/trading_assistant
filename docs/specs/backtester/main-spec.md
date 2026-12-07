@@ -29,7 +29,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 
 ### 3.1 Market
 
-- 3.1.1 **Instrument**: a plain symbol (`EURUSD`) with digits, tick size, base, quote and profit currencies. The symbol map gives its broker name (B1.3). Contract size, margin, swaps and commission come from the instrument specs dataset as of a date (B1.8). Until that dataset exists, digits, contract size and profit currency are read from MT5 once per broker and symbol and kept in SQLite (`B1-walking-skeleton` D-4).
+- 3.1.1 **Instrument**: a plain symbol (`EURUSD`) with digits, tick size, base, quote and profit currencies. The symbol map gives its broker name (B1.3). Contract size, margin, swaps and commission come from the instrument specs dataset as of a date (B1.8). Digits, contract size and profit currency come from the same dataset (`B1-reference-data` D-9).
 - 3.1.2 **Timeframe** *(new)*: M1 … D1. Bar boundaries for H4 and D1 follow broker server time, not UTC, because the broker builds its bars that way; the gateway converts them (B1.2).
 - 3.1.3 **Bar**: open time (UTC), OHLC on bid, tick volume, spread in points. Its **known time** *(new)* is its close time: a strategy receives a bar only once it is complete (margin_zone_e50 source §2).
 - 3.1.4 **Price series** *(new)*: the bars of one instrument and timeframe inside one data snapshot (B1.6).
@@ -98,17 +98,23 @@ flowchart LR
     subgraph mt5c["container mt5"]
         TERM["MT5 terminal<br/>demo account"] --- BR["bridge server<br/>Wine Python"]
     end
-    subgraph app["container app"]
+    subgraph apic["container api"]
         API["FastAPI: REST /api/v1, SSE, SPA"] --- MCP["MCP /mcp<br/>calls REST"]
     end
+    CLI["container app<br/>bt commands on demand"]
+    RD["container refdata<br/>daily specs snapshot"]
     WK["container worker<br/>historical jobs"]
     LV["container live<br/>live and signal runs"]
     BR <-- RPC --> GW1["mt5 adapter"]
+    GW1 --- CLI
+    GW1 --- RD
     GW1 --- WK
     GW1 --- LV
     GW1 --- API
     VOL[("volumes: price cache, datasets,<br/>runs, SQLite")]
     API --- VOL
+    CLI --- VOL
+    RD --- VOL
     WK --- VOL
     LV --- VOL
     UI["browser: web UI"] --> API
@@ -116,9 +122,9 @@ flowchart LR
     AG --> API
 ```
 
-- 4.2.1 **[P]** Four services in one compose project: `mt5` (terminal and bridge), `app` (API, UI, MCP), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
+- 4.2.1 **[P]** Services in one compose project: `mt5` (terminal and bridge), `api` (REST, UI, MCP; `B0-deploy-skeleton` D-1), `app` (`bt` commands on demand, ARCH-6.9), `refdata` (the daily instrument specs snapshot, from B1; `B1-reference-data` D-7), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
 - 4.2.2 Only the bridge talks to the terminal, and it passes calls to it one at a time (`B0-mt5-bridge` D-9). Clients use timeouts; live-run requests get priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
-- 4.2.3 SQLite in WAL mode is shared by `app`, `worker` and `live` for small writes; bulk data goes to files (4.3).
+- 4.2.3 SQLite in WAL mode is shared by `api`, `app`, `refdata`, `worker` and `live` for small writes; bulk data goes to files (4.3).
 - 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).
 
 ### 4.3 Storage **[P]**
@@ -128,7 +134,7 @@ B1.28 left the run storage layout to B1 planning; this is the proposal the `B1-r
 - 4.3.1 **Price cache** (B1.1, B1.6): Parquet, one immutable file per broker, symbol, timeframe and period (month for M1, year above). A **snapshot** is a manifest that lists files with their content hashes. A re-download that changes bars writes a new file and a new manifest; old ones stay.
 - 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
-- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles and instrument data (`B1-walking-skeleton` D-3, D-4), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues.
+- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
 - 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30).
 
@@ -153,7 +159,7 @@ flowchart LR
     RS -- SSE --> UI
 ```
 
-- 4.4.1 Use cases, one function each **[P]**: `sync_bars`, `import_dataset`, `run_backtest`, `submit_job`, `cancel_job`, `start_live`, `stop_live`, and the queries `find_runs`, `get_run`, `chart_slice`, `data_coverage`, `strategy_types`.
+- 4.4.1 Use cases, one function each **[P]**: `sync_bars`, `import_dataset`, `snapshot_specs`, `infer_calendar`, `run_backtest`, `submit_job`, `cancel_job`, `start_live`, `stop_live`, and the queries `find_runs`, `get_run`, `chart_slice`, `data_coverage`, `strategy_types`.
 - 4.4.2 `run_backtest` order: resolve config and overrides against the schema (B4.3) → find or sync the snapshot → short-history check (B1.5) → quality check (B1.4) → run record → reuse check (B4.8) → engine → store.
 
 ### 4.5 Engine
@@ -189,9 +195,9 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 
 ### 4.7 API, MCP and web UI
 
-- 4.7.1 REST under `/api/v1`, OpenAPI generated by FastAPI, versioned and contract-tested (B4.15, ARCH-5.1). Resources **[P]**: `strategy-types`, `strategies`, `runs` (with `trades`, `orders`, `signals`, `metrics`, `chart`), `jobs`, `live-runs`, `data/coverage`, `datasets`, `calendar`, `health`. SSE at `runs/{id}/events` (B3.9).
+- 4.7.1 REST under `/api/v1`, OpenAPI generated by FastAPI, versioned and contract-tested (B4.15, ARCH-5.1). Resources **[P]**: `strategy-types`, `strategies`, `runs` (with `trades`, `orders`, `signals`, `metrics`, `chart`), `jobs`, `live-runs`, `data/coverage`, `datasets`, `health`. SSE at `runs/{id}/events` (B3.9).
 - 4.7.2 Chart data is served by time range and element, so a 5-year M1 run never loads whole (B2.4).
-- 4.7.3 MCP is mounted in `app` and calls the REST API through its HTTP client, never the use cases directly, so UI and assistant share one path (ARCH-4.7, D-11). Few task-shaped tools with compact answers (skill `mcp-builder`) **[P]**: `list_strategy_types`, `get_strategy_schema`, `run_backtest`, `get_job`, `find_runs`, `get_run_summary`, `get_trades`, `list_live_runs`, `get_calendar`. No tool starts or stops a live or signal run (ARCH-5.2).
+- 4.7.3 MCP is mounted in `app` and calls the REST API through its HTTP client, never the use cases directly, so UI and assistant share one path (ARCH-4.7, D-11). Few task-shaped tools with compact answers (skill `mcp-builder`) **[P]**: `list_strategy_types`, `get_strategy_schema`, `run_backtest`, `get_job`, `find_runs`, `get_run_summary`, `get_trades`, `list_live_runs`. No tool starts or stops a live or signal run (ARCH-5.2).
 - 4.7.4 Web UI per skills `react-spa` and `ui-design`: Vite, TanStack Query, client generated from OpenAPI, Lightweight Charts, shadcn. Routes **[P]**: `/runs/:runId`, `/strategies/:type`, `/launch`, `/data`.
 - 4.7.5 Times for people are shown in the person's local time zone with their UTC offset; storage and the API stay UTC (`B1-walking-skeleton` D-1, ARCH-7.6). The UI takes the zone from the browser and always shows which zone it uses; `bt` takes it from `BT_TIMEZONE`, which `./bt.sh` sets from the caller's machine. Wherever a person sets or reads a run period (3.5.7), the UI and CLI show it in broker time and local time together, and the UI converts as it is typed (`B1-walking-skeleton` D-2).
 
@@ -269,7 +275,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 6 | `B1-walking-skeleton` | B1.25 | 5 | thin path, deployed: bars for one symbol fetched and cached → sample type (D-10) → engine with market orders and fixed spread → trades and basic metrics → `runs/<run_id>/` → `bt run` prints them; starts B1.1, B1.13, B1.20, B1.26, B1.31 |
 | 7 | `B1-minimal-chart` | B2.7, B2.11 | 6 | read endpoints for one run; SPA shell served by FastAPI (multi-stage Docker build); `/runs/:runId` with price, entries, exits and one indicator line; CLI prints the run link; default theme until `DESIGN.md` exists |
-| 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11, B1.12 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; economic calendar dataset; instrument specs from MT5's current values (`B0-data-sources` D-2); daily MT5 specs snapshot |
+| 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; instrument specs from MT5's current values (`B0-data-sources` D-2); daily MT5 specs snapshot |
 | 8+10 | `B1-market-data` | B1.1, B1.2, B1.3, B1.4, B1.5, B1.6, B1.31 | 4, 6, 9+13 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13; gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
 | 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe and multi-symbol alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
 | 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
@@ -300,7 +306,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 22+27 | `B4-jobs` | B4.6, B4.8, B4.9, B4.10, B4.12 | 15 | `worker` service, job queue in SQLite, limits, timeout and cancel, idempotency key, run reuse; job-finished webhook to `agents` (the signal webhook joins in 29+30) |
 | 23 | `B4-api` | B4.1, B4.3, B4.7, B4.11, B4.15 | 22+27 | public versioned API: types and tiers, jobs, run search, overrides within ranges, requester, short-history handshake, OpenAPI contract tests |
-| 24+25 | `B4-mcp` | B4.5, B4.13, B4.14 | 23 | compact metrics and paged trades; reference data and calendar reads for `agents`; MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
+| 24+25 | `B4-mcp` | B4.5, B4.13, B4.14 | 23 | compact metrics and paged trades; reference data reads; MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
 | 26 | `B4-launcher` | B4.16, B4.17 | 23, 20+21 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
 
 - 8.4.1 Blocks 24+25 and 26 can run at the same time. Block 24+25 unblocks `agents` stage A1 (`roadmap.md` 6.2).

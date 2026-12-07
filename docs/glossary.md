@@ -28,7 +28,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Run record**: the versions a run ran on: broker profile, engine, strategy type, code commit, config hash, data snapshot, reference datasets, same-bar rule, seed (B1.27).
 - **Run period**: the range of a historical run, in broker trading days (broker server time), so the same request picks the same bars whoever sends it. Shown in broker time and the person's local time together (B1-walking-skeleton D-2).
 - **Data snapshot**: a version of the cached price data. A re-download that changes stored bars creates a new one (B1.6).
-- **Reference dataset**: named, versioned data beyond prices: instrument specs history, economic calendar, other series (B1.7).
+- **Reference dataset**: named, versioned data beyond prices: instrument specs history, events, other series (B1.7).
 - **Validated**: a strategy with at least one completed historical run. Only validated strategies feed pattern alerts (BTS-1.18).
 - **Tier**: untested, rare or popular, by number of completed runs (BTS-1.19).
 - **Chart element**: something a strategy type draws on the run chart: an indicator, level, zone, marker or pending order (B1.34).

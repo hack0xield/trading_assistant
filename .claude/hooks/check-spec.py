@@ -55,8 +55,8 @@ def cited(text: str) -> set[str]:
     return found
 
 
-def items(path: Path, prefix: str = "") -> dict[str, str]:
-    """Numbered items of a doc: ID -> text, without removed items."""
+def items(path: Path, prefix: str = "", removed: bool = False) -> dict[str, str]:
+    """Numbered items of a doc: ID -> text, without removed items (only them with `removed`)."""
     if not path.exists():
         return {}
     result: dict[str, str] = {}
@@ -70,7 +70,13 @@ def items(path: Path, prefix: str = "") -> dict[str, str]:
             current = None
         elif current:
             result[current] += "\n" + line
-    return {key: text for key, text in result.items() if not REMOVED.match(text)}
+    return {key: text for key, text in result.items() if bool(REMOVED.match(text)) == removed}
+
+
+def removed_ids() -> set[str]:
+    """Dropped or moved items of the numbered docs and roadmaps (docs/README.md 2.3)."""
+    found = {key for prefix, path in NUMBERED_DOCS.items() for key in items(path, f"{prefix}-", removed=True)}
+    return found | {key for roadmap in ROADMAPS for key in items(roadmap, removed=True)}
 
 
 def load_requirements() -> dict[str, str]:
@@ -139,7 +145,10 @@ def check_spec(folder: Path) -> list[str]:
     for prefix in ("DEV", "ARCH"):
         known |= items(NUMBERED_DOCS[prefix], f"{prefix}-")
 
-    found = [f"cited ID {item} does not exist or was removed" for item in sorted(cited(text + plan), key=key_order) if item not in known]
+    # A done spec keeps its text when a later change moves or drops an item it cites (docs/README.md 5.4).
+    done = re.search(r"^- Status: *done *$", text, re.MULTILINE)
+    allowed = known.keys() | (removed_ids() if done else set())
+    found = [f"cited ID {item} does not exist or was removed" for item in sorted(cited(text + plan), key=key_order) if item not in allowed]
 
     for name in sections(SPEC_TEMPLATE.read_text(encoding="utf-8")):
         if name not in parts:

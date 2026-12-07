@@ -23,7 +23,7 @@ What project 1, `backtester`, does and for whom. ID prefix: **BTS** (cite as `BT
 - **1.12** Live demo runs are started, watched and stopped in the web UI (1.37, 1.39). The assistant can list and watch them and send their links, but never start or stop them.
 - **1.13** **[P]** Long runs don't hold up the conversation: the assistant says the run has started and reports back when it finishes.
 - **1.14** Many agent sessions can use it at the same time, each on behalf of a different trader.
-- **1.15** Strategies can use data beyond prices: historical instrument specs (margin, contract size, swaps, commission), the economic calendar and other time series. The admin adds this data from files or from external platforms.
+- **1.15** Strategies can use data beyond prices: historical instrument specs (margin, contract size, swaps, commission), events and other time series. The admin adds this data from files or from external platforms.
 - **1.16** If the requested period starts before the available price history, the requester is warned and the run continues only if they agree. No other price sources are used.
 - **1.17** Strategy profit is the main measure. Checking whether a strategy would pass a prop-firm challenge is a future goal for separate tools, skipped for now.
 - **1.44** Common indicators (e.g. ZigZag) are built once in shared code and reused by every strategy type that needs them. A strategy type sets an indicator's parameters; it never carries its own copy.
@@ -69,6 +69,6 @@ What project 1, `backtester`, does and for whom. ID prefix: **BTS** (cite as `BT
 - **1.39** The same panel starts a live run on the server's demo account (1.26), with parameters picked the same way. The new live run opens in the viewer and updates on its own (1.37).
 - **1.40** Save a run's parameters as a named strategy config (1.7), and rerun a run with the same parameters.
 - **1.41** Data view: shows the price data available per instrument and timeframe, its range and its gaps. Normal market closures (weekends, holidays, outside trading hours) are not gaps.
-- **1.42** The data view also lists the reference data (1.15), such as instrument specs with margin levels, the economic calendar and other series, with the range each covers. It only shows data: imports stay outside the UI for now.
+- **1.42** The data view also lists the reference data (1.15), such as instrument specs with margin levels, events and other series, with the range each covers. It only shows data: imports stay outside the UI for now.
 - **1.43** The viewer works on phones, since traders open run links from chat. The control panel is desktop-first.
 

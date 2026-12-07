@@ -4,6 +4,7 @@
 - Stage: `B0.5`, `B0.10` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
 - Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-6 and 8.1; each changed item says how.
+- Changed later: `B1-reference-data` (2026-12-08, after this spec was done): D-1 changes 3.3.
 
 ## 1. Problem and motivation
 
@@ -22,7 +23,7 @@
 
 - 3.1 `B1.1`, `B1.9` — no price cache and no `bt data import`: samples stay in their source's own format, and `B1-reference-data` defines the import schema.
 - 3.2 `B1.7`, `B1.8`, `B1.10` — datasets, the specs dataset and the daily specs snapshot belong to `B1-reference-data`; this spike picks no external specs platform (D-2).
-- 3.3 `B1.12` — the economic calendar's source is picked by `B1-reference-data`; the first strategy does not use it.
+- 3.3 `B1.12` — the economic calendar's source is picked by `B1-reference-data`; the first strategy does not use it. *Changed after this spec was done, by `B1-reference-data` D-1, 2026-12-08: `agents` owns the economic calendar and picks its source (A0.5, ARCH-5.5); B1.12 moved to A0.5.*
 - 3.4 `B1.32` — the futures contract rule and the XAUUSD zone formula belong to `B1-mz-e50-core` (main-spec 6.3); this spike only collects the data they will need.
 - 3.5 `B5.3` — no tick storage; ticks are only measured.
 - 3.6 `B1.4`, `B2.9` — the run's data quality summary and the data view; `bt mt5 depth` only prints.
