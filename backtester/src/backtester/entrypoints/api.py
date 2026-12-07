@@ -1,4 +1,5 @@
-"""The `api` service: health, spike MT5 endpoints, MCP and the request log (B0-deploy-skeleton).
+"""The `api` service: health, spike MT5 endpoints, MCP and the request log (B0-deploy-skeleton),
+and the read endpoints for runs (B1-minimal-chart).
 
 Composition root for the REST API; `uvicorn --factory` calls `create_app`. Handlers that call
 the bridge are plain `def`, so they run in the thread pool and a loopback request from an MCP
@@ -19,10 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
+from backtester.adapters.storage.run_files import RunReader
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.terminal import (
     MARGIN_MODES,
@@ -31,6 +35,7 @@ from backtester.domain.market.terminal import (
     health_reason,
     mode_name,
 )
+from backtester.entrypoints.api_runs import runs_router
 from backtester.entrypoints.cli import settings
 from backtester.entrypoints.mcp_server import build_mcp
 
@@ -126,6 +131,8 @@ def create_app(
     version: str | None = None,
     self_url: str | None = None,
     now: Now | None = None,
+    runs_dir: Path | str | None = None,
+    web_dist: Path | str | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
     env_url, env_brokers = settings()
@@ -134,6 +141,8 @@ def create_app(
     version = version or os.environ.get("APP_VERSION") or "dev"
     self_url = self_url or os.environ.get("API_SELF_URL") or DEFAULT_SELF_URL
     clock: Now = now or (lambda: datetime.now(UTC))
+    runs_root = Path(runs_dir or os.environ.get("BT_RUNS_DIR") or "runs")
+    dist = Path(web_dist or os.environ.get("BT_WEB_DIST") or "web/dist")
     json_logs()
 
     health_client = BridgeClient(
@@ -164,7 +173,9 @@ def create_app(
 
     app = FastAPI(title="backtester", version=version, lifespan=lifespan)
     app.state.self_url = self_url
+    app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
+    app.include_router(runs_router(RunReader(runs_root)))
 
     @app.get("/api/v1/health")
     def health() -> Any:
@@ -234,7 +245,41 @@ def create_app(
 
     # The MCP route itself, not a mount, so the URL is exactly /mcp with no redirect (D-5).
     app.router.routes.extend(mcp_app.routes)
+    # The router's fallback, not a route: it runs only when no route matched, after Starlette's
+    # own 405 for a known path and its trailing-slash redirect (B1-minimal-chart AC-20, AC-21).
+    app.router.default = _spa(dist, app.router.not_found)
     return app
+
+
+def _spa(dist: Path, not_found: ASGIApp) -> ASGIApp:
+    """Built files from `dist`, `index.html` for every other UI path; a JSON 404 under `/api`
+    and `/mcp`, and for any method but GET and HEAD (B1-minimal-chart AC-20, AC-21)."""
+    root = dist.resolve()
+
+    async def spa(scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope["path"].lstrip("/")
+        first = path.split("/", 1)[0]
+        if (
+            scope["type"] != "http"
+            or first in ("api", "mcp")
+            or scope["method"] not in ("GET", "HEAD")
+        ):
+            await not_found(scope, receive, send)
+            return
+        index = root / "index.html"
+        if not index.is_file():
+            raise HTTPException(404, "web UI not built")
+        response = FileResponse(index, headers={"Cache-Control": "no-cache"})
+        if path:
+            try:
+                file = (root / path).resolve()
+            except (ValueError, OSError):  # a NUL byte or a name the OS refuses: no such file
+                file = None
+            if file is not None and file.is_relative_to(root) and file.is_file():
+                response = FileResponse(file)
+        await response(scope, receive, send)
+
+    return spa
 
 
 def _bridge(call: Callable[[], Any]) -> Any:

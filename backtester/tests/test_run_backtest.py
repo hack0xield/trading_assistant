@@ -357,6 +357,61 @@ def test_strategy_error_fails_the_run_and_writes_nothing(
     assert env.runs.runs == {}
 
 
+# B1-minimal-chart AC-1, AC-4, AC-5
+
+
+def test_stores_the_bars_it_ran_on_and_the_recorded_values(env: Env) -> None:
+    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 1))
+    stored = env.runs.runs[RUN_ID]
+    # 2025-01-01 server (Europe/Athens, UTC+2): 2024-12-31 22:00 .. 2025-01-01 21:00 UTC.
+    start, end = utc(2024, 12, 31, 22), utc(2025, 1, 1, 22)
+    assert stored.bars == [b for b in SERIES if start <= b.time_utc < end]
+    assert len(stored.bars) == 24
+    assert bars_sha256(stored.bars) == stored.record["bars"]["sha256"]
+    sma2 = [e for e in stored.elements if e.name == "SMA 2"]
+    sma3 = [e for e in stored.elements if e.name == "SMA 3"]
+    assert {e.name for e in stored.elements} == {"SMA 2", "SMA 3"}
+    assert [e.time_utc for e in sma2] == [b.time_utc for b in stored.bars[1:]]
+    assert [e.time_utc for e in sma3] == [b.time_utc for b in stored.bars[2:]]
+    closes = [b.close for b in stored.bars]
+    assert sma3[0].value == pytest.approx(sum(closes[0:3]) / 3)
+    assert sma2[-1].value == pytest.approx(sum(closes[-2:]) / 2)
+
+
+class BadRecord(Broken):
+    def on_bar(self, ctx: Context) -> None:
+        if len(ctx.bars) == 4:
+            ctx.record("line", float("nan"))
+
+
+def test_failing_record_fails_the_run_and_writes_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B1-minimal-chart AC-3."""
+    monkeypatch.setitem(registry.STRATEGY_TYPES, "broken", BadRecord)
+    cfg = RunConfig(type="broken", symbol="EURUSD", timeframe=H1, spread_points=0)
+    request = RunRequest(cfg, NoParams(), date(2025, 1, 1), date(2025, 1, 2), 0, LOGIN, SERVER)
+    with pytest.raises(StrategyFailed) as e:
+        run_backtest(
+            request,
+            profiles=PROFILES,
+            catalog=env.catalog,
+            cache=env.cache,
+            terminal_for=env.terminal_for,
+            runs=env.runs,
+            now=NOW,
+            run_id=RUN_ID,
+            make_rng=env.make_rng,
+            app_version="dev",
+            progress=env.progress.append,
+        )
+    assert (e.value.bar_time_utc, e.value.error) == (
+        utc(2025, 1, 1, 1),
+        "ValueError: record: line = nan is not a finite number",
+    )
+    assert env.runs.runs == {}
+
+
 # AC-31, AC-32
 
 

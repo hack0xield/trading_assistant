@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.25` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `backtester/main-spec` D-12 and D-10 in part (D-1, D-6); `B0-mt5-bridge` D-3 in part: how `bt run` picks the broker profile (D-3)
+- Changed later: B1-minimal-chart (2026-12-07, after this spec was done): AC-34, AC-39
 
 ## 1. Problem and motivation
 
@@ -95,12 +96,12 @@
 
 ### Run folder and output
 
-- **AC-34** WHEN a run finishes, `bt run` shall write `runs/<run_id>/` with `record.json`, `metrics.json` and `trades.parquet`. The run ID is a new ULID (`backtester/main-spec` D-9). (covers `BTS-1.9`)
+- **AC-34** WHEN a run finishes, `bt run` shall write `runs/<run_id>/` with `record.json`, `metrics.json` and `trades.parquet`. The run ID is a new ULID (`backtester/main-spec` D-9). (covers `BTS-1.9`) *Changed after this spec was done, by B1-minimal-chart AC-1 and AC-4 (D-1, D-2), 2026-12-07: the run folder also holds `bars.parquet` and `elements.parquet`.*
 - **AC-35** The run's `record.json` shall hold the run ID, the creation time (UTC), the strategy type and its version, the engine version, the code commit (`APP_VERSION`), the account login and server, the broker profile id and the SHA-256 of its file, the symbol with its digits, contract size and profit currency, the timeframe, the period as given and in UTC, the config and its SHA-256, the seed, the bar count, the first and last bar's open time (UTC), and a SHA-256 of the bars. (covers `BTS-1.10`)
 - **AC-36** The run's `trades.parquet` shall hold one row per trade with its direction, entry time (UTC), entry price, exit time (UTC), exit price, volume, result in points, result in USD and exit reason (`signal` or `end_of_run`). (covers `BTS-1.8`)
 - **AC-37** The run's `metrics.json` shall hold the number of trades, wins, win rate (null with no trades), net result in points and in USD, starting balance (100,000 USD), final balance, and maximum drawdown of the closed-trade balance in points and in USD, each computed only from the run's trades (D-5). (covers `BTS-1.8`, `ARCH-7.3`)
 - **AC-38** IF a run fails or is stopped before it finishes, THEN `bt run` shall leave no folder under `runs/` for it, and it shall never write into an existing run folder. (covers `BTS-1.10`)
-- **AC-39** WHEN a run finishes, `bt run` shall print to stdout, in this order: the time zone its times are shown in, the run ID, the strategy type and version, the symbol and timeframe, the period in broker time and in local time (AC-42), the bar count with the first and last bar's time, the metrics of AC-37 in points and USD, and the run folder. (covers `BTS-1.8`, `ARCH-7.6`)
+- **AC-39** WHEN a run finishes, `bt run` shall print to stdout, in this order: the time zone its times are shown in, the run ID, the strategy type and version, the symbol and timeframe, the period in broker time and in local time (AC-42), the bar count with the first and last bar's time, the metrics of AC-37 in points and USD, and the run folder. (covers `BTS-1.8`, `ARCH-7.6`) *Changed after this spec was done, by B1-minimal-chart AC-7 (D-5), 2026-12-07: the run link follows the run folder as the last line.*
 
 ### Times for people
 

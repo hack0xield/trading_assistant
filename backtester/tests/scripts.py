@@ -22,6 +22,10 @@ SKIP = shutil.ignore_patterns(
     ".ruff_cache",
     ".import_linter_cache",
     "*.env",
+    "node_modules",
+    "dist",
+    "test-results",
+    "playwright-report",
 )
 COMMON = f"API_PORT=8000\nWAIT_TIMEOUT=300\nMT5_LOGIN=5012345\nMT5_PASSWORD={PASSWORD}\n"
 TARGETS = {

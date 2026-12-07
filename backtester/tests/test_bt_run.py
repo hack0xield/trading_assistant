@@ -80,6 +80,7 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "MT5_LOGIN": "5012345",
         "MT5_SERVER": "MetaQuotes-Demo",
         "APP_VERSION": "1a2b3c4",
+        "WEB_BASE_URL": "http://localhost:8000",
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("BT_TIMEZONE", raising=False)
@@ -110,6 +111,8 @@ def test_first_run_fetches_stores_and_prints_the_summary(
     assert bridge_ops(bridge) == ["account", "symbols", "bars"]
     [folder] = paths.run_folders()
     assert sorted(p.name for p in folder.iterdir()) == [
+        "bars.parquet",
+        "elements.parquet",
         "metrics.json",
         "record.json",
         "trades.parquet",
@@ -140,7 +143,8 @@ def test_second_run_makes_no_bridge_call_and_gives_identical_files(
     assert bridge_ops(bridge) == ops
     assert "fetched" not in capsys.readouterr().err
     first, second = paths.run_folders()
-    for name in ("trades.parquet", "metrics.json"):
+    # B1-minimal-chart AC-6: bars and recorded values too.
+    for name in ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet"):
         assert (first / name).read_bytes() == (second / name).read_bytes(), name
 
 
@@ -183,6 +187,8 @@ def test_summary_lines_in_order_in_bt_timezone(
         f"max drawdown: {metrics['max_drawdown_points']:.1f} points, "
         f"{metrics['max_drawdown_usd']:.2f} USD",
         f"folder: {folder}",
+        # B1-minimal-chart AC-7: the last line.
+        f"link: http://localhost:8000/runs/{folder.name}",
     ]
     assert metrics["trades"] > 0
     assert re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", folder.name)
@@ -204,6 +210,49 @@ def test_no_trades_shows_a_dash_for_the_win_rate(
     paths.config.write_text(json.dumps(CONFIG | {"params": {"fast": 10, "slow": 500}}))
     assert bt_run(str(paths.config), *ARGS) == 0
     assert "trades: 0, wins 0, win rate -" in capsys.readouterr().out.splitlines()
+
+
+# B1-minimal-chart AC-7, AC-8: the run link
+
+
+@pytest.mark.parametrize(
+    ("base", "link"),
+    [
+        ("https://bt.example.org", "https://bt.example.org"),
+        ("http://localhost:8000/", "http://localhost:8000"),
+        ("http://localhost:9000//", "http://localhost:9000"),
+        ("https://example.org/bt/", "https://example.org/bt"),
+    ],
+)
+def test_link_line_drops_a_trailing_slash(
+    paths: Paths,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    base: str,
+    link: str,
+) -> None:
+    monkeypatch.setenv("WEB_BASE_URL", base)
+    assert bt_run(str(paths.config), *ARGS) == 0
+    captured = capsys.readouterr()
+    [folder] = paths.run_folders()
+    assert captured.out.splitlines()[-1] == f"link: {link}/runs/{folder.name}"
+    assert "WEB_BASE_URL" not in captured.err
+
+
+@pytest.mark.parametrize("how", ["unset", "empty"])
+def test_no_base_url_says_so_on_stderr(
+    paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], how: str
+) -> None:
+    if how == "unset":
+        monkeypatch.delenv("WEB_BASE_URL")
+    else:
+        monkeypatch.setenv("WEB_BASE_URL", "")
+    assert bt_run(str(paths.config), *ARGS) == 0
+    captured = capsys.readouterr()
+    [folder] = paths.run_folders()
+    assert captured.out.splitlines()[-1] == f"folder: {folder}"
+    assert "link:" not in captured.out
+    assert captured.err.splitlines()[-1] == "WEB_BASE_URL not set; no run link"
 
 
 # AC-3, AC-4, AC-6, AC-9, AC-41: checked before any bridge call
@@ -266,6 +315,17 @@ def test_input_errors_exit_1_before_any_bridge_call(
         ({"MT5_SERVER": ""}, "MT5_LOGIN and MT5_SERVER must be set"),
         ({"MT5_LOGIN": "50x"}, "MT5_LOGIN must be a number"),
         ({"BT_TIMEZONE": "Mars/Olympus"}, "unknown time zone in BT_TIMEZONE: Mars/Olympus"),
+        # B1-minimal-chart AC-9; control characters are dropped from the message (9.2).
+        ({"WEB_BASE_URL": "localhost:8000"}, "bad WEB_BASE_URL: localhost:8000"),
+        ({"WEB_BASE_URL": "ftp://example.org"}, "bad WEB_BASE_URL: ftp://example.org"),
+        ({"WEB_BASE_URL": "HTTP://example.org"}, "bad WEB_BASE_URL: HTTP://example.org"),
+        ({"WEB_BASE_URL": "javascript:alert(1)"}, "bad WEB_BASE_URL: javascript:alert(1)"),
+        ({"WEB_BASE_URL": "http://a b"}, "bad WEB_BASE_URL: http://a b"),
+        ({"WEB_BASE_URL": " http://a"}, "bad WEB_BASE_URL: http://a"),
+        ({"WEB_BASE_URL": "http://a\u00a0b"}, "bad WEB_BASE_URL: http://a b"),
+        ({"WEB_BASE_URL": "http://a\x1b[31m"}, "bad WEB_BASE_URL: http://a[31m"),
+        ({"WEB_BASE_URL": "http://a\u200eb"}, "bad WEB_BASE_URL: http://ab"),
+        ({"WEB_BASE_URL": "http://a\x7f"}, "bad WEB_BASE_URL: http://a"),
     ],
 )
 def test_env_errors_exit_1_before_any_bridge_call(
@@ -287,6 +347,7 @@ def test_env_errors_exit_1_before_any_bridge_call(
 
     assert capsys.readouterr().err == expected + "\n"
     assert bridge.fake.names() == before
+    assert paths.run_folders() == []
 
 
 def test_zone_is_checked_before_the_config(

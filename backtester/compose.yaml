@@ -66,6 +66,11 @@ services:
       MT5_BRIDGE_URL: http://mt5:8100
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000" # reached through an SSH tunnel on the server (D-3)
+    volumes: # read-only: the API never writes a run (B1-minimal-chart AC-19, 7.3)
+      - type: volume
+        source: runs
+        target: /app/runs
+        read_only: true
     depends_on:
       mt5:
         condition: service_healthy
@@ -96,6 +101,8 @@ services:
       MT5_BRIDGE_URL: http://mt5:8100
       MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
       MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
+      # The base of the run link `bt run` prints (B1-minimal-chart AC-7, AC-10, D-5).
+      WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
     volumes:
       - type: volume
         source: price-cache
