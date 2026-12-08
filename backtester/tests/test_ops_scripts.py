@@ -95,6 +95,7 @@ def status_scenario(
     mt5: tuple[str | None, str] = ("running", "healthy"),
     api: tuple[str | None, str] = ("running", "healthy"),
     body: str = HEALTH_OK,
+    refdata: tuple[str | None, str] = ("running", "healthy"),
     body_exit: int = 0,
 ) -> list[dict]:
     return [
@@ -117,6 +118,15 @@ def status_scenario(
             "sha256:appimage",
             ["backtester-app:current", "backtester-app:1a2b3c4"],
             *api,
+            API_STARTED,
+        ),
+        *service(
+            "refdata",
+            "backtester-refdata-1",
+            "cid-refdata",
+            "sha256:appimage",
+            ["backtester-app:current", "backtester-app:1a2b3c4"],
+            *refdata,
             API_STARTED,
         ),
     ]
@@ -234,6 +244,7 @@ def test_ac13_status_prints_tags_states_health_and_start_times(project: Path) ->
     assert "images: app 1a2b3c4 mt5 3f9e2c1" in out
     assert "mt5 running healthy started 2026-12-07 05:02:11 -05:00" in out
     assert "api running healthy started 2026-07-07 06:02:11 -04:00" in out
+    assert "refdata running healthy started 2026-07-07 06:02:11 -04:00" in out
     assert f"health: {HEALTH_OK}" in out
 
 
@@ -272,6 +283,14 @@ def test_ac13_status_prints_health_body_on_503(project: Path) -> None:
 def test_ac14_status_exits_0_when_mt5_and_api_are_healthy(project: Path) -> None:
     result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("refdata", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple) -> None:
+    """B1-reference-data AC-52, plan 1.18."""
+    scenario = status_scenario(refdata=refdata)
+    result, _calls = run_script(project, "status.sh", "local", scenario=scenario)
+    assert result.returncode == 1, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(

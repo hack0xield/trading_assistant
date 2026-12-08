@@ -4,6 +4,7 @@ Uses `deploy/targets/local.env` only and never deletes a volume. The tests run i
 last one stops the `mt5` container and deploys again.
 """
 
+import io
 import json
 import re
 import subprocess
@@ -11,6 +12,8 @@ import time
 from pathlib import Path
 
 import httpx
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 pytestmark = pytest.mark.mt5
@@ -25,6 +28,36 @@ SUPERVISORCTL = ("docker", "exec", MT5, "supervisorctl", "-c", "/opt/mt5/supervi
 def run(*args: str, timeout: float = 1200) -> subprocess.CompletedProcess[str]:
     assert ENV_FILE.name == "local.env", "container tests run only against the local target"
     return subprocess.run(args, cwd=PROJECT, capture_output=True, text=True, timeout=timeout)
+
+
+def bt(*args: str, stdin: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+    """`./bt.sh local <args>` with `stdin` piped in (B1-reference-data AC-6, D-10)."""
+    assert ENV_FILE.name == "local.env", "container tests run only against the local target"
+    return subprocess.run(
+        ("./bt.sh", "local", *args), cwd=PROJECT, input=stdin, capture_output=True, timeout=600
+    )
+
+
+def dataset_files() -> dict[str, str]:
+    """The SHA-256 of every `meta.json` and `rows.parquet` in the `datasets` volume."""
+    listing = run(
+        "docker",
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "-v",
+        "backtester_datasets:/d:ro",
+        "--entrypoint",
+        "sh",
+        "backtester-app:current",
+        "-c",
+        "find /d -type f \\( -name meta.json -o -name rows.parquet \\) -exec sha256sum {} +",
+    )
+    assert listing.returncode == 0, listing.stderr
+    return {path: digest for digest, path in (line.split() for line in listing.stdout.splitlines())}
 
 
 def deploy() -> subprocess.CompletedProcess[str]:
@@ -117,6 +150,56 @@ def test_ac32_smoke_on_local_uses_the_deployed_images(
     assert result.returncode == 0, result.stdout + result.stderr
     assert "opened: ticket=" in result.stdout
     assert "closed: ticket=" in result.stdout
+
+
+# B1-reference-data
+
+
+def test_ac44_deploy_leaves_an_instrument_specs_version(
+    first_deploy: subprocess.CompletedProcess[str],
+) -> None:
+    assert first_deploy.returncode == 0
+    assert re.search(r"^refdata running healthy started ", first_deploy.stdout, re.M), (
+        first_deploy.stdout
+    )
+    listed = bt("data", "list")
+    assert listed.returncode == 0, listed.stderr.decode()
+    out = listed.stdout.decode()
+    assert re.search(
+        r"^instrument_specs effective_dated metaquotes-demo v\d+: \d+ rows, ", out, re.M
+    ), out
+
+
+def test_ac45_a_second_deploy_changes_no_stored_version(
+    first_deploy: subprocess.CompletedProcess[str],
+) -> None:
+    assert first_deploy.returncode == 0
+    before = dataset_files()
+    assert any(p.endswith("/rows.parquet") for p in before), before
+    result = deploy()
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = dataset_files()
+    assert {p: after.get(p) for p in before} == before
+
+
+def test_ac6_import_from_stdin_through_bt_sh_refuses_too_large(
+    first_deploy: subprocess.CompletedProcess[str],
+) -> None:
+    assert first_deploy.returncode == 0
+    result = bt("data", "import", "instrument_specs", "-", stdin=b"x" * 200_000_001)
+    assert result.returncode == 1
+    assert "file too large: 200.1 MB > 200 MB" in result.stderr.decode()
+
+
+def test_ac6_import_from_stdin_through_bt_sh_reads_parquet(
+    first_deploy: subprocess.CompletedProcess[str],
+) -> None:
+    assert first_deploy.returncode == 0
+    buffer = io.BytesIO()
+    pq.write_table(pa.table({"zzz": ["a"]}), buffer)
+    result = bt("data", "import", "instrument_specs", "-", stdin=buffer.getvalue())
+    assert result.returncode == 1
+    assert "stdin:1: zzz: " in result.stderr.decode()
 
 
 def test_ac33_docker_stop_closes_the_terminal_cleanly(

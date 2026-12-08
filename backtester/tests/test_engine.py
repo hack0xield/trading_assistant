@@ -13,9 +13,13 @@ from backtester.app.engine import EngineResult, StrategyFailed, run_engine
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.asof import AsOfDataset
+from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.strategy.base import Context, Recorded, Strategy
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
+H1 = Timeframe.H1
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
 OPENS = [1.10000, 1.10050, 1.10100, 1.10200, 1.10150]
 CLOSES = [1.10040, 1.10090, 1.10180, 1.10160, 1.10300]
@@ -56,7 +60,7 @@ def run_full(
     strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0
 ) -> EngineResult:
     bars = series() if bars is None else bars
-    return run_engine(strategy, bars, EURUSD, volume, 10, 0, random.Random)
+    return run_engine(strategy, bars, EURUSD, volume, 10, 0, random.Random, tf=H1, datasets={})
 
 
 def run(strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0) -> list[Trade]:
@@ -214,7 +218,7 @@ class Drawer(Peeker):
 
 def draws(seed: int) -> list[float]:
     strategy = Drawer(0)
-    run_engine(strategy, series(), EURUSD, 1.0, 10, seed, random.Random)
+    run_engine(strategy, series(), EURUSD, 1.0, 10, seed, random.Random, tf=H1, datasets={})
     return strategy.read
 
 
@@ -233,7 +237,7 @@ def test_rng_is_made_from_the_run_seed_once() -> None:
         seeds.append(seed)
         return random.Random(seed)
 
-    run_engine(Drawer(0), series(), EURUSD, 1.0, 10, 42, make_rng)
+    run_engine(Drawer(0), series(), EURUSD, 1.0, 10, 42, make_rng, tf=H1, datasets={})
     assert seeds == [42]
 
 
@@ -307,3 +311,92 @@ def test_record_of_one_name_twice_on_one_bar_fails_the_run() -> None:
 def test_one_name_on_two_bars_is_fine() -> None:
     result = run_full(Recorder({1: [("x", 1.0)], 2: [("x", 1.0)]}))
     assert [e.time_utc for e in result.elements] == [t(1), t(2)]
+
+
+# B1-reference-data AC-23, AC-28, AC-49
+
+MARGINS = parse_definition(
+    {
+        "name": "margins",
+        "kind": "effective_dated",
+        "scope": "global",
+        "description": "test",
+        "key": ["product"],
+        "columns": {"product": "text", "valid_from": "time", "initial": "number"},
+    },
+    "margins.json",
+)
+NEWS = parse_definition(
+    {
+        "name": "news",
+        "kind": "events",
+        "scope": "global",
+        "description": "test",
+        "key": [],
+        "columns": {"time": "time", "published": "time?", "title": "text"},
+    },
+    "news.json",
+)
+
+
+class Reader(Strategy):
+    """Reads `margins` and `news` on every bar."""
+
+    type_id = "reader"
+    version = "1"
+    Params = NoParams
+
+    def __init__(self, name: str = "margins") -> None:
+        super().__init__(NoParams())
+        self.name = name
+        self.rows: list[object] = []
+        self.events: list[list[str]] = []
+
+    def on_bar(self, ctx: Context) -> None:
+        row = ctx.dataset(self.name).row("GC")
+        self.rows.append(None if row is None else row["initial"])
+        found = ctx.dataset("news").events(T0, T0 + timedelta(days=1))
+        self.events.append([str(e["title"]) for e in found])
+
+
+def data() -> dict[str, AsOfDataset]:
+    margins = [
+        {
+            "product": "GC",
+            "valid_from": t(1),
+            "initial": 100.0,
+        },  # known from bar 0 on (10:00 + 1 h)
+        {"product": "GC", "valid_from": t(3), "initial": 200.0},
+    ]
+    news = [
+        {"time": t(1), "published": None, "title": "always"},
+        {"time": t(9), "published": t(2), "title": "scheduled at bar 1"},
+        {"time": t(2), "published": t(3) + timedelta(seconds=1), "title": "late"},
+    ]
+    return {"margins": AsOfDataset(MARGINS, margins), "news": AsOfDataset(NEWS, news)}
+
+
+def test_datasets_are_read_at_the_bar_known_time() -> None:
+    reader = Reader()
+    run_engine(reader, series(), EURUSD, 1.0, 10, 0, random.Random, tf=H1, datasets=data())
+    # Bar i opens at t(i) and is known at t(i + 1).
+    assert reader.rows == [100.0, 100.0, 200.0, 200.0, 200.0]
+    assert reader.events[0] == ["always"]
+    assert reader.events[1] == ["always", "scheduled at bar 1"]
+    assert reader.events[3] == ["always", "late", "scheduled at bar 1"]
+
+
+def test_a_known_time_follows_the_timeframe() -> None:
+    reader = Reader()
+    bars = [Bar(t(0), 1.1, 1.2, 1.0, 1.1, 1, 0)]
+    run_engine(reader, bars, EURUSD, 1.0, 10, 0, random.Random, tf=Timeframe.M1, datasets=data())
+    assert reader.rows == [None]  # 00:01 is before the first row at 01:00
+
+
+def test_reading_an_unlisted_dataset_fails_the_run() -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_engine(
+            Reader("cme"), series(), EURUSD, 1.0, 10, 0, random.Random, tf=H1, datasets=data()
+        )
+    assert e.value.error == "dataset cme is not listed in the config"
+    assert e.value.bar_time_utc == t(0)

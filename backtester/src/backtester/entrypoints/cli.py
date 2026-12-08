@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO, TextIO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel
@@ -30,6 +30,7 @@ from backtester.adapters.mt5.profiles import (
 )
 from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
 from backtester.adapters.storage.catalog import SqliteCatalog
+from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.adapters.storage.ulid import new_run_id
@@ -37,6 +38,7 @@ from backtester.app.backtest import RunError, RunRequest, RunResult, run_backtes
 from backtester.app.engine import StrategyFailed
 from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.strategy.config import ConfigError, RunConfig, UnknownType, parse_config
+from backtester.entrypoints import cli_data
 
 SIGTERM_EXIT = 143
 
@@ -50,6 +52,10 @@ def settings() -> tuple[str, Path]:
 
 def _env_path(name: str, default: str) -> Path:
     return Path(os.environ.get(name) or default)
+
+
+def _db_path() -> Path:
+    return _env_path("BT_DB_PATH", "data/db/backtester.sqlite3")
 
 
 class SettingsError(Exception):
@@ -85,6 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "depth", help="show how far back each symbol and timeframe goes, and its gaps"
     )
+    cli_data.add_parser(groups)
     return parser
 
 
@@ -119,13 +126,7 @@ def _read_config(path: str) -> tuple[RunConfig, BaseModel]:
 
 
 def _account() -> tuple[int, str]:
-    login = os.environ.get("MT5_LOGIN") or ""
-    server = os.environ.get("MT5_SERVER") or ""
-    if not login or not server:
-        raise SettingsError("MT5_LOGIN and MT5_SERVER must be set")
-    if not re.fullmatch(r"\d+", login):
-        raise SettingsError("MT5_LOGIN must be a number")
-    return int(login), server
+    return cli_data.account_from_env()
 
 
 def _web_base_url() -> str | None:
@@ -194,7 +195,8 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
 
     url, brokers = settings()
     profiles = load_profile_files(brokers)
-    catalog = SqliteCatalog(_env_path("BT_DB_PATH", "data/db/backtester.sqlite3"))
+    definitions = cli_data.load_definitions(cli_data.definitions_dir())
+    catalog = SqliteCatalog(_db_path())
 
     def terminal_for(profile: BrokerProfile) -> Mt5Terminal:
         return Mt5Terminal(Mt5(BridgeClient(url), profile))
@@ -217,6 +219,9 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
                 make_rng=random.Random,
                 app_version=os.environ.get("APP_VERSION") or "dev",
                 progress=progress,
+                definitions=definitions,
+                datasets=FileDatasetStore(cli_data.datasets_dir()),
+                show_time=lambda t: format_time(t, zone),
             )
     except StrategyFailed as e:
         when = format_time(e.bar_time_utc, zone, seconds=False)
@@ -266,15 +271,30 @@ def main(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO | None = None,
+    stdin: BinaryIO | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     out = out or sys.stdout
     try:
         if args.group == "run":
             return _run(args, now, out)
+        if args.group == "data":
+            url, brokers = settings()
+            ctx = cli_data.DataContext(
+                now=now,
+                out=out,
+                stdin=stdin or sys.stdin.buffer,
+                zone=display_zone(),
+                brokers=brokers,
+                db_path=_db_path(),
+                bridge_url=url,
+                cache_dir=_env_path("BT_CACHE_DIR", "data/price-cache"),
+            )
+            return cli_data.run(args, ctx)
         return _mt5(args, now, sleep, monotonic, out)
-    except (Mt5Error, ProfileError, SettingsError, RunError) as e:
-        print(clean(str(e)), file=sys.stderr)
+    except (Mt5Error, ProfileError, SettingsError, RunError, cli_data.DataError) as e:
+        for line in str(e).splitlines() or [""]:
+            print(clean(line), file=sys.stderr)
         return 1
 
 

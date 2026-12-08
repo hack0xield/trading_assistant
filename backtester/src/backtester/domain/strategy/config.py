@@ -12,6 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 
+DATASET_REF = r"^[a-z][a-z0-9_]{0,39}(@[1-9][0-9]*)?$"
+
+
+def dataset_ref(ref: str) -> tuple[str, int | None]:
+    """`<name>` or `<name>@<n>` as the name and the pinned version, if any."""
+    name, _, number = ref.partition("@")
+    return name, int(number) if number else None
+
 
 class ConfigError(Exception):
     """The config fails its schema at `field` (AC-3)."""
@@ -40,6 +48,8 @@ class RunConfig(BaseModel):
     volume: float = Field(1.0, gt=0, allow_inf_nan=False)
     spread_points: int = Field(ge=0)
     params: dict[str, Any] = Field(default_factory=dict)
+    # Datasets the strategy reads, each `<name>` or `<name>@<n>` (B1-reference-data AC-21).
+    datasets: list[Annotated[str, Field(pattern=DATASET_REF)]] = Field(default_factory=list)
 
 
 def _first_error(e: ValidationError, prefix: str = "") -> ConfigError:
@@ -56,6 +66,12 @@ def parse_config(data: object) -> tuple[RunConfig, BaseModel]:
         config = RunConfig.model_validate(data)
     except ValidationError as e:
         raise _first_error(e) from None
+    seen: set[str] = set()
+    for ref in config.datasets:
+        name, _ = dataset_ref(ref)
+        if name in seen:
+            raise ConfigError("datasets", f"{name} is listed twice")  # AC-50
+        seen.add(name)
     strategy = STRATEGY_TYPES.get(config.type)
     if strategy is None:
         raise UnknownType(config.type)

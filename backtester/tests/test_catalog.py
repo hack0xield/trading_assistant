@@ -1,4 +1,5 @@
-"""SQLite: MT5 accounts and instrument data (B1-walking-skeleton AC-11, AC-14, D-3, D-4, 6.6)."""
+"""SQLite: MT5 accounts (B1-walking-skeleton AC-11, D-3, 6.6) and specs snapshots
+(B1-reference-data AC-37, plan 1.13)."""
 
 import sqlite3
 from datetime import UTC, datetime
@@ -7,10 +8,8 @@ from pathlib import Path
 import pytest
 
 from backtester.adapters.storage.catalog import SqliteCatalog
-from backtester.domain.market.instrument import Instrument
 
 ADDED = datetime(2026, 12, 7, 10, 2, 11, tzinfo=UTC)
-EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 
 
 @pytest.fixture
@@ -40,21 +39,33 @@ def test_second_account_insert_keeps_the_first_row(db: Path) -> None:
     assert a.account_profile(5012345, "MetaQuotes-Demo") == "first"
 
 
-def test_instrument_round_trip(db: Path) -> None:
-    catalog = SqliteCatalog(db)
-    assert catalog.instrument("metaquotes-demo", "EURUSD") is None
-    catalog.add_instrument("metaquotes-demo", EURUSD, ADDED)
-    assert catalog.instrument("metaquotes-demo", "EURUSD") == EURUSD
-    assert catalog.instrument("other", "EURUSD") is None
-    row = sqlite3.connect(db).execute("SELECT read_utc FROM instruments").fetchone()
-    assert row == ("2026-12-07T10:02:11Z",)
+# B1-reference-data AC-37, plan 1.13
 
 
-def test_second_instrument_insert_keeps_the_first_row(db: Path) -> None:
+def test_opening_drops_the_instruments_table(db: Path) -> None:
+    db.parent.mkdir(parents=True)
+    old = sqlite3.connect(db)
+    old.execute(
+        "CREATE TABLE instruments (profile_id TEXT, symbol TEXT, digits INTEGER, "
+        "contract_size REAL, currency_profit TEXT, read_utc TEXT)"
+    )
+    old.execute("INSERT INTO instruments VALUES ('p', 'EURUSD', 5, 100000.0, 'USD', 'x')")
+    old.commit()
+    old.close()
+    SqliteCatalog(db)
+    tables = {r[0] for r in sqlite3.connect(db).execute("SELECT name FROM sqlite_master")}
+    assert "instruments" not in tables
+    assert {"mt5_accounts", "specs_snapshots"} <= tables
+
+
+def test_snapshot_success_round_trip(db: Path) -> None:
     catalog = SqliteCatalog(db)
-    catalog.add_instrument("p", EURUSD, ADDED)
-    catalog.add_instrument("p", Instrument("EURUSD", 3, 1.0, "EUR"), ADDED)
-    assert catalog.instrument("p", "EURUSD") == EURUSD
+    assert catalog.last_snapshot("metaquotes-demo") is None
+    catalog.snapshot_succeeded("metaquotes-demo", ADDED)
+    later = datetime(2026, 12, 8, 0, 30, 1, tzinfo=UTC)
+    catalog.snapshot_succeeded("metaquotes-demo", later)
+    assert SqliteCatalog(db).last_snapshot("metaquotes-demo") == later
+    assert catalog.last_snapshot("other") is None
 
 
 def test_kept_across_opens(db: Path) -> None:
@@ -68,4 +79,4 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (1,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (2,)

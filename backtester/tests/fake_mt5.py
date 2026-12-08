@@ -39,6 +39,27 @@ TRADE_RETCODE_DONE = 10009
 TRADE_RETCODE_MARKET_CLOSED = 10018
 
 
+# MT5 symbol properties a symbol in `FakeMt5.symbols` has unless it sets them (B1-reference-data
+# AC-32); EURUSD-like values.
+SPEC_DEFAULTS = {
+    "trade_contract_size": 100000.0,
+    "currency_profit": "USD",
+    "currency_base": "EUR",
+    "currency_margin": "EUR",
+    "trade_calc_mode": 0,
+    "margin_initial": 0.0,
+    "margin_maintenance": 0.0,
+    "margin_hedged": 50000.0,
+    "trade_tick_size": 0.00001,
+    "trade_tick_value": 1.0,
+    "swap_mode": 1,
+    "swap_long": -7.5,
+    "swap_short": 2.1,
+    "swap_rollover3days": 3,
+    "volume_step": 0.01,
+}
+
+
 @dataclass
 class Call:
     name: str
@@ -150,7 +171,7 @@ class FakeMt5:
         spec = self.symbols.get(name)
         if spec is None:
             return None
-        return SimpleNamespace(name=name, select=name in self.selected, **spec)
+        return SimpleNamespace(name=name, select=name in self.selected, **(SPEC_DEFAULTS | spec))
 
     def symbol_select(self, name: str, enable: bool = True) -> bool:
         self._record("symbol_select", (name, enable), {}, time.perf_counter())

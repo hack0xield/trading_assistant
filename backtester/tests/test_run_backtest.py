@@ -1,18 +1,31 @@
 """`run_backtest` with in-memory fakes at its ports (B1-walking-skeleton AC-5–AC-22, AC-31–35)."""
 
+import json
 import random
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
-from fakes import FakeCache, FakeCatalog, FakeRunStore, FakeTerminal
+from fakes import (
+    FakeCache,
+    FakeCatalog,
+    FakeDatasetStore,
+    FakeRunStore,
+    FakeTerminal,
+    spec_values,
+)
 from pydantic import BaseModel
 
+from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.backtest import ProfileFile, RunError, RunRequest, run_backtest
+from backtester.app.datasets import import_rows
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed
+from backtester.app.specs import SPECS
 from backtester.domain.market.broker import Bar, BrokerProfile, bars_sha256
-from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.definition import DatasetDefinition, parse_definition
+from backtester.domain.refdata.rows import rows_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.config import RunConfig, parse_config
@@ -38,8 +51,10 @@ def profile(pid: str, server: str, symbols: dict[str, str]) -> BrokerProfile:
 DEMO = profile("metaquotes-demo", SERVER, {"EURUSD": "EURUSD", "EURGBP": "EURGBP"})
 OTHER = profile("other-broker", "Other-Server", {"EURUSD": "EURUSD.x"})
 PROFILES = [ProfileFile(DEMO, "a" * 64), ProfileFile(OTHER, "b" * 64)]
-EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
-EURGBP = Instrument("EURGBP", 5, 100_000.0, "GBP")
+SPECS_D = parse_definition(
+    json.loads((Path(__file__).parents[1] / "datasets" / "instrument_specs.json").read_text()),
+    "instrument_specs.json",
+)
 
 
 def utc(*args: int) -> datetime:
@@ -64,7 +79,10 @@ SERIES = hourly(utc(2024, 12, 30), utc(2026, 1, 2))
 class Env:
     terminal: FakeTerminal = field(
         default_factory=lambda: FakeTerminal(
-            instruments={"EURUSD": EURUSD, "EURGBP": EURGBP},
+            specs_by_symbol={
+                "EURUSD": spec_values(),
+                "EURGBP": spec_values(currency_profit="GBP"),
+            },
             series={("EURUSD", H1): SERIES},
         )
     )
@@ -74,6 +92,8 @@ class Env:
     built: list[str] = field(default_factory=list)
     progress: list[str] = field(default_factory=list)
     seeds: list[int] = field(default_factory=list)
+    definitions: dict[str, DatasetDefinition] = field(default_factory=lambda: {SPECS: SPECS_D})
+    datasets: FakeDatasetStore = field(default_factory=FakeDatasetStore)
 
     def terminal_for(self, p: BrokerProfile) -> FakeTerminal:
         self.built.append(p.id)
@@ -118,6 +138,8 @@ class Env:
             make_rng=self.make_rng,
             app_version="1a2b3c4",
             progress=self.progress.append,
+            definitions=self.definitions,
+            datasets=self.datasets,
         )
 
 
@@ -188,7 +210,7 @@ def test_terminal_on_another_account_stops_before_any_symbol_or_bars(env: Env) -
     text = error(env)
     assert text == f"the terminal is logged in to 999 on Other-Demo, not {LOGIN} on {SERVER}"
     assert env.terminal.ops() == ["account"]
-    assert env.cache.files == {} and env.catalog.instruments == {}
+    assert env.cache.files == {} and env.datasets.stored == {}
 
 
 def test_terminal_on_another_server_with_the_same_login(env: Env) -> None:
@@ -213,18 +235,22 @@ def test_symbol_not_in_the_profile(env: Env) -> None:
 # AC-14, AC-15
 
 
-def test_instrument_is_read_once_and_stored(env: Env) -> None:
+def test_instrument_specs_are_snapshotted_once(env: Env) -> None:
+    # B1-reference-data AC-36: the first run snapshots the profile's specs, later runs read them.
     env.run()
-    assert env.terminal.ops().count("instrument") == 1
-    assert env.catalog.instruments == {("metaquotes-demo", "EURUSD"): (EURUSD, NOW)}
+    assert env.terminal.ops()[:3] == ["account", "specs", "bars"]
+    assert env.terminal.calls[1] == ("specs", ("EURGBP", "EURUSD"))
+    [info] = env.datasets.versions(SPECS, "metaquotes-demo")
+    assert (info.number, info.rows, info.imported_utc) == (1, 2, NOW)
     env.run(run_id="01JFZ0000000000000000000CD")
-    assert env.terminal.ops().count("instrument") == 1
+    assert env.terminal.ops().count("specs") == 1
 
 
 def test_profit_in_another_currency(env: Env) -> None:
+    # B1-reference-data AC-35: the currency is the specs row's as of the first bar.
+    env.terminal.series[("EURGBP", H1)] = SERIES
     text = error(env, symbol="EURGBP")
     assert text == "EURGBP pays profit in GBP; only USD is supported yet"
-    assert "bars" not in env.terminal.ops()
     assert env.runs.runs == {}
 
 
@@ -352,6 +378,8 @@ def test_strategy_error_fails_the_run_and_writes_nothing(
             make_rng=env.make_rng,
             app_version="dev",
             progress=env.progress.append,
+            definitions={SPECS: SPECS_D},
+            datasets=FakeDatasetStore(),
         )
     assert (e.value.type_id, e.value.bar_time_utc) == ("broken", utc(2025, 1, 1, 2))
     assert env.runs.runs == {}
@@ -404,6 +432,8 @@ def test_failing_record_fails_the_run_and_writes_nothing(
             make_rng=env.make_rng,
             app_version="dev",
             progress=env.progress.append,
+            definitions={SPECS: SPECS_D},
+            datasets=FakeDatasetStore(),
         )
     assert (e.value.bar_time_utc, e.value.error) == (
         utc(2025, 1, 1, 1),
@@ -443,6 +473,7 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         "volume": 1.0,
         "spread_points": 10,
         "params": {"fast": 2, "slow": 3},
+        "datasets": [],
     }
     expected = {
         "run_id": RUN_ID,
@@ -475,6 +506,7 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         },
     }
     sha = record.pop("config_sha256")
+    record.pop("datasets")  # B1-reference-data AC-29, tested below
     assert record == expected
     assert len(sha) == 64
 
@@ -486,3 +518,297 @@ def test_config_sha256_follows_the_config(env: Env) -> None:
     a, b, c = (env.runs.runs[k].record["config_sha256"] for k in sorted(env.runs.runs))
     assert a != b
     assert a == c  # the default filled in
+
+
+# B1-reference-data AC-21, AC-22, AC-29, AC-31
+
+
+MARGINS = parse_definition(
+    {
+        "name": "margins",
+        "kind": "effective_dated",
+        "scope": "global",
+        "description": "test",
+        "key": ["product"],
+        "columns": {"product": "text", "valid_from": "time", "initial": "number"},
+        "earliest_applies_before": True,
+    },
+    "margins.json",
+)
+SESSIONS = parse_definition(
+    {
+        "name": "sessions",
+        "kind": "effective_dated",
+        "scope": "broker",
+        "description": "test",
+        "key": ["symbol"],
+        "columns": {"symbol": "text", "valid_from": "time", "open": "bool"},
+    },
+    "sessions.json",
+)
+MARGIN_ROWS = [
+    {"product": "GC", "valid_from": utc(2024, 12, 1), "initial": 1.0},
+    {"product": "GC", "valid_from": utc(2025, 1, 2), "initial": 2.0},
+]
+
+
+class Reader(Strategy):
+    """Records the `margins` value it reads on each bar."""
+
+    type_id = "reader"
+    version = "1"
+    Params = NoParams
+
+    def on_bar(self, ctx: Context) -> None:
+        row = ctx.dataset("margins").row("GC")
+        ctx.record("initial", -1.0 if row is None else float(row["initial"]))  # type: ignore[arg-type]
+
+
+def store(env: Env, d: DatasetDefinition, rows: list[dict], scope: str = "global") -> int:
+    env.definitions[d.name] = d
+    return import_rows(d, rows, "f.csv", "0" * 64, scope, NOW, env.datasets).info.number
+
+
+def run_reader(env: Env, datasets: list[str], monkeypatch: pytest.MonkeyPatch, **kwargs):
+    monkeypatch.setitem(registry.STRATEGY_TYPES, "reader", Reader)
+    config = {"type": "reader", "params": {}, "datasets": datasets}
+    return env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 2), config=config, **kwargs)
+
+
+def entry(env: Env, name: str, run_id: str = RUN_ID) -> dict:
+    [found] = [e for e in env.runs.runs[run_id].record["datasets"] if e["name"] == name]
+    return found
+
+
+def recorded(env: Env) -> dict[datetime, float]:
+    return {e.time_utc: e.value for e in env.runs.runs[RUN_ID].elements}
+
+
+def test_a_listed_dataset_is_read_as_of_each_bar(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    store(env, MARGINS, MARGIN_ROWS)
+    run_reader(env, ["margins"], monkeypatch)
+    values = recorded(env)
+    assert values[utc(2025, 1, 1, 22)] == 1.0  # known 23:00, before 01-02 00:00
+    assert values[utc(2025, 1, 1, 23)] == 2.0  # known 01-02 00:00
+    [entry] = [e for e in env.runs.runs[RUN_ID].record["datasets"] if e["name"] == "margins"]
+    assert entry == {
+        "name": "margins",
+        "profile": "global",
+        "version": 1,
+        "rows_sha256": rows_sha256(MARGIN_ROWS, MARGINS),
+        "earliest_used": False,
+    }
+
+
+def test_latest_version_unless_pinned(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    store(env, MARGINS, MARGIN_ROWS)
+    store(env, MARGINS, [{"product": "GC", "valid_from": utc(2024, 1, 1), "initial": 5.0}])
+    run_reader(env, ["margins"], monkeypatch)
+    assert set(recorded(env).values()) == {5.0}
+    assert entry(env, "margins")["version"] == 2
+    run_reader(env, ["margins@1"], monkeypatch, run_id="01JFZ0000000000000000000CD")
+    assert entry(env, "margins", "01JFZ0000000000000000000CD")["version"] == 1
+
+
+def test_earliest_used_is_recorded(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    store(env, MARGINS, [{"product": "GC", "valid_from": utc(2025, 1, 2), "initial": 2.0}])
+    run_reader(env, ["margins"], monkeypatch)
+    assert recorded(env)[utc(2025, 1, 1, 2)] == 2.0
+    assert entry(env, "margins")["earliest_used"] is True
+
+
+def test_broker_dataset_reads_the_run_profile(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    store(env, MARGINS, MARGIN_ROWS)
+    rows = [{"symbol": "EURUSD", "valid_from": utc(2024, 1, 1), "open": True}]
+    store(env, SESSIONS, rows, scope="other-broker")
+    store(env, SESSIONS, rows, scope="metaquotes-demo")
+    store(env, SESSIONS, [rows[0] | {"open": False}], scope="metaquotes-demo")
+    run_reader(env, ["sessions", "margins"], monkeypatch)
+    entries = env.runs.runs[RUN_ID].record["datasets"]
+    assert [(e["name"], e["profile"], e["version"]) for e in entries] == [
+        ("instrument_specs", "metaquotes-demo", 1),
+        ("margins", "global", 1),
+        ("sessions", "metaquotes-demo", 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("setup", "ref", "text"),
+    [
+        (None, "nope", "unknown dataset: nope"),
+        ("none", "margins", "dataset margins has no versions; import it with bt data import"),
+        ("other", "sessions", "dataset sessions has no version for broker profile metaquotes-demo"),
+        ("none", "sessions", "dataset sessions has no versions; import it with bt data import"),
+        ("one", "margins@2", "dataset margins has no version 2"),
+    ],
+)
+def test_unavailable_dataset_stops_before_any_terminal_request(
+    env: Env, monkeypatch: pytest.MonkeyPatch, setup: str | None, ref: str, text: str
+) -> None:
+    env.definitions.update({"margins": MARGINS, "sessions": SESSIONS})
+    if setup == "one":
+        store(env, MARGINS, MARGIN_ROWS)
+    if setup == "other":
+        rows = [{"symbol": "EURUSD", "valid_from": utc(2024, 1, 1), "open": True}]
+        store(env, SESSIONS, rows, scope="other-broker")
+    with pytest.raises(RunError) as e:
+        run_reader(env, [ref], monkeypatch)
+    assert str(e.value) == text
+    assert env.terminal.calls == []
+    assert env.runs.runs == {}
+
+
+def test_coverage_warning_and_note(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    store(env, MARGINS, [{"product": "GC", "valid_from": utc(2025, 1, 2), "initial": 2.0}])
+    run_reader(env, ["margins"], monkeypatch)
+    # An effective_dated set ending before the run's end gets no warning (D-14).
+    assert [line for line in env.progress if "dataset" in line] == [
+        "note: dataset margins v1 starts 2025-01-02T00:00:00Z; earlier bars use its earliest values"
+    ]
+
+
+PROBES = {
+    "series": ({"time": "time", "value": "number"}, [], "time"),
+    "events": ({"time": "time", "published": "time?", "value": "number"}, [], "time"),
+    "effective_dated": ({"product": "text", "valid_from": "time", "value": "number"}, ["product"],
+                        "valid_from"),
+}  # fmt: skip
+
+
+def probe(kind: str, times: list[datetime]) -> tuple[DatasetDefinition, list[dict]]:
+    """A dataset of `kind` without `earliest_applies_before`, one row per time."""
+    columns, key, time_column = PROBES[kind]
+    d = parse_definition(
+        {"name": "probe", "kind": kind, "scope": "global", "description": "test", "key": key,
+         "columns": columns},
+        "probe.json",
+    )  # fmt: skip
+    extra = {"product": "GC"} if key else {"published": None} if kind == "events" else {}
+    rows = [{time_column: t, "value": 1.0} | extra for t in times]
+    return d, rows
+
+
+@pytest.mark.parametrize("kind", ["series", "events", "effective_dated"])
+def test_coverage_by_kind(env: Env, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """AC-31, D-14: the early-end warning is only for series and events."""
+    store(
+        env,
+        MARGINS,
+        MARGIN_ROWS + [{"product": "GC", "valid_from": utc(2025, 2, 1), "initial": 3.0}],
+    )
+    store(env, *probe(kind, [utc(2024, 12, 1), utc(2025, 1, 1, 12)]))
+    run_reader(env, ["margins", "probe"], monkeypatch)
+    lines = [line for line in env.progress if "dataset" in line]
+    warning = (
+        "warning: dataset probe v1 covers 2024-12-01T00:00:00Z – 2025-01-01T12:00:00Z, "
+        "not the whole run period"
+    )
+    assert lines == ([] if kind == "effective_dated" else [warning])
+
+
+@pytest.mark.parametrize("kind", ["series", "events", "effective_dated"])
+def test_coverage_late_start_warns_for_every_kind(
+    env: Env, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    store(
+        env,
+        MARGINS,
+        MARGIN_ROWS + [{"product": "GC", "valid_from": utc(2025, 2, 1), "initial": 3.0}],
+    )
+    store(env, *probe(kind, [utc(2025, 1, 1, 12)]))
+    run_reader(env, ["margins", "probe"], monkeypatch)
+    assert [line for line in env.progress if "dataset" in line] == [
+        "warning: dataset probe v1 covers 2025-01-01T12:00:00Z – 2025-01-01T12:00:00Z, "
+        "not the whole run period"
+    ]
+
+
+def test_no_note_when_the_dataset_covers_the_run(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = MARGIN_ROWS + [{"product": "GC", "valid_from": utc(2025, 2, 1), "initial": 3.0}]
+    store(env, MARGINS, rows)
+    run_reader(env, ["margins"], monkeypatch)
+    assert not [line for line in env.progress if "dataset" in line]
+
+
+def test_a_dataset_starting_late_without_the_flag_warns(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d = parse_definition(
+        {
+            "name": "margins",
+            "kind": "effective_dated",
+            "scope": "global",
+            "description": "test",
+            "key": ["product"],
+            "columns": {"product": "text", "valid_from": "time", "initial": "number"},
+        },
+        "margins.json",
+    )
+    store(env, d, [{"product": "GC", "valid_from": utc(2025, 1, 2), "initial": 2.0},
+                   {"product": "GC", "valid_from": utc(2025, 3, 1), "initial": 2.0}])  # fmt: skip
+    run_reader(env, ["margins"], monkeypatch)
+    assert env.progress[0].startswith("warning: dataset margins v1 covers 2025-01-02T00:00:00Z – ")
+    assert recorded(env)[utc(2025, 1, 1, 2)] == -1.0
+
+
+# B1-reference-data AC-29, AC-35, AC-36, AC-51
+
+
+def specs_row(valid_from: datetime, symbol: str = "EURUSD", **values) -> dict:
+    return {"symbol": symbol, "valid_from": valid_from} | spec_values(**values)
+
+
+def test_instrument_is_the_specs_row_as_of_the_first_bar(env: Env) -> None:
+    rows = [
+        specs_row(utc(2024, 6, 1), digits=4),
+        specs_row(utc(2024, 12, 31, 23), digits=3),  # the first bar is known at 23:00
+        specs_row(utc(2025, 3, 1), digits=2),
+    ]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    env.run()
+    assert "specs" not in env.terminal.ops()
+    record = env.runs.runs[RUN_ID].record
+    assert record["instrument"]["digits"] == 3
+    assert entry(env, SPECS) == {
+        "name": SPECS,
+        "profile": "metaquotes-demo",
+        "version": 1,
+        "rows_sha256": rows_sha256(rows, SPECS_D),
+        "earliest_used": False,
+    }
+
+
+def test_earliest_specs_apply_before_their_date(env: Env) -> None:
+    rows = [specs_row(utc(2026, 12, 1), digits=4)]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    env.run()
+    assert env.runs.runs[RUN_ID].record["instrument"]["digits"] == 4
+    assert entry(env, SPECS)["earliest_used"] is True
+
+
+def test_a_profile_without_a_row_for_the_symbol_snapshots(env: Env) -> None:
+    rows = [specs_row(utc(2026, 12, 1), symbol="EURGBP", currency_profit="GBP")]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    env.run()
+    assert env.terminal.ops()[:2] == ["account", "specs"]
+    assert entry(env, SPECS)["version"] == 2
+
+
+def test_unknown_symbol_in_the_snapshot_stores_nothing(env: Env) -> None:
+    del env.terminal.specs_by_symbol["EURGBP"]
+    with pytest.raises(Mt5Error, match="unknown symbol: EURGBP"):
+        env.run()
+    assert env.datasets.stored == {}
+    assert "bars" not in env.terminal.ops()
+    assert env.runs.runs == {}
+
+
+def test_listed_instrument_specs_is_recorded_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store(env, MARGINS, MARGIN_ROWS)
+    rows = [specs_row(utc(2024, 1, 1))]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    run_reader(env, ["margins", "instrument_specs@1"], monkeypatch)
+    names = [e["name"] for e in env.runs.runs[RUN_ID].record["datasets"]]
+    assert names == ["instrument_specs", "margins"]

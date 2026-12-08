@@ -1,0 +1,29 @@
+{
+  "name": "instrument_specs",
+  "kind": "effective_dated",
+  "scope": "broker",
+  "description": "MT5 symbol properties of each profile symbol, snapshotted from the terminal; the earliest row also applies before its own date (B1-reference-data AC-32, D-6).",
+  "key": ["symbol"],
+  "earliest_applies_before": true,
+  "columns": {
+    "symbol": "text",
+    "valid_from": "time",
+    "digits": "integer",
+    "contract_size": "number",
+    "currency_base": "text",
+    "currency_profit": "text",
+    "currency_margin": "text",
+    "calc_mode": "integer",
+    "margin_initial": "number",
+    "margin_maintenance": "number",
+    "margin_hedged": "number",
+    "tick_size": "number",
+    "tick_value": "number",
+    "swap_mode": "integer",
+    "swap_long": "number",
+    "swap_short": "number",
+    "swap_rollover3days": "integer",
+    "volume_min": "number",
+    "volume_step": "number"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "trading_calendar",
+  "kind": "effective_dated",
+  "scope": "broker",
+  "description": "Per symbol and broker day: open, closed or unknown, and the daily break, inferred from cached M1 bars; valid_from is the start of the broker day (B1-reference-data AC-40).",
+  "key": ["symbol"],
+  "columns": {
+    "symbol": "text",
+    "valid_from": "time",
+    "status": {"type": "text", "values": ["open", "closed", "unknown"]},
+    "break_start": "time?",
+    "break_end": "time?"
+  }
+}

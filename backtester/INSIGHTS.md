@@ -34,6 +34,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: `verify-plan.py` on B0-deploy-skeleton and `uv run pytest -m mt5 tests/test_deploy_local.py` redeploy the local stack several times and stop `backtester-mt5` once (AC-33); expect about 1 min per run and a terminal relogin. Ref: `tests/test_deploy_local.py`
 - **2026-12-07**: Lightweight Charts gets UTC seconds unchanged; show local time only through `tickMarkFormatter` and `localization.timeFormatter` with `Intl`. Never use the docs' recipe of shifting bar times by the local offset (founder). Why: at a DST fall-back two H1/M1 bars get the same time and `setData` refuses the run. Ref: B1-minimal-chart AC-24, `web/src/lib/time.ts`
 - **2026-12-07**: In tests on the `bridge` fixture, count bridge operations from `bridge.out` (one JSON log line per op), not `FakeMt5.count`: the bridge's `bars` op also calls `symbol_info`, so it looks like a second `symbols`. Ref: `tests/test_bt_run.py` `bridge_ops`
+- **2026-12-08**: `tests/test_data_sources_guide.py` pins `docs/guides/data-sources.md` to exactly its six `##` sections (B0-data-sources AC-10): add a new topic as a numbered item of a section, or `./check.sh` fails. Ref: guide 6.5
 
 ## Tool & Library Notes
 
@@ -59,12 +60,14 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: `docker compose run` without `-T` works with stdout piped (compose detects the TTY): `./bt.sh local run … | grep` exited 0. Ref: `bt.sh`
 - **2026-12-08**: `GET /mcp` opens an event stream that never ends, so a test that GETs it hangs; probe MCP with POST and `Accept: application/json, text/event-stream`. Ref: `tests/test_api_spa.py`
 - **2026-12-08**: `openapi-fetch` `createClient` keeps the `fetch` it saw at creation, so `vi.stubGlobal('fetch', …)` in a test is ignored; the client passes `fetch: (r) => globalThis.fetch(r)`. `openapi-typescript` 7.13 needs TypeScript 5 (pinned 5.9.3). Ref: `web/src/api/client.ts`
+- **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches, 533 s, peak RSS 256 MiB on `local`; a cached rerun takes 140 s. Expect the same on a fresh server. Ref: B1-reference-data AC-53
 
 ## Recurring Errors & Fixes
 
 - **2026-12-06**: `wine python.exe ...` fails with "ShellExecuteEx failed: File not found" because the Python installer runs with `PrependPath=0`. Call `C:\Python312\python.exe`, or rely on `WINEPATH=C:\Python312` set in the image. Ref: `mt5bridge/Dockerfile` ENV
 - **2026-12-06**: `order_send` answers retcode 10027 `AutoTrading disabled by client` until Algo Trading is on: the startup config sets `[Experts] AllowLiveTrading=1`, `Enabled=1` (founder, 2026-12-06). Ref: `mt5bridge/mt5ctl.py` `startup_config`
 - **2026-12-07**: A test that drives `bt mt5 info` or `smoke` hangs forever when its fake `monotonic` never advances: `checks.changed_tick` waits until 120 s pass. Make the fake `sleep` advance `monotonic`. Ref: `tests/test_local_time.py` `test_info_shows_its_time_in_bt_timezone`
+- **2026-12-08**: A `BrokenPipeError` traceback from the `bridge` fixture showing up in a later test's stderr comes from a test that stops `bt` mid-request (SIGTERM): join the `process_request_thread` threads in its `finally`. Ref: `tests/test_bt_run.py` SIGTERM test
 
 ## Open Questions
 

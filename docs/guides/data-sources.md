@@ -143,3 +143,11 @@ Where the admin gets each kind of history the first strategy needs, how to fetch
   | Commission | none | – | – | – |
 
 - **6.3** Of the six properties, MT5's symbol properties give contract size, long swap, short swap and the triple-swap day directly. Margin comes from the calculation mode and the account's leverage (1:100), because this broker sets no fixed margin per lot; `order_calc_margin()` returns it. No symbol property holds a trading commission ([MQL5 symbol properties](https://www.mql5.com/en/docs/constants/environment_state/marketinfoconstants), [`symbol_info`](https://www.mql5.com/en/docs/python_metatrader5/mt5symbolinfo_py)). Where the account charges one, it shows only on its deals.
+- **6.4** Since `B1-reference-data`, the `refdata` service stores the `instrument_specs` dataset daily from the bridge's `symbols` operation, and `bt data snapshot-specs` does the same on demand (backtester README, "Reference data").
+
+- **6.5** Broker change: datasets of scope `broker` keep separate versions per broker profile, so a new broker starts with none (`B1-reference-data` D-4). After switching the target's account to a new broker profile:
+  1. Deploy; the `refdata` service stores `instrument_specs` for the new profile, and `./deploy.sh` waits for it.
+  2. `./bt.sh <target> data list` shows `no versions` for each `broker` dataset still missing for the new profile.
+  3. Rebuild `trading_calendar` with `./bt.sh <target> data infer-calendar` (section 3). It reads the new profile's M1 history through the price cache and fetches what is missing (1.3).
+  4. Import every other `broker` dataset for the new profile from its source: `./bt.sh <target> data import <dataset> - --profile <id> < <file>`.
+  5. Until then, a run that lists a `broker` dataset with no version for its profile stops with `dataset <name> has no version for broker profile <id>`.

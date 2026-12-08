@@ -1,6 +1,6 @@
 # B1: Reference data: datasets, import, as-of reads, instrument specs and trading calendar
 
-- Status: approved
+- Status: done
 - Stage: `B1.7`, `B1.8`, `B1.9`, `B1.10`, `B1.11` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-walking-skeleton` D-4 (D-9)
 
@@ -89,7 +89,7 @@
 - **AC-28** IF the strategy reads a dataset its config does not list, THEN `bt run` shall exit 1 with `strategy <type> failed at <bar time>: dataset <name> is not listed in the config` and write no run folder. (covers `B1.11`)
 - **AC-29** The run's `record.json` shall hold, for every dataset the run read (those listed and `instrument_specs`), its name, its profile or `global`, its version, the SHA-256 of its rows and whether any read returned a row through AC-25. (covers `B1.11`, `BTS-1.15`)
 - **AC-30** WHEN the same config, period and seed run twice with the same dataset versions, the two runs' `trades.parquet` and `metrics.json` shall be byte-identical. (covers `B1.11`)
-- **AC-31** WHEN a listed dataset version's first time is after the run's start or its last time is before the run's end, `bt run` shall print `warning: dataset <name> v<n> covers <first> – <last>, not the whole run period` and go on; for a dataset with `earliest_applies_before`, a start after the run's start prints `note: dataset <name> v<n> starts <first>; earlier bars use its earliest values` instead. (covers `B1.11`, `B1.8`)
+- **AC-31** WHEN a listed dataset version's first time is after the run's start, or, for a `series` or `events` dataset, its last time is before the run's end (D-14), `bt run` shall print `warning: dataset <name> v<n> covers <first> – <last>, not the whole run period` and go on; for a dataset with `earliest_applies_before`, a start after the run's start prints `note: dataset <name> v<n> starts <first>; earlier bars use its earliest values` instead. (covers `B1.11`, `B1.8`)
 
 ### Instrument specs
 
@@ -101,7 +101,8 @@
 - **AC-36** IF the run's profile has no `instrument_specs` row for its symbol, THEN `bt run` shall take a snapshot as in AC-34 before it reads any bars. (covers `B1.8`)
 - **AC-37** WHEN `bt` opens the SQLite database, it shall drop the `instruments` table if present (D-9). (covers `B1.8`)
 - **AC-38** WHILE the `refdata` service runs, it shall run `bt data snapshot-specs` every day at 00:30 UTC **[P]**, and at start when no snapshot has succeeded on the current UTC day (D-7). (covers `B1.10`)
-- **AC-39** IF a `refdata` snapshot fails, THEN the service shall log one JSON line with the error and retry every 15 min **[P]** until one succeeds that UTC day. (covers `B1.10`)
+- **AC-39** IF a `refdata` snapshot fails, the bridge being unavailable or its answer malformed (AC-54) included, THEN the service shall log one JSON line with the error and retry every 15 min **[P]** until one succeeds that UTC day. (covers `B1.10`)
+- **AC-54** IF the bridge's `symbols` answer is not a list of symbol entries, or an entry lacks a field AC-33 requires (a bridge older than the app), THEN `bt data snapshot-specs`, and `bt run` taking the snapshot of AC-36, shall exit 1 with `MT5 bridge sent an unexpected answer: symbols` and store no version. (covers `B1.8`, `B1.10`)
 - **AC-52** WHILE the `refdata` service runs, its health check shall report healthy only when a snapshot of the profile of the target's account succeeded within the last 25 h (D-13). (covers `B1.10`, `ARCH-2.5`)
 
 ### Trading calendar
@@ -125,7 +126,7 @@
 - 6.3 An early close on a holiday eve → `open`, with that day's break if any (3.9).
 - 6.4 XAUUSD's break moves by 1 h in the DST gap weeks → each day keeps its own break (AC-43).
 - 6.5 FX days with only short rollover holes → no break (AC-43; guide 3.4).
-- 6.6 A run reaching into the current M1 month → `trading_calendar` ends before it; a run that lists it gets the AC-31 warning.
+- 6.6 A run reaching into the current M1 month → `trading_calendar` ends before it, with no AC-31 warning (D-14); reads after its last day return that day's row (AC-24). **[P]** `B1-market-data`, which reads it, treats days after the version's last time as `unknown`.
 - 6.7 A symbol whose `tick_value` follows its price (profit not in the account currency) → a new `instrument_specs` version on most days; harmless.
 - 6.8 A symbol removed from the profile → its rows stay; no new rows for it.
 - 6.9 `refdata` snapshots while `bt run` reads → the run keeps the version it resolved at start (AC-21).
@@ -135,6 +136,7 @@
 - 6.13 A definition file edited after versions exist → older versions are still read with their own definition copy (AC-48); importing the same file again makes a new version under the new definition (AC-11).
 - 6.14 The bridge is down during a deploy → `refdata` stays unhealthy and `./deploy.sh` fails after its wait (AC-52, D-13).
 - 6.15 A hole of a whole month inside a symbol's history → the first run of `bt data infer-calendar` takes it for the start of the history (AC-53); none is known for the profile's symbols (guide 1.4).
+- 6.16 A bridge older than the app, whose `symbols` answer lacks the AC-32 properties → each `refdata` attempt fails with AC-54's text and is retried (AC-39); the service stays up and turns unhealthy after 25 h (AC-52).
 
 ## 7. Non-functional requirements
 
@@ -172,6 +174,7 @@
 - **D-11** **[P]** A config lists datasets by name, optionally pinned as `<name>@<n>`; unpinned means the latest version at run start, and the record names the version read (AC-21, AC-29). Why: new data is used by default, and any run can still be repeated from its record (BTS-1.10). Rejected: always pinned — every import would mean editing configs.
 - **D-12** `bt data infer-calendar` finds a symbol's first M1 bar once, by halving the start of the first empty month's range, and later runs start from the previous version's first day (AC-53) (founder, 2026-12-08). Why: the terminal returns nothing for a range that starts before its history (`backtester/INSIGHTS.md`, 2026-12-06), so monthly requests alone lose the first partial month (XAUUSD 2004-06-11 to 06-30), and repeating the search would cost about 16 requests per symbol on every run. Rejected: losing the first partial month — the calendar would not start at the first M1 day; finding the oldest bar on every run — load on the one terminal (ARCH-3.6).
 - **D-13** `refdata` is healthy only after a snapshot succeeded within 25 h (AC-52), so `./deploy.sh --wait` waits for the first snapshot (founder, 2026-12-08). Why: every long-running service checks its job, not its process (`deploy-ops` 2.1, 2.3), and AC-44 then holds when the deploy exits. Rejected: healthy while the loop runs — a service that never snapshots would pass.
+- **D-14** AC-31's "last time before the run's end" warning applies only to `series` and `events` datasets; the "first time after the run's start" warning applies to every kind (founder, 2026-12-08). Why: an `effective_dated` row stays valid until a newer row replaces it, so a last row before the run's end is normal, and the warning would fire on almost every run. Rejected: dropping the end warning for every kind — a `series` that stops early would no longer be flagged; for `effective_dated`, warning when the version was imported before the run's end — `instrument_specs` is snapshotted daily, so recent runs would still warn often, and it adds a rule to explain.
 
 ## 11. Open questions
 

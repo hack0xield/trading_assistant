@@ -27,10 +27,12 @@ WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app brokers /app/brokers
 COPY --chown=app:app strategies /app/strategies
+COPY --chown=app:app datasets /app/datasets
 COPY --from=web --chown=app:app /web/dist /app/web/dist
-# Mount points of the price-cache, db and runs volumes: a new volume takes their owner
+# Mount points of the price-cache, db, runs and datasets volumes: a new volume takes their owner
 # (B1-walking-skeleton AC-48).
-RUN install -d -o app -g app /app/data /app/data/price-cache /app/data/db /app/runs
+RUN install -d -o app -g app /app/data /app/data/price-cache /app/data/db /app/runs \
+    /app/data/datasets
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
 CMD ["bt", "--help"]

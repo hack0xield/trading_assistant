@@ -92,10 +92,10 @@ flowchart LR
 - **6.3** `local` installs on this machine; any other target installs over SSH on a remote server.
 - **6.4** Deploy steps: build → copy/start containers → run health check → print status.
 - **6.5** Remote deploy uses Docker contexts over SSH, so no container registry is needed at first.
-- **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results.
+- **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results, dataset versions (B1-reference-data D-7).
 - **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
-- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1).
+- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1), and the long-running `refdata` service: the daily instrument specs snapshot, healthy only after a snapshot within 25 h (B1-reference-data D-7, D-13).
 - **6.10** **[P]** Published ports bind to `127.0.0.1` on every target. The founder reaches the server's API and MCP through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Tailscale or public access is decided by the B2 spec that serves the web UI (B0-deploy-skeleton D-3). Run links take their base from `WEB_BASE_URL` in the target file, `http://localhost:8000` on both targets until `B2-run-viewer` decides that access, which then changes only this value (B1-minimal-chart D-5).
 
 ## 7. Invariants
@@ -104,5 +104,5 @@ flowchart LR
 - **7.2** Orders are placed only on our demo account. Live mode refuses to start on a non-demo account (B3.2). Investor-password access to traders' accounts is read-only (BIZ-1.4, BIZ-1.5).
 - **7.3** Every stat the assistant shows comes from a backtest result, never from the model (BIZ-3.5, BTS-1.1).
 - **7.4** Runs are reproducible and deterministic: each records the versions it ran on, and any randomness uses a stored seed (B1.25, B1.27). Lint fails when `domain` or `app` reads the clock or global randomness; time and seeds are passed in (B1-walking-skeleton D-8).
-- **7.5** No strategy sees data from after the current bar, prices or reference data (B1.11, B1.15).
+- **7.5** No strategy sees data from after the current bar, prices or reference data (B1.11, B1.15). The one exception: the earliest `instrument_specs` row also applies before its own date, and the run records that it did (B1-reference-data D-6).
 - **7.6** Stored timestamps are UTC; MT5 server time is converted in one place (B1.2): the Linux-side bridge client, through the broker profile (3.10). Times shown to people are in their local time zone with the UTC offset, converted at display time: the web UI takes the zone from the browser, `bt` from `BT_TIMEZONE` (UTC without it) (B1-walking-skeleton D-1).

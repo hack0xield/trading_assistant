@@ -3,9 +3,11 @@
 B1-walking-skeleton AC-1, AC-3, AC-4, AC-6, AC-9, AC-20, AC-22, AC-31, AC-34, AC-38, AC-39.
 """
 
+import io
 import json
 import os
 import re
+import shutil
 import signal
 import threading
 from datetime import UTC, datetime, timedelta
@@ -13,10 +15,14 @@ from pathlib import Path
 
 import pytest
 from conftest import RunningBridge
+from pydantic import BaseModel
 
+from backtester.domain.strategy import registry
+from backtester.domain.strategy.base import Context, Strategy
 from backtester.entrypoints import cli
 
 NOW = datetime(2026, 12, 7, 10, tzinfo=UTC)
+DATASETS = Path(__file__).resolve().parents[1] / "datasets"
 PROFILE = {
     "id": "metaquotes-demo",
     "mt5_server": "MetaQuotes-Demo",
@@ -32,6 +38,15 @@ CONFIG = {
     "params": {"fast": 2, "slow": 5},
 }
 ARGS = ["--from", "2025-01-02", "--to", "2025-01-20"]
+VIX = {
+    "name": "vix",
+    "kind": "series",
+    "scope": "global",
+    "description": "VIX close",
+    "key": [],
+    "columns": {"time": "time", "close": "number"},
+}
+VIX_CSV = b"time,close\n2024-01-02T00:00Z,12.5\n2025-02-01T00:00Z,13.5\n"
 
 
 def rates() -> list[dict]:
@@ -57,6 +72,8 @@ class Paths:
         self.db = root / "data" / "db" / "backtester.sqlite3"
         self.runs = root / "runs"
         self.config = root / "eurusd_h1.json"
+        self.definitions = root / "definitions"
+        self.datasets = root / "data" / "datasets"
 
     def run_folders(self) -> list[Path]:
         if not self.runs.is_dir():
@@ -70,6 +87,10 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     p.brokers.mkdir()
     (p.brokers / "metaquotes-demo.json").write_text(json.dumps(PROFILE))
     p.config.write_text(json.dumps(CONFIG))
+    p.definitions.mkdir()
+    (p.definitions / "vix.json").write_text(json.dumps(VIX))
+    shutil.copy(DATASETS / "instrument_specs.json", p.definitions)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
     bridge.fake.rates["EURUSD"] = rates()
     for name, value in {
         "MT5_BRIDGE_URL": bridge.url,
@@ -77,6 +98,8 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "BT_CACHE_DIR": str(p.cache),
         "BT_DB_PATH": str(p.db),
         "BT_RUNS_DIR": str(p.runs),
+        "BT_DEFINITIONS_DIR": str(p.definitions),
+        "BT_DATASETS_DIR": str(p.datasets),
         "MT5_LOGIN": "5012345",
         "MT5_SERVER": "MetaQuotes-Demo",
         "APP_VERSION": "1a2b3c4",
@@ -395,13 +418,63 @@ def test_no_profile_for_the_server(
 
 
 def test_unknown_broker_symbol_stores_nothing(
-    paths: Paths, capsys: pytest.CaptureFixture[str]
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    paths.config.write_text(json.dumps(CONFIG | {"symbol": "GBPUSD"}))
+    # B1-reference-data AC-51: the AC-36 snapshot covers every profile symbol.
+    del bridge.fake.symbols["GBPUSD.zz"]
     assert bt_run(str(paths.config), *ARGS) == 1
     assert capsys.readouterr().err == "unknown symbol: GBPUSD.zz\n"
     assert paths.run_folders() == []
     assert not paths.cache.exists()
+    assert not paths.datasets.exists()
+
+
+def older_bridge(bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bridge older than the app: its `symbols` answer lacks the AC-32 properties (6.16)."""
+    real = bridge.bridge._op_symbols
+    kept = {"name", "known", "last_tick_msc", "digits"}
+
+    def older(args: dict) -> list[dict]:
+        return [{k: v for k, v in e.items() if k in kept} for e in real(args)]
+
+    monkeypatch.setattr(bridge.bridge, "_op_symbols", older)
+
+
+def test_first_run_unexpected_answer_from_an_older_bridge(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # B1-reference-data AC-54: the AC-36 snapshot fails cleanly.
+    older_bridge(bridge, monkeypatch)
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert capsys.readouterr().err == "MT5 bridge sent an unexpected answer: symbols\n"
+    assert paths.run_folders() == []
+    assert not paths.datasets.exists()
+
+
+def test_first_run_snapshots_the_instrument_specs(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # B1-reference-data AC-29, AC-35, AC-36.
+    assert bt_run(str(paths.config), *ARGS) == 0
+    assert bridge_ops(bridge) == ["account", "symbols", "bars"]
+    [version] = list((paths.datasets / "instrument_specs" / "metaquotes-demo").iterdir())
+    assert version.name == "v1"
+    record = json.loads((paths.run_folders()[0] / "record.json").read_text())
+    [entry] = [e for e in record["datasets"] if e["name"] == "instrument_specs"]
+    assert (entry["profile"], entry["version"], entry["earliest_used"]) == (
+        "metaquotes-demo",
+        1,
+        True,
+    )
+    assert record["instrument"] == {
+        "symbol": "EURUSD",
+        "digits": 5,
+        "contract_size": 100000.0,
+        "currency_profit": "USD",
+    }
 
 
 def test_bad_bar_from_mt5(
@@ -442,6 +515,114 @@ def test_sigterm_stops_the_run_and_leaves_no_folder(paths: Paths, bridge: Runnin
     finally:
         timer.cancel()
         bridge.fake.delay = 0.0
+        # The request in flight answers a closed socket; wait for it, so its broken-pipe
+        # traceback can't reach a later test's stderr.
+        for t in threading.enumerate():
+            if getattr(getattr(t, "_target", None), "__name__", "") == "process_request_thread":
+                t.join(timeout=5)
     assert e.value.code == 143
     assert paths.run_folders() == []
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+# B1-reference-data AC-3, AC-21, AC-22, AC-28, AC-30, AC-50
+
+
+def import_vix(capsys: pytest.CaptureFixture[str]) -> None:
+    code = cli.main(["data", "import", "vix", "-"], now=lambda: NOW, stdin=io.BytesIO(VIX_CSV))
+    assert code == 0
+    capsys.readouterr()
+
+
+def test_a_listed_dataset_is_recorded_and_runs_repeat(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import_vix(capsys)
+    cfg = write_config(paths, CONFIG | {"datasets": ["vix"]})
+    assert bt_run(cfg, *ARGS) == 0
+    assert bt_run(cfg, *ARGS) == 0
+    assert "warning" not in capsys.readouterr().err
+    first, second = paths.run_folders()
+    for name in ("trades.parquet", "metrics.json"):
+        assert (first / name).read_bytes() == (second / name).read_bytes(), name
+    record = json.loads((first / "record.json").read_text())
+    [entry] = [e for e in record["datasets"] if e["name"] == "vix"]
+    assert entry["profile"] == "global" and entry["version"] == 1
+    assert entry["earliest_used"] is False
+    meta = json.loads((paths.datasets / "vix" / "global" / "v1" / "meta.json").read_text())
+    assert entry["rows_sha256"] == meta["rows_sha256"]
+
+
+def test_a_bad_definition_stops_bt_run(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (paths.definitions / "vix.json").write_text(json.dumps(VIX | {"scope": "user"}))
+    before = bridge.fake.names()
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert capsys.readouterr().err.startswith("bad dataset definition vix.json: scope")
+    assert bridge.fake.names() == before
+    assert paths.run_folders() == []
+
+
+def test_a_dataset_listed_twice(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = write_config(paths, CONFIG | {"datasets": ["vix", "vix@2"]})
+    before = bridge.fake.names()
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == f"{cfg}: datasets: vix is listed twice\n"
+    assert bridge.fake.names() == before
+
+
+@pytest.mark.parametrize(
+    ("datasets", "expected"),
+    [
+        (["nope"], "unknown dataset: nope"),
+        (["vix"], "dataset vix has no versions; import it with bt data import"),
+    ],
+)
+def test_an_unavailable_dataset_stops_before_any_bars(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    datasets: list[str],
+    expected: str,
+) -> None:
+    cfg = write_config(paths, CONFIG | {"datasets": datasets})
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == expected + "\n"
+    assert "bars" not in bridge_ops(bridge)
+    assert paths.run_folders() == []
+
+
+class NoParams(BaseModel):
+    pass
+
+
+class ReadsVix(Strategy):
+    type_id = "reads_vix"
+    version = "1"
+    Params = NoParams
+
+    def on_bar(self, ctx: Context) -> None:
+        ctx.dataset("vix").row()
+
+
+def test_reading_an_unlisted_dataset_fails_the_run(
+    paths: Paths,
+    bridge: RunningBridge,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setitem(registry.STRATEGY_TYPES, "reads_vix", ReadsVix)
+    import_vix(capsys)
+    cfg = write_config(paths, CONFIG | {"type": "reads_vix", "params": {}})
+    assert bt_run(cfg, *ARGS) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[-1] == (
+        "strategy reads_vix failed at 2025-01-01 22:00 +00:00: "
+        "dataset vix is not listed in the config"
+    )
+    assert paths.run_folders() == []
+    cfg = write_config(paths, CONFIG | {"type": "reads_vix", "params": {}, "datasets": ["vix"]})
+    assert bt_run(cfg, *ARGS) == 0
