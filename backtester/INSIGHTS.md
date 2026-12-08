@@ -60,7 +60,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: `docker compose run` without `-T` works with stdout piped (compose detects the TTY): `./bt.sh local run … | grep` exited 0. Ref: `bt.sh`
 - **2026-12-08**: `GET /mcp` opens an event stream that never ends, so a test that GETs it hangs; probe MCP with POST and `Accept: application/json, text/event-stream`. Ref: `tests/test_api_spa.py`
 - **2026-12-08**: `openapi-fetch` `createClient` keeps the `fetch` it saw at creation, so `vi.stubGlobal('fetch', …)` in a test is ignored; the client passes `fetch: (r) => globalThis.fetch(r)`. `openapi-typescript` 7.13 needs TypeScript 5 (pinned 5.9.3). Ref: `web/src/api/client.ts`
-- **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches, 533 s, peak RSS 256 MiB on `local`; a cached rerun takes 140 s. Expect the same on a fresh server. Ref: B1-reference-data AC-53
+- **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches: 533 s and peak RSS 256 MiB on `local`, 3,589 s on `server` (about 6× slower per fetch); a cached rerun takes 140 s on `local`. Ref: B1-reference-data AC-53
 
 ## Recurring Errors & Fixes
 
