@@ -57,6 +57,37 @@ def clean(text: str) -> str:
     return " ".join("".join(out).split())
 
 
+# B1-reference-data AC-32, AC-33: answer key -> (MT5 symbol property, type). Broker strings are
+# cleaned (B1-reference-data 9.2).
+_SPECS = {
+    "digits": ("digits", int),
+    "contract_size": ("trade_contract_size", float),
+    "currency_base": ("currency_base", str),
+    "currency_profit": ("currency_profit", str),
+    "currency_margin": ("currency_margin", str),
+    "calc_mode": ("trade_calc_mode", int),
+    "margin_initial": ("margin_initial", float),
+    "margin_maintenance": ("margin_maintenance", float),
+    "margin_hedged": ("margin_hedged", float),
+    "tick_size": ("trade_tick_size", float),
+    "tick_value": ("trade_tick_value", float),
+    "swap_mode": ("swap_mode", int),
+    "swap_long": ("swap_long", float),
+    "swap_short": ("swap_short", float),
+    "swap_rollover3days": ("swap_rollover3days", int),
+    "volume_min": ("volume_min", float),
+    "volume_step": ("volume_step", float),
+}
+
+
+def _specs(info: object) -> dict:
+    out: dict = {}
+    for key, (prop, kind) in _SPECS.items():
+        value = getattr(info, prop)
+        out[key] = clean(str(value)) if kind is str else kind(value)
+    return out
+
+
 # Argument checks (spec 9.2): before any terminal call, never evaluated.
 
 
@@ -211,33 +242,15 @@ class Bridge:
             for name in names:
                 info = self.mt5.symbol_info(name)
                 if info is None:
-                    out.append(
-                        {
-                            "name": name,
-                            "known": False,
-                            "volume_min": None,
-                            "digits": None,
-                            "last_tick_msc": None,
-                            "contract_size": None,
-                            "currency_profit": None,
-                        }
-                    )
+                    unknown = {"name": name, "known": False, "last_tick_msc": None}
+                    out.append(unknown | dict.fromkeys(_SPECS))
                     continue
                 # The last tick updates only in Market Watch (AC-31 reads it).
                 self.mt5.symbol_select(name, True)
                 tick = self.mt5.symbol_info_tick(name)
-                out.append(
-                    {
-                        "name": name,
-                        "known": True,
-                        "volume_min": float(info.volume_min),
-                        "digits": int(info.digits),
-                        "last_tick_msc": int(tick.time_msc) if tick is not None else None,
-                        # B1-walking-skeleton AC-16: what a run needs for points and USD.
-                        "contract_size": float(info.trade_contract_size),
-                        "currency_profit": str(info.currency_profit),
-                    }
-                )
+                last = int(tick.time_msc) if tick is not None else None
+                known = {"name": name, "known": True, "last_tick_msc": last}
+                out.append(known | _specs(info))
         return out
 
     def _op_bars(self, args: dict) -> list[list]:

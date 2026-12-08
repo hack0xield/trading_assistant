@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
+from backtester.adapters.mt5.client import Mt5Error
+from backtester.app.ports import VersionInfo
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
-from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.base import Recorded
 
 
@@ -18,20 +20,28 @@ class FakeTerminal:
 
     login: int = 5012345
     server: str = "MetaQuotes-Demo"
-    instruments: dict[str, Instrument] = field(default_factory=dict)
+    # symbol -> its `instrument_specs` values but `symbol` and `valid_from`; others are unknown
+    specs_by_symbol: dict[str, dict] = field(default_factory=dict)
     series: dict[tuple[str, Timeframe], list[Bar]] = field(default_factory=dict)
     calls: list[tuple] = field(default_factory=list)
+    # A range that starts before this returns nothing.
+    history_start: datetime | None = None
 
     def account(self) -> tuple[int, str]:
         self.calls.append(("account",))
         return self.login, self.server
 
-    def instrument(self, symbol: str) -> Instrument:
-        self.calls.append(("instrument", symbol))
-        return self.instruments[symbol]
+    def specs(self, symbols: list[str]) -> list[dict]:
+        self.calls.append(("specs", tuple(symbols)))
+        for s in symbols:
+            if s not in self.specs_by_symbol:
+                raise Mt5Error(f"unknown symbol: {s}")
+        return [{"symbol": s, **self.specs_by_symbol[s]} for s in symbols]
 
     def bars(self, symbol: str, tf: Timeframe, start: datetime, end: datetime) -> list[Bar]:
         self.calls.append(("bars", symbol, tf, start, end))
+        if self.history_start is not None and start < self.history_start:
+            return []  # like the terminal before its local history (backtester/INSIGHTS.md)
         return [b for b in self.series.get((symbol, tf), []) if start <= b.time_utc <= end]
 
     def ops(self) -> list[str]:
@@ -58,7 +68,6 @@ class FakeCache:
 @dataclass
 class FakeCatalog:
     accounts: dict[tuple[int, str], tuple[str, datetime]] = field(default_factory=dict)
-    instruments: dict[tuple[str, str], tuple[Instrument, datetime]] = field(default_factory=dict)
 
     def account_profile(self, login: int, server: str) -> str | None:
         row = self.accounts.get((login, server))
@@ -66,13 +75,6 @@ class FakeCatalog:
 
     def add_account(self, login: int, server: str, profile_id: str, added_utc: datetime) -> None:
         self.accounts.setdefault((login, server), (profile_id, added_utc))
-
-    def instrument(self, profile_id: str, symbol: str) -> Instrument | None:
-        row = self.instruments.get((profile_id, symbol))
-        return None if row is None else row[0]
-
-    def add_instrument(self, profile_id: str, instrument: Instrument, read_utc: datetime) -> None:
-        self.instruments.setdefault((profile_id, instrument.symbol), (instrument, read_utc))
 
 
 @dataclass
@@ -100,3 +102,49 @@ class FakeRunStore:
         assert run_id not in self.runs
         self.runs[run_id] = StoredRun(record, metrics, list(trades), list(bars), list(elements))
         return f"runs/{run_id}"
+
+
+@dataclass
+class FakeDatasetStore:
+    stored: dict[tuple[str, str], list[tuple[VersionInfo, list[Row]]]] = field(default_factory=dict)
+
+    def versions(self, name: str, scope: str) -> list[VersionInfo]:
+        return [info for info, _ in reversed(self.stored.get((name, scope), []))]
+
+    def scopes(self, name: str) -> list[str]:
+        return sorted(scope for (n, scope), found in self.stored.items() if n == name and found)
+
+    def rows(self, info: VersionInfo) -> list[Row]:
+        found = self.stored[(info.name, info.scope)][info.number - 1]
+        return [dict(r) for r in found[1]]
+
+    def add(self, info: VersionInfo, rows: list[Row]) -> VersionInfo:
+        found = self.stored.setdefault((info.name, info.scope), [])
+        numbered = replace(info, number=len(found) + 1)
+        found.append((numbered, [dict(r) for r in rows]))
+        return numbered
+
+
+def spec_values(
+    digits: int = 5, contract_size: float = 100_000.0, currency_profit: str = "USD", **more
+) -> dict:
+    """`instrument_specs` values of a symbol (B1-reference-data AC-32), EURUSD-like."""
+    return {
+        "digits": digits,
+        "contract_size": contract_size,
+        "currency_base": "EUR",
+        "currency_profit": currency_profit,
+        "currency_margin": "EUR",
+        "calc_mode": 0,
+        "margin_initial": 0.0,
+        "margin_maintenance": 0.0,
+        "margin_hedged": 50_000.0,
+        "tick_size": 0.00001,
+        "tick_value": 1.0,
+        "swap_mode": 1,
+        "swap_long": -7.5,
+        "swap_short": 2.1,
+        "swap_rollover3days": 3,
+        "volume_min": 0.01,
+        "volume_step": 0.01,
+    } | more

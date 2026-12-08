@@ -33,6 +33,20 @@ class Recorded:
     value: float
 
 
+class DatasetView(Protocol):
+    """One listed dataset, read at the bar's known time: its open time plus its timeframe's
+    length (B1-reference-data AC-23, AC-49). `B1-strategy-sdk` may rename these."""
+
+    def row(self, *key: object) -> dict[str, object] | None:
+        """The key's row valid at the known time: column → value, times as UTC datetimes; None
+        when there is none (AC-24, AC-25)."""
+        ...
+
+    def events(self, start: datetime, end: datetime) -> list[dict[str, object]]:
+        """Events with `start ≤ time < end` published by the known time (AC-26)."""
+        ...
+
+
 class OrderRefused(Exception):
     """An order that would leave a second position open (AC-27)."""
 
@@ -66,6 +80,11 @@ class Context(Protocol):
 
     def close(self) -> None:
         """Close the open position at the next bar's open."""
+        ...
+
+    def dataset(self, name: str) -> DatasetView:
+        """A dataset the config lists; any other raises `DatasetNotListed` (B1-reference-data
+        AC-21, AC-28)."""
         ...
 
     def record(self, name: str, value: float) -> None:

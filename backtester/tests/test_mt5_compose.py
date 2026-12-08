@@ -58,7 +58,7 @@ def services(tmp_path: Path) -> dict:
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["name"] == "backtester"
-    assert sorted(config["services"]) == ["api", "app", "mt5"]
+    assert sorted(config["services"]) == ["api", "app", "mt5", "refdata"]
     return config["services"]
 
 
@@ -75,6 +75,11 @@ def app(services: dict) -> dict:
 @pytest.fixture
 def api(services: dict) -> dict:
     return services["api"]
+
+
+@pytest.fixture
+def refdata(services: dict) -> dict:
+    return services["refdata"]
 
 
 def test_health_check_runs_mt5_check(mt5: dict) -> None:
@@ -121,13 +126,15 @@ def test_ac48_app_mounts_the_price_cache_db_and_runs_volumes(app: dict) -> None:
         {"type": "volume", "source": "price-cache", "target": "/app/data/price-cache"},
         {"type": "volume", "source": "db", "target": "/app/data/db"},
         {"type": "volume", "source": "runs", "target": "/app/runs"},
+        # B1-reference-data D-7: `bt data` reads and writes dataset versions.
+        {"type": "volume", "source": "datasets", "target": "/app/data/datasets"},
     ]
 
 
 def test_ac48_volumes_are_named_and_declared(tmp_path: Path) -> None:
     result = compose_config(tmp_path, DUMMY)
     volumes = json.loads(result.stdout)["volumes"]
-    for name in ("mt5-terminal", "price-cache", "db", "runs"):
+    for name in ("mt5-terminal", "price-cache", "db", "runs", "datasets"):
         assert volumes[name]["name"] == f"backtester_{name}"
 
 
@@ -248,7 +255,7 @@ def test_ac19_example_files_cover_compose_and_script_variables() -> None:
 def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> None:
     assert services["mt5"]["image"] == "backtester-mt5:current"
     assert services["mt5"]["build"]["tags"] == ["backtester-mt5:dev"]
-    for name in ("api", "app"):
+    for name in ("api", "app", "refdata"):
         assert services[name]["image"] == "backtester-app:current"
         assert services[name]["build"]["tags"] == ["backtester-app:dev"]
         assert services[name]["build"]["args"] == {"APP_VERSION": "dev"}
@@ -363,6 +370,7 @@ def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(service
         "mt5": [("127.0.0.1", "5900", 5900)],
         "api": [("127.0.0.1", "8000", 8000)],
         "app": [],
+        "refdata": [],
     }
 
 
@@ -373,3 +381,55 @@ def test_ac23_api_port_comes_from_the_target_file(tmp_path: Path) -> None:
     assert [(p["host_ip"], p["published"], p["target"]) for p in ports] == [
         ("127.0.0.1", "8123", 8000)
     ]
+
+
+# B1-reference-data AC-38, AC-44, AC-52, D-7, plan 1.13
+
+
+def test_refdata_is_a_long_running_service(refdata: dict) -> None:
+    assert refdata["command"] == ["python", "-m", "backtester.entrypoints.refdata"]
+    assert refdata["restart"] == "unless-stopped"
+    assert refdata["init"] is True
+    assert refdata["stop_grace_period"] == "30s"
+    assert "profiles" not in refdata
+
+
+def test_refdata_gets_only_its_own_variables(refdata: dict) -> None:
+    assert refdata["environment"] == {
+        "TZ": "UTC",
+        "MT5_BRIDGE_URL": "http://mt5:8100",
+        "MT5_LOGIN": DUMMY["MT5_LOGIN"],
+        "MT5_SERVER": DUMMY["MT5_SERVER"],
+    }
+    assert "env_file" not in refdata
+    assert DUMMY["MT5_PASSWORD"] not in json.dumps(refdata)
+
+
+def test_refdata_mounts_the_datasets_and_db_volumes(refdata: dict) -> None:
+    assert refdata["volumes"] == [
+        {"type": "volume", "source": "datasets", "target": "/app/data/datasets"},
+        {"type": "volume", "source": "db", "target": "/app/data/db"},
+    ]
+
+
+def test_refdata_waits_for_and_restarts_with_a_healthy_mt5(refdata: dict) -> None:
+    assert refdata["depends_on"]["mt5"] == {
+        "condition": "service_healthy",
+        "restart": True,
+        "required": True,
+    }
+
+
+def test_refdata_health_check_reads_the_last_snapshot(refdata: dict) -> None:
+    health = refdata["healthcheck"]
+    assert health["test"] == ["CMD", "python", "-m", "backtester.entrypoints.refdata", "--health"]
+    assert (health["start_period"], health["start_interval"]) == ("1m0s", "5s")
+    assert health["retries"] == 3
+
+
+@pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER"])
+def test_refdata_refused_without_login_or_server(tmp_path: Path, var: str) -> None:
+    values = {k: v for k, v in DUMMY.items() if k != var}
+    result = compose_config(tmp_path, values, "refdata")
+    assert result.returncode != 0
+    assert f"{var} is missing or empty" in result.stderr

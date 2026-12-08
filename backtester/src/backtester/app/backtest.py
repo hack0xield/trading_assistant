@@ -1,22 +1,35 @@
 """`run_backtest`: cached bars to a stored run (B1-walking-skeleton AC-5–AC-22, AC-31–AC-35).
 
-Order of work: broker profile, symbol, instrument, range, cache periods, bars, engine, metrics,
-record, run folder. The terminal is reached only when instrument data or a cache period is
-missing, and its account is checked first (D-3, plan 1.3).
+Order of work: broker profile, symbol, listed datasets, instrument specs, range, cache periods,
+bars, instrument as of the first bar, engine, metrics, record, run folder. The terminal is
+reached only when the profile has no instrument specs row for the symbol or a cache period is
+missing, and its account is checked first (D-3, plan 1.3; B1-reference-data AC-35, AC-36).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 
+from backtester.app.datasets import (
+    DatasetUnavailable,
+    ProfileNotFound,
+    ResolvedDataset,
+    account_profile,
+    coverage_notes,
+    resolve,
+    resolve_datasets,
+)
 from backtester.app.engine import ENGINE_VERSION, run_engine
-from backtester.app.ports import Catalog, PriceCache, RunStore, Terminal
+from backtester.app.market_data import ended_period_bars, fetch_period, is_ended
+from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
+from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
+from backtester.app.specs import instrument as specs_instrument
 from backtester.domain.market.broker import (
     Bar,
     BrokerProfile,
@@ -27,11 +40,13 @@ from backtester.domain.market.broker import (
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import period_bounds, touched_periods
 from backtester.domain.metrics.metrics import Metrics, metrics
+from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 
 PROFIT_CURRENCY = "USD"  # D-5
+_END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
 
 class RunError(Exception):
@@ -79,18 +94,48 @@ def _profile(
     request: RunRequest, profiles: list[ProfileFile], catalog: Catalog, now: datetime
 ) -> ProfileFile:
     """The account's stored profile, or the one for its server, stored now (AC-10–AC-12)."""
-    login, server = request.login, request.server
-    stored = catalog.account_profile(login, server)
-    if stored is not None:
-        for p in profiles:
-            if p.profile.id == stored:
-                return p
-        raise RunError(f"broker profile {stored} of account {login} on {server} not found")
-    for p in profiles:
-        if p.profile.mt5_server == server:
-            catalog.add_account(login, server, p.profile.id, now)
-            return p
-    raise RunError(f"no broker profile for server {server}")
+    try:
+        profile = account_profile(
+            request.login, request.server, [p.profile for p in profiles], catalog, now
+        )
+    except ProfileNotFound as e:
+        raise RunError(str(e)) from e
+    return next(p for p in profiles if p.profile.id == profile.id)
+
+
+def _has_row(specs: ResolvedDataset, symbol: str) -> bool:
+    """Whether the version has any row for the symbol; a read at the end of time finds its
+    latest one and never sets `earliest_used`."""
+    return specs.data.row((symbol,), _END_OF_TIME) is not None
+
+
+def _specs(
+    listed: list[ResolvedDataset],
+    symbol: str,
+    profile: BrokerProfile,
+    definitions: Mapping[str, DatasetDefinition],
+    store: DatasetStore,
+    terminal: Callable[[], Terminal],
+    now: datetime,
+) -> ResolvedDataset:
+    """The `instrument_specs` version the run reads: the listed one, else the latest, taking a
+    snapshot first when the profile has no row for the symbol (AC-29, AC-36)."""
+    for r in listed:
+        if r.info.name == SPECS:
+            if not _has_row(r, symbol):
+                raise RunError(f"dataset {SPECS} v{r.info.number} has no row for {symbol}")
+            return r
+    d = definitions.get(SPECS)
+    if d is None:
+        raise RunError(f"unknown dataset: {SPECS}")
+    try:
+        found = resolve(SPECS, None, definitions, store, profile.id)
+    except DatasetUnavailable:
+        found = None
+    if found is None or not _has_row(found, symbol):
+        snapshot_specs(profile, terminal(), store, d, now)
+        found = resolve(SPECS, None, definitions, store, profile.id)
+    return found
 
 
 def _config_dict(config: RunConfig, params: BaseModel) -> dict:
@@ -116,6 +161,9 @@ def run_backtest(
     make_rng: Callable[[int], Rng],
     app_version: str,
     progress: Callable[[str], None],
+    definitions: Mapping[str, DatasetDefinition],
+    datasets: DatasetStore,
+    show_time: Callable[[datetime], str] = iso_utc,
 ) -> RunResult:
     config = request.config
     symbol, tf = config.symbol, config.timeframe
@@ -123,6 +171,13 @@ def run_backtest(
     profile = found.profile
     if symbol not in profile.symbols:
         raise RunError(f"{symbol} is not in broker profile {profile.id}")
+    try:
+        listed = resolve_datasets(config.datasets, definitions, datasets, profile.id)
+    except DatasetUnavailable as e:
+        raise RunError(str(e)) from e
+    start, end = run_range(profile.server_time, request.from_day, request.to_day)
+    for line in coverage_notes(listed, start, end, show_time):
+        progress(line)
 
     checked: list[Terminal] = []
 
@@ -130,50 +185,37 @@ def run_backtest(
         """Built on first need; its account must be the one of MT5_LOGIN and MT5_SERVER."""
         if not checked:
             candidate = terminal_for(profile)
-            login, server = candidate.account()
-            if (login, server) != (request.login, request.server):
-                raise RunError(
-                    f"the terminal is logged in to {login} on {server}, "
-                    f"not {request.login} on {request.server}"
-                )
+            try:
+                check_account(candidate, request.login, request.server)
+            except AccountMismatch as e:
+                raise RunError(str(e)) from e
             checked.append(candidate)
         return checked[0]
 
-    instrument = catalog.instrument(profile.id, symbol)
-    if instrument is None:
-        instrument = terminal().instrument(symbol)
-        catalog.add_instrument(profile.id, instrument, now)
-    if instrument.currency_profit != PROFIT_CURRENCY:
-        raise RunError(
-            f"{symbol} pays profit in {instrument.currency_profit}; only USD is supported yet"
-        )
+    specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now)
 
-    start, end = run_range(profile.server_time, request.from_day, request.to_day)
     bars: list[Bar] = []
     for key in touched_periods(tf, start, end):
-        period_start, period_end = period_bounds(tf, key)
-        if period_start > now:  # not started (6.1)
+        if period_bounds(tf, key)[0] > now:  # not started (6.1)
             continue
-        ended = now >= period_end + tf.bar
-        if ended:
-            cached = cache.read(profile.id, symbol, tf, key)
-            if cached is not None:
-                bars += cached
-                continue
-        fetched = [
-            b
-            for b in terminal().bars(symbol, tf, period_start, period_end)
-            if period_start <= b.time_utc < period_end
-        ]
-        progress(f"fetched {symbol} {tf} {key}: {len(fetched)} bars")
-        if ended and fetched:
-            cache.write(profile.id, symbol, tf, key, fetched)
-        bars += fetched
+        if is_ended(tf, key, now):
+            bars += ended_period_bars(profile.id, symbol, tf, key, cache, terminal, progress)
+        else:  # fetched on every run, never stored
+            bars += fetch_period(symbol, tf, key, terminal(), progress)
     bars = [b for b in bars if start <= b.time_utc < end]
     if not bars:
         raise RunError(
             f"no bars for {symbol} {tf} from {request.from_day.isoformat()} "
             f"to {request.to_day.isoformat()}"
+        )
+
+    row = specs.data.row((symbol,), bars[0].time_utc + tf.bar)  # AC-35
+    if row is None:
+        raise RunError(f"dataset {SPECS} has no row for {symbol} at the first bar")
+    instrument = specs_instrument(symbol, row)
+    if instrument.currency_profit != PROFIT_CURRENCY:
+        raise RunError(
+            f"{symbol} pays profit in {instrument.currency_profit}; only USD is supported yet"
         )
 
     strategy_type = STRATEGY_TYPES[config.type]
@@ -186,11 +228,15 @@ def run_backtest(
         config.spread_points,
         request.seed,
         make_rng,
+        tf=tf,
+        datasets={r.info.name: r.data for r in listed},
     )
     result = metrics(engine.trades)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
+    read = {r.info.name: r for r in listed} | {SPECS: specs}
+    record["datasets"] = [read[name].record() for name in sorted(read)]  # AC-29
     folder = runs.write(run_id, record, result.as_dict(), engine.trades, bars, engine.elements)
     return RunResult(
         run_id=run_id,

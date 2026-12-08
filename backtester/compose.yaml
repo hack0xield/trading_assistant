@@ -1,5 +1,5 @@
 # The backtester stack. B0-mt5-terminal adds the mt5 service, B0-mt5-bridge the bridge and the
-# app image for `bt`, B0-deploy-skeleton the api service.
+# app image for `bt`, B0-deploy-skeleton the api service, B1-reference-data the refdata service.
 # Every service runs the `current` tag; deploy.sh moves it to the tag of the deployed commit and
 # builds with APP_TAG and MT5_TAG set (B0-deploy-skeleton D-2).
 name: backtester
@@ -87,6 +87,40 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # The daily instrument specs snapshot (B1-reference-data AC-38, AC-39, D-7). Healthy only once a
+  # snapshot of the account's profile succeeded within 25 h, so `deploy.sh --wait` waits for the
+  # first one (AC-52, D-13).
+  refdata:
+    image: backtester-app:current
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command: ["python", "-m", "backtester.entrypoints.refdata"]
+    environment:
+      TZ: UTC
+      MT5_BRIDGE_URL: http://mt5:8100
+      MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
+      MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
+    volumes:
+      - type: volume
+        source: datasets
+        target: /app/data/datasets
+      - type: volume
+        source: db
+        target: /app/data/db
+    depends_on:
+      mt5:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "python", "-m", "backtester.entrypoints.refdata", "--health"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
+
   # `docker compose run --rm app bt <command>`, or `./bt.sh <target> <command>` (B0-mt5-bridge
   # D-6, B1-walking-skeleton AC-43). `bt run` finds the account's broker profile by MT5_LOGIN and
   # MT5_SERVER; it never gets the password (AC-48).
@@ -113,6 +147,9 @@ services:
       - type: volume
         source: runs
         target: /app/runs
+      - type: volume
+        source: datasets
+        target: /app/data/datasets
     depends_on:
       mt5:
         condition: service_healthy
@@ -123,3 +160,4 @@ volumes:
   price-cache: # ARCH-6.6
   db:
   runs:
+  datasets: # dataset versions (B1-reference-data D-3, D-7)

@@ -25,7 +25,7 @@ fi
 app_tag=$(git rev-parse --short HEAD)
 mt5_tag=$(git rev-parse --short HEAD:./mt5bridge)
 if [[ $TARGET == local ]]; then
-    if [[ -n $(git status --porcelain -- Dockerfile .dockerignore pyproject.toml uv.lock src brokers web) ]]; then
+    if [[ -n $(git status --porcelain -- Dockerfile .dockerignore pyproject.toml uv.lock src brokers datasets web) ]]; then
         app_tag+=-dirty
         echo "deploying uncommitted changes as $app_tag"
     fi
@@ -65,7 +65,7 @@ done
 if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
     dc ps -a
-    for service in mt5 api; do
+    for service in mt5 api refdata; do
         cid=$(dc ps -a -q "$service") || cid=
         cid=${cid%%$'\n'*}
         health=

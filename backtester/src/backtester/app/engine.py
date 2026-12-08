@@ -4,7 +4,7 @@ closes at the end (B1-walking-skeleton AC-23–AC-27, AC-32; B1-minimal-chart AC
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import overload
@@ -14,7 +14,9 @@ from pydantic import BaseModel
 from backtester.domain.execution.simulated import SimulatedBroker, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
-from backtester.domain.strategy.base import Position, Recorded, Rng, Strategy
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.asof import AsOfDataset, DatasetNotListed
+from backtester.domain.strategy.base import DatasetView, Position, Recorded, Rng, Strategy
 
 ENGINE_VERSION = "1"
 
@@ -63,17 +65,47 @@ class BarView(Sequence[Bar]):
         return self._bars[k]
 
 
+class _DatasetView:
+    def __init__(self, data: AsOfDataset, ctx: _Context) -> None:
+        self._data = data
+        self._ctx = ctx
+
+    def row(self, *key: object) -> dict[str, object] | None:
+        return self._data.row(key, self._ctx.known)
+
+    def events(self, start: datetime, end: datetime) -> list[dict[str, object]]:
+        return self._data.events(start, end, self._ctx.known)
+
+
 class _Context:
-    def __init__(self, view: BarView, broker: SimulatedBroker, rng: Rng, params: BaseModel) -> None:
+    def __init__(
+        self,
+        view: BarView,
+        broker: SimulatedBroker,
+        rng: Rng,
+        params: BaseModel,
+        tf: Timeframe,
+        datasets: Mapping[str, AsOfDataset],
+    ) -> None:
         self._view = view
         self._broker = broker
         self._rng = rng
         self._params = params
+        self._tf = tf
+        self._datasets = {name: _DatasetView(d, self) for name, d in datasets.items()}
         self.elements: list[Recorded] = []
         self._names_on_bar: set[str] = set()
+        self.known = datetime.min
 
     def _start_bar(self) -> None:
         self._names_on_bar.clear()
+        self.known = self._view[-1].time_utc + self._tf.bar  # AC-23
+
+    def dataset(self, name: str) -> DatasetView:
+        found = self._datasets.get(name)
+        if found is None:
+            raise DatasetNotListed(name)
+        return found
 
     @property
     def bars(self) -> Sequence[Bar]:
@@ -113,6 +145,8 @@ class _Context:
 
 
 def _error_text(e: Exception) -> str:
+    if isinstance(e, DatasetNotListed):
+        return str(e)
     text = str(e)
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
@@ -125,13 +159,19 @@ def run_engine(
     spread_points: int,
     seed: int,
     make_rng: Callable[[int], Rng],
+    *,
+    tf: Timeframe,
+    datasets: Mapping[str, AsOfDataset],
 ) -> EngineResult:
-    """The run's closed trades and recorded values. Raises StrategyFailed."""
+    """The run's closed trades and recorded values. Raises StrategyFailed.
+
+    The strategy reads `datasets` as of each bar's known time (B1-reference-data AC-23).
+    """
     if not bars:
         return EngineResult(trades=[], elements=[])
     broker = SimulatedBroker(instrument, volume, spread_points)
     view = BarView(bars)
-    ctx = _Context(view, broker, make_rng(seed), strategy.params)
+    ctx = _Context(view, broker, make_rng(seed), strategy.params, tf, datasets)
     for i, bar in enumerate(bars):
         broker.fill(bar)
         view._advance(i)

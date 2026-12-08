@@ -7,8 +7,28 @@ from datetime import datetime
 
 from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
 from backtester.domain.market.broker import Bar
-from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
+
+SPEC_KEYS = (
+    "digits",
+    "contract_size",
+    "currency_base",
+    "currency_profit",
+    "currency_margin",
+    "calc_mode",
+    "margin_initial",
+    "margin_maintenance",
+    "margin_hedged",
+    "tick_size",
+    "tick_value",
+    "swap_mode",
+    "swap_long",
+    "swap_short",
+    "swap_rollover3days",
+    "volume_min",
+    "volume_step",
+)
+TEXT_KEYS = ("currency_base", "currency_profit", "currency_margin")
 
 
 class BadBar(Exception):
@@ -31,16 +51,24 @@ class Mt5Terminal:
         account = self.mt5.account()
         return int(account["login"]), clean(str(account["server"]))
 
-    def instrument(self, symbol: str) -> Instrument:
-        [info] = self.mt5.symbols([symbol])
-        if not info["known"]:
-            raise Mt5Error(f"unknown symbol: {clean(str(info['name']))}")
-        return Instrument(
-            symbol,
-            int(info["digits"]),
-            float(info["contract_size"]),
-            clean(str(info["currency_profit"])),
-        )
+    def specs(self, symbols: list[str]) -> list[dict]:
+        """The AC-32 properties of each plain symbol, in one `symbols` request; an unknown symbol
+        or an answer missing a field raises before anything is returned (B1-reference-data
+        AC-33, AC-51, AC-54)."""
+        answer = self.mt5.symbols(symbols)
+        out = []
+        for info in answer:
+            if not {"name", "known"} <= info.keys() or (
+                info["known"] and not set(SPEC_KEYS) <= info.keys()
+            ):  # a bridge older than the app (AC-54)
+                raise Mt5Error("MT5 bridge sent an unexpected answer: symbols")
+            if not info["known"]:
+                raise Mt5Error(f"unknown symbol: {clean(str(info['name']))}")
+            values = {k: info[k] for k in SPEC_KEYS}
+            for k in TEXT_KEYS:
+                values[k] = clean(str(values[k]))
+            out.append({"symbol": info["symbol"], **values})
+        return out
 
     def bars(self, symbol: str, tf: Timeframe, start: datetime, end: datetime) -> list[Bar]:
         bars = self.mt5.bars(symbol, str(tf), start, end)

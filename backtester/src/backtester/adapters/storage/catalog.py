@@ -1,4 +1,5 @@
-"""SQLite: MT5 accounts with their broker profiles, and instrument data (D-3, D-4).
+"""SQLite: MT5 accounts with their broker profiles (D-3), and the last instrument specs snapshot
+per broker profile (B1-reference-data plan 1.13).
 
 WAL mode, a 5 s busy timeout, and `INSERT OR IGNORE`, so two runs at once keep the first row
 (6.6, `backtester/main-spec` 4.2.3).
@@ -7,13 +8,12 @@ WAL mode, a 5 s busy timeout, and `INSERT OR IGNORE`, so two runs at once keep t
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
-from backtester.domain.market.instrument import Instrument
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -22,14 +22,10 @@ CREATE TABLE IF NOT EXISTS mt5_accounts (
     added_utc TEXT NOT NULL,
     PRIMARY KEY (login, server)
 );
-CREATE TABLE IF NOT EXISTS instruments (
-    profile_id TEXT NOT NULL,
-    symbol TEXT NOT NULL,
-    digits INTEGER NOT NULL,
-    contract_size REAL NOT NULL,
-    currency_profit TEXT NOT NULL,
-    read_utc TEXT NOT NULL,
-    PRIMARY KEY (profile_id, symbol)
+DROP TABLE IF EXISTS instruments;
+CREATE TABLE IF NOT EXISTS specs_snapshots (
+    profile_id TEXT PRIMARY KEY,
+    last_success_utc TEXT NOT NULL
 );
 """
 
@@ -59,25 +55,17 @@ class SqliteCatalog:
             (login, server, profile_id, iso_utc(added_utc)),
         )
 
-    def instrument(self, profile_id: str, symbol: str) -> Instrument | None:
+    def last_snapshot(self, profile_id: str) -> datetime | None:
+        """When the profile's last instrument specs snapshot succeeded (AC-52)."""
         row = self._db.execute(
-            "SELECT digits, contract_size, currency_profit FROM instruments "
-            "WHERE profile_id = ? AND symbol = ?",
-            (profile_id, symbol),
+            "SELECT last_success_utc FROM specs_snapshots WHERE profile_id = ?", (profile_id,)
         ).fetchone()
-        return None if row is None else Instrument(symbol, row[0], row[1], row[2])
+        return None if row is None else datetime.fromisoformat(row[0]).astimezone(UTC)
 
-    def add_instrument(self, profile_id: str, instrument: Instrument, read_utc: datetime) -> None:
+    def snapshot_succeeded(self, profile_id: str, utc: datetime) -> None:
         self._db.execute(
-            "INSERT OR IGNORE INTO instruments "
-            "(profile_id, symbol, digits, contract_size, currency_profit, read_utc) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                profile_id,
-                instrument.symbol,
-                instrument.digits,
-                instrument.contract_size,
-                instrument.currency_profit,
-                iso_utc(read_utc),
-            ),
+            "INSERT INTO specs_snapshots (profile_id, last_success_utc) VALUES (?, ?) "
+            "ON CONFLICT (profile_id) "
+            "DO UPDATE SET last_success_utc = excluded.last_success_utc",
+            (profile_id, iso_utc(utc)),
         )

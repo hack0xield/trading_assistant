@@ -421,26 +421,62 @@ def test_symbols(server: Server, fake: FakeMt5) -> None:
     status, body = server.call("symbols", {"names": ["EURUSD", "GBPUSD.x"]})
 
     assert status == 200
+    # B1-reference-data AC-33: every AC-32 property, named after MT5's symbol properties.
     assert body["result"] == [
         {
             "name": "EURUSD",
             "known": True,
-            "volume_min": 0.01,
-            "digits": 5,
             "last_tick_msc": T0 * 1000 + 250,
+            "digits": 5,
             "contract_size": 100000.0,  # B1-walking-skeleton AC-16
+            "currency_base": "EUR",
             "currency_profit": "USD",
+            "currency_margin": "EUR",
+            "calc_mode": 0,
+            "margin_initial": 0.0,
+            "margin_maintenance": 0.0,
+            "margin_hedged": 50000.0,
+            "tick_size": 0.00001,
+            "tick_value": 1.0,
+            "swap_mode": 1,
+            "swap_long": -7.5,
+            "swap_short": 2.1,
+            "swap_rollover3days": 3,
+            "volume_min": 0.01,
+            "volume_step": 0.01,
         },
         {
             "name": "GBPUSD.x",
             "known": False,
-            "volume_min": None,
-            "digits": None,
             "last_tick_msc": None,
+            "digits": None,
             "contract_size": None,
+            "currency_base": None,
             "currency_profit": None,
+            "currency_margin": None,
+            "calc_mode": None,
+            "margin_initial": None,
+            "margin_maintenance": None,
+            "margin_hedged": None,
+            "tick_size": None,
+            "tick_value": None,
+            "swap_mode": None,
+            "swap_long": None,
+            "swap_short": None,
+            "swap_rollover3days": None,
+            "volume_min": None,
+            "volume_step": None,
         },
     ]
+
+
+def test_symbols_cleans_broker_strings_and_types_numbers(server: Server, fake: FakeMt5) -> None:
+    fake.symbols["EURUSD"] |= {"currency_base": "E\x1bUR\n", "trade_calc_mode": 2.0, "swap_long": 1}
+    _, body = server.call("symbols", {"names": ["EURUSD"]})
+    [eurusd] = body["result"]
+    assert eurusd["currency_base"] == "EUR"
+    assert eurusd["calc_mode"] == 2 and isinstance(eurusd["calc_mode"], int)
+    assert eurusd["swap_long"] == 1.0 and isinstance(eurusd["swap_long"], float)
 
 
 def test_symbols_gives_contract_size_and_profit_currency(server: Server, fake: FakeMt5) -> None:

@@ -136,9 +136,16 @@ class Mt5:
         return self.client.call("account")
 
     def symbols(self, plain: list[str]) -> list[dict]:
-        """Per plain symbol: the bridge's answer for its broker name, plus `symbol`."""
+        """Per plain symbol: the bridge's answer for its broker name, plus `symbol`. An answer
+        that is not one object per name raises (B1-reference-data AC-54)."""
         names = [self.broker_name(s) for s in plain]
         result = self.client.call("symbols", {"names": names})
+        if (
+            not isinstance(result, list)
+            or len(result) != len(names)
+            or not all(isinstance(r, dict) for r in result)
+        ):
+            raise Mt5Error("MT5 bridge sent an unexpected answer: symbols")
         return [{"symbol": s, **r} for s, r in zip(plain, result, strict=True)]
 
     def positions(self, symbol: str | None = None) -> list[dict]:

@@ -1,11 +1,12 @@
-# The app image needs only the project, the broker profiles, the strategy configs and the web UI's
-# sources; the image builds the UI itself (B1-minimal-chart AC-34).
+# The app image needs only the project, the broker profiles, the strategy configs, the dataset
+# definitions and the web UI's sources; the image builds the UI itself (B1-minimal-chart AC-34).
 *
 !pyproject.toml
 !uv.lock
 !src/
 !brokers/
 !strategies/
+!datasets/
 !web/
 web/node_modules
 web/dist

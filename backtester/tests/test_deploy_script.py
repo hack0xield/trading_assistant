@@ -17,6 +17,11 @@ def healthy_status() -> list[dict]:
     return [
         {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
         {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
+        {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
+        {
+            "match": ["inspect", "cid-refdata"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
         {
             "match": ["inspect", "cid-mt5"],
             "stdout": "running healthy 2026-12-07T10:02:11Z sha256:m\n",
@@ -213,6 +218,16 @@ def test_ac8_local_web_change_tags_the_app_image_dirty(project: Path) -> None:
     assert compose_calls(calls, "build") == [["build", "api"]]
 
 
+def test_ac8_local_dataset_definition_change_tags_the_app_image_dirty(project: Path) -> None:
+    """B1-reference-data plan 1.18: the app image holds the dataset definitions."""
+    app, _tree = tags(project)
+    (project / "datasets" / "instrument_specs.json").write_text("{}\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"deploying uncommitted changes as {app}-dirty" in result.stdout + result.stderr
+    assert compose_calls(calls, "build") == [["build", "api"]]
+
+
 def test_ac8_local_change_outside_the_images_tags_nothing_dirty(project: Path) -> None:
     (project / "README.md").write_text("changed\n")
     result, calls = deploy(project, "local", healthy_status())
@@ -307,6 +322,8 @@ def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
         {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
         {"match": ["inspect", "cid-mt5"], "stdout": "healthy\n"},
         {"match": ["inspect", "cid-api"], "stdout": "unhealthy\n"},
+        {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
+        {"match": ["inspect", "cid-refdata"], "stdout": "healthy\n"},
         {"match": ["compose", "logs", "api"], "stdout": "api log line\n"},
     ]
     result, calls = deploy(project, "server", scenario)
@@ -331,6 +348,7 @@ def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
     assert compose_calls(calls, "logs") == [
         ["logs", "--no-color", "--tail", "100", "mt5"],
         ["logs", "--no-color", "--tail", "100", "api"],
+        ["logs", "--no-color", "--tail", "100", "refdata"],
     ]
 
 

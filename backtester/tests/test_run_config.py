@@ -3,7 +3,7 @@
 import pytest
 
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.strategy.config import ConfigError, UnknownType, parse_config
+from backtester.domain.strategy.config import ConfigError, UnknownType, dataset_ref, parse_config
 from backtester.domain.strategy.sample_ma_cross import SampleMaCrossParams
 
 VALID = {
@@ -123,3 +123,38 @@ def test_fast_must_be_below_slow(params: dict) -> None:
 def test_params_at_the_bounds(fast: int, slow: int) -> None:
     _, params = parse_config(VALID | {"params": {"fast": fast, "slow": slow}})
     assert (params.fast, params.slow) == (fast, slow)
+
+
+# B1-reference-data AC-21, AC-50
+
+
+def test_datasets_default_to_none() -> None:
+    config, _ = parse_config(VALID)
+    assert config.datasets == []
+
+
+def test_datasets_by_name_or_pinned() -> None:
+    config, _ = parse_config(VALID | {"datasets": ["cme_margins", "vix@3"]})
+    assert config.datasets == ["cme_margins", "vix@3"]
+    assert dataset_ref("vix@3") == ("vix", 3)
+    assert dataset_ref("cme_margins") == ("cme_margins", None)
+
+
+@pytest.mark.parametrize("ref", ["Vix", "vix@0", "vix@", "vix@x", "a" * 41, "", "vix@01"])
+def test_bad_dataset_refs(ref: str) -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_config(VALID | {"datasets": [ref]})
+    assert e.value.field == "datasets.0"
+
+
+def test_datasets_must_be_a_list() -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_config(VALID | {"datasets": "vix"})
+    assert e.value.field == "datasets"
+
+
+@pytest.mark.parametrize("refs", [["vix", "vix@2"], ["vix@1", "vix@2"], ["vix", "vix"]])
+def test_a_dataset_listed_twice(refs: list[str]) -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_config(VALID | {"datasets": refs})
+    assert (e.value.field, e.value.message) == ("datasets", "vix is listed twice")
