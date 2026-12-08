@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `B1.1`, `B1.2`, `B1.3`, `B1.4`, `B1.5`, `B1.6`, `B1.31` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
-- Supersedes: `backtester/main-spec` D-13 in part: the broker-bar fallback (D-1); `B1-walking-skeleton` D-7 in part: cache files for timeframes above M1 (D-3)
+- Supersedes: `backtester/main-spec` D-13 in part: the broker-bar fallback (D-1); `B1-walking-skeleton` D-7 in part: cache files for timeframes above M1 (D-3); `B1-reference-data` 6.6: calendar reads after its last day (D-9); `B1-reference-data` D-8 in part and 3.11: who rebuilds the calendar (D-10); `B1-reference-data` AC-22 in part: the hint for a dataset with no version (D-11)
 
 ## 1. Problem and motivation
 
@@ -17,7 +17,9 @@
 - 2.2 Cached months have immutable versions; `bt data refetch` re-downloads months and stores a new version only when the bars changed; each run records the month versions it read as its data snapshot (D-4, D-5).
 - 2.3 `bt run` stops on short history unless `--accept-short-history` is given, with history start taken from the trading calendar (D-6, D-7).
 - 2.4 Each run stores a data quality summary (gaps, missing sessions, outliers) in `quality.json` and prints one warning line; quality never stops a run and no bar is ever changed (D-8).
-- 2.5 Deployed: the checks work on the server (AC-37–AC-39).
+- 2.5 A strategy never reads a calendar day the calendar does not cover as a real day: such days read as `unknown` (D-9).
+- 2.6 The `refdata` service keeps `trading_calendar` up to the last ended month, so no admin step is needed each month (D-10).
+- 2.7 Deployed: the checks work on the server (AC-37–AC-39, AC-47).
 
 ## 3. Non-goals
 
@@ -25,7 +27,7 @@
 - 3.2 The API field for short-history confirmation — `B4-api` owns `B4.11`.
 - 3.3 Showing quality, coverage and gaps in the UI — `B2-run-panels` owns `B2.5` and `B2.9`; they read `quality.json` and the cache.
 - 3.4 The complete run record, the rerun check and reading a run's pinned month versions instead of the latest — `B1-run-store` owns `B1.27`; run reuse is `B4.8`.
-- 3.5 Re-downloading on its own, a scheduled sync and a prefetch command — `bt data infer-calendar` already fetches every ended M1 month of the profile's symbols (`B1-reference-data` AC-41); re-downloads are manual (D-5).
+- 3.5 Re-downloading prices on their own, a scheduled price sync and a prefetch command — `bt data infer-calendar`, run monthly by `refdata` (D-10), already fetches every ended M1 month of the profile's symbols (`B1-reference-data` AC-41); re-downloads are manual (D-5). The monthly calendar rebuild is in scope (AC-45).
 - 3.6 Cleaning, filling or dropping bars — the data is shown as the broker gives it (D-8).
 - 3.7 Telling a holiday from a data hole across symbols — the admin reads the list of closed weekdays (AC-28).
 - 3.8 Multi-symbol runs and runs on several timeframes — `B1-strategy-sdk` owns `B1.15`; this spec checks one symbol per run.
@@ -83,7 +85,7 @@
 - **AC-28** The quality check shall list as missing sessions the weekdays (Monday to Friday) in the period that the calendar marks `closed`. (covers `B1.4`)
 - **AC-29** The quality check shall flag as an outlier each M1 bar with a price of 0 or below, a high below its open or close, or a low above its open or close (`invalid`), and each M1 bar whose high minus low is more than 25 **[P]** times the median high minus low of the symbol's M1 bars on that broker day (`range`). (covers `B1.4`)
 - **AC-30** The `quality.json` file shall hold the checked range (UTC), the `trading_calendar` version, the number of `open`, `closed` and `unknown` days and of days after the calendar's last day, the gaps with start, end (UTC) and minutes, the missing sessions as broker dates, the outliers with open time (UTC) and reason, and `short_history` (AC-24). (covers `B1.4`)
-- **AC-31** WHEN the quality check finds a gap, a missing session, an outlier or an `unknown` day, `bt run` shall print one line to stderr, `warning: data quality: <g> gaps, longest <h> h from <time>; <o> outlier bars; <s> missing sessions; <u> unknown days; details in quality.json`, before the run summary; with none of these, it shall print no quality line. (covers `B1.4`, `B1.31`)
+- **AC-31** WHEN the quality check finds a gap, a missing session, an outlier, an `unknown` day or a day after the calendar's last day, `bt run` shall print one line to stderr, `warning: data quality: <g> gaps, longest <h> h from <time>; <o> outlier bars; <s> missing sessions; <u> unknown days; <a> days after the calendar; details in quality.json`, before the run summary; a day after the calendar's last day also triggers the line; with none of these, it shall print no quality line. (covers `B1.4`, `B1.31`)
 - **AC-32** IF the quality check finds any issue, THEN `bt run` shall still run and store the run, and shall not change, drop or add any bar (D-8). (covers `B1.4`)
 
 ### CLI
@@ -99,14 +101,31 @@
 - **AC-38** WHEN `./deploy.sh server` has exited 0, `./bt.sh server run strategies/sample_ma_cross/eurusd_h1.json --from 1995-01-01 --to 1999-12-31` shall exit 3 with the AC-22 text naming a history start in 1999. (covers `B1.5`, `ARCH-2.5`)
 - **AC-39** WHEN `./deploy.sh server` has exited 0, `./bt.sh server data refetch EURUSD --from 2025-11 --to 2025-11` shall exit 0 and print `unchanged EURUSD M1 2025-11: v1`. (covers `B1.6`, `ARCH-2.5`)
 
+### Calendar coverage
+
+- **AC-40** WHEN a strategy reads `trading_calendar` for a bar whose known time falls on a broker day (server time) after the last day of the calendar version the run reads, the run's dataset view shall return `status: unknown`, an empty `break_start` and `break_end`, and `valid_from` set to the start of that broker day in UTC, and never the last covered day's row (D-9). (covers `B1.4`, `ARCH-7.5`)
+- **AC-41** The run's dataset view shall apply AC-40 to the `trading_calendar` version the run reads, pinned or latest, and to no other dataset; `instrument_specs` reads shall keep returning the latest row at or before the read time (`B1-reference-data` AC-24). (covers `B1.4`)
+- **AC-42** WHEN the same config, period and seed run twice with the same calendar version, the reads of AC-40 shall return the same rows, and the run shall store nothing new for them. (covers `B1.4`, `BTS-1.10`)
+
+### Missing calendar
+
+- **AC-43** IF the profile has no `trading_calendar` version, THEN `bt run` shall exit 1 with `dataset trading_calendar has no version for broker profile <id>; run bt data infer-calendar` before it requests any bars, whether or not the config lists it (D-11). (covers `B1.4`, `B1.5`)
+- **AC-44** IF a dataset a config lists has no version, or none for the run's broker profile, THEN `bt run` shall end the `B1-reference-data` AC-22 text with `; run bt data infer-calendar` for `trading_calendar` and `; import it with bt data import` for every dataset that is neither `trading_calendar` nor `instrument_specs` (D-11). (covers `B1.4`)
+
+### Monthly calendar rebuild
+
+- **AC-45** WHILE the `refdata` service runs, WHEN its daily specs snapshot has run and the latest `trading_calendar` version for the profile of the target's account does not reach the last day of the last ended UTC month, the service shall run `bt data infer-calendar` for that profile (D-10). (covers `B1.4`, `ARCH-3.6`)
+- **AC-46** IF the `refdata` calendar rebuild fails, THEN the service shall log one JSON line with the error and retry it every 15 min **[P]** until one succeeds that UTC day, and its health check shall stay as `B1-reference-data` AC-52 defines it. (covers `B1.4`)
+- **AC-47** WHEN `./deploy.sh server` has exited 0, within 15 min **[P]** `./bt.sh server data list trading_calendar` shall show a version for the server account's profile whose last day is the last day of the last ended UTC month. (covers `B1.4`, `ARCH-2.5`)
+
 ## 6. Edge cases
 
 - 6.1 The run's whole period ends before the history start → AC-22 without the flag; with it, `no bars for …` (`B1-walking-skeleton` AC-7), exit 1.
 - 6.2 `--from` on a holiday or weekend after the history start → no short history; the first bar is the next open day's.
 - 6.3 A DST change of the broker zone → on `MetaQuotes-Demo` it falls on a Sunday, when no symbol trades, so no M1 bar has an ambiguous server time; built bars follow AC-4.
-- 6.4 A run reaching into the current month → that month's M1 is fetched and used, never stored (`B1-walking-skeleton` D-7), recorded with `stored: false` (AC-17); its days are after the calendar's last day and are not checked for gaps (AC-27).
+- 6.4 A run reaching into the current month → that month's M1 is fetched and used, never stored (`B1-walking-skeleton` D-7), recorded with `stored: false` (AC-17); its days are after the calendar's last day, are not checked for gaps (AC-27), are counted in the warning line (AC-31), and read as `unknown` by a strategy (AC-40).
 - 6.5 A refetch while `bt run` reads the same month → the run reads the version that was latest when it opened the month; versions never change (AC-14).
-- 6.6 A refetch that changes months → the trading calendar is not rebuilt; the admin runs `bt data infer-calendar`, which reads the new versions (AC-16) and stores a new calendar version only if its rows change (`B1-reference-data` AC-11).
+- 6.6 A refetch that changes months → the trading calendar is not rebuilt by `refdata`, whose check looks only at the calendar's last day (AC-45); the admin runs `bt data infer-calendar`, which reads the new versions (AC-16) and stores a new calendar version only if its rows change (`B1-reference-data` AC-11).
 - 6.7 A new symbol added to the profile → no calendar rows yet, so `bt run` stops with AC-19 until `bt data infer-calendar` runs.
 - 6.8 H1 and other year files cached by earlier runs → never read again (AC-1); their runs keep their own `bars.parquet`.
 - 6.9 A news bar with a wide range → may be flagged as a `range` outlier; it is only reported (AC-32).
@@ -114,11 +133,15 @@
 - 6.11 A bar from the bridge with a non-finite price during refetch → `bad bar from MT5: <symbol> M1 <time>`, exit 1, nothing stored for that month (`B1-walking-skeleton` 6.11).
 - 6.12 The bridge is down during refetch → the bridge client's `MT5 bridge unavailable` text, exit 1; months already stored by that refetch stay.
 - 6.13 A run with `--accept-short-history` whose start is not before the history start → the flag changes nothing; `short_history` is `null`.
+- 6.14 A run in the first days of a month, before `refdata` has rebuilt the calendar → the ended month's days read as `unknown` (AC-40) and count as days after the calendar (AC-31); a rerun after the rebuild reads another calendar version, which its record names (AC-20).
+- 6.15 A D1 bar of the calendar's last day → its known time is the next day's start, after the last day, so it reads `unknown` (AC-40).
+- 6.16 The bridge is down at the month's first rebuild → retried every 15 min that day (AC-46), then again after the next daily snapshot (AC-45).
 
 ## 7. Non-functional requirements
 
 - 7.1 Performance **[P]**: a 5-year H1 run of one symbol on cached M1 (about 1.8M M1 bars), quality check included, finishes in under 2 min on the server and stays under 2 GiB of memory in `app`. Measured once on the server and reported, not a timing test.
-- 7.2 Load on the terminal: `bt run` requests only M1 months the cache lacks and the current month (ARCH-3.6); `bt data refetch` requests one month at a time, only when the admin runs it.
+- 7.2 Load on the terminal: `bt run` requests only M1 months the cache lacks and the current month (ARCH-3.6); `bt data refetch` requests one month at a time, only when the admin runs it; the `refdata` calendar rebuild requests about one month per profile symbol once a month.
+- 7.5 The monthly rebuild rereads the cached M1 history: about 140 s and 256 MiB on `local` (`backtester/INSIGHTS.md`, 2026-12-08); it runs inside `refdata` and does not block `bt run`.
 - 7.3 Reliability: a month version is written whole or not at all, and never overwritten (AC-14, AC-15; `B1-walking-skeleton` AC-21).
 - 7.4 Observability: every warning is one line on stderr; the full quality summary is in the run folder (AC-30, AC-31).
 
@@ -130,6 +153,8 @@
 - 8.4 Trading calendar — [reused: `B1-reference-data` AC-40–AC-43, the `trading_calendar` dataset]
 - 8.5 Bars for the AC-5 comparison — [external: the MT5 terminal through the bridge, 3 symbols × 3 timeframes, 1 request each, per run of the `mt5` test]
 - 8.6 Account check, bridge client, run folder and record — [reused: `B1-walking-skeleton` AC-13, AC-34, AC-35]
+- 8.7 M1 bars for the monthly calendar rebuild — [external: the MT5 terminal through the bridge, 1 `account` and about 1 `bars` per profile symbol, once a month from `refdata`, plus retries (AC-45, AC-46)]
+- 8.8 The `refdata` loop, its log lines and health check — [reused: `B1-reference-data` AC-38, AC-39, AC-52]
 
 ## 9. Untrusted inputs
 
@@ -147,6 +172,10 @@
 - **D-6** **[P]** `bt run` needs a `trading_calendar` row for its symbol, and records the version it read (AC-19, AC-20). Why: both the history start and the gap check come from it, and the deploy already builds it (`B1-reference-data` AC-46). Rejected: running without a calendar and skipping the checks — a run could silently skip the short-history stop.
 - **D-7** **[P]** History start is the symbol's first calendar day for D1 and its first day that is not `unknown` for every timeframe below D1; a run that starts earlier exits 3 unless `--accept-short-history` is given, and then runs from the history start (AC-21–AC-23). Why: FX before 1999 holds one bar a day (guide 1.5), so an intraday test there would look valid while testing nothing; a separate exit code lets callers tell this stop from an error. Rejected: the first bar only — a 1995 H1 run would pass on daily data.
 - **D-8** **[P]** Data quality never stops a run and never changes a bar: the run prints one warning line and stores `quality.json` (AC-25–AC-32). Gaps are holes of 30 min or more on `open` days, outside the break and away from closed days; missing sessions are `closed` weekdays; outliers are invalid bars and bars whose range is 25 times the day's median. Why: the founder judges whether an issue matters, and cleaned data would differ from what the broker trades on (BTS-1.27). Rejected: stopping on any gap — FX 1999–2010 has holes on most days (guide 1.6); a gap threshold of 3 h as in `bt mt5 depth` — misses a 2 h outage.
+
+- **D-9** A strategy's read of `trading_calendar` for a broker day after the version's last day returns `status: unknown` with an empty break; the run's dataset view applies the rule with the version and the profile's server time it already has, and nothing new is stored (AC-40–AC-42) (founder, 2026-12-08). This replaces `B1-reference-data` 6.6, where such reads returned the last covered day's row. Why: the as-of read returns the latest row at or before the read (`B1-reference-data` AC-24), so a last row of Monday 2026-11-30, `open`, made every later day read `open`, weekends included, and since `B1-reference-data` D-14 no warning says so; the quality check already treats those days as not covered (AC-27). Rejected: a trailing `unknown` row written by `bt data infer-calendar` — it merges "after the coverage" into `unknown` days, which AC-30 counts apart, and changes `B1-reference-data`'s stored rows; a "covered until" field in the version's metadata — a new data format for the same result; an end-of-period warning — the run would still use wrong statuses.
+- **D-10** The `refdata` service rebuilds `trading_calendar` once the last ended month is not covered, checked after each daily specs snapshot (AC-45, AC-46) (founder, 2026-12-08). This replaces `B1-reference-data` 3.11 and, in part, D-8 (run by the admin). `implement` adds it to ARCH-6.9 and `backtester/main-spec` 4.2.1. Why: with D-9 a calendar that lags makes a strategy read `unknown` for the uncovered month, so a run's trades depend on whether the admin remembered the rebuild; the rebuild costs about one bridge request per symbol a month. Rejected: by hand after each month ends — results depend on a manual step; a daily rebuild — rows change only once a month.
+- **D-11** When a dataset has no version for the run's profile, the message names the command that builds it: `bt data infer-calendar` for `trading_calendar`, `bt data import` for imported datasets; `instrument_specs` gets none, since `bt run` snapshots it (`B1-reference-data` AC-36). `bt run` needs a calendar version even when the config does not list it (AC-43, AC-44) (founder, 2026-12-08). This changes the text of `B1-reference-data` AC-22 for those cases. Why: AC-22 told the admin to import a dataset that is built from bars. Rejected: one text for every dataset — wrong for the calendar.
 
 ## 11. Open questions
 
