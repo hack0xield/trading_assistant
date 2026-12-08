@@ -66,6 +66,7 @@
 - **AC-15** IF two commands store a version of the same month at the same time, THEN each shall get its own version number and neither shall change the other's file. (covers `B1.6`)
 - **AC-16** WHEN `bt run` or `bt data infer-calendar` reads a stored month, it shall read the month's latest version. (covers `B1.6`)
 - **AC-17** WHEN a run finishes, its `record.json` shall hold `data_snapshot` with `months`, one entry per M1 month the run read with its month, version, the SHA-256 of its bars and `stored: true`, or for a month that has not ended version `null`, the SHA-256 of the bars fetched and `stored: false`; and `id`, the SHA-256 of `months` as canonical JSON (D-4). (covers `B1.6`, `BTS-1.10`)
+- **AC-49** IF the bridge returns no bars for an ended month the run reads, THEN the month's `data_snapshot` entry shall hold version `null`, the SHA-256 of no bars and `stored: false`. (covers `B1.6`, `BTS-1.10`)
 - **AC-18** WHEN two runs read the same months in the same versions, their `data_snapshot.id` shall be equal, and IF any month's version or bars differ, THEN the two ids shall differ. (covers `B1.6`, `BTS-1.10`)
 
 ### Trading calendar and short history
@@ -73,19 +74,20 @@
 - **AC-19** IF the `trading_calendar` version the run reads (the one the config lists, else the latest for the profile) has no row for the run's symbol, THEN `bt run` shall exit 1 with `dataset trading_calendar has no rows for <symbol> in broker profile <id>; run bt data infer-calendar` before it requests any bars (D-6). (covers `B1.4`, `B1.5`)
 - **AC-20** The run's `record.json` shall name the `trading_calendar` version it read among its datasets (`B1-reference-data` AC-29). (covers `B1.4`, `BTS-1.10`)
 - **AC-21** The `bt run` command shall take as the symbol's history start the `valid_from` of its first `trading_calendar` row for D1, and of its first row whose status is not `unknown` for every timeframe below D1 (D-7). (covers `B1.5`, `BTS-1.16`)
-- **AC-22** IF the run's start is before the history start and `--accept-short-history` is not given, THEN `bt run` shall print `short history: <symbol> <timeframe> starts <history start>, after the run's start <run start>; available from <history start>. Add --accept-short-history to run from <history start>` to stderr, request no bars, write no run folder and exit 3. (covers `B1.5`, `B1.31`, `BTS-1.16`)
-- **AC-23** WHERE `--accept-short-history` is given, WHEN the run's start is before the history start, `bt run` shall run from the history start, print `warning: short history accepted: running from <history start>` to stderr, and request no M1 month that ends before the history start. (covers `B1.5`, `B1.31`, `BTS-1.16`)
-- **AC-24** WHEN a run with accepted short history finishes, its `quality.json` shall hold `short_history` with the requested start, the history start (UTC) and `accepted: true`, and `null` for a run whose start is not before the history start. (covers `B1.5`, `B1.4`)
+- **AC-22** IF the run's start is before the history start and `--accept-short-history` is not given, THEN `bt run` shall print `short history: <symbol> <timeframe> starts <history start>, after the run's start <run start>; available from <history start>. Add --accept-short-history to run from <history start>` to stderr, with `<history start>` and `<run start>` as broker dates `YYYY-MM-DD`, request no bars, write no run folder and exit 3. (covers `B1.5`, `B1.31`, `BTS-1.16`)
+- **AC-23** WHERE `--accept-short-history` is given, WHEN the run's start is before the history start, `bt run` shall run on the broker days from the history start to `--to`, show that period in `record.json` and the run summary, print `warning: short history accepted: running from <history start>` (a broker date `YYYY-MM-DD`) to stderr, and request no M1 month that ends before the history start. (covers `B1.5`, `B1.31`, `BTS-1.16`)
+- **AC-24** WHEN a run with accepted short history finishes, its `quality.json` shall hold `short_history` as `{"requested_start_utc", "history_start_utc", "accepted": true}`, the requested start and the history start in UTC, and `null` for a run whose start is not before the history start. (covers `B1.5`, `B1.4`)
 
 ### Data quality
 
 - **AC-25** WHEN `bt run` has read the bars of its period, it shall check the M1 bars of that period against the run's `trading_calendar` version and write the result to `runs/<run_id>/quality.json` (D-8). (covers `B1.4`)
 - **AC-26** The quality check shall count as a gap each run of 30 or more consecutive minutes with no M1 bar on a broker day the calendar marks `open`, not counting minutes inside that day's or the previous day's daily break, and not counting a run that touches the start or the end of the period of open days around it (the hole before a closed day or after one). (covers `B1.4`, `BTS-1.41`)
+- **AC-48** The quality check shall not treat the start or end of the checked range as the start or end of a period of open days: a hole the range cuts is a gap under AC-26 when 30 or more of its minutes lie inside the range. (covers `B1.4`, `BTS-1.41`)
 - **AC-27** The quality check shall not count as a gap any minute of a day the calendar marks `closed` or `unknown`, or of a day after the calendar version's last day. (covers `B1.4`, `BTS-1.41`)
 - **AC-28** The quality check shall list as missing sessions the weekdays (Monday to Friday) in the period that the calendar marks `closed`. (covers `B1.4`)
-- **AC-29** The quality check shall flag as an outlier each M1 bar with a price of 0 or below, a high below its open or close, or a low above its open or close (`invalid`), and each M1 bar whose high minus low is more than 25 **[P]** times the median high minus low of the symbol's M1 bars on that broker day (`range`). (covers `B1.4`)
+- **AC-29** The quality check shall flag as an outlier each M1 bar with a price of 0 or below, a high below its open or close, or a low above its open or close (`invalid`), and each M1 bar whose high minus low is more than 25 **[P]** times the median high minus low of the symbol's M1 bars on that broker day (`range`), checking `range` only on broker days whose median high minus low is above 0. (covers `B1.4`)
 - **AC-30** The `quality.json` file shall hold the checked range (UTC), the `trading_calendar` version, the number of `open`, `closed` and `unknown` days and of days after the calendar's last day, the gaps with start, end (UTC) and minutes, the missing sessions as broker dates, the outliers with open time (UTC) and reason, and `short_history` (AC-24). (covers `B1.4`)
-- **AC-31** WHEN the quality check finds a gap, a missing session, an outlier, an `unknown` day or a day after the calendar's last day, `bt run` shall print one line to stderr, `warning: data quality: <g> gaps, longest <h> h from <time>; <o> outlier bars; <s> missing sessions; <u> unknown days; <a> days after the calendar; details in quality.json`, before the run summary; a day after the calendar's last day also triggers the line; with none of these, it shall print no quality line. (covers `B1.4`, `B1.31`)
+- **AC-31** WHEN the quality check finds a gap, a missing session, an outlier, an `unknown` day or a day after the calendar's last day, `bt run` shall print one line to stderr, `warning: data quality: <g> gaps, longest <h> h from <time>; <o> outlier bars; <s> missing sessions; <u> unknown days; <a> days after the calendar; details in quality.json`, before the run summary, with `<h>` in hours to one decimal, `<time>` the longest gap's start as `YYYY-MM-DD HH:MM ±HH:MM` in the zone of `B1-walking-skeleton` AC-40, and `0 gaps;` in place of `<g> gaps, longest <h> h from <time>;` when there is no gap; with none of these issues, it shall print no quality line. (covers `B1.4`, `B1.31`)
 - **AC-32** IF the quality check finds any issue, THEN `bt run` shall still run and store the run, and shall not change, drop or add any bar (D-8). (covers `B1.4`)
 
 ### CLI
@@ -114,9 +116,9 @@
 
 ### Monthly calendar rebuild
 
-- **AC-45** WHILE the `refdata` service runs, WHEN its daily specs snapshot has run and the latest `trading_calendar` version for the profile of the target's account does not reach the last day of the last ended UTC month, the service shall run `bt data infer-calendar` for that profile (D-10). (covers `B1.4`, `ARCH-3.6`)
+- **AC-45** WHILE the `refdata` service runs, WHEN a specs snapshot has succeeded, at start or daily, and the latest `trading_calendar` version for the profile of the target's account ends before the last broker day that ends by the end of the last ended UTC month (the last day `bt data infer-calendar` writes, `B1-reference-data` AC-41), the service shall run `bt data infer-calendar` for that profile (D-10). (covers `B1.4`, `ARCH-3.6`)
 - **AC-46** IF the `refdata` calendar rebuild fails, THEN the service shall log one JSON line with the error and retry it every 15 min **[P]** until one succeeds that UTC day, and its health check shall stay as `B1-reference-data` AC-52 defines it. (covers `B1.4`)
-- **AC-47** WHEN `./deploy.sh server` has exited 0, within 15 min **[P]** `./bt.sh server data list trading_calendar` shall show a version for the server account's profile whose last day is the last day of the last ended UTC month. (covers `B1.4`, `ARCH-2.5`)
+- **AC-47** WHEN `./deploy.sh server` has exited 0, within 15 min **[P]** `./bt.sh server data list trading_calendar` shall show a version for the server account's profile whose last day is the last broker day that ends by the end of the last ended UTC month (for `MetaQuotes-Demo`, the month's last day). (covers `B1.4`, `ARCH-2.5`)
 
 ## 6. Edge cases
 
@@ -136,6 +138,11 @@
 - 6.14 A run in the first days of a month, before `refdata` has rebuilt the calendar → the ended month's days read as `unknown` (AC-40) and count as days after the calendar (AC-31); a rerun after the rebuild reads another calendar version, which its record names (AC-20).
 - 6.15 A D1 bar of the calendar's last day → its known time is the next day's start, after the last day, so it reads `unknown` (AC-40).
 - 6.16 The bridge is down at the month's first rebuild → retried every 15 min that day (AC-46), then again after the next daily snapshot (AC-45).
+- 6.17 A broker day whose M1 bars all have high equal to low (median range 0) → no `range` outliers that day; `invalid` bars are still flagged (AC-29).
+- 6.18 A run that starts or ends inside a period of open days with a hole at that bound → a gap when 30 min or more of it lie inside the run (AC-48); a run starting on the first open day of the week starts at that period's start, so a hole there is not a gap (AC-26).
+- 6.19 A broker whose server time is behind UTC → its last calendar day of a month ends after the month, so infer-calendar stops a day earlier, and the `refdata` check compares with that same day, so it does not rebuild every day (AC-45).
+- 6.20 An ended month the bridge returns empty for during a run → nothing stored (`B1-walking-skeleton` AC-19); the snapshot records it with version `null` (AC-49).
+- 6.21 A specs snapshot that fails → no calendar rebuild until a snapshot succeeds (AC-45).
 
 ## 7. Non-functional requirements
 
