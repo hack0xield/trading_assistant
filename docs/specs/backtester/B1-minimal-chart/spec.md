@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B2.7`, `B2.11` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats; the data view shows coverage and gaps."
 - Supersedes: —
+- Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): AC-2, AC-4, D-2
 
 ## 1. Problem and motivation
 
@@ -39,9 +40,9 @@
 ### Run folder and recorded values
 
 - **AC-1** WHEN a run finishes, `bt run` shall also write `bars.parquet` to the run folder. It holds every bar the run ran on, oldest first, with its open time (UTC), open, high, low, close, tick volume and spread, and those bars give the SHA-256 that `record.json` holds in `bars.sha256` (D-1). (covers `ARCH-7.3`)
-- **AC-2** The strategy context shall offer `record(name, value)`, which stores `value` as the value of the line `name` at the current bar (D-2). (covers `ARCH-7.3`)
+- **AC-2** The strategy context shall offer `record(name, value)`, which stores `value` as the value of the line `name` at the current bar (D-2). (covers `ARCH-7.3`) *Changed after this spec was done, by B1-strategy-sdk AC-34, AC-36 (D-10, D-11), 2026-12-08: `record` stores the used value of a declared element of any kind at the current step, and `revise` sets final values.*
 - **AC-3** IF a strategy records a value that is not a finite number, or records the same name twice on one bar, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8 and write no run folder. (covers `ARCH-7.3`)
-- **AC-4** WHEN a run finishes, `bt run` shall write `elements.parquet` to the run folder. It has one row per recorded value, with the name, the bar's open time (UTC) and the value, sorted by name, then time. (covers `ARCH-7.3`)
+- **AC-4** WHEN a run finishes, `bt run` shall write `elements.parquet` to the run folder. It has one row per recorded value, with the name, the bar's open time (UTC) and the value, sorted by name, then time. (covers `ARCH-7.3`) *Changed after this spec was done, by B1-strategy-sdk AC-38 (D-11), 2026-12-08: rows are keyed by step time and carry the kind, the view (`used` or `final`) and the columns `value`, `low`, `high` and `text`.*
 - **AC-5** WHEN `sample_ma_cross` computes its averages on a bar, it shall record the fast average as `SMA <fast>` and the slow one as `SMA <slow>`. These are the values it compares for the cross, recorded from the first bar each average is defined on. (covers `ARCH-7.3`)
 - **AC-6** WHEN the same config, period and seed run twice on the same cached bars, the two runs' `bars.parquet` and `elements.parquet` shall be byte-identical. (covers `ARCH-7.4`)
 
@@ -128,7 +129,7 @@
 ## 10. Decisions
 
 - **D-1** **[P]** Each run stores the bars it ran on in `bars.parquet` until data snapshots exist (B1.6); `B1-run-store` then decides whether a run points to a snapshot instead (`backtester/main-spec` 4.3.3). Why: the cache never keeps an unfinished period (`B1-walking-skeleton` D-7), so it can't rebuild a run that reaches the current month or year, and a run folder with its own bars needs nothing else to chart. Rejected: reading the run's bars from the cache — fails for runs that touch an unfinished period; fetching them from MT5 — loads the one terminal for a page view (ARCH-3.1).
-- **D-2** **[P]** A strategy records lines with one context call, `record(name, value)`, stored in `elements.parquet`; `B1-strategy-sdk` replaces it with chart elements the type declares, with used and final values (B1.34, B1.35). Why: the UI never computes values (`backtester/main-spec` 2.9), and a recorded line tests the path from strategy to chart before the full element model exists. Rejected: no lines yet — the design would start without any element; the UI computing the averages — breaks 2.9.
+- **D-2** **[P]** A strategy records lines with one context call, `record(name, value)`, stored in `elements.parquet`; `B1-strategy-sdk` replaces it with chart elements the type declares, with used and final values (B1.34, B1.35). Why: the UI never computes values (`backtester/main-spec` 2.9), and a recorded line tests the path from strategy to chart before the full element model exists. Rejected: no lines yet — the design would start without any element; the UI computing the averages — breaks 2.9. *Replaced by B1-strategy-sdk D-11, 2026-12-08.*
 - **D-3** **[P]** The chart endpoint sends its series as columns, with times as integer Unix seconds; every other API time is an ISO 8601 UTC string. Why: columns with integers are several times smaller than one object per bar for 200,000 bars, and Lightweight Charts takes UTC seconds (skill `react-spa` rule 8). Rejected: one object per bar with ISO times — about three times larger.
 - **D-4** **[P]** The endpoints of AC-12–AC-14 are the start of the B4 API (B2.11); `B4-api` may reshape them until the versioned contract of B4.15. Why: the UI needs them now, and the contract is frozen only once `agents` depends on it. Rejected: a private UI-only API — breaks ARCH-4.7.
 - **D-5** **[P]** The run link's base comes from `WEB_BASE_URL` in the target file, `http://localhost:8000` on both targets for now, with the server reached through the SSH tunnel (`B0-deploy-skeleton` D-3). `B2-run-viewer` decides Tailscale or public access and then changes only this value. Why: one admin on a desktop needs nothing more yet, and a later domain needs no code change. Rejected: building the base from `API_PORT` — wrong behind a tunnel or a domain; deciding public access now — no user needs it before phone links.

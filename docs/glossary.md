@@ -36,6 +36,10 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Validated**: a strategy with at least one completed historical run. Only validated strategies feed pattern alerts (BTS-1.18).
 - **Tier**: untested, rare or popular, by number of completed runs (BTS-1.19).
 - **Chart element**: something a strategy type draws on the run chart: an indicator, level, zone, marker or pending order (B1.34).
+- **Strategy context**: the strategy's only window on the run: its parameters, closed bars, position, orders, as-of datasets, random generator and element recording. It is the same in every run kind (B1-strategy-sdk D-2).
+- **Step**: one moment at which bars of the run close; the strategy gets all bars closing then in one call, lowest timeframe first (B1-strategy-sdk D-3).
+- **Used value**: a chart element's value as the strategy used it to decide at a step (B1.35, B1-strategy-sdk D-11).
+- **Final value**: what a chart element's value at a step turned out to be, stored only where it differs from the used value (B1.35, B1-strategy-sdk D-11).
 
 ## Outputs
 

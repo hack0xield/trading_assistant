@@ -167,7 +167,7 @@ flowchart LR
 - 4.5.1 One loop per run: the `Feed` yields events in known-time order; the loop lets the broker process prices up to that time, then hands the closed bars to the strategy, then sends its orders to the broker and records what happened.
 - 4.5.2 Events at the same time are handled in one fixed, documented order (broker first, then bars from the lowest timeframe up). A strategy that needs its own order inside a step (margin_zone_e50 source §8) gets all bars that closed at that time in one call.
 - 4.5.3 The simulated broker fills on the run's execution timeframe, M1 by default, and never before the first price after the order was placed (margin_zone_e50 source §5, §7).
-- 4.5.4 Multi-symbol and multi-timeframe runs merge all feeds into one stream on one account (B1.15).
+- 4.5.4 Multi-timeframe runs merge all feeds into one stream (B1.15); multi-symbol runs will do the same on one account (B5.8, 8.6.8).
 - 4.5.5 Live: the live feed emits a closed bar when MT5 shows the next one. After a restart it replays missed bars to rebuild state, with orders suppressed for past signals (B3.5).
 - 4.5.6 Performance **[P]**: 5 years of M1 for one symbol and a simple strategy finish in under 3 minutes on the server. Indicators update in constant time per bar; the loop reads Arrow or NumPy arrays, not pandas. `B1-execution` measures this; sweeps (B5.1) run several engines in parallel processes.
 
@@ -277,7 +277,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | 7 | `B1-minimal-chart` | B2.7, B2.11 | 6 | read endpoints for one run; SPA shell served by FastAPI (multi-stage Docker build); `/runs/:runId` with price, entries, exits and one indicator line; CLI prints the run link; default theme until `DESIGN.md` exists |
 | 9+13 | `B1-reference-data` | B1.7, B1.8, B1.9, B1.10, B1.11 | 4, 6 | dataset kinds and versions, `bt data import`, as-of access in the context; trading calendar from the source block 4 chose; instrument specs from MT5's current values (`B0-data-sources` D-2); daily MT5 specs snapshot |
 | 8+10 | `B1-market-data` | B1.1, B1.2, B1.3, B1.4, B1.5, B1.6, B1.31 | 4, 6, 9+13 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13; gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
-| 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe and multi-symbol alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
+| 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
 | 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
 | 14 | `B1-costs-margin` | B1.21, B1.22, B1.23 | 12, 9+13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
 | 15 | `B1-run-store` | B1.26, B1.27, B1.29, B1.30 | 8+10, 14 | full metrics, complete run record and a rerun check, final storage layout (D-6), find by strategy, instrument, period and requester, tiers, backups and disk watch |
@@ -333,6 +333,7 @@ Not specified now. What the design keeps open for each:
 - 8.6.5 B5.6 prop-challenge check: reads run equity and trades; no engine change.
 - 8.6.6 B5.7 login and per-user limits: the requester is already on every run and job (B4.7).
 - 8.6.7 Broker-bar fallback (D-13): where a broker's M1 history is shorter than a timeframe's own bars, use the broker's bars before the symbol's first M1 bar, with a per-timeframe history start and the source of each range in the run's data snapshot. Not needed while M1 reaches as far back as D1 (`docs/guides/data-sources.md` 1.4); deferred by `B1-market-data` D-1 (founder, 2026-12-08).
+- 8.6.8 B5.8 multi-symbol: configs already take an `instruments` list and strategies read bars through their context, so neither changes; the run record, trades, quality summary, metrics in points, spreads and the run viewer gain a symbol (`B1-strategy-sdk` D-1).
 
 ### 8.7 Order at a glance
 
