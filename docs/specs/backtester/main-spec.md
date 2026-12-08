@@ -131,10 +131,10 @@ flowchart LR
 
 B1.28 left the run storage layout to B1 planning; this is the proposal the `B1-run-store` spec settles (D-6).
 
-- 4.3.1 **Price cache** (B1.1, B1.6): Parquet, one immutable file per broker, symbol, timeframe and period (month for M1, year above). A **snapshot** is a manifest that lists files with their content hashes. A re-download that changes bars writes a new file and a new manifest; old ones stay.
+- 4.3.1 **Price cache** (B1.1, B1.6): Parquet, M1 bars only, one immutable file per broker profile, plain symbol, ended UTC month and version (`v1`, `v2`, …). Higher timeframes are built from M1 on each run and not stored. A re-download (`bt data refetch`) that changes a month's bars stores its next version; old versions stay. A run's **data snapshot** is the list of month versions it read with their hashes, kept in its `record.json`; its ID is the hash of that list. There is no snapshot catalogue (`B1-market-data` D-1, D-3, D-4, D-5).
 - 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
-- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the snapshot and dataset catalogues, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
+- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the dataset catalogue, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
 - 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30).
 
@@ -227,7 +227,7 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 - **D-10** **[P]** A test-only sample strategy type (e.g. a moving-average cross) drives the walking skeleton and engine tests, and serves as the template for `bt new-type` (B1.19). It is never shown in the UI. Why: the skeleton must not wait for the ZigZag spike. *"Never shown in the UI" replaced by B1-walking-skeleton D-6, 2026-12-07: the sample type is shown as an example.*
 - **D-11** **[P]** MCP calls the REST API, not the use cases (4.7.3). Why: ARCH-4.7 says MCP goes through the same API; contract tests then cover MCP too.
 - **D-12** People see Kyiv time; machines exchange UTC (founder, 2026-12-06). The UI and CLI convert at display time; stored data and API responses are UTC. Why: the founder trades on Kyiv time, and the current broker's daily break is 00:00 Kyiv (strategy README 1.3). Rejected: storing Kyiv time — DST shifts make stored times ambiguous once a year. *Replaced by B1-walking-skeleton D-1, 2026-12-07.*
-- **D-13** Take all the history MT5 offers, for every timeframe a strategy needs, and run on what exists (founder, 2026-12-06). M1 is the base: higher timeframes are built from M1, aligned to broker server time, wherever M1 covers the period, so all timeframes agree; where M1 is shorter, the broker's own bars for that timeframe fill the rest, and the snapshot records which source each range came from. Missing ranges are shown, not hidden: in the data view (B2.9) and in the run's quality summary (B1.4). Why: broker M1 history is usually shorter than H4 or D1, and the founder wants the longest tests possible. Rejected: M1 only — cuts tests to the M1 depth; broker bars only — timeframes can disagree with each other and with M1 fills. Settled in detail by `B1-market-data` after B0.5.
+- **D-13** Take all the history MT5 offers, for every timeframe a strategy needs, and run on what exists (founder, 2026-12-06). M1 is the base: higher timeframes are built from M1, aligned to broker server time, wherever M1 covers the period, so all timeframes agree; where M1 is shorter, the broker's own bars for that timeframe fill the rest, and the snapshot records which source each range came from. Missing ranges are shown, not hidden: in the data view (B2.9) and in the run's quality summary (B1.4). Why: broker M1 history is usually shorter than H4 or D1, and the founder wants the longest tests possible. Rejected: M1 only — cuts tests to the M1 depth; broker bars only — timeframes can disagree with each other and with M1 fills. Settled in detail by `B1-market-data` after B0.5. *The broker-bar fallback replaced by B1-market-data D-1, 2026-12-08: every timeframe above M1 is built from M1; the fallback moved to 8.6.7.*
 
 ## 6. Gaps
 
@@ -332,6 +332,7 @@ Not specified now. What the design keeps open for each:
 - 8.6.4 B5.5 extended analysis: computed from stored run artifacts only.
 - 8.6.5 B5.6 prop-challenge check: reads run equity and trades; no engine change.
 - 8.6.6 B5.7 login and per-user limits: the requester is already on every run and job (B4.7).
+- 8.6.7 Broker-bar fallback (D-13): where a broker's M1 history is shorter than a timeframe's own bars, use the broker's bars before the symbol's first M1 bar, with a per-timeframe history start and the source of each range in the run's data snapshot. Not needed while M1 reaches as far back as D1 (`docs/guides/data-sources.md` 1.4); deferred by `B1-market-data` D-1 (founder, 2026-12-08).
 
 ### 8.7 Order at a glance
 

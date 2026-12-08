@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.7`, `B1.8`, `B1.9`, `B1.10`, `B1.11` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-walking-skeleton` D-4 (D-9)
+- Changed later: B1-market-data (2026-12-08, after this spec was done): 3.11, AC-22, 6.6, D-8
 
 ## 1. Problem and motivation
 
@@ -33,7 +34,7 @@
 - 3.8 Fetchers for external platforms (BTS-1.15 "from external platforms") — every non-MT5 source ends as a file for `bt data import` (`B0-data-sources` D-6).
 - 3.9 Early closes and intraday sessions per day — MT5 and the broker publish none (guide 3.7); `trading_calendar` holds only open or closed days and the daily break.
 - 3.10 Appending to a version, and deleting or editing versions — each import is a whole dataset (D-3).
-- 3.11 Refreshing `trading_calendar` automatically — the cache stores only ended months, so a daily rebuild would change something once a month (D-8).
+- 3.11 Refreshing `trading_calendar` automatically — the cache stores only ended months, so a daily rebuild would change something once a month (D-8). *Changed after this spec was done, by B1-market-data AC-45 (D-10), 2026-12-08: the `refdata` service rebuilds `trading_calendar` once a month ends.*
 - 3.12 A commission field in `instrument_specs` — MT5 has no symbol property for it (guide 6.3); the config sets it in `B1-costs-margin`.
 - 3.13 `B1.22` — leverage: it belongs to the account, not the symbol or the broker, so it is not in `instrument_specs`. `B1-costs-margin`, the first to compute margin, decides whether it comes from the run config or the account.
 
@@ -80,7 +81,7 @@
 - **AC-21** WHERE a config has `datasets`, a list of dataset names each optionally pinned as `<name>@<n>`, `bt run` shall give the strategy as-of reads of those datasets only: the pinned version, or the latest version when the run starts (D-11). (covers `B1.11`, `BTS-1.15`)
 - **AC-49** The strategy context shall offer `dataset(<name>)`, a view with `row(*key)`, which returns a dict of column → value (times as UTC datetimes) or `None` (AC-24, AC-25), and `events(start, end)`, which returns the events of AC-26 with `start ≤ time < end`. `B1-strategy-sdk` may rename them (3.5). (covers `B1.11`)
 - **AC-50** IF a config lists one dataset twice (`a` and `a@2`), THEN `bt run` shall exit 1 with `<config>: datasets: <name> is listed twice` before it requests any bars. (covers `B1.11`)
-- **AC-22** IF a listed dataset has no definition, no version, no version for the run's broker profile, or not the pinned version, THEN `bt run` shall exit 1 with `unknown dataset: <name>`, `dataset <name> has no versions; import it with bt data import`, `dataset <name> has no version for broker profile <id>`, or `dataset <name> has no version <n>`, before it requests any bars. (covers `B1.11`)
+- **AC-22** IF a listed dataset has no definition, no version, no version for the run's broker profile, or not the pinned version, THEN `bt run` shall exit 1 with `unknown dataset: <name>`, `dataset <name> has no versions; import it with bt data import`, `dataset <name> has no version for broker profile <id>`, or `dataset <name> has no version <n>`, before it requests any bars. (covers `B1.11`) *Changed after this spec was done, by B1-market-data AC-43, AC-44 (D-11), 2026-12-08: for a dataset with no version, or none for the profile, the text ends with `; run bt data infer-calendar` for `trading_calendar` and `; import it with bt data import` for imported datasets; `bt run` needs a `trading_calendar` version even when the config does not list it.*
 - **AC-23** The as-of view shall read every dataset at the bar's known time: its open time plus its timeframe's length (`backtester/main-spec` 3.1.3). (covers `B1.11`, `ARCH-7.5`)
 - **AC-24** WHEN the strategy reads an `effective_dated` or `series` dataset for a key at time `t`, the as-of view shall return the row with that key and the latest `valid_from` or `time` not after `t`, or no value when there is none. (covers `B1.7`, `B1.11`)
 - **AC-25** WHERE a definition sets `earliest_applies_before`, WHEN a read at `t` finds no row for its key at or before `t`, the as-of view shall return that key's earliest row (D-6). (covers `B1.8`)
@@ -126,7 +127,7 @@
 - 6.3 An early close on a holiday eve → `open`, with that day's break if any (3.9).
 - 6.4 XAUUSD's break moves by 1 h in the DST gap weeks → each day keeps its own break (AC-43).
 - 6.5 FX days with only short rollover holes → no break (AC-43; guide 3.4).
-- 6.6 A run reaching into the current M1 month → `trading_calendar` ends before it, with no AC-31 warning (D-14); reads after its last day return that day's row (AC-24). **[P]** `B1-market-data`, which reads it, treats days after the version's last time as `unknown`.
+- 6.6 A run reaching into the current M1 month → `trading_calendar` ends before it, with no AC-31 warning (D-14); reads after its last day return that day's row (AC-24). **[P]** `B1-market-data`, which reads it, treats days after the version's last time as `unknown`. *Changed after this spec was done, by B1-market-data AC-40 (D-9), 2026-12-08: a strategy's read for a day after the calendar version's last day returns `status: unknown` with an empty break, not that day's row.*
 - 6.7 A symbol whose `tick_value` follows its price (profit not in the account currency) → a new `instrument_specs` version on most days; harmless.
 - 6.8 A symbol removed from the profile → its rows stay; no new rows for it.
 - 6.9 `refdata` snapshots while `bt run` reads → the run keeps the version it resolved at start (AC-21).
@@ -168,7 +169,7 @@
 - **D-5** **[P]** Every time in an imported file carries a UTC offset or `Z`; stored times are UTC (AC-8, AC-12). Why: no code guesses a zone (ARCH-7.6). Rejected: a zone per definition — one more setting to get wrong.
 - **D-6** `instrument_specs` holds MT5's current values, and its earliest row also applies before its own date (`earliest_applies_before`); runs record when they used it (AC-25, AC-29). This is the only exception to ARCH-7.5; `implement` adds it to ARCH-7.5. Why: B1.8 and `B0-data-sources` D-2 use today's specs for every period, and the snapshot starts now. Rejected: no value before the first snapshot — no run before today could compute anything.
 - **D-7** **[P]** A `refdata` compose service, from the app image, runs the daily specs snapshot (AC-38); a `datasets` volume holds the versions, mounted in `app` and `refdata`. `implement` adds the service to ARCH-6.9 and the volume to ARCH-6.6. Why: B1.10 builds the history on its own, and the server holds no repo for a host cron job (ARCH-6.5). Rejected: host cron — no repo or `bt.sh` on the server; snapshots in `api` — it mounts its volumes read-only; snapshots during `bt run` — a cached run would need the terminal (ARCH-3.10).
-- **D-8** **[P]** `trading_calendar` is inferred from cached M1 bars by `bt data infer-calendar`, run by the admin (AC-41–AC-43). Why: the source `B0-data-sources` chose (guide 3.1), and the price cache holds only ended months, so a daily job would change it once a month. Rejected: the terminal's session schedule — today only (guide 3.5).
+- **D-8** **[P]** `trading_calendar` is inferred from cached M1 bars by `bt data infer-calendar`, run by the admin (AC-41–AC-43). Why: the source `B0-data-sources` chose (guide 3.1), and the price cache holds only ended months, so a daily job would change it once a month. Rejected: the terminal's session schedule — today only (guide 3.5). *Replaced in part by B1-market-data D-10, 2026-12-08: the `refdata` service runs the rebuild once a month ends; the admin may still run it.*
 - **D-9** `instrument_specs` replaces the SQLite `instruments` table of `B1-walking-skeleton` D-4 (AC-35–AC-37). Why: D-4 said this spec would replace it, and one source of specs avoids two that disagree.
 - **D-10** **[P]** `bt data import` reads a file from stdin with `-` and detects its format from its first bytes (AC-6, AC-7). Why: `bt` runs in a container on the target, which can't see a file on the caller's machine; stdin passes through `./bt.sh` and Docker contexts. Rejected: copying files to the server first — one more manual step per import.
 - **D-11** **[P]** A config lists datasets by name, optionally pinned as `<name>@<n>`; unpinned means the latest version at run start, and the record names the version read (AC-21, AC-29). Why: new data is used by default, and any run can still be repeated from its record (BTS-1.10). Rejected: always pinned — every import would mean editing configs.

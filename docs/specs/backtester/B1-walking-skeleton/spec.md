@@ -5,6 +5,7 @@
 - Supersedes: `backtester/main-spec` D-12 and D-10 in part (D-1, D-6); `B0-mt5-bridge` D-3 in part: how `bt run` picks the broker profile (D-3)
 - Changed later: B1-minimal-chart (2026-12-07, after this spec was done): AC-34, AC-39
 - Changed later: B1-reference-data (2026-12-08, after this spec was done): D-4
+- Changed later: B1-market-data (2026-12-08, after this spec was done): AC-17, D-7
 
 ## 1. Problem and motivation
 
@@ -71,7 +72,7 @@
 
 ### Price cache
 
-- **AC-17** WHEN the run's period touches an ended cache period (a calendar month in UTC for M1, a calendar year in UTC for other timeframes **[P]**) that is not in the cache, `bt run` shall request its bars from the bridge once and store them in the cache under the broker profile, symbol and timeframe (D-7). (covers `ARCH-3.6`, `BTS-1.27`)
+- **AC-17** WHEN the run's period touches an ended cache period (a calendar month in UTC for M1, a calendar year in UTC for other timeframes **[P]**) that is not in the cache, `bt run` shall request its bars from the bridge once and store them in the cache under the broker profile, symbol and timeframe (D-7). (covers `ARCH-3.6`, `BTS-1.27`) *Changed after this spec was done, by B1-market-data AC-1, AC-6 (D-1, D-3), 2026-12-08: only M1 months are cached and fetched; timeframes above M1 are built from M1.*
 - **AC-18** WHEN the run's period touches a cache period that has not ended, `bt run` shall request its bars from the bridge on every run and store none of them (D-7). (covers `ARCH-3.6`)
 - **AC-19** IF the bridge returns no bars for a cache period, THEN `bt run` shall store nothing for that period. (covers `ARCH-3.6`)
 - **AC-20** WHEN the account, the symbol's instrument data and every cache period the run touches are already stored, and every one of those periods has ended, `bt run` shall make no request to the bridge. (covers `ARCH-3.6`, `ARCH-3.1`)
@@ -169,7 +170,7 @@
 - **D-4** **[P]** Instrument data (digits, contract size, profit currency) is read from MT5 once per broker profile and symbol and kept in SQLite; the bridge's `symbols` operation returns the two new fields (AC-16). `B1-reference-data` replaces this table with the instrument specs dataset (B1.8). Why: the run needs them for points and USD, and reading them on every run loads the terminal for values that rarely change. Rejected: constants in code — wrong after a broker change; reading on every run — needs the terminal for cached runs. *Replaced by B1-reference-data D-9, 2026-12-08.*
 - **D-5** Results are given in points and in USD, from a USD account with a starting balance of 100,000 (founder, 2026-12-07; `backtester/main-spec` 3.4.2). Only symbols that pay profit in USD can run until `B1-costs-margin` converts currencies (B1.23). Why: points compare runs across sizes, and USD is what a prop trader judges. Rejected: points only — no money view until B1-costs-margin.
 - **D-6** `sample_ma_cross` is a real strategy type, shown in the UI like any other, with its config `strategies/sample_ma_cross/eurusd_h1.json` committed and copied into the image (founder, 2026-12-07). This replaces the "never shown in the UI" part of `backtester/main-spec` D-10. Why: the admin can open a simple, known strategy as an example. Rejected: hiding it — the founder wants it as an example.
-- **D-7** **[P]** The skeleton's price cache keeps one Parquet file per broker profile, symbol, timeframe and ended cache period, written whole or not at all. A period that has not ended, and an empty answer, are never stored. `B1-market-data` adds snapshots (B1.6) on top. Why: an ended period never changes, so it is fetched once. The current one still grows, and storing it would need the versioning B1.6 brings. Rejected: storing the current period and topping it up — a changing file with no snapshot to name it.
+- **D-7** **[P]** The skeleton's price cache keeps one Parquet file per broker profile, symbol, timeframe and ended cache period, written whole or not at all. A period that has not ended, and an empty answer, are never stored. `B1-market-data` adds snapshots (B1.6) on top. Why: an ended period never changes, so it is fetched once. The current one still grows, and storing it would need the versioning B1.6 brings. Rejected: storing the current period and topping it up — a changing file with no snapshot to name it. *Replaced in part by B1-market-data D-3, 2026-12-08: no yearly files for timeframes above M1; M1 months get versions (D-4).*
 - **D-8** **[P]** Determinism is checked by lint: `domain` and `app` may not import `time`, `random`, `secrets` or `uuid` or call the clock (AC-33). Randomness comes from a generator the context seeds from the run's seed. Why: B1.25 becomes a property of the code, not of each author's care (`backtester/main-spec` 2.3). Rejected: relying on tests only — a hidden clock read shows only when a run happens to differ.
 
 ## 11. Open questions
