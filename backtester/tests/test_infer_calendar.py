@@ -114,7 +114,7 @@ def test_first_run_finds_the_first_bar_and_stores_every_day(env: Env) -> None:
     halving = requests[3:]
     assert 10 <= len(halving) <= 17
     assert all(end == datetime(2025, 2, 1, tzinfo=UTC) for _, end in halving)
-    assert env.cache.files[("metaquotes-demo", "XAUUSD", M1, "2025-01")][0].time_utc == FIRST
+    assert env.cache.months[("metaquotes-demo", "XAUUSD", "2025-01")][0][0].time_utc == FIRST
     assert f"first XAUUSD M1 bar: {FIRST.isoformat()}" in env.progress
 
 
@@ -141,7 +141,7 @@ def test_a_new_ended_month_fetches_only_it(env: Env) -> None:
 def test_no_period_before_the_first_rows_period_is_requested(env: Env) -> None:
     env.run()
     # The cache loses everything; a later run refetches from the first row's period only.
-    env.cache.files = {k: v for k, v in env.cache.files.items() if k[3] != "2025-02"}
+    env.cache.months = {k: v for k, v in env.cache.months.items() if k[2] != "2025-02"}
     env.terminal.calls.clear()
     env.run()
     assert env.bar_requests() == [
@@ -165,3 +165,20 @@ def test_a_symbol_without_bars_gives_no_rows(env: Env) -> None:
     env.terminal.series = {}
     assert env.run() is None
     assert env.store.stored == {}
+
+
+# B1-market-data AC-16
+
+
+def test_reads_a_months_latest_version(env: Env) -> None:
+    env.run()
+    # v2 of 2025-02 holds no bar on Wednesday 2025-02-12, so that weekday reads as closed.
+    v1 = env.cache.months[("metaquotes-demo", "XAUUSD", "2025-02")][-1]
+    v2 = [b for b in v1 if RULE.to_server(b.time_utc).date() != date(2025, 2, 12)]
+    assert env.cache.add("metaquotes-demo", "XAUUSD", "2025-02", v2) == 2
+    env.terminal.calls.clear()
+    out = env.run()
+    assert out is not None and out.info.number == 2
+    assert by_day(env, 1)[date(2025, 2, 12)]["status"] == "open"
+    assert by_day(env, 2)[date(2025, 2, 12)]["status"] == "closed"
+    assert env.bar_requests() == []

@@ -34,13 +34,15 @@ from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.adapters.storage.ulid import new_run_id
-from backtester.app.backtest import RunError, RunRequest, RunResult, run_backtest
+from backtester.app.backtest import RunError, RunRequest, RunResult, ShortHistory, run_backtest
 from backtester.app.engine import StrategyFailed
 from backtester.domain.market.broker import BrokerProfile, format_time
+from backtester.domain.market.quality import quality_line
 from backtester.domain.strategy.config import ConfigError, RunConfig, UnknownType, parse_config
 from backtester.entrypoints import cli_data
 
 SIGTERM_EXIT = 143
+SHORT_HISTORY_EXIT = 3
 
 
 def settings() -> tuple[str, Path]:
@@ -81,6 +83,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--from", dest="from_day", required=True, help="first broker day, YYYY-MM-DD")
     run.add_argument("--to", dest="to_day", required=True, help="last broker day, YYYY-MM-DD")
     run.add_argument("--seed", type=int, default=0, help="seed of the strategy's rng (default 0)")
+    run.add_argument(
+        "--accept-short-history",
+        action="store_true",
+        help="run from the symbol's history start when --from is before it, instead of "
+        "stopping with exit code 3",
+    )
     mt5 = groups.add_parser("mt5", help="check the MT5 terminal, bridge and broker")
     commands = mt5.add_subparsers(dest="command", required=True)
     smoke = commands.add_parser(
@@ -204,7 +212,9 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
     def progress(line: str) -> None:
         print(clean(line), file=sys.stderr, flush=True)
 
-    request = RunRequest(config, params, first, last, args.seed, login, server)
+    request = RunRequest(
+        config, params, first, last, args.seed, login, server, args.accept_short_history
+    )
     try:
         with _sigterm_exits():
             result = run_backtest(
@@ -231,6 +241,9 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
         raise RunError(f"bad bar from MT5: {e.symbol} {e.tf} {when}") from e
     finally:
         catalog.close()
+    line = quality_line(result.quality, lambda t: format_time(t, zone, seconds=False))
+    if line is not None:  # B1-market-data AC-31
+        print(line, file=sys.stderr, flush=True)
     for line in _summary(result, zone):
         print(line, file=out, flush=True)
     if base_url is None:
@@ -292,6 +305,9 @@ def main(
             )
             return cli_data.run(args, ctx)
         return _mt5(args, now, sleep, monotonic, out)
+    except ShortHistory as e:  # B1-market-data AC-22, plan 1.7
+        print(clean(str(e)), file=sys.stderr)
+        return SHORT_HISTORY_EXIT
     except (Mt5Error, ProfileError, SettingsError, RunError, cli_data.DataError) as e:
         for line in str(e).splitlines() or [""]:
             print(clean(line), file=sys.stderr)

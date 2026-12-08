@@ -34,16 +34,26 @@ class Terminal(Protocol):
         ...
 
 
-class PriceCache(Protocol):
-    """Bars of one ended cache period, stored whole or not at all (AC-17, AC-21, D-7)."""
+@dataclass(frozen=True)
+class StoredMonth:
+    """One stored version of an M1 month (B1-market-data AC-9)."""
 
-    def read(self, profile_id: str, symbol: str, tf: Timeframe, period: str) -> list[Bar] | None:
-        """The stored bars, or None when the period is not stored."""
+    version: int
+    bars: list[Bar]
+
+
+class PriceCache(Protocol):
+    """M1 bars of ended UTC months, each version stored whole or not at all and never changed
+    (B1-walking-skeleton AC-17, AC-21; B1-market-data AC-6, AC-9, AC-14, AC-15, D-3)."""
+
+    def latest(self, profile_id: str, symbol: str, month: str) -> StoredMonth | None:
+        """The month's latest M1 version, or None when it has none (AC-16)."""
         ...
 
-    def write(
-        self, profile_id: str, symbol: str, tf: Timeframe, period: str, bars: list[Bar]
-    ) -> None: ...
+    def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
+        """Stores `bars` (not empty) as the month's next M1 version and returns its number; a
+        version stored at the same time by another writer keeps its own number (AC-15)."""
+        ...
 
 
 class Catalog(Protocol):
@@ -67,9 +77,11 @@ class RunStore(Protocol):
         trades: list[Trade],
         bars: list[Bar],
         elements: list[Recorded],
+        quality: dict,
     ) -> str:
-        """Writes the run with the bars it ran on and its recorded values (B1-minimal-chart AC-1,
-        AC-4) and returns its folder."""
+        """Writes the run with the bars it ran on, its recorded values (B1-minimal-chart AC-1,
+        AC-4) and its data quality summary (B1-market-data AC-25, AC-30), and returns its
+        folder."""
         ...
 
 

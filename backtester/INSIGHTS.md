@@ -21,6 +21,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: `compose up` doesn't recreate a container when only `build:` (args, tags) changes, and a fully cached `compose build` gives the same image ID; so `deploy.sh` keeps `mt5` running even when its `-dirty` tag is rebuilt (unchanged deploy 3.4 s on `local`). Ref: `deploy.sh`, `tests/test_deploy_local.py`
 - **2026-12-07**: Server memory right after the first deploy: `api` 90 MiB (budget 300 MiB, spec 7.5), `mt5` 747 MiB at 16 % CPU while the terminal syncs after its first login. Ref: `docker --context server stats --no-stream`
 - **2026-12-08**: Serve the SPA from `app.router.default`, not a `/{path:path}` route: a catch-all route full-matches every path, so Starlette's 405 for a known path and its trailing-slash redirect stop working. Wrap `Path.resolve()` in `try/except (ValueError, OSError)`: `GET /%00` raises there (500). Ref: `src/backtester/entrypoints/api.py` `_spa`
+- **2026-12-08**: H1, H4 and D1 built from cached M1 (first open, max high, min low, last close, summed tick volume, **min spread**) match `MetaQuotes-Demo`'s own bars exactly, spread included, for EURUSD, GBPUSD and XAUUSD over 2026-11 broker days (B1-market-data AC-5, D-2). Ref: `uv run pytest -m mt5 tests/test_bars_from_m1_mt5.py`
 
 ## What Doesn't Work
 
@@ -35,6 +36,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: Lightweight Charts gets UTC seconds unchanged; show local time only through `tickMarkFormatter` and `localization.timeFormatter` with `Intl`. Never use the docs' recipe of shifting bar times by the local offset (founder). Why: at a DST fall-back two H1/M1 bars get the same time and `setData` refuses the run. Ref: B1-minimal-chart AC-24, `web/src/lib/time.ts`
 - **2026-12-07**: In tests on the `bridge` fixture, count bridge operations from `bridge.out` (one JSON log line per op), not `FakeMt5.count`: the bridge's `bars` op also calls `symbol_info`, so it looks like a second `symbols`. Ref: `tests/test_bt_run.py` `bridge_ops`
 - **2026-12-08**: `tests/test_data_sources_guide.py` pins `docs/guides/data-sources.md` to exactly its six `##` sections (B0-data-sources AC-10): add a new topic as a numbered item of a section, or `./check.sh` fails. Ref: guide 6.5
+- **2026-12-08**: Synthetic hourly M1 series for `bt run` tests must skip the repeated server hour at the October DST fall-back (Europe/Athens): the bar builder merges both into one H1 bar, so a year gives `365*24 - 1` H1 bars. Ref: `tests/test_run_backtest.py` `SERIES`, B1-market-data 6.3
 
 ## Tool & Library Notes
 

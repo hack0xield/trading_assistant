@@ -1,20 +1,26 @@
-"""The `refdata` service (B1-reference-data AC-38, AC-39, AC-52, plan 1.13)."""
+"""The `refdata` service (B1-reference-data AC-38, AC-39, AC-52, plan 1.13; B1-market-data AC-45,
+AC-46, plan 1.12)."""
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from conftest import RunningBridge
+from fakes import calendar_rows, store_calendar
 
+from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.domain.market.broker import ServerTimeRule
 from backtester.entrypoints import refdata
 
 PROJECT = Path(__file__).resolve().parents[1]
+RULE = ServerTimeRule(zone="Europe/Athens")
 NOW = datetime(2026, 12, 8, 14, tzinfo=UTC)
 PROFILE = {
     "id": "metaquotes-demo",
@@ -35,12 +41,16 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         "BT_DEFINITIONS_DIR": str(PROJECT / "datasets"),
         "BT_DATASETS_DIR": str(tmp_path / "datasets"),
         "BT_DB_PATH": str(tmp_path / "db" / "backtester.sqlite3"),
+        "BT_CACHE_DIR": str(tmp_path / "cache"),
         "MT5_LOGIN": "5012345",
         "MT5_SERVER": "MetaQuotes-Demo",
         "MT5_BRIDGE_URL": "http://127.0.0.1:9",
     }
     for k, v in values.items():
         monkeypatch.setenv(k, v)
+    # A calendar that covers 2026-11, the last ended month at NOW, so no rebuild is due.
+    rows = calendar_rows(["EURUSD"], RULE, date(2026, 11, 1), date(2026, 11, 30))
+    store_calendar(FileDatasetStore(tmp_path / "datasets"), "metaquotes-demo", rows, NOW)
     return values
 
 
@@ -215,3 +225,265 @@ def test_sigterm_stops_the_service(env: dict) -> None:
         assert time.monotonic() - started < 5
     finally:
         proc.kill()
+
+
+# B1-market-data AC-45, AC-46: the monthly calendar rebuild
+
+
+def lagging(env: dict) -> None:
+    """The profile has no calendar version, so the rebuild is due."""
+    shutil.rmtree(Path(env["BT_DATASETS_DIR"]) / "trading_calendar")
+
+
+def m1_rates(first: datetime, last: datetime) -> list[dict]:
+    """M1 rates every minute on weekdays, timed in server wall time counted as UTC."""
+    out, t = [], first
+    while t < last:
+        if t.weekday() < 5:
+            out.append({"time": int(t.timestamp()), "open": 1.1, "high": 1.1, "low": 1.1}
+                       | {"close": 1.1, "tick_volume": 1, "spread": 1})  # fmt: skip
+        t += timedelta(minutes=1)
+    return out
+
+
+def bridge_ops(bridge: RunningBridge) -> list[str]:
+    lines = bridge.out.getvalue().splitlines()
+    return [json.loads(line)["op"] for line in lines if '"op"' in line]
+
+
+def events(found: list[dict], event: str) -> list[dict]:
+    return [x for x in found if x["event"] == event]
+
+
+def test_a_lagging_calendar_is_rebuilt_after_the_snapshot(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.empty_before_history = True
+    # 2026-11-02 00:00 server = 2026-11-01 22:00 UTC, a Monday.
+    bridge.fake.rates["EURUSD"] = m1_rates(datetime(2026, 11, 2, tzinfo=UTC), NOW)
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
+    found = lines(capsys)
+    assert [(x["time"], x["event"], x["outcome"]) for x in found] == [
+        ("2026-12-08T14:00:00Z", "snapshot", "stored"),
+        ("2026-12-08T14:00:00Z", "calendar", "stored"),
+        ("2026-12-09T00:30:00Z", "snapshot", "unchanged"),
+    ]
+    assert events(found, "calendar")[0] == {
+        "time": "2026-12-08T14:00:00Z",
+        "event": "calendar",
+        "profile": "metaquotes-demo",
+        "outcome": "stored",
+        "version": 1,
+    }
+    [info] = service.store.versions("trading_calendar", "metaquotes-demo")
+    assert RULE.to_server(info.last_utc).date() == date(2026, 11, 30)
+    month = Path(env["BT_CACHE_DIR"]) / "metaquotes-demo" / "EURUSD" / "M1" / "2026-11.parquet"
+    assert month.is_file()
+
+
+def test_a_covered_calendar_is_not_rebuilt(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
+    assert events(lines(capsys), "calendar") == []
+    assert "bars" not in bridge_ops(bridge)
+
+
+def test_a_failed_snapshot_makes_no_rebuild(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    # Spec 6.21.
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    del bridge.fake.symbols["EURUSD"]
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
+    found = lines(capsys)
+    assert events(found, "calendar") == []
+    assert [x["outcome"] for x in events(found, "snapshot")] == ["failed", "failed"]
+    assert "bars" not in bridge_ops(bridge)
+
+
+def test_a_failed_rebuild_is_retried_every_15_min_that_utc_day(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.empty_before_history = True  # no rates: the rebuild finds no bars
+    start = datetime(2026, 12, 8, 23, 20, tzinfo=UTC)
+    clock = Clock(start)
+    service = refdata.setup(clock.now())
+    refdata.serve(service, clock.now, refdata.threading.Event(), 4, clock.wait)
+    found = lines(capsys)
+    assert [(x["time"], x["event"], x["outcome"]) for x in found] == [
+        ("2026-12-08T23:20:00Z", "snapshot", "stored"),
+        ("2026-12-08T23:20:00Z", "calendar", "failed"),
+        ("2026-12-08T23:35:00Z", "calendar", "failed"),
+        ("2026-12-08T23:50:00Z", "calendar", "failed"),
+        # 00:05 is another UTC day: no retry; the next day's snapshot starts over (spec 6.16).
+        ("2026-12-09T00:30:00Z", "snapshot", "unchanged"),
+        ("2026-12-09T00:30:00Z", "calendar", "failed"),
+    ]
+    assert events(found, "calendar")[0]["error"] == (
+        "no M1 bars for any symbol of broker profile metaquotes-demo"
+    )
+    # AC-46: the health check still reads only the snapshot.
+    assert refdata.main(["--health"], now=clock.now) == 0
+
+
+def test_a_rebuild_on_another_account_fails_and_stores_nothing(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    bridge.fake.rates["EURUSD"] = m1_rates(datetime(2026, 11, 2, tzinfo=UTC), NOW)
+    monkeypatch.setattr(service, "login", 777)
+    assert service.rebuild(NOW) is False
+    [line] = lines(capsys)
+    assert line["error"] == (
+        "the terminal is logged in to 5012345 on MetaQuotes-Demo, not 777 on MetaQuotes-Demo"
+    )
+    assert service.store.versions("trading_calendar", "metaquotes-demo") == []
+
+
+def test_setup_needs_the_calendar_definition(env: dict, monkeypatch, tmp_path: Path, capsys):
+    definitions = tmp_path / "definitions"
+    definitions.mkdir()
+    shutil.copy(PROJECT / "datasets" / "instrument_specs.json", definitions)
+    monkeypatch.setenv("BT_DEFINITIONS_DIR", str(definitions))
+    assert refdata.main([], now=lambda: NOW) == 1
+    [line] = lines(capsys)
+    assert line["error"] == "unknown dataset: trading_calendar"
+
+
+def test_a_slow_failed_rebuild_waits_15_min_after_it_ends(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    # AC-46: the retry counts from the end of the failed rebuild, which can take an hour.
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.empty_before_history = True
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    real = service.rebuild
+    started: list[datetime] = []
+
+    def slow(now: datetime) -> bool:
+        started.append(clock.t)
+        clock.t += timedelta(minutes=20)
+        return real(now)
+
+    monkeypatch.setattr(service, "rebuild", slow)
+    refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
+    assert started == [NOW, NOW + timedelta(minutes=35)]
+
+
+def test_a_failed_rebuild_ending_after_midnight_is_not_retried_that_night(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.empty_before_history = True
+    clock = Clock(datetime(2026, 12, 8, 23, 50, tzinfo=UTC))
+    service = refdata.setup(clock.now())
+    real = service.rebuild
+    started: list[datetime] = []
+
+    def slow(now: datetime) -> bool:
+        started.append(clock.t)
+        clock.t += timedelta(minutes=20)
+        return real(now)
+
+    monkeypatch.setattr(service, "rebuild", slow)
+    refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
+    # No retry on 2026-12-08 once it ended. 2026-12-09 has no snapshot yet, so it snapshots at
+    # once (B1-reference-data AC-38) and the rebuild starts over after it (spec 6.16).
+    found = lines(capsys)
+    assert [(x["time"], x["event"]) for x in found] == [
+        ("2026-12-08T23:50:00Z", "snapshot"),
+        ("2026-12-08T23:50:00Z", "calendar"),
+        ("2026-12-09T00:10:00Z", "snapshot"),
+        ("2026-12-09T00:10:00Z", "calendar"),
+    ]
+    assert started == [datetime(2026, 12, 8, 23, 50, tzinfo=UTC),
+                       datetime(2026, 12, 9, 0, 10, tzinfo=UTC)]  # fmt: skip
+
+
+def test_after_a_rebuild_that_ends_after_midnight_a_failed_snapshot_makes_no_rebuild(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    # Spec 6.21, AC-45: a rebuild runs only after that UTC day's snapshot succeeded.
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.empty_before_history = True
+    clock = Clock(datetime(2026, 12, 8, 23, 50, tzinfo=UTC))
+    service = refdata.setup(clock.now())
+    real = service.rebuild
+
+    def slow_then_snapshots_fail(now: datetime) -> bool:
+        clock.t += timedelta(minutes=20)
+        ok = real(now)
+        bridge.fake.symbols.pop("EURUSD", None)
+        return ok
+
+    monkeypatch.setattr(service, "rebuild", slow_then_snapshots_fail)
+    refdata.serve(service, clock.now, refdata.threading.Event(), 4, clock.wait)
+    found = lines(capsys)
+    assert [(x["time"], x["event"], x["outcome"]) for x in found] == [
+        ("2026-12-08T23:50:00Z", "snapshot", "stored"),
+        ("2026-12-08T23:50:00Z", "calendar", "failed"),
+        ("2026-12-09T00:10:00Z", "snapshot", "failed"),
+        ("2026-12-09T00:25:00Z", "snapshot", "failed"),
+        ("2026-12-09T00:40:00Z", "snapshot", "failed"),
+    ]
+
+
+def test_a_corrupt_cached_month_fails_the_rebuild_without_stopping_the_service(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    lagging(env)
+    bridge.fake.rates["EURUSD"] = m1_rates(datetime(2026, 11, 2, tzinfo=UTC), NOW)
+    month = Path(env["BT_CACHE_DIR"]) / "metaquotes-demo" / "EURUSD" / "M1" / "2026-11.parquet"
+    month.parent.mkdir(parents=True)
+    month.write_bytes(b"not parquet")
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+    assert service.rebuild(NOW) is False
+    [line] = lines(capsys)
+    assert (line["event"], line["outcome"]) == ("calendar", "failed")
+    assert "Parquet magic bytes not found" in line["error"]
+
+
+def test_an_unreadable_calendar_store_is_a_failed_rebuild_not_an_exit(
+    env: dict, bridge: RunningBridge, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    clock = Clock(NOW)
+    service = refdata.setup(clock.now())
+
+    real = service.store.versions
+
+    def versions(name: str, *args: object) -> object:
+        if name == "trading_calendar":
+            raise OSError("disk gone")
+        return real(name, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service.store, "versions", versions)
+    refdata.serve(service, clock.now, refdata.threading.Event(), 1, clock.wait)
+    found = lines(capsys)
+    assert [(x["event"], x["outcome"]) for x in found] == [
+        ("snapshot", "stored"),
+        ("calendar", "failed"),
+    ]
+    assert found[1]["error"] == "disk gone"

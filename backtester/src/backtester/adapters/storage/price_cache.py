@@ -1,4 +1,11 @@
-"""The Parquet price cache: `<root>/<profile>/<symbol>/<tf>/<period>.parquet` (AC-17, AC-21)."""
+"""The Parquet price cache of M1 months: `<root>/<profile>/<symbol>/M1/<month>[.v<n>].parquet`
+(B1-walking-skeleton AC-17, AC-21; B1-market-data AC-6, AC-9, AC-14, AC-15, plan 1.3).
+
+Only M1 is cached (B1-market-data D-3). v1 of a month is `<month>.parquet`, the name used before
+versions, and v<n> for n >= 2 is `<month>.v<n>.parquet`. A version is
+written to a temporary file, then hard-linked to its name, which fails when the name exists, so
+no version is ever overwritten; the writer then tries the next number.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +17,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from backtester.app.ports import StoredMonth
 from backtester.domain.market.broker import Bar, from_ms, to_ms
 from backtester.domain.market.timeframe import Timeframe
 
@@ -34,50 +42,75 @@ def _part(text: str) -> str:
 
 
 class ParquetPriceCache:
+    """Satisfies `app.ports.PriceCache`."""
+
     def __init__(self, root: Path) -> None:
         self.root = root
 
-    def path(self, profile_id: str, symbol: str, tf: Timeframe, period: str) -> Path:
-        parts = [_part(p) for p in (profile_id, symbol, str(tf), period)]
-        return self.root.joinpath(*parts[:3], f"{parts[3]}.parquet")
+    def _dir(self, profile_id: str, symbol: str) -> Path:
+        parts = [_part(p) for p in (profile_id, symbol)]
+        return self.root.joinpath(*parts, str(Timeframe.M1))
 
-    def read(self, profile_id: str, symbol: str, tf: Timeframe, period: str) -> list[Bar] | None:
-        path = self.path(profile_id, symbol, tf, period)
-        if not path.is_file():
+    def month_path(self, profile_id: str, symbol: str, month: str, version: int) -> Path:
+        name = f"{_part(month)}.parquet" if version == 1 else f"{_part(month)}.v{version}.parquet"
+        return self._dir(profile_id, symbol) / name
+
+    def _latest_version(self, profile_id: str, symbol: str, month: str) -> int:
+        """The highest stored version of the month, 0 for none."""
+        folder = self._dir(profile_id, symbol)
+        if not folder.is_dir():
+            return 0
+        pattern = re.compile(rf"^{re.escape(_part(month))}\.v([0-9]+)\.parquet$")
+        found = [int(m.group(1)) for p in folder.iterdir() if (m := pattern.match(p.name))]
+        best = max((n for n in found if n >= 2), default=0)
+        return best or (1 if self.month_path(profile_id, symbol, month, 1).is_file() else 0)
+
+    def latest(self, profile_id: str, symbol: str, month: str) -> StoredMonth | None:
+        version = self._latest_version(profile_id, symbol, month)
+        if version == 0:
             return None
-        table = pq.read_table(path, schema=SCHEMA)
-        times = table.column("time").cast(pa.int64()).to_pylist()
-        cols = [table.column(n).to_pylist() for n in SCHEMA.names[1:]]
-        return [
-            Bar(from_ms(t), o, h, lo, c, v, s)
-            for t, o, h, lo, c, v, s in zip(times, *cols, strict=True)
-        ]
+        return StoredMonth(version, _read(self.month_path(profile_id, symbol, month, version)))
 
-    def write(
-        self, profile_id: str, symbol: str, tf: Timeframe, period: str, bars: list[Bar]
-    ) -> None:
-        """Writes a temporary file in the same folder, then renames it into place."""
+    def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         if not bars:
             raise ValueError("no bars to cache")
-        path = self.path(profile_id, symbol, tf, period)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        table = pa.table(
-            [
-                pa.array([to_ms(b.time_utc) for b in bars], SCHEMA.field("time").type),
-                pa.array([b.open for b in bars], pa.float64()),
-                pa.array([b.high for b in bars], pa.float64()),
-                pa.array([b.low for b in bars], pa.float64()),
-                pa.array([b.close for b in bars], pa.float64()),
-                pa.array([b.tick_volume for b in bars], pa.int64()),
-                pa.array([b.spread for b in bars], pa.int64()),
-            ],
-            schema=SCHEMA,
-        )
-        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        folder = self._dir(profile_id, symbol)
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{_part(month)}.", suffix=".tmp", dir=folder)
         os.close(fd)
         try:
-            pq.write_table(table, tmp)
-            os.replace(tmp, path)
-        except BaseException:
+            pq.write_table(_table(bars), tmp)
+            version = self._latest_version(profile_id, symbol, month) + 1
+            while True:
+                try:
+                    os.link(tmp, self.month_path(profile_id, symbol, month, version))
+                    return version
+                except FileExistsError:
+                    version += 1
+        finally:
             Path(tmp).unlink(missing_ok=True)
-            raise
+
+
+def _read(path: Path) -> list[Bar]:
+    table = pq.read_table(path, schema=SCHEMA)
+    times = table.column("time").cast(pa.int64()).to_pylist()
+    cols = [table.column(n).to_pylist() for n in SCHEMA.names[1:]]
+    return [
+        Bar(from_ms(t), o, h, lo, c, v, s)
+        for t, o, h, lo, c, v, s in zip(times, *cols, strict=True)
+    ]
+
+
+def _table(bars: list[Bar]) -> pa.Table:
+    return pa.table(
+        [
+            pa.array([to_ms(b.time_utc) for b in bars], SCHEMA.field("time").type),
+            pa.array([b.open for b in bars], pa.float64()),
+            pa.array([b.high for b in bars], pa.float64()),
+            pa.array([b.low for b in bars], pa.float64()),
+            pa.array([b.close for b in bars], pa.float64()),
+            pa.array([b.tick_volume for b in bars], pa.int64()),
+            pa.array([b.spread for b in bars], pa.int64()),
+        ],
+        schema=SCHEMA,
+    )

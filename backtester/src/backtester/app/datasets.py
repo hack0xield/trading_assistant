@@ -7,13 +7,19 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from backtester.app.ports import Catalog, DatasetStore, VersionInfo
-from backtester.domain.market.broker import BrokerProfile
+from backtester.domain.market.broker import BrokerProfile, ServerTimeRule
 from backtester.domain.refdata.asof import AsOfDataset
+from backtester.domain.refdata.calendar import CalendarAsOf, calendar_last_day
 from backtester.domain.refdata.definition import DatasetDefinition, definition_sha256
 from backtester.domain.refdata.rows import Row, canonical, rows_sha256
 from backtester.domain.strategy.config import dataset_ref
 
 GLOBAL = "global"
+CALENDAR = "trading_calendar"
+SPECS = "instrument_specs"
+# What builds a dataset that has no version (B1-market-data AC-43, AC-44, D-11).
+_BUILD_HINT = {CALENDAR: "; run bt data infer-calendar", SPECS: ""}
+_IMPORT_HINT = "; import it with bt data import"
 
 
 @dataclass(frozen=True)
@@ -120,18 +126,23 @@ def resolve(
     definitions: Mapping[str, DatasetDefinition],
     store: DatasetStore,
     profile_id: str,
+    rule: ServerTimeRule,
 ) -> ResolvedDataset:
     """The pinned version, or the latest, read with its own definition copy (AC-21, AC-22,
-    AC-48)."""
+    AC-48). `trading_calendar` reads through `CalendarAsOf` with the profile's server time rule
+    (B1-market-data AC-40, AC-41)."""
     d = definitions.get(name)
     if d is None:
         raise DatasetUnavailable(f"unknown dataset: {name}")
     scope = GLOBAL if d.scope == "global" else profile_id
     versions = store.versions(name, scope)
     if not versions:
-        if scope != GLOBAL and store.scopes(name):
-            raise DatasetUnavailable(f"dataset {name} has no version for broker profile {scope}")
-        raise DatasetUnavailable(f"dataset {name} has no versions; import it with bt data import")
+        hint = _BUILD_HINT.get(name, _IMPORT_HINT)
+        if scope != GLOBAL and (name == CALENDAR or store.scopes(name)):
+            raise DatasetUnavailable(
+                f"dataset {name} has no version for broker profile {scope}{hint}"
+            )
+        raise DatasetUnavailable(f"dataset {name} has no versions{hint}")
     if pin is None:
         info = versions[0]
     else:
@@ -139,7 +150,11 @@ def resolve(
         if not found:
             raise DatasetUnavailable(f"dataset {name} has no version {pin}")
         info = found[0]
-    return ResolvedDataset(info, AsOfDataset(info.definition, store.rows(info)))
+    rows = store.rows(info)
+    if name == CALENDAR:
+        last_day = calendar_last_day(info.last_utc, rule)
+        return ResolvedDataset(info, CalendarAsOf(info.definition, rows, last_day, rule))
+    return ResolvedDataset(info, AsOfDataset(info.definition, rows))
 
 
 def resolve_datasets(
@@ -147,9 +162,10 @@ def resolve_datasets(
     definitions: Mapping[str, DatasetDefinition],
     store: DatasetStore,
     profile_id: str,
+    rule: ServerTimeRule,
 ) -> list[ResolvedDataset]:
     """Every dataset a config lists, in its order (AC-21, AC-22)."""
-    return [resolve(*dataset_ref(ref), definitions, store, profile_id) for ref in refs]
+    return [resolve(*dataset_ref(ref), definitions, store, profile_id, rule) for ref in refs]
 
 
 def coverage_notes(

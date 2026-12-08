@@ -6,7 +6,8 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from backtester.domain.market.broker import ServerTimeRule
-from backtester.domain.refdata.calendar import CalendarDays
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.calendar import CalendarDays, history_start
 
 RULE = ServerTimeRule(zone="Europe/Athens")
 MON, TUE, WED = date(2025, 1, 6), date(2025, 1, 7), date(2025, 1, 8)
@@ -188,3 +189,38 @@ def test_times_must_increase() -> None:
 )
 def test_last_day_ends_by_the_period_end(end: datetime, last: date) -> None:
     assert CalendarDays("X", RULE).last_day(end) == last
+
+
+# B1-market-data AC-21
+
+
+def _row(day: date, status: str) -> dict:
+    return {
+        "symbol": "EURUSD",
+        "valid_from": RULE.to_utc(server(day, 0)),
+        "status": status,
+        "break_start": None,
+        "break_end": None,
+    }
+
+
+HISTORY = [
+    _row(date(1998, 12, 30), "unknown"),
+    _row(date(1998, 12, 31), "unknown"),
+    _row(date(1999, 1, 1), "closed"),
+    _row(date(1999, 1, 4), "open"),
+]
+
+
+def test_d1_history_starts_at_the_first_row() -> None:
+    assert history_start(HISTORY, Timeframe.D1) == utc(1998, 12, 29, 22)
+
+
+@pytest.mark.parametrize("tf", [Timeframe.M1, Timeframe.H1, Timeframe.H4])
+def test_intraday_history_starts_at_the_first_known_row(tf: Timeframe) -> None:
+    assert history_start(list(reversed(HISTORY)), tf) == utc(1998, 12, 31, 22)
+
+
+def test_no_known_row_no_intraday_history_start() -> None:
+    assert history_start(HISTORY[:2], Timeframe.H1) is None
+    assert history_start([], Timeframe.D1) is None

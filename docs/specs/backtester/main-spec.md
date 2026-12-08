@@ -122,7 +122,7 @@ flowchart LR
     AG --> API
 ```
 
-- 4.2.1 **[P]** Services in one compose project: `mt5` (terminal and bridge), `api` (REST, UI, MCP; `B0-deploy-skeleton` D-1), `app` (`bt` commands on demand, ARCH-6.9), `refdata` (the daily instrument specs snapshot, from B1; `B1-reference-data` D-7), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
+- 4.2.1 **[P]** Services in one compose project: `mt5` (terminal and bridge), `api` (REST, UI, MCP; `B0-deploy-skeleton` D-1), `app` (`bt` commands on demand, ARCH-6.9), `refdata` (the daily instrument specs snapshot, from B1, `B1-reference-data` D-7; then the `trading_calendar` rebuild once the last ended month is not covered, `B1-market-data` D-10), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
 - 4.2.2 Only the bridge talks to the terminal, and it passes calls to it one at a time (`B0-mt5-bridge` D-9). Clients use timeouts; live-run requests get priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
 - 4.2.3 SQLite in WAL mode is shared by `api`, `app`, `refdata`, `worker` and `live` for small writes; bulk data goes to files (4.3).
 - 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).

@@ -9,11 +9,14 @@ so memory stays small for any history length.
 from __future__ import annotations
 
 from bisect import insort
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from backtester.domain.market.broker import ServerTimeRule
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.asof import AsOfDataset
+from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
 
 MIN_OPEN_BARS = 60  # AC-42 [P]: the first day with this many M1 bars starts the known history
@@ -157,3 +160,44 @@ class CalendarDays:
             )
             day = nxt
         return out
+
+
+def history_start(rows: list[Row], tf: Timeframe) -> datetime | None:
+    """The symbol's history start: the `valid_from` of its first calendar row for D1, and of its
+    first row that is not `unknown` below D1; None when there is no such row (B1-market-data
+    AC-21, D-7). `rows` are one symbol's rows."""
+    ordered = sorted(rows, key=lambda r: r["valid_from"])  # type: ignore[arg-type, return-value]
+    for r in ordered:
+        if tf is Timeframe.D1 or r["status"] != "unknown":
+            return r["valid_from"]  # type: ignore[return-value]
+    return None
+
+
+def calendar_last_day(last_utc: datetime, rule: ServerTimeRule) -> date:
+    """A calendar version's last broker day: its `last_utc` as a server date (plan 1.10)."""
+    return rule.to_server(last_utc).date()
+
+
+class CalendarAsOf(AsOfDataset):
+    """A `trading_calendar` version as a run reads it: a broker day after the version's last
+    day reads as `unknown`, never as the last covered day's row (B1-market-data AC-40, D-9)."""
+
+    def __init__(
+        self, d: DatasetDefinition, rows: Sequence[Row], last_day: date, rule: ServerTimeRule
+    ) -> None:
+        super().__init__(d, rows)
+        self.last_day = last_day
+        self.rule = rule
+
+    def row(self, key: tuple, t: datetime) -> Row | None:
+        found = super().row(key, t)
+        day = self.rule.to_server(t).date()
+        if found is None or day <= self.last_day:
+            return found
+        return {
+            "symbol": found["symbol"],
+            "valid_from": self.rule.to_utc(datetime.combine(day, time())),
+            "status": "unknown",
+            "break_start": None,
+            "break_end": None,
+        }

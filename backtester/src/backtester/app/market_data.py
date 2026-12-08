@@ -1,13 +1,14 @@
-"""Bars of one cache period, from the price cache or the terminal (B1-walking-skeleton AC-17–AC-21,
-D-7; B1-reference-data D-12)."""
+"""M1 months from the price cache or the terminal, with their versions (B1-walking-skeleton
+AC-17–AC-21, D-7; B1-reference-data D-12; B1-market-data AC-9, AC-16, AC-17, AC-49, D-4)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from backtester.app.ports import PriceCache, Terminal
-from backtester.domain.market.broker import Bar
+from backtester.domain.market.broker import Bar, bars_sha256
 from backtester.domain.market.timeframe import Timeframe, period_bounds
 
 MINUTE = timedelta(minutes=1)
@@ -28,24 +29,53 @@ def fetch_period(
     return fetched
 
 
-def ended_period_bars(
+@dataclass(frozen=True)
+class MonthRead:
+    """The M1 bars of one month as a run read them: a stored version, or bars fetched and not
+    stored (the current month, or an ended month the bridge returned empty), with `version`
+    None (AC-17, AC-49)."""
+
+    month: str
+    version: int | None
+    bars: list[Bar]
+    stored: bool
+
+    def entry(self) -> dict:
+        """The month's `data_snapshot` entry (plan 1.8)."""
+        return {
+            "month": self.month,
+            "version": self.version,
+            "sha256": bars_sha256(self.bars),
+            "stored": self.stored,
+        }
+
+
+def ended_month(
     profile_id: str,
     symbol: str,
-    tf: Timeframe,
-    key: str,
+    month: str,
     cache: PriceCache,
     terminal: Callable[[], Terminal],
     progress: Callable[[str], None],
-) -> list[Bar]:
-    """An ended period's bars: cached, or fetched and then cached unless empty. `terminal` is
-    called only on a cache miss, so a fully cached read needs no bridge."""
-    cached = cache.read(profile_id, symbol, tf, key)
-    if cached is not None:
-        return cached
-    fetched = fetch_period(symbol, tf, key, terminal(), progress)
-    if fetched:
-        cache.write(profile_id, symbol, tf, key, fetched)
-    return fetched
+) -> MonthRead:
+    """An ended month's M1 bars: its latest version (AC-16), or fetched and stored as v1 unless
+    empty (AC-9). `terminal` is called only when the month has no version."""
+    found = cache.latest(profile_id, symbol, month)
+    if found is not None:
+        return MonthRead(month, found.version, found.bars, True)
+    fetched = fetch_period(symbol, Timeframe.M1, month, terminal(), progress)
+    if not fetched:
+        return MonthRead(month, None, [], False)
+    return MonthRead(month, cache.add(profile_id, symbol, month, fetched), fetched, True)
+
+
+def current_month(
+    symbol: str, month: str, terminal: Terminal, progress: Callable[[str], None]
+) -> MonthRead:
+    """A month that has not ended: fetched on every read, never stored (B1-walking-skeleton D-7)."""
+    return MonthRead(
+        month, None, fetch_period(symbol, Timeframe.M1, month, terminal, progress), False
+    )
 
 
 def first_bars(terminal: Terminal, symbol: str, start: datetime, end: datetime) -> list[Bar]:

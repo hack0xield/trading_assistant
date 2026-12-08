@@ -405,11 +405,15 @@ def test_refdata_gets_only_its_own_variables(refdata: dict) -> None:
     assert DUMMY["MT5_PASSWORD"] not in json.dumps(refdata)
 
 
-def test_refdata_mounts_the_datasets_and_db_volumes(refdata: dict) -> None:
+def test_refdata_mounts_the_datasets_price_cache_and_db_volumes(refdata: dict) -> None:
+    # B1-market-data D-10: the calendar rebuild reads and fills the M1 cache, at the path of
+    # BT_CACHE_DIR's default.
     assert refdata["volumes"] == [
         {"type": "volume", "source": "datasets", "target": "/app/data/datasets"},
+        {"type": "volume", "source": "price-cache", "target": "/app/data/price-cache"},
         {"type": "volume", "source": "db", "target": "/app/data/db"},
     ]
+    assert "BT_CACHE_DIR" not in refdata["environment"]
 
 
 def test_refdata_waits_for_and_restarts_with_a_healthy_mt5(refdata: dict) -> None:

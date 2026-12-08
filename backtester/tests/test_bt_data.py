@@ -1,5 +1,5 @@
-"""`bt data import` and `bt data list` end to end, files in `tmp_path`
-(B1-reference-data AC-3, AC-5, AC-6, AC-8–AC-11, AC-14, AC-16–AC-20, AC-48)."""
+"""`bt data` end to end, files in `tmp_path` (B1-reference-data AC-3, AC-5, AC-6, AC-8–AC-11,
+AC-14, AC-16–AC-20, AC-48; B1-market-data AC-8, AC-10–AC-14, AC-34)."""
 
 import io
 import json
@@ -7,6 +7,7 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -284,7 +285,7 @@ def test_same_rows_again_are_unchanged(paths: Paths, capsys) -> None:
     assert paths.versions() == ["vix/global/v1"]
 
 
-# AC-14
+# AC-14; B1-market-data AC-14: `refetch` only adds month versions
 
 
 def test_data_offers_no_command_that_changes_a_version() -> None:
@@ -293,7 +294,13 @@ def test_data_offers_no_command_that_changes_a_version() -> None:
     assert set(groups.choices) == {"run", "mt5", "data"}
     data = groups.choices["data"]
     commands = next(a for a in data._actions if a.dest == "command")
-    assert set(commands.choices) <= {"import", "list", "snapshot-specs", "infer-calendar"}
+    assert set(commands.choices) == {
+        "import",
+        "list",
+        "snapshot-specs",
+        "infer-calendar",
+        "refetch",
+    }
 
 
 # AC-16, AC-17
@@ -553,3 +560,185 @@ def test_infer_calendar_from_m1_bars(
     assert cli.main(["data", "infer-calendar"], now=lambda: now) == 0
     assert capsys.readouterr().out == "unchanged: trading_calendar v1\n"
     assert len(ops(specs)) == before  # all cached: no bridge request, not even the account
+
+
+# bt data refetch: B1-market-data AC-8, AC-10–AC-14, AC-34, AC-35
+
+
+@pytest.fixture
+def refetching(
+    paths: Paths, specs: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> RunningBridge:
+    monkeypatch.setenv("BT_CACHE_DIR", str(paths.root / "cache"))
+    # 2025-11-03 00:00 .. 2025-11-07 24:00 server = 2025-11-02 22:00 .. 2025-11-07 22:00 UTC.
+    specs.fake.rates["EURUSD"] = m1_rates(
+        datetime(2025, 11, 3, tzinfo=UTC), datetime(2025, 11, 8, tzinfo=UTC)
+    )
+    return specs
+
+
+def month_file(paths: Paths, name: str) -> Path:
+    return paths.root / "cache" / "metaquotes-demo" / "EURUSD" / "M1" / name
+
+
+def test_refetch_stores_new_and_changed_months_and_keeps_unchanged(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out) == (0, "new EURUSD M1 2025-11: v1, 7200 bars\n")
+    assert err == "fetched EURUSD M1 2025-11: 7200 bars\n"
+    assert ops(refetching) == ["account", "bars"]
+    v1 = month_file(paths, "2025-11.parquet").read_bytes()
+
+    code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out) == (0, "unchanged EURUSD M1 2025-11: v1\n")
+
+    refetching.fake.rates["EURUSD"] = refetching.fake.rates["EURUSD"][:-60]
+    code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out) == (0, "changed EURUSD M1 2025-11: v2, 7200 → 7140 bars\n")
+    assert month_file(paths, "2025-11.parquet").read_bytes() == v1  # AC-14
+    assert month_file(paths, "2025-11.v2.parquet").is_file()
+
+
+def test_refetch_prints_one_line_per_month_oldest_first(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2025-10", "--to", "2025-12")
+    assert code == 0
+    assert out.splitlines() == [
+        "empty answer for EURUSD M1 2025-10; nothing stored",
+        "new EURUSD M1 2025-11: v1, 7200 bars",
+        "empty answer for EURUSD M1 2025-12; nothing stored",
+    ]
+    assert ops(refetching) == ["account", "bars", "bars", "bars"]
+
+
+def test_refetch_up_to_a_far_month_takes_the_ended_months(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2026-11", "--to", "9999-12")
+    assert (code, out) == (0, "empty answer for EURUSD M1 2026-11; nothing stored\n")
+    assert ops(refetching) == ["account", "bars"]
+
+
+def test_refetch_skips_a_month_that_has_not_ended(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    # NOW is 2026-12-08: 2026-12 has not ended.
+    code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2026-11", "--to", "2026-12")
+    assert (code, out) == (0, "empty answer for EURUSD M1 2026-11; nothing stored\n")
+    assert ops(refetching) == ["account", "bars"]
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "text"),
+    [
+        ("2025-13", "2025-12", "bad month: 2025-13"),
+        ("2025-1", "2025-12", "bad month: 2025-1"),
+        ("2025-11", "25-12", "bad month: 25-12"),
+        ("2025-11", "2025-11-01", "bad month: 2025-11-01"),
+        ("0000-01", "2025-11", "bad month: 0000-01"),
+        ("２０２５-11", "2025-11", "bad month: ２０２５-11"),
+        ("2025-12", "2025-11", "--from is after --to"),
+        ("2026-12", "2027-02", "no ended month from 2026-12 to 2027-02"),
+    ],
+)
+def test_refetch_bad_months_make_no_bridge_request(
+    paths: Paths, refetching: RunningBridge, capsys, first: str, last: str, text: str
+) -> None:
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", first, "--to", last)
+    assert (code, out, err) == (1, "", text + "\n")
+    assert ops(refetching) == []
+
+
+def test_refetch_an_unknown_symbol_makes_no_bridge_request(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    code, out, err = bt(capsys, "refetch", "GBPUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out, err) == (1, "", "GBPUSD is not in broker profile metaquotes-demo\n")
+    assert ops(refetching) == []
+
+
+def test_refetch_on_another_account_requests_no_bars(
+    paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MT5_LOGIN", "777")
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out) == (1, "")
+    assert err == (
+        "the terminal is logged in to 5012345 on MetaQuotes-Demo, not 777 on MetaQuotes-Demo\n"
+    )
+    assert ops(refetching) == ["account"]
+    assert not (paths.root / "cache").exists()
+
+
+def test_refetch_a_bad_bar_stores_nothing_for_that_month(
+    paths: Paths, refetching: RunningBridge, capsys
+) -> None:
+    # Spec 6.11: 2025-11-05 10:00 server = 08:00 UTC.
+    bad = int(datetime(2025, 11, 5, 10, tzinfo=UTC).timestamp())
+    for r in refetching.fake.rates["EURUSD"]:
+        if r["time"] == bad:
+            r["high"] = float("inf")
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-11")
+    assert (code, out, err) == (1, "", "bad bar from MT5: EURUSD M1 2025-11-05 08:00 +00:00\n")
+    assert not month_file(paths, "2025-11.parquet").exists()
+
+
+def test_refetch_keeps_earlier_months_when_the_bridge_goes_down(
+    paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Spec 6.12: the bridge fails after 2025-11.
+    real = refetching.bridge._op_bars
+    seen: list[int] = []
+
+    def bars_then_down(args: dict) -> list:
+        seen.append(1)
+        if len(seen) > 1:
+            raise RuntimeError("terminal lost")
+        return real(args)
+
+    monkeypatch.setattr(refetching.bridge, "_op_bars", bars_then_down)
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-12")
+    assert code == 1
+    assert out == "new EURUSD M1 2025-11: v1, 7200 bars\n"
+    # Any bridge error (Mt5Error) ends the command; `MT5 bridge unavailable` takes the same path.
+    assert err == "fetched EURUSD M1 2025-11: 7200 bars\ninternal error: RuntimeError\n"
+    assert month_file(paths, "2025-11.parquet").is_file()
+
+
+def test_refetch_keeps_earlier_months_when_the_bridge_is_unreachable(
+    paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Spec 6.12: the bridge cannot be reached after 2025-11.
+    real = httpx.Client.post
+    bars: list[str] = []
+
+    def post(self: httpx.Client, url: str, **kwargs: object) -> httpx.Response:
+        if url == "/bars":
+            bars.append(url)
+            if len(bars) > 1:
+                raise httpx.ConnectError("connection refused")
+        return real(self, url, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    code, out, err = bt(capsys, "refetch", "EURUSD", "--from", "2025-11", "--to", "2025-12")
+    address = refetching.url.removeprefix("http://").rstrip("/")
+    assert (code, out) == (1, "new EURUSD M1 2025-11: v1, 7200 bars\n")
+    assert err.splitlines()[-1] == f"MT5 bridge unavailable at {address}"
+    assert month_file(paths, "2025-11.parquet").is_file()
+    assert not month_file(paths, "2025-12.parquet").exists()
+
+
+def test_data_help_lists_refetch_with_its_arguments(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["data", "--help"])
+    listed = " ".join(capsys.readouterr().out.split())
+    assert "refetch <symbol> --from <YYYY-MM> --to <YYYY-MM>:" in listed  # AC-34
+    with pytest.raises(SystemExit):
+        cli.main(["data", "refetch", "--help"])
+    text = capsys.readouterr().out
+    assert "usage: bt data refetch [-h] --from FROM_MONTH --to TO_MONTH symbol" in " ".join(
+        text.split()
+    )
+    assert "YYYY-MM" in text

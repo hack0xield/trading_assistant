@@ -30,6 +30,15 @@ PROJECT = Path(__file__).resolve().parent.parent
 WITH_TRADES = "01JFZ00000000000000000E2E1"
 NO_TRADES = "01JFZ00000000000000000E2E2"
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
+QUALITY = {  # B1-market-data plan 1.9
+    "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
+    "trading_calendar": {"profile": "metaquotes-demo", "version": 1},
+    "days": {"open": 1, "closed": 0, "unknown": 0, "after_calendar": 0},
+    "gaps": [],
+    "missing_sessions": [],
+    "outliers": [],
+    "short_history": None,
+}
 START = datetime(2025, 3, 3, tzinfo=UTC)  # a Monday
 
 
@@ -92,6 +101,7 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
         result.trades,
         bars,
         result.elements,
+        QUALITY,
     )
 
 

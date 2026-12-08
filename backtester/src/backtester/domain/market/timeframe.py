@@ -32,33 +32,35 @@ _BAR = {
 }
 
 
+def _m1_only(tf: Timeframe) -> None:
+    """Only M1 is cached; every other timeframe is built from it (B1-market-data D-3)."""
+    if tf is not Timeframe.M1:
+        raise ValueError(f"only M1 is cached, not {tf}")
+
+
 def cache_period(tf: Timeframe, t: datetime) -> str:
-    """The cache period holding the UTC time `t`: a month for M1, a year otherwise (AC-17)."""
+    """The M1 cache month holding the UTC time `t` (B1-walking-skeleton AC-17)."""
+    _m1_only(tf)
     u = t.astimezone(UTC)
-    return f"{u.year:04d}-{u.month:02d}" if tf is Timeframe.M1 else f"{u.year:04d}"
+    return f"{u.year:04d}-{u.month:02d}"
 
 
 def period_bounds(tf: Timeframe, key: str) -> tuple[datetime, datetime]:
-    """The UTC range `[start, end)` of a cache period."""
+    """The UTC range `[start, end)` of an M1 cache month."""
+    _m1_only(tf)
     try:
-        if tf is Timeframe.M1:
-            year, month = (int(part) for part in key.split("-"))
-            if len(key) != 7:
-                raise ValueError
-            start = datetime(year, month, 1, tzinfo=UTC)
-            end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=UTC)
-        else:
-            if len(key) != 4:
-                raise ValueError
-            start = datetime(int(key), 1, 1, tzinfo=UTC)
-            end = datetime(int(key) + 1, 1, 1, tzinfo=UTC)
+        if len(key) != 7:
+            raise ValueError
+        year, month = (int(part) for part in key.split("-"))
+        start = datetime(year, month, 1, tzinfo=UTC)
+        end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=UTC)
     except ValueError:
         raise ValueError(f"not a {tf} cache period: {key!r}") from None
     return start, end
 
 
 def touched_periods(tf: Timeframe, start: datetime, end: datetime) -> list[str]:
-    """The cache periods that overlap the UTC range `[start, end)`, oldest first."""
+    """The cache months that overlap the UTC range `[start, end)`, oldest first."""
     keys: list[str] = []
     t = start
     while t < end:

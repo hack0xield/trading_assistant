@@ -1,9 +1,13 @@
-"""`run_backtest`: cached bars to a stored run (B1-walking-skeleton AC-5–AC-22, AC-31–AC-35).
+"""`run_backtest`: cached bars to a stored run (B1-walking-skeleton AC-5–AC-22, AC-31–AC-35;
+B1-market-data AC-1, AC-17, AC-19–AC-25, AC-32, AC-43).
 
-Order of work: broker profile, symbol, listed datasets, instrument specs, range, cache periods,
-bars, instrument as of the first bar, engine, metrics, record, run folder. The terminal is
-reached only when the profile has no instrument specs row for the symbol or a cache period is
-missing, and its account is checked first (D-3, plan 1.3; B1-reference-data AC-35, AC-36).
+Order of work (B1-market-data plan 1.6): broker profile, symbol, listed datasets, the
+`trading_calendar` version, instrument specs, M1 months, built bars, instrument as of the first
+bar, engine, metrics, record, run folder. The short-history stop comes before anything that may
+reach the terminal (AC-22). The terminal is reached only when the profile has no
+instrument specs row for the symbol or an M1 month is missing or not ended, and its account is
+checked first (D-3, plan 1.3; B1-reference-data AC-35, AC-36). M1 months are read oldest first,
+one at a time, and each is dropped once its bars are built (B1-market-data plan 1.5).
 """
 
 from __future__ import annotations
@@ -11,12 +15,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 
 from backtester.app.datasets import (
+    CALENDAR,
     DatasetUnavailable,
     ProfileNotFound,
     ResolvedDataset,
@@ -26,10 +31,11 @@ from backtester.app.datasets import (
     resolve_datasets,
 )
 from backtester.app.engine import ENGINE_VERSION, run_engine
-from backtester.app.market_data import ended_period_bars, fetch_period, is_ended
+from backtester.app.market_data import current_month, ended_month, is_ended
 from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
 from backtester.app.specs import instrument as specs_instrument
+from backtester.domain.market.bars import BarBuilder
 from backtester.domain.market.broker import (
     Bar,
     BrokerProfile,
@@ -38,19 +44,28 @@ from backtester.domain.market.broker import (
     run_range,
 )
 from backtester.domain.market.instrument import Instrument
-from backtester.domain.market.timeframe import period_bounds, touched_periods
+from backtester.domain.market.quality import QualityCheck
+from backtester.domain.market.timeframe import Timeframe, period_bounds, touched_periods
 from backtester.domain.metrics.metrics import Metrics, metrics
+from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
+from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 
 PROFIT_CURRENCY = "USD"  # D-5
+M1 = Timeframe.M1
 _END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
 
 class RunError(Exception):
     """The run can't go on; the text is the spec's, one line."""
+
+
+class ShortHistory(RunError):
+    """The run starts before the symbol's history and short history was not accepted
+    (B1-market-data AC-22, plan 1.7); `bt run` exits 3."""
 
 
 @dataclass(frozen=True)
@@ -70,6 +85,7 @@ class RunRequest:
     seed: int
     login: int
     server: str
+    accept_short_history: bool = False  # B1-market-data AC-23
 
 
 @dataclass(frozen=True)
@@ -88,6 +104,7 @@ class RunResult:
     first_bar_utc: datetime
     last_bar_utc: datetime
     metrics: Metrics
+    quality: dict  # B1-market-data AC-30
 
 
 def _profile(
@@ -129,13 +146,67 @@ def _specs(
     if d is None:
         raise RunError(f"unknown dataset: {SPECS}")
     try:
-        found = resolve(SPECS, None, definitions, store, profile.id)
+        found = resolve(SPECS, None, definitions, store, profile.id, profile.server_time)
     except DatasetUnavailable:
         found = None
     if found is None or not _has_row(found, symbol):
         snapshot_specs(profile, terminal(), store, d, now)
-        found = resolve(SPECS, None, definitions, store, profile.id)
+        found = resolve(SPECS, None, definitions, store, profile.id, profile.server_time)
     return found
+
+
+def _calendar(
+    listed: list[ResolvedDataset],
+    symbol: str,
+    profile: BrokerProfile,
+    definitions: Mapping[str, DatasetDefinition],
+    store: DatasetStore,
+) -> tuple[ResolvedDataset, list[Row]]:
+    """The `trading_calendar` version the run reads, the listed one, else the latest, and its rows
+    for the symbol; needed even when the config does not list it (B1-market-data AC-19, AC-43)."""
+    found = next((r for r in listed if r.info.name == CALENDAR), None)
+    if found is None:
+        try:
+            found = resolve(CALENDAR, None, definitions, store, profile.id, profile.server_time)
+        except DatasetUnavailable as e:
+            raise RunError(str(e)) from e
+    rows = [r for r in store.rows(found.info) if r["symbol"] == symbol]
+    if not rows:
+        raise RunError(
+            f"dataset {CALENDAR} has no rows for {symbol} in broker profile {profile.id}; "
+            "run bt data infer-calendar"
+        )
+    return found, rows
+
+
+def _history(
+    request: RunRequest,
+    calendar_rows: list[Row],
+    profile: BrokerProfile,
+    progress: Callable[[str], None],
+) -> tuple[RunRequest, dict | None]:
+    """The request to run, from the history start when short history is accepted, and the
+    `short_history` entry of `quality.json` (B1-market-data AC-21–AC-24, D-7)."""
+    tf, rule = request.config.timeframe, profile.server_time
+    first = history_start(calendar_rows, tf)
+    start = run_range(rule, request.from_day, request.to_day)[0]
+    if first is None or start >= first:
+        return request, None
+    day = rule.to_server(first).date()
+    if not request.accept_short_history:
+        raise ShortHistory(
+            f"short history: {request.config.symbol} {tf} starts {day.isoformat()}, after the "
+            f"run's start {request.from_day.isoformat()}; available from {day.isoformat()}. "
+            f"Add --accept-short-history to run from {day.isoformat()}"
+        )
+    progress(f"warning: short history accepted: running from {day.isoformat()}")
+    accepted = replace(request, from_day=day)
+    entry = {
+        "requested_start_utc": iso_utc(start),
+        "history_start_utc": iso_utc(first),
+        "accepted": True,
+    }
+    return accepted, entry
 
 
 def _config_dict(config: RunConfig, params: BaseModel) -> dict:
@@ -172,9 +243,14 @@ def run_backtest(
     if symbol not in profile.symbols:
         raise RunError(f"{symbol} is not in broker profile {profile.id}")
     try:
-        listed = resolve_datasets(config.datasets, definitions, datasets, profile.id)
+        listed = resolve_datasets(
+            config.datasets, definitions, datasets, profile.id, profile.server_time
+        )
     except DatasetUnavailable as e:
         raise RunError(str(e)) from e
+    calendar, calendar_rows = _calendar(listed, symbol, profile, definitions, datasets)
+    asked = request
+    request, short = _history(request, calendar_rows, profile, progress)
     start, end = run_range(profile.server_time, request.from_day, request.to_day)
     for line in coverage_notes(listed, start, end, show_time):
         progress(line)
@@ -194,20 +270,30 @@ def run_backtest(
 
     specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now)
 
-    bars: list[Bar] = []
-    for key in touched_periods(tf, start, end):
-        if period_bounds(tf, key)[0] > now:  # not started (6.1)
+    builder = BarBuilder(tf, profile.server_time)
+    last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
+    quality = QualityCheck(profile.server_time, calendar_rows, last_day, start, end)
+    months: list[dict] = []
+    for month in touched_periods(M1, start, end):
+        if period_bounds(M1, month)[0] > now:  # not started (6.1)
             continue
-        if is_ended(tf, key, now):
-            bars += ended_period_bars(profile.id, symbol, tf, key, cache, terminal, progress)
+        if is_ended(M1, month, now):
+            read = ended_month(profile.id, symbol, month, cache, terminal, progress)
         else:  # fetched on every run, never stored
-            bars += fetch_period(symbol, tf, key, terminal(), progress)
-    bars = [b for b in bars if start <= b.time_utc < end]
-    if not bars:
+            read = current_month(symbol, month, terminal(), progress)
+        months.append(read.entry())
+        inside = [b for b in read.bars if start <= b.time_utc < end]
+        builder.add(inside)
+        quality.add(inside)
+    bars = builder.bars()
+    if not bars:  # 6.1: also a period that ends before an accepted history start
         raise RunError(
-            f"no bars for {symbol} {tf} from {request.from_day.isoformat()} "
-            f"to {request.to_day.isoformat()}"
+            f"no bars for {symbol} {tf} from {asked.from_day.isoformat()} "
+            f"to {asked.to_day.isoformat()}"
         )
+    checked_quality = quality.result(short) | {
+        "trading_calendar": {"profile": calendar.info.scope, "version": calendar.info.number}
+    }
 
     row = specs.data.row((symbol,), bars[0].time_utc + tf.bar)  # AC-35
     if row is None:
@@ -235,9 +321,12 @@ def run_backtest(
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
-    read = {r.info.name: r for r in listed} | {SPECS: specs}
-    record["datasets"] = [read[name].record() for name in sorted(read)]  # AC-29
-    folder = runs.write(run_id, record, result.as_dict(), engine.trades, bars, engine.elements)
+    record["data_snapshot"] = {"id": _sha256_json(months), "months": months}  # AC-17
+    used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
+    record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
+    folder = runs.write(
+        run_id, record, result.as_dict(), engine.trades, bars, engine.elements, checked_quality
+    )
     return RunResult(
         run_id=run_id,
         folder=folder,
@@ -253,6 +342,7 @@ def run_backtest(
         first_bar_utc=bars[0].time_utc,
         last_bar_utc=bars[-1].time_utc,
         metrics=result,
+        quality=checked_quality,
     )
 
 
