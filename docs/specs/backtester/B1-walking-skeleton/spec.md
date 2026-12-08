@@ -6,6 +6,7 @@
 - Changed later: B1-minimal-chart (2026-12-07, after this spec was done): AC-34, AC-39
 - Changed later: B1-reference-data (2026-12-08, after this spec was done): D-4
 - Changed later: B1-market-data (2026-12-08, after this spec was done): AC-17, D-7
+- Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.2, AC-2
 
 ## 1. Problem and motivation
 
@@ -27,7 +28,7 @@
 ## 3. Non-goals
 
 - 3.1 `B1.1` in full, `B1.2`–`B1.6` — data snapshots, the M1-first rule (`backtester/main-spec` D-13), the symbol map beyond the broker profile, data quality, the short-history stop and `--accept-short-history` belong to `B1-market-data`. Here a run uses the bars that exist and prints the first and last one (6.2).
-- 3.2 `B1.13`, `B1.15`–`B1.18`, `B1.34`, `B1.35` — the final strategy interface, multi-timeframe and multi-symbol runs, the final config format and JSON Schema export, type versions and chart elements belong to `B1-strategy-sdk`. The config format of AC-2 is replaced there.
+- 3.2 `B1.13`, `B1.15`–`B1.18`, `B1.34`, `B1.35` — the final strategy interface, multi-timeframe and multi-symbol runs, the final config format and JSON Schema export, type versions and chart elements belong to `B1-strategy-sdk`. The config format of AC-2 is replaced there. *Changed after this spec was done, by B1-strategy-sdk 3.1 (D-1), 2026-12-08: multi-symbol runs moved to B5.8.*
 - 3.3 `B1.20`, `B1.24`, `B1.36` — order types other than market, the same-bar rule, M1 execution and order records belong to `B1-execution`.
 - 3.4 `B1.21`–`B1.23` — commission, slippage, swaps, the bar spread, margin and conversion to USD for a symbol that pays profit in another currency belong to `B1-costs-margin` (AC-15).
 - 3.5 `B1.26`, `B1.27`, `B1.29`, `B1.30` — the full metric set, the full run record with data snapshot and dataset versions, the SQLite run index, tiers and backups belong to `B1-run-store`.
@@ -48,7 +49,7 @@
 ### `bt run` and its config
 
 - **AC-1** WHEN `bt run <config> --from <day> --to <day> [--seed <n>]` runs with a valid config and the period holds bars, `bt run` shall run the strategy on those bars, write `runs/<run_id>/`, print the summary of AC-39 and exit 0. (covers `BTS-1.2`, `BTS-1.7`)
-- **AC-2** The `bt run` config shall be a JSON object with exactly the keys `type` (a strategy type id), `symbol` (a plain symbol of the broker profile), `timeframe` (`M1`, `M5`, `M15`, `M30`, `H1`, `H4` or `D1`), `volume` (lots, above 0, default 1.0 **[P]**), `spread_points` (an integer of at least 0) and `params` (the type's parameters, each with its default). (covers `BTS-1.7`)
+- **AC-2** The `bt run` config shall be a JSON object with exactly the keys `type` (a strategy type id), `symbol` (a plain symbol of the broker profile), `timeframe` (`M1`, `M5`, `M15`, `M30`, `H1`, `H4` or `D1`), `volume` (lots, above 0, default 1.0 **[P]**), `spread_points` (an integer of at least 0) and `params` (the type's parameters, each with its default). (covers `BTS-1.7`) *Changed after this spec was done, by B1-strategy-sdk AC-1 (D-5), 2026-12-08: the config holds `instruments`, `timeframes`, `costs.spread_points`, `params` and optional `risk.volume`, `period` and `datasets`; the flat keys are refused.*
 - **AC-3** IF the config file is missing, is not valid JSON, or fails its schema (an unknown or missing key, a wrong type, a value out of range), THEN `bt run` shall exit 1 with one line naming the file and the field, and make no bridge request. (covers `BTS-1.7`)
 - **AC-4** IF the config's `type` is not a known strategy type, THEN `bt run` shall exit 1 with `unknown strategy type: <type>`. (covers `BTS-1.7`)
 - **AC-5** IF the config's `symbol` is not a plain symbol of the account's broker profile, THEN `bt run` shall exit 1 with `<symbol> is not in broker profile <id>`. (covers `BTS-1.28`)

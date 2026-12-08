@@ -46,7 +46,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 
 - **B1.13** Strategy interface: one Python class per strategy **type**, with methods for setup, a new-bar hook and a signal → order step. The same class runs in backtest, live and signal modes (BTS-1.6).
 - **B1.14** Shared building blocks, so a new type mostly combines existing parts: indicators (e.g. ZigZag), filters (session, news window, volatility), position sizing (fixed lot, % risk), exits (stop loss, take profit, trailing stop, break-even, time stop, partial close) (BTS-1.6, BTS-1.44).
-- **B1.15** Multi-timeframe and multi-symbol strategies, with data aligned so no bar sees a later bar.
+- **B1.15** Multi-timeframe strategies, with data aligned so no bar sees a later bar. *Multi-symbol moved to B5.8, 2026-12-08.*
 - **B1.16** Configs: `strategies/<type>/<name>.json`, holding type, instruments, timeframes, period, parameters, risk, sessions, datasets (BTS-1.7).
 - **B1.17** Config schema per type, with a category, a description, a default and an allowed range for each parameter (BTS-1.38). Invalid configs fail with a clear error. The schema is exported as JSON Schema for the API and MCP.
 - **B1.18** Each strategy type declares a version, bumped when its logic changes.
@@ -150,6 +150,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison, portfolio view, image cards for chat, notebook export.
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
 - **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
+- **B5.8** Multi-symbol strategies: several instruments in one run on one account, with data aligned so no bar sees a later bar. Moved from B1.15 (founder, 2026-12-08): no known strategy needs it yet (`B1-strategy-sdk` D-1).
 
 ## 2. Order of work
 

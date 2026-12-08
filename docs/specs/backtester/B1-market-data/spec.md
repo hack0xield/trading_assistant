@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.1`, `B1.2`, `B1.3`, `B1.4`, `B1.5`, `B1.6`, `B1.31` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `backtester/main-spec` D-13 in part: the broker-bar fallback (D-1); `B1-walking-skeleton` D-7 in part: cache files for timeframes above M1 (D-3); `B1-reference-data` 6.6: calendar reads after its last day (D-9); `B1-reference-data` D-8 in part and 3.11: who rebuilds the calendar (D-10); `B1-reference-data` AC-22 in part: the hint for a dataset with no version (D-11)
+- Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.8, AC-22
 
 ## 1. Problem and motivation
 
@@ -30,7 +31,7 @@
 - 3.5 Re-downloading prices on their own, a scheduled price sync and a prefetch command — `bt data infer-calendar`, run monthly by `refdata` (D-10), already fetches every ended M1 month of the profile's symbols (`B1-reference-data` AC-41); re-downloads are manual (D-5). The monthly calendar rebuild is in scope (AC-45).
 - 3.6 Cleaning, filling or dropping bars — the data is shown as the broker gives it (D-8).
 - 3.7 Telling a holiday from a data hole across symbols — the admin reads the list of closed weekdays (AC-28).
-- 3.8 Multi-symbol runs and runs on several timeframes — `B1-strategy-sdk` owns `B1.15`; this spec checks one symbol per run.
+- 3.8 Multi-symbol runs and runs on several timeframes — `B1-strategy-sdk` owns `B1.15`; this spec checks one symbol per run. *Changed after this spec was done, by B1-strategy-sdk 3.1 (D-1), 2026-12-08: multi-symbol runs moved to B5.8.*
 - 3.9 Deleting the H1 and other year files earlier runs cached — they stay on disk unused (6.8).
 - 3.10 Ticks — `B5.3`.
 
@@ -74,7 +75,7 @@
 - **AC-19** IF the `trading_calendar` version the run reads (the one the config lists, else the latest for the profile) has no row for the run's symbol, THEN `bt run` shall exit 1 with `dataset trading_calendar has no rows for <symbol> in broker profile <id>; run bt data infer-calendar` before it requests any bars (D-6). (covers `B1.4`, `B1.5`)
 - **AC-20** The run's `record.json` shall name the `trading_calendar` version it read among its datasets (`B1-reference-data` AC-29). (covers `B1.4`, `BTS-1.10`)
 - **AC-21** The `bt run` command shall take as the symbol's history start the `valid_from` of its first `trading_calendar` row for D1, and of its first row whose status is not `unknown` for every timeframe below D1 (D-7). (covers `B1.5`, `BTS-1.16`)
-- **AC-22** IF the run's start is before the history start and `--accept-short-history` is not given, THEN `bt run` shall print `short history: <symbol> <timeframe> starts <history start>, after the run's start <run start>; available from <history start>. Add --accept-short-history to run from <history start>` to stderr, with `<history start>` and `<run start>` as broker dates `YYYY-MM-DD`, request no bars, write no run folder and exit 3. (covers `B1.5`, `B1.31`, `BTS-1.16`)
+- **AC-22** IF the run's start is before the history start and `--accept-short-history` is not given, THEN `bt run` shall print `short history: <symbol> <timeframe> starts <history start>, after the run's start <run start>; available from <history start>. Add --accept-short-history to run from <history start>` to stderr, with `<history start>` and `<run start>` as broker dates `YYYY-MM-DD`, request no bars, write no run folder and exit 3. (covers `B1.5`, `B1.31`, `BTS-1.16`) *Changed after this spec was done, by B1-strategy-sdk AC-23 (D-3), 2026-12-08: with several timeframes, `<timeframe>` and the history start are those of the run's lowest timeframe.*
 - **AC-23** WHERE `--accept-short-history` is given, WHEN the run's start is before the history start, `bt run` shall run on the broker days from the history start to `--to`, show that period in `record.json` and the run summary, print `warning: short history accepted: running from <history start>` (a broker date `YYYY-MM-DD`) to stderr, and request no M1 month that ends before the history start. (covers `B1.5`, `B1.31`, `BTS-1.16`)
 - **AC-24** WHEN a run with accepted short history finishes, its `quality.json` shall hold `short_history` as `{"requested_start_utc", "history_start_utc", "accepted": true}`, the requested start and the history start in UTC, and `null` for a run whose start is not before the history start. (covers `B1.5`, `B1.4`)
 
