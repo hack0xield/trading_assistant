@@ -1,6 +1,8 @@
 """`bt run` end to end: the CLI, the real bridge around `FakeMt5`, files in `tmp_path`.
 
-B1-walking-skeleton AC-1, AC-3, AC-4, AC-6, AC-9, AC-20, AC-22, AC-31, AC-34, AC-38, AC-39.
+B1-walking-skeleton AC-1, AC-3, AC-4, AC-6, AC-9, AC-20, AC-22, AC-31, AC-34, AC-38, AC-39;
+B1-market-data AC-1, AC-7, AC-19, AC-43. `FakeMt5.rates` is keyed by symbol only, so the rates
+are M1 bars (plan 1.14).
 """
 
 import io
@@ -10,13 +12,17 @@ import re
 import shutil
 import signal
 import threading
-from datetime import UTC, datetime, timedelta
+import time
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from conftest import RunningBridge
+from fakes import calendar_rows, store_calendar
 from pydantic import BaseModel
 
+from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.domain.market.broker import ServerTimeRule
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.entrypoints import cli
@@ -38,6 +44,7 @@ CONFIG = {
     "params": {"fast": 2, "slow": 5},
 }
 ARGS = ["--from", "2025-01-02", "--to", "2025-01-20"]
+RULE = ServerTimeRule(zone="Europe/Athens")
 VIX = {
     "name": "vix",
     "kind": "series",
@@ -50,16 +57,17 @@ VIX_CSV = b"time,close\n2024-01-02T00:00Z,12.5\n2025-02-01T00:00Z,13.5\n"
 
 
 def rates() -> list[dict]:
-    """Hourly rates from 2024-12-30 00:00 to 2025-01-31 23:00 server time (EET, UTC+2)."""
+    """M1 rates every minute from 2024-12-30 00:00 to 2025-01-31 23:59 server time (EET, UTC+2),
+    the same prices through each hour, so the built H1 bars cross often."""
     out, i = [], 0
     t = datetime(2024, 12, 30, tzinfo=UTC)  # server wall time, counted as UTC like the package
     while t < datetime(2025, 2, 1, tzinfo=UTC):
-        c = round(1.1 + 0.001 * ((i * 7) % 13), 5)
+        c = round(1.1 + 0.001 * ((i // 60 * 7) % 13), 5)
         out.append(
             {"time": int(t.timestamp()), "open": c, "high": c + 0.0005, "low": c - 0.0005}
             | {"close": c, "tick_volume": 10, "spread": 1}
         )
-        t += timedelta(hours=1)
+        t += timedelta(minutes=1)
         i += 1
     return out
 
@@ -90,8 +98,11 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     p.definitions.mkdir()
     (p.definitions / "vix.json").write_text(json.dumps(VIX))
     shutil.copy(DATASETS / "instrument_specs.json", p.definitions)
+    shutil.copy(DATASETS / "trading_calendar.json", p.definitions)
     bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
     bridge.fake.rates["EURUSD"] = rates()
+    rows = calendar_rows(["EURUSD", "GBPUSD"], RULE, date(2022, 1, 1), date(2025, 12, 31))
+    store_calendar(FileDatasetStore(p.datasets), "metaquotes-demo", rows, NOW)
     for name, value in {
         "MT5_BRIDGE_URL": bridge.url,
         "BT_BROKERS_DIR": str(p.brokers),
@@ -128,8 +139,8 @@ def test_first_run_fetches_stores_and_prints_the_summary(
 ) -> None:
     assert bt_run(str(paths.config), *ARGS) == 0
     captured = capsys.readouterr()
-    # 2025 in UTC: 2025-01-01 02:00 .. 2025-01-31 23:00 server, 742 hourly bars.
-    assert captured.err == "fetched EURUSD H1 2025: 742 bars\n"
+    # 2025-01 in UTC: 2025-01-01 02:00 .. 2025-01-31 23:59 server, 742 hours of M1 (AC-1).
+    assert captured.err == "fetched EURUSD M1 2025-01: 44520 bars\n"
     # At most 1 account, 1 symbols and 1 bars per missing period (7.4).
     assert bridge_ops(bridge) == ["account", "symbols", "bars"]
     [folder] = paths.run_folders()
@@ -137,6 +148,7 @@ def test_first_run_fetches_stores_and_prints_the_summary(
         "bars.parquet",
         "elements.parquet",
         "metrics.json",
+        "quality.json",
         "record.json",
         "trades.parquet",
     ]
@@ -146,7 +158,8 @@ def test_first_run_fetches_stores_and_prints_the_summary(
     assert record["app_version"] == "1a2b3c4"
     assert record["created_utc"] == "2026-12-07T10:00:00Z"
     assert len(record["broker_profile"]["sha256"]) == 64
-    assert (paths.cache / "metaquotes-demo" / "EURUSD" / "H1" / "2025.parquet").is_file()
+    assert (paths.cache / "metaquotes-demo" / "EURUSD" / "M1" / "2025-01.parquet").is_file()
+    assert not (paths.cache / "metaquotes-demo" / "EURUSD" / "H1").exists()
     assert paths.db.is_file()
 
 
@@ -390,7 +403,8 @@ def test_no_bars_exits_1_and_leaves_no_folder(
     assert bt_run(str(paths.config), "--from", "2023-03-01", "--to", "2023-03-31") == 1
     err = capsys.readouterr().err.splitlines()
     assert err == [
-        "fetched EURUSD H1 2023: 0 bars",
+        "fetched EURUSD M1 2023-02: 0 bars",
+        "fetched EURUSD M1 2023-03: 0 bars",
         "no bars for EURUSD H1 from 2023-03-01 to 2023-03-31",
     ]
     assert paths.run_folders() == []
@@ -426,7 +440,7 @@ def test_unknown_broker_symbol_stores_nothing(
     assert capsys.readouterr().err == "unknown symbol: GBPUSD.zz\n"
     assert paths.run_folders() == []
     assert not paths.cache.exists()
-    assert not paths.datasets.exists()
+    assert not (paths.datasets / "instrument_specs").exists()
 
 
 def older_bridge(bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,7 +465,7 @@ def test_first_run_unexpected_answer_from_an_older_bridge(
     assert bt_run(str(paths.config), *ARGS) == 1
     assert capsys.readouterr().err == "MT5 bridge sent an unexpected answer: symbols\n"
     assert paths.run_folders() == []
-    assert not paths.datasets.exists()
+    assert not (paths.datasets / "instrument_specs").exists()
 
 
 def test_first_run_snapshots_the_instrument_specs(
@@ -490,7 +504,7 @@ def test_bad_bar_from_mt5(
         if r["time"] == bad:
             r["close"] = float("nan")
     assert bt_run(str(paths.config), *ARGS) == 1
-    assert capsys.readouterr().err == "bad bar from MT5: EURUSD H1 2025-01-05 03:00 -05:00\n"
+    assert capsys.readouterr().err == "bad bar from MT5: EURUSD M1 2025-01-05 03:00 -05:00\n"
     assert not paths.cache.exists() or not any(paths.cache.rglob("*.parquet"))
     assert paths.run_folders() == []
 
@@ -507,13 +521,25 @@ def test_bridge_down_when_a_period_is_needed(
 def test_sigterm_stops_the_run_and_leaves_no_folder(paths: Paths, bridge: RunningBridge) -> None:
     before = signal.getsignal(signal.SIGTERM)
     bridge.fake.delay = 1.0  # every terminal call takes 1 s
-    timer = threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM))
-    timer.start()
+    sent = threading.Event()
+
+    def kill_once_handled() -> None:
+        # Signal only once `bt run` has installed its handler: earlier, SIGTERM kills pytest.
+        deadline = time.monotonic() + 10
+        while signal.getsignal(signal.SIGTERM) == before and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if signal.getsignal(signal.SIGTERM) != before:
+            time.sleep(0.3)
+            os.kill(os.getpid(), signal.SIGTERM)
+            sent.set()
+
+    killer = threading.Thread(target=kill_once_handled, daemon=True)
+    killer.start()
     try:
         with pytest.raises(SystemExit) as e:
             bt_run(str(paths.config), *ARGS)
     finally:
-        timer.cancel()
+        killer.join(timeout=15)
         bridge.fake.delay = 0.0
         # The request in flight answers a closed socket; wait for it, so its broken-pipe
         # traceback can't reach a later test's stderr.
@@ -626,3 +652,148 @@ def test_reading_an_unlisted_dataset_fails_the_run(
     assert paths.run_folders() == []
     cfg = write_config(paths, CONFIG | {"type": "reads_vix", "params": {}, "datasets": ["vix"]})
     assert bt_run(cfg, *ARGS) == 0
+
+
+# B1-market-data AC-7, AC-19, AC-43
+
+
+def test_a_symbol_is_plain_everywhere_but_at_the_bridge(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bridge.fake.rates["GBPUSD.zz"] = rates()
+    cfg = write_config(paths, CONFIG | {"symbol": "GBPUSD"})
+    assert bt_run(cfg, *ARGS) == 0
+    assert capsys.readouterr().err == "fetched GBPUSD M1 2025-01: 44520 bars\n"
+    [request] = [c for c in bridge.fake.calls if c.name == "copy_rates_range"]
+    assert request.args[0] == "GBPUSD.zz"
+    assert (paths.cache / "metaquotes-demo" / "GBPUSD" / "M1" / "2025-01.parquet").is_file()
+    record = json.loads((paths.run_folders()[0] / "record.json").read_text())
+    assert record["instrument"]["symbol"] == "GBPUSD"
+    [calendar] = [e for e in record["datasets"] if e["name"] == "trading_calendar"]
+    assert (calendar["profile"], calendar["version"]) == ("metaquotes-demo", 1)
+
+
+@pytest.mark.parametrize("listed", [[], ["trading_calendar"]])
+def test_no_calendar_version_exits_1_before_any_bridge_call(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str], listed: list
+) -> None:
+    shutil.rmtree(paths.datasets / "trading_calendar")
+    cfg = write_config(paths, CONFIG | {"datasets": listed})
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == (
+        "dataset trading_calendar has no version for broker profile metaquotes-demo; "
+        "run bt data infer-calendar\n"
+    )
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+def test_no_calendar_row_for_the_symbol_exits_1_before_any_bridge_call(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = calendar_rows(["GBPUSD"], RULE, date(2022, 1, 1), date(2025, 12, 31))
+    store_calendar(FileDatasetStore(paths.datasets), "metaquotes-demo", rows, NOW)
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert capsys.readouterr().err == (
+        "dataset trading_calendar has no rows for EURUSD in broker profile metaquotes-demo; "
+        "run bt data infer-calendar\n"
+    )
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+# B1-market-data AC-22, AC-23, AC-31, AC-33, AC-35, AC-36
+
+
+def history_from(paths: Paths, first: date, known_from: date) -> None:
+    """A new calendar version for EURUSD from `first`, `unknown` before `known_from`."""
+    last = date(2025, 12, 31)
+    status = {first + timedelta(days=i): "unknown" for i in range((known_from - first).days)}
+    rows = calendar_rows(["EURUSD"], RULE, first, last, status)
+    store_calendar(FileDatasetStore(paths.datasets), "metaquotes-demo", rows, NOW)
+
+
+def test_a_1995_h1_run_stops_on_short_history_with_exit_3(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    history_from(paths, date(1995, 1, 2), date(1999, 1, 4))
+    assert bt_run(str(paths.config), "--from", "1995-01-01", "--to", "1999-12-31") == 3
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "short history: EURUSD H1 starts 1999-01-04, after the run's start 1995-01-01; "
+        "available from 1999-01-04. Add --accept-short-history to run from 1999-01-04\n"
+    )
+    assert captured.out == ""
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+def test_accepted_short_history_runs_from_the_history_start(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    history_from(paths, date(2024, 1, 1), date(2025, 1, 6))
+    assert bt_run(str(paths.config), *ARGS, "--accept-short-history") == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines()[0] == (
+        "warning: short history accepted: running from 2025-01-06"
+    )
+    assert "period: 2025-01-06 00:00 server .. 2025-01-21 00:00 server" in captured.out
+    [folder] = paths.run_folders()
+    record = json.loads((folder / "record.json").read_text())
+    assert record["period"]["from"] == "2025-01-06"
+    quality = json.loads((folder / "quality.json").read_text())
+    assert quality["short_history"] == {
+        "requested_start_utc": "2025-01-01T22:00:00Z",
+        "history_start_utc": "2025-01-05T22:00:00Z",
+        "accepted": True,
+    }
+
+
+def test_a_hole_prints_one_quality_line_before_the_summary(
+    paths: Paths,
+    bridge: RunningBridge,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # 45 minutes missing on Wednesday 2025-01-15 from 10:00 server = 08:00 UTC = 10:00 Kyiv.
+    monkeypatch.setenv("BT_TIMEZONE", "Europe/Kyiv")
+    hole = (datetime(2025, 1, 15, 10, tzinfo=UTC), datetime(2025, 1, 15, 10, 45, tzinfo=UTC))
+    lo, hi = (int(t.timestamp()) for t in hole)
+    bridge.fake.rates["EURUSD"] = [r for r in rates() if not lo <= r["time"] < hi]
+    assert bt_run(str(paths.config), *ARGS) == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [
+        "fetched EURUSD M1 2025-01: 44475 bars",
+        "warning: data quality: 1 gaps, longest 0.8 h from 2025-01-15 10:00 +02:00; "
+        "0 outlier bars; 0 missing sessions; 0 unknown days; 0 days after the calendar; "
+        "details in quality.json",
+    ]
+    assert "warning" not in captured.out
+    [folder] = paths.run_folders()
+    quality = json.loads((folder / "quality.json").read_text())
+    assert quality["gaps"] == [
+        {"start_utc": "2025-01-15T08:00:00Z", "end_utc": "2025-01-15T08:45:00Z", "minutes": 45}
+    ]
+    assert quality["trading_calendar"] == {"profile": "metaquotes-demo", "version": 1}
+
+
+def test_two_runs_give_byte_identical_quality(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lo = int(datetime(2025, 1, 15, 10, tzinfo=UTC).timestamp())
+    bridge.fake.rates["EURUSD"] = [r for r in rates() if not lo <= r["time"] < lo + 3600]
+    assert bt_run(str(paths.config), *ARGS) == 0
+    assert bt_run(str(paths.config), *ARGS) == 0
+    first, second = paths.run_folders()
+    for name in ("trades.parquet", "metrics.json", "quality.json"):
+        assert (first / name).read_bytes() == (second / name).read_bytes(), name
+
+
+def test_run_help_names_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as e:
+        cli.main(["run", "--help"])
+    assert e.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    for option in ("config", "--from", "--to", "--seed", "--accept-short-history"):
+        assert option in text
+    assert "history start" in text and "exit code 3" in text

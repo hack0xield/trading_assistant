@@ -106,6 +106,9 @@ services:
       - type: volume
         source: datasets
         target: /app/data/datasets
+      - type: volume # the monthly calendar rebuild reads and fills it (B1-market-data D-10)
+        source: price-cache
+        target: /app/data/price-cache
       - type: volume
         source: db
         target: /app/data/db

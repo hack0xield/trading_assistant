@@ -1,5 +1,6 @@
 """Run folders: `<root>/<run_id>/` with `record.json`, `metrics.json`, `trades.parquet` (AC-34),
-`bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4).
+`bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), and `quality.json`
+(B1-market-data AC-25, AC-30, plan 1.9).
 
 A run is written into `<root>/.partial/<run_id>/` and renamed into place, so a folder under
 `<root>` is always whole. On any error, Ctrl-C or SIGTERM the staging folder is removed
@@ -118,6 +119,7 @@ class RunFiles:
         trades: list[Trade],
         bars: list[Bar],
         elements: list[Recorded],
+        quality: dict,
     ) -> str:
         final = self.root / run_id
         if final.exists():
@@ -128,6 +130,7 @@ class RunFiles:
         try:
             (staging / "record.json").write_text(json_text(record), encoding="utf-8")
             (staging / "metrics.json").write_text(json_text(metrics), encoding="utf-8")
+            (staging / "quality.json").write_text(json_text(quality), encoding="utf-8")
             pq.write_table(trades_table(trades), staging / "trades.parquet")
             pq.write_table(bars_table(bars), staging / "bars.parquet")
             pq.write_table(elements_table(elements), staging / "elements.parquet")

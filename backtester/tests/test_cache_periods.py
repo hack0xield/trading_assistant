@@ -1,4 +1,5 @@
-"""Cache periods, run ranges in broker days, and the bar hash (B1-walking-skeleton AC-17, AC-42)."""
+"""Cache periods, run ranges in broker days, and the bar hash (B1-walking-skeleton AC-17, AC-42;
+B1-market-data D-3)."""
 
 import hashlib
 import struct
@@ -21,13 +22,17 @@ def utc(*args: int) -> datetime:
     return datetime(*args, tzinfo=UTC)
 
 
-# AC-17: a calendar month in UTC for M1, a calendar year for other timeframes
+# AC-17: a calendar month in UTC; only M1 is cached (B1-market-data D-3)
 
 
 @pytest.mark.parametrize("tf", [tf for tf in Timeframe if tf is not Timeframe.M1])
-def test_year_periods(tf: Timeframe) -> None:
-    assert cache_period(tf, utc(2024, 12, 31, 22)) == "2024"
-    assert period_bounds(tf, "2025") == (utc(2025, 1, 1), utc(2026, 1, 1))
+def test_only_m1_has_cache_periods(tf: Timeframe) -> None:
+    with pytest.raises(ValueError, match=f"only M1 is cached, not {tf}"):
+        cache_period(tf, utc(2024, 12, 31, 22))
+    with pytest.raises(ValueError):
+        period_bounds(tf, "2025-01")
+    with pytest.raises(ValueError):
+        touched_periods(tf, utc(2025, 1, 1), utc(2025, 2, 1))
 
 
 def test_month_periods_for_m1() -> None:
@@ -39,31 +44,24 @@ def test_month_periods_for_m1() -> None:
 
 def test_period_of_a_time_in_another_zone_is_its_utc_period() -> None:
     kyiv_new_year = datetime(2025, 1, 1, 1, tzinfo=ATHENS._tz)  # 2024-12-31 23:00 UTC
-    assert cache_period(Timeframe.H1, kyiv_new_year) == "2024"
+    assert cache_period(Timeframe.M1, kyiv_new_year) == "2024-12"
 
 
-@pytest.mark.parametrize(
-    ("tf", "key"),
-    [
-        (Timeframe.H1, "25"),
-        (Timeframe.H1, "2025-01"),
-        (Timeframe.M1, "2025"),
-        (Timeframe.M1, "2025-13"),
-        (Timeframe.M1, "2025-1"),
-    ],
-)
-def test_bad_period_keys(tf: Timeframe, key: str) -> None:
+@pytest.mark.parametrize("key", ["2025", "2025-13", "2025-1", "25-01-1", "2025-00"])
+def test_bad_period_keys(key: str) -> None:
     with pytest.raises(ValueError):
-        period_bounds(tf, key)
+        period_bounds(Timeframe.M1, key)
 
 
 def test_touched_periods() -> None:
-    h1, m1 = Timeframe.H1, Timeframe.M1
-    assert touched_periods(h1, utc(2024, 12, 31, 22), utc(2025, 12, 31, 22)) == ["2024", "2025"]
-    assert touched_periods(h1, utc(2025, 3, 1), utc(2026, 1, 1)) == ["2025"]
-    assert touched_periods(h1, utc(2025, 3, 1), utc(2026, 1, 1, 0, 1)) == ["2025", "2026"]
+    m1 = Timeframe.M1
+    assert touched_periods(m1, utc(2024, 12, 31, 22), utc(2025, 2, 28, 22)) == [
+        "2024-12",
+        "2025-01",
+        "2025-02",
+    ]
     assert touched_periods(m1, utc(2025, 1, 31, 23), utc(2025, 3, 1)) == ["2025-01", "2025-02"]
-    assert touched_periods(h1, utc(2025, 3, 1), utc(2025, 3, 1)) == []
+    assert touched_periods(m1, utc(2025, 3, 1), utc(2025, 3, 1)) == []
 
 
 # AC-42, D-2

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from backtester.app.datasets import ImportOutcome, import_rows, latest
-from backtester.app.market_data import ended_period_bars, first_bars, is_ended
+from backtester.app.market_data import ended_month, first_bars, is_ended
 from backtester.app.ports import DatasetStore, PriceCache, Terminal
 from backtester.domain.market.broker import BrokerProfile, bars_sha256
 from backtester.domain.market.timeframe import Timeframe, cache_period, period_bounds
@@ -54,14 +54,14 @@ def _first_period(
     the whole period returns nothing. None when the newest period has no bars."""
     key = newest
     later: str | None = None
-    while ended_period_bars(profile_id, symbol, M1, key, cache, terminal, progress):
+    while ended_month(profile_id, symbol, key, cache, terminal, progress).bars:
         later, key = key, previous_period(key)
     start, end = period_bounds(M1, key)
     found = first_bars(terminal(), symbol, start, end)
     if not found:
         return later
     progress(f"first {symbol} M1 bar: {show_time(found[0].time_utc)}")
-    cache.write(profile_id, symbol, M1, key, found)
+    cache.add(profile_id, symbol, key, found)
     return key
 
 
@@ -99,7 +99,7 @@ def infer_calendar(
         days = CalendarDays(symbol, profile.server_time)
         key = first
         while True:
-            bars = ended_period_bars(profile.id, symbol, M1, key, cache, terminal, progress)
+            bars = ended_month(profile.id, symbol, key, cache, terminal, progress).bars
             digest.update(f"{symbol} {key} {bars_sha256(bars)}\n".encode())
             days.add(b.time_utc for b in bars)
             if key == newest:

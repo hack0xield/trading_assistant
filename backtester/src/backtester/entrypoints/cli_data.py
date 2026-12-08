@@ -1,6 +1,8 @@
-"""`bt data`: import and list dataset versions (B1-reference-data AC-3, AC-5–AC-20).
+"""`bt data`: import and list dataset versions (B1-reference-data AC-3, AC-5–AC-20), and
+re-download M1 months (B1-market-data AC-8, AC-10–AC-13).
 
-No command here changes or deletes a stored version (AC-14).
+No command here changes or deletes a stored dataset version (AC-14) or month version
+(B1-market-data AC-14).
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, clean
 from backtester.adapters.mt5.profiles import load_profiles
-from backtester.adapters.mt5.terminal import Mt5Terminal
+from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
 from backtester.adapters.storage.catalog import SqliteCatalog
 from backtester.adapters.storage.dataset_files import FileFormatError, read_records
 from backtester.adapters.storage.dataset_store import FileDatasetStore
@@ -33,9 +35,12 @@ from backtester.app.datasets import (
     import_rows,
 )
 from backtester.app.infer_calendar import CALENDAR, infer_calendar
+from backtester.app.market_data import is_ended
 from backtester.app.ports import VersionInfo
+from backtester.app.refetch import refetch
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
 from backtester.domain.market.broker import BrokerProfile, format_time
+from backtester.domain.market.timeframe import Timeframe, period_bounds
 from backtester.domain.refdata.definition import (
     DatasetDefinition,
     DefinitionError,
@@ -44,6 +49,7 @@ from backtester.domain.refdata.definition import (
 from backtester.domain.refdata.rows import RowErrors, check_rows
 
 MAX_BYTES = 200_000_000  # AC-10: 200 MB, 1 MB = 1,000,000 bytes
+_MONTH = re.compile(r"^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$")  # B1-market-data plan 1.13
 CHUNK = 1 << 20
 
 
@@ -123,6 +129,16 @@ def add_parser(groups: argparse._SubParsersAction) -> None:
         "snapshot-specs",
         help="store the terminal's instrument specs for the account's profile if they changed",
     )
+    refetch_cmd = commands.add_parser(
+        "refetch",
+        help="<symbol> --from <YYYY-MM> --to <YYYY-MM>: download ended M1 months again and "
+        "store a new version of each one that changed",
+    )
+    refetch_cmd.add_argument("symbol", help="plain symbol of the account's broker profile")
+    refetch_cmd.add_argument(
+        "--from", dest="from_month", required=True, help="first month, YYYY-MM"
+    )
+    refetch_cmd.add_argument("--to", dest="to_month", required=True, help="last month, YYYY-MM")
 
 
 @dataclass(frozen=True)
@@ -148,6 +164,8 @@ def run(args: argparse.Namespace, ctx: DataContext) -> int:
         return _snapshot_specs(ctx, definitions, store)
     if args.command == "infer-calendar":
         return _infer_calendar(ctx, definitions, store)
+    if args.command == "refetch":
+        return _refetch(args, ctx)
     return _list(args, ctx, definitions, store)
 
 
@@ -320,6 +338,49 @@ def _infer_calendar(
     if outcome is None:
         raise DataError(f"no M1 bars for any symbol of broker profile {profile.id}")
     _print_outcome(outcome, ctx)
+    return 0
+
+
+def _months(first: str, last: str, now: datetime) -> list[str]:
+    """The ended months from `first` to `last`, oldest first, or DataError with AC-12's text."""
+    for value in (first, last):
+        if not _MONTH.match(value):
+            raise DataError(f"bad month: {clean(value)}")
+    if first > last:
+        raise DataError("--from is after --to")
+    months, key = [], first
+    current = f"{now.year:04d}-{now.month:02d}"  # no later month has ended
+    while key <= last and key <= current:
+        if is_ended(Timeframe.M1, key, now):
+            months.append(key)
+        end = period_bounds(Timeframe.M1, key)[1]
+        key = f"{end.year:04d}-{end.month:02d}"
+    if not months:
+        raise DataError(f"no ended month from {first} to {last}")
+    return months
+
+
+def _refetch(args: argparse.Namespace, ctx: DataContext) -> int:
+    """`bt data refetch` (B1-market-data AC-8, AC-10–AC-13): every check before any bridge
+    request; the account is checked before the first `bars`."""
+    months = _months(args.from_month, args.to_month, ctx.now())
+    login, server = account_from_env()
+    profile = current_profile(ctx)
+    if args.symbol not in profile.symbols:
+        raise DataError(f"{clean(args.symbol)} is not in broker profile {profile.id}")
+    try:
+        refetch(
+            profile.id,
+            args.symbol,
+            months,
+            _checked_terminal(ctx, profile, login, server),
+            ParquetPriceCache(ctx.cache_dir),
+            lambda line: print(line, file=ctx.out, flush=True),
+            _progress,
+        )
+    except BadBar as e:  # spec 6.11: that month is not stored
+        when = format_time(e.time_utc, ctx.zone, seconds=False)
+        raise DataError(f"bad bar from MT5: {e.symbol} {e.tf} {when}") from e
     return 0
 
 

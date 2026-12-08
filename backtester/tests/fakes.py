@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 from backtester.adapters.mt5.client import Mt5Error
-from backtester.app.ports import VersionInfo
+from backtester.app.datasets import import_rows
+from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
 from backtester.domain.execution.simulated import Trade
-from backtester.domain.market.broker import Bar
+from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.base import Recorded
 
@@ -50,8 +55,20 @@ class FakeTerminal:
 
 @dataclass
 class FakeCache:
-    files: dict[tuple[str, str, Timeframe, str], list[Bar]] = field(default_factory=dict)
     reads: list[tuple] = field(default_factory=list)
+    # (profile, symbol, month) -> its M1 versions, v1 first
+    months: dict[tuple[str, str, str], list[list[Bar]]] = field(default_factory=dict)
+
+    def latest(self, profile_id: str, symbol: str, month: str) -> StoredMonth | None:
+        self.reads.append((profile_id, symbol, month))
+        versions = self.months.get((profile_id, symbol, month))
+        return StoredMonth(len(versions), list(versions[-1])) if versions else None
+
+    def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
+        assert bars, "the cache refuses an empty month"
+        versions = self.months.setdefault((profile_id, symbol, month), [])
+        versions.append(list(bars))
+        return len(versions)
 
     def read(self, profile_id: str, symbol: str, tf: Timeframe, period: str) -> list[Bar] | None:
         self.reads.append((profile_id, symbol, tf, period))
@@ -84,6 +101,7 @@ class StoredRun:
     trades: list[Trade]
     bars: list[Bar]
     elements: list[Recorded]
+    quality: dict
 
 
 @dataclass
@@ -98,9 +116,12 @@ class FakeRunStore:
         trades: list[Trade],
         bars: list[Bar],
         elements: list[Recorded],
+        quality: dict,
     ) -> str:
         assert run_id not in self.runs
-        self.runs[run_id] = StoredRun(record, metrics, list(trades), list(bars), list(elements))
+        self.runs[run_id] = StoredRun(
+            record, metrics, list(trades), list(bars), list(elements), quality
+        )
         return f"runs/{run_id}"
 
 
@@ -148,3 +169,40 @@ def spec_values(
         "volume_min": 0.01,
         "volume_step": 0.01,
     } | more
+
+
+CALENDAR_D = parse_definition(
+    json.loads((Path(__file__).parents[1] / "datasets" / "trading_calendar.json").read_text()),
+    "trading_calendar.json",
+)
+
+
+def calendar_rows(
+    symbols: list[str],
+    rule: ServerTimeRule,
+    first: date,
+    last: date,
+    status: Mapping[date, str] | None = None,
+) -> list[Row]:
+    """`trading_calendar` rows of each symbol for the broker days `first`…`last`: `open` with no
+    break unless `status` names the day (B1-market-data plan 1.14)."""
+    out: list[Row] = []
+    for symbol in symbols:
+        day = first
+        while day <= last:
+            out.append(
+                {
+                    "symbol": symbol,
+                    "valid_from": rule.to_utc(datetime.combine(day, time())),
+                    "status": (status or {}).get(day, "open"),
+                    "break_start": None,
+                    "break_end": None,
+                }
+            )
+            day += timedelta(days=1)
+    return out
+
+
+def store_calendar(store: DatasetStore, profile_id: str, rows: list[Row], now: datetime) -> int:
+    """Stores the rows as the profile's next `trading_calendar` version and returns its number."""
+    return import_rows(CALENDAR_D, rows, "test", "0" * 64, profile_id, now, store).info.number

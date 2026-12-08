@@ -55,6 +55,15 @@ ELEMENTS = [
     Recorded("SMA 3", T + timedelta(hours=3), 1.082),
     Recorded("SMA 2", T + timedelta(hours=2), 1.0815),
 ]
+QUALITY = {  # B1-market-data plan 1.9
+    "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
+    "trading_calendar": {"profile": "metaquotes-demo", "version": 1},
+    "days": {"open": 1, "closed": 0, "unknown": 0, "after_calendar": 0},
+    "gaps": [],
+    "missing_sessions": [],
+    "outliers": [],
+    "short_history": None,
+}
 METRICS = {
     "trades": 2,
     "wins": 1,
@@ -105,13 +114,13 @@ def record(run_id: str) -> dict:
 
 def write_runs(root: Path) -> None:
     files = RunFiles(root)
-    files.write(FULL, record(FULL), METRICS, TRADES, BARS, ELEMENTS)
-    files.write(NO_CHART, record(NO_CHART), METRICS, TRADES, BARS, ELEMENTS)
+    files.write(FULL, record(FULL), METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    files.write(NO_CHART, record(NO_CHART), METRICS, TRADES, BARS, ELEMENTS, QUALITY)
     (root / NO_CHART / "bars.parquet").unlink()  # stored before B1-minimal-chart (3.6)
     (root / NO_CHART / "elements.parquet").unlink()
-    files.write(NO_ELEMENTS, record(NO_ELEMENTS), METRICS, TRADES, BARS, [])
+    files.write(NO_ELEMENTS, record(NO_ELEMENTS), METRICS, TRADES, BARS, [], QUALITY)
     (root / NO_ELEMENTS / "elements.parquet").unlink()
-    files.write(NO_TRADES, record(NO_TRADES), METRICS, [], BARS, [])
+    files.write(NO_TRADES, record(NO_TRADES), METRICS, [], BARS, [], QUALITY)
 
 
 def free_port() -> int:
@@ -230,7 +239,7 @@ def big_run(root: Path, run_id: str, n: int) -> None:
     bars = [Bar(T + timedelta(minutes=i), 1.1, 1.2, 1.0, 1.15, 1, 0) for i in range(n)]
     elements = [Recorded("SMA 10", b.time_utc, 1.1) for b in bars]
     elements += [Recorded("SMA 30", b.time_utc, 1.2) for b in bars]
-    RunFiles(root).write(run_id, record(run_id), METRICS, [], bars, elements)
+    RunFiles(root).write(run_id, record(run_id), METRICS, [], bars, elements, QUALITY)
 
 
 @pytest.fixture(scope="module")
