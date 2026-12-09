@@ -1,0 +1,17 @@
+{
+  "type": "sample_ma_cross",
+  "instruments": ["EURUSD"],
+  "timeframes": ["H1"],
+  "risk": {
+    "volume": 1.0
+  },
+  "costs": {
+    "spread_points": 10
+  },
+  "params": {
+    "fast": 10,
+    "slow": 30,
+    "stop_points": 150,
+    "target_points": 300
+  }
+}

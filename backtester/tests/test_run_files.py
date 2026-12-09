@@ -1,4 +1,5 @@
-"""Run folders and run IDs (B1-walking-skeleton AC-31, AC-34, AC-36, AC-38)."""
+"""Run folders and run IDs (B1-walking-skeleton AC-31, AC-34, AC-36, AC-38; B1-execution AC-34,
+AC-35, AC-38, AC-39, AC-61, 6.13)."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -9,12 +10,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from backtester.adapters.storage import run_files
-from backtester.adapters.storage.run_files import RunExists, RunFiles
+from backtester.adapters.storage.run_files import RunExists, RunFiles, RunReader
 from backtester.adapters.storage.ulid import ALPHABET, new_run_id, ulid
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, bars_sha256, from_ms
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.signals import Signal
 
 RUN_ID = "01JFZ0000000000000000000AB"
 T = datetime(2025, 3, 3, 9, tzinfo=UTC)
@@ -30,7 +32,27 @@ TRADES = [
         -100.0,
         -100.0,
         "end_of_run",
+        initial_sl=1.0900,
+        ambiguous=True,
     ),
+]
+H = timedelta(hours=1)
+# Out of order on purpose: the file is sorted by time, then by the order given (B1-execution AC-34).
+ORDERS = [
+    OrderEvent(1, T + H, "filled", "limit", "buy", 1.0, 1.0806, 1.07, 1.1, T + 5 * H, "g",
+               fill_price=1.0806),
+    OrderEvent(1, T, "placed", "limit", "buy", 1.0, 1.0806, 1.07, 1.1, T + 5 * H, "g"),
+    OrderEvent(2, T, "placed", "stop", "buy", 0.5, 1.09, oco="g"),
+    OrderEvent(2, T + H, "cancelled", "stop", "buy", 0.5, 1.09, oco="g", reason="oco"),
+    OrderEvent(None, T + 2 * H, "changed", "position", "sell", 1.0, sl=1.075, tp=1.1),
+    OrderEvent(None, T + 5 * H, "filled", "position", "sell", 1.0, sl=1.075, tp=1.1,
+               fill_price=1.1, reason="take_profit"),
+    OrderEvent(3, T + 2 * H, "placed", "close", "sell", None),
+]  # fmt: skip
+SIGNALS = [
+    Signal(T + H, "b", 1.08, None),
+    Signal(T, "a", None, "Київ"),
+    Signal(T + H, "c"),
 ]
 RECORD = {"run_id": RUN_ID, "seed": 0, "config": {"type": "sample_ma_cross", "note": "Київ"}}
 METRICS = {"trades": 2, "wins": 1, "win_rate": 0.5}
@@ -62,15 +84,19 @@ ELEMENTS = [
 ]
 
 
-def test_writes_the_six_files(tmp_path: Path) -> None:
-    folder = RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+def test_writes_the_eight_files(tmp_path: Path) -> None:
+    folder = RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     assert folder == str(tmp_path / RUN_ID)
     assert sorted(p.name for p in Path(folder).iterdir()) == [
         "bars.parquet",
         "elements.parquet",
         "metrics.json",
+        "orders.parquet",
         "quality.json",
         "record.json",
+        "signals.parquet",
         "trades.parquet",
     ]
     assert json.loads((tmp_path / RUN_ID / "record.json").read_text()) == RECORD
@@ -79,7 +105,9 @@ def test_writes_the_six_files(tmp_path: Path) -> None:
 
 
 def test_json_form_is_sorted_indented_utf8_with_a_final_newline(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     text = (tmp_path / RUN_ID / "metrics.json").read_text()
     assert text == '{\n  "trades": 2,\n  "win_rate": 0.5,\n  "wins": 1\n}\n'
     assert "Київ" in (tmp_path / RUN_ID / "record.json").read_text(encoding="utf-8")
@@ -89,7 +117,9 @@ def test_json_form_is_sorted_indented_utf8_with_a_final_newline(tmp_path: Path) 
 
 
 def test_trades_columns(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     table = pq.read_table(tmp_path / RUN_ID / "trades.parquet")
     assert table.schema.names == [
         "direction",
@@ -101,25 +131,141 @@ def test_trades_columns(tmp_path: Path) -> None:
         "points",
         "usd",
         "exit_reason",
+        "initial_sl",  # B1-execution AC-39
+        "initial_tp",
+        "ambiguous",
     ]
     assert table.schema.field("entry_time").type == pa.timestamp("ms", tz="UTC")
+    assert table.schema.field("initial_sl").type == pa.float64()
+    assert table.schema.field("initial_tp").type == pa.float64()
+    assert table.schema.field("ambiguous").type == pa.bool_()
     rows = table.to_pylist()
     assert [r["direction"] for r in rows] == ["long", "short"]
     assert [r["exit_reason"] for r in rows] == ["signal", "end_of_run"]
     assert rows[0]["entry_time"] == T
     assert (rows[1]["points"], rows[1]["usd"]) == (-100.0, -100.0)
+    assert [(r["initial_sl"], r["initial_tp"], r["ambiguous"]) for r in rows] == [
+        (None, None, False),
+        (1.0900, None, True),
+    ]
 
 
-def test_no_trades_gives_an_empty_table(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY)
-    assert pq.read_table(tmp_path / RUN_ID / "trades.parquet").num_rows == 0
+def test_the_reader_gives_trades_their_first_columns_only(tmp_path: Path) -> None:
+    # B1-execution plan 1.11: the trades endpoint keeps its shape (AC-41).
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
+    rows = RunReader(tmp_path).trades(RUN_ID)
+    assert [list(r) for r in rows] == [
+        ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
+         "points", "usd", "exit_reason"],
+    ] * 2  # fmt: skip
+    assert rows[1]["exit_time"] == T + 9 * H
+
+
+# B1-execution 6.13: a run with no orders, signals or trades keeps every column
+
+
+@pytest.mark.parametrize(
+    ("name", "columns"),
+    [
+        (
+            "trades.parquet",
+            ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
+             "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous"],
+        ),
+        (
+            "orders.parquet",
+            ["order_id", "time", "event", "type", "side", "volume", "price", "sl", "tp",
+             "expires", "oco", "fill_price", "reason"],
+        ),
+        ("signals.parquet", ["time", "name", "price", "text"]),
+    ],
+)  # fmt: skip
+def test_empty_files_keep_their_columns(tmp_path: Path, name: str, columns: list[str]) -> None:
+    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY, [], [])
+    table = pq.read_table(tmp_path / RUN_ID / name)
+    assert (table.num_rows, table.schema.names) == (0, columns)
+
+
+# B1-execution AC-34, AC-35, AC-61
+
+
+def test_orders_columns_types_and_order(tmp_path: Path) -> None:
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
+    table = pq.read_table(tmp_path / RUN_ID / "orders.parquet")
+    ms = pa.timestamp("ms", tz="UTC")
+    assert table.schema == pa.schema(
+        [
+            ("order_id", pa.int64()),
+            ("time", ms),
+            ("event", pa.string()),
+            ("type", pa.string()),
+            ("side", pa.string()),
+            ("volume", pa.float64()),
+            ("price", pa.float64()),
+            ("sl", pa.float64()),
+            ("tp", pa.float64()),
+            ("expires", ms),
+            ("oco", pa.string()),
+            ("fill_price", pa.float64()),
+            ("reason", pa.string()),
+        ]
+    )
+
+    def row(oid, hours, event, type_, side, volume, price=None, sl=None, tp=None, expires=None,
+            oco=None, fill_price=None, reason=None):  # fmt: skip
+        return {
+            "order_id": oid, "time": T + hours * H, "event": event, "type": type_, "side": side,
+            "volume": volume, "price": price, "sl": sl, "tp": tp, "expires": expires, "oco": oco,
+            "fill_price": fill_price, "reason": reason,
+        }  # fmt: skip
+
+    assert table.to_pylist() == [
+        row(1, 0, "placed", "limit", "buy", 1.0, 1.0806, 1.07, 1.1, T + 5 * H, "g"),
+        row(2, 0, "placed", "stop", "buy", 0.5, 1.09, oco="g"),
+        row(1, 1, "filled", "limit", "buy", 1.0, 1.0806, 1.07, 1.1, T + 5 * H, "g",
+            fill_price=1.0806),
+        row(2, 1, "cancelled", "stop", "buy", 0.5, 1.09, oco="g", reason="oco"),
+        row(None, 2, "changed", "position", "sell", 1.0, sl=1.075, tp=1.1),
+        row(3, 2, "placed", "close", "sell", None),
+        row(None, 5, "filled", "position", "sell", 1.0, sl=1.075, tp=1.1, fill_price=1.1,
+            reason="take_profit"),
+    ]  # fmt: skip
+
+
+# B1-execution AC-38
+
+
+def test_signals_columns_and_order(tmp_path: Path) -> None:
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
+    table = pq.read_table(tmp_path / RUN_ID / "signals.parquet")
+    assert table.schema == pa.schema(
+        [
+            ("time", pa.timestamp("ms", tz="UTC")),
+            ("name", pa.string()),
+            ("price", pa.float64()),
+            ("text", pa.string()),
+        ]
+    )
+    assert table.to_pylist() == [
+        {"time": T, "name": "a", "price": None, "text": "Київ"},
+        {"time": T + H, "name": "b", "price": 1.08, "text": None},
+        {"time": T + H, "name": "c", "price": None, "text": None},
+    ]
 
 
 # B1-minimal-chart AC-1
 
 
 def test_bars_columns_and_types(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     table = pq.read_table(tmp_path / RUN_ID / "bars.parquet")
     assert table.schema == pa.schema(
         [
@@ -136,7 +282,9 @@ def test_bars_columns_and_types(tmp_path: Path) -> None:
 
 
 def test_bars_read_back_give_the_record_hash(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     table = pq.read_table(tmp_path / RUN_ID / "bars.parquet")
     assert set(table.column("timeframe").to_pylist()) == {"H1"}
     times = table.column("time").cast(pa.int64()).to_pylist()
@@ -151,7 +299,9 @@ def test_bars_read_back_give_the_record_hash(tmp_path: Path) -> None:
 
 def test_bars_of_several_timeframes_lowest_first_then_by_time(tmp_path: Path) -> None:
     d1 = [Bar(T - timedelta(hours=9), 1.0, 1.1, 0.9, 1.05, 1000, 5)]
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], {D1: d1, H1: H1_BARS}, [], QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, [], {D1: d1, H1: H1_BARS}, [], QUALITY, [], []
+    )
     rows = pq.read_table(tmp_path / RUN_ID / "bars.parquet").to_pylist()
     assert [r["timeframe"] for r in rows] == ["H1"] * 10 + ["D1"]
     assert [r["time"] for r in rows] == [b.time_utc for b in H1_BARS] + [d1[0].time_utc]
@@ -162,7 +312,9 @@ def test_bars_of_several_timeframes_lowest_first_then_by_time(tmp_path: Path) ->
 
 
 def test_elements_sorted_by_name_step_time_and_view(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     table = pq.read_table(tmp_path / RUN_ID / "elements.parquet")
     assert table.schema == pa.schema(
         [
@@ -199,7 +351,7 @@ def test_elements_sorted_by_name_step_time_and_view(tmp_path: Path) -> None:
 
 
 def test_no_elements_gives_an_empty_table(tmp_path: Path) -> None:
-    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY)
+    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY, [], [])
     assert pq.read_table(tmp_path / RUN_ID / "elements.parquet").num_rows == 0
 
 
@@ -207,15 +359,21 @@ def test_no_elements_gives_an_empty_table(tmp_path: Path) -> None:
 
 
 def test_same_content_gives_byte_identical_files(tmp_path: Path) -> None:
-    RunFiles(tmp_path / "a").write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path / "a").write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     other = "01JFZ0000000000000000000CD"
-    RunFiles(tmp_path / "b").write(other, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    RunFiles(tmp_path / "b").write(
+        other, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+    )
     for name in (
         "metrics.json",
         "quality.json",
         "trades.parquet",
         "bars.parquet",
         "elements.parquet",
+        "orders.parquet",
+        "signals.parquet",
     ):
         a = (tmp_path / "a" / RUN_ID / name).read_bytes()
         b = (tmp_path / "b" / "01JFZ0000000000000000000CD" / name).read_bytes()
@@ -234,7 +392,9 @@ def test_failure_mid_write_leaves_no_folder(
 
     monkeypatch.setattr(run_files.pq, "write_table", fail)
     with pytest.raises(type(error)):
-        RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+        RunFiles(tmp_path).write(
+            RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+        )
     assert not (tmp_path / RUN_ID).exists()
     assert not (tmp_path / ".partial" / RUN_ID).exists()
     assert [p.name for p in tmp_path.iterdir()] == [".partial"]
@@ -245,7 +405,9 @@ def test_never_writes_into_an_existing_run_folder(tmp_path: Path) -> None:
     existing.mkdir()
     (existing / "record.json").write_text("old")
     with pytest.raises(RunExists):
-        RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+        RunFiles(tmp_path).write(
+            RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+        )
     assert [p.name for p in existing.iterdir()] == ["record.json"]
     assert (existing / "record.json").read_text() == "old"
 

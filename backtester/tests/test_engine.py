@@ -1,31 +1,37 @@
 """The engine and simulated fills, hand-calculated (B1-walking-skeleton AC-23–AC-27, AC-30, AC-32;
-B1-strategy-sdk AC-9, AC-11–AC-13, AC-16, AC-19–AC-22).
+B1-strategy-sdk AC-9, AC-11–AC-13, AC-16, AC-19–AC-22; B1-execution AC-1, AC-2, AC-4, AC-5, AC-8,
+AC-9, AC-33, AC-36, AC-37, AC-56).
 
 Instrument: 5 digits (point 0.00001), contract size 100,000; spread 10 points (0.00010). On one
-timeframe, step `i` is the close of bar `i`: `t(i + 1)`.
+timeframe, step `i` is the close of bar `i`: `t(i + 1)`. Unless a test gives M1 bars, the lowest
+timeframe's bars stand for the M1 bars, one at each bar's open time, so an order fills at the open
+of the bar after its step, as before B1-execution (6.9).
 """
 
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from backtester.app.engine import EngineResult, StrategyFailed, run_engine
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, OrderInfo, PositionInfo, Trade
 from backtester.domain.market.bars import BarBuilder, ClosedBar
-from backtester.domain.market.broker import Bar, ServerTimeRule
+from backtester.domain.market.broker import Bar, ServerTimeRule, run_range
 from backtester.domain.market.instrument import Instrument
-from backtester.domain.market.steps import steps
+from backtester.domain.market.m1 import M1Columns
+from backtester.domain.market.steps import lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.asof import AsOfDataset
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.elements import ChartElement, ElementRow, Marker, Zone
+from backtester.domain.strategy.signals import Signal
 from strategies import NoParams, StepScript
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
-M1, H1, H4, D1 = Timeframe.M1, Timeframe.H1, Timeframe.H4, Timeframe.D1
+M1, M5, H1, H4, D1 = Timeframe.M1, Timeframe.M5, Timeframe.H1, Timeframe.H4, Timeframe.D1
+RULE = ServerTimeRule(zone="Europe/Athens")
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
 FAR = datetime(2030, 1, 1, tzinfo=UTC)
 OPENS = [1.10000, 1.10050, 1.10100, 1.10200, 1.10150]
@@ -44,19 +50,47 @@ def closed(tf: Timeframe, bars: list[Bar]) -> list[ClosedBar]:
     return [ClosedBar(tf, b, b.time_utc + tf.bar) for b in bars]
 
 
+def columns(bars: Sequence[Bar]) -> M1Columns:
+    out = M1Columns(RULE)
+    out.add(bars)
+    return out
+
+
 def engine(
     strategy: Strategy,
     bars: Mapping[Timeframe, Sequence[ClosedBar]],
     *,
+    m1: Sequence[Bar] | None = None,
     volume: float = 1.0,
     seed: int = 0,
     make_rng=random.Random,
     datasets: Mapping[str, AsOfDataset] | None = None,
     elements: Sequence[ChartElement] = (),
+    progress: Callable[[str], None] = lambda line: None,
+    period_end: datetime | None = None,
 ) -> EngineResult:
+    """`period_end` defaults to the end of the server day of the last M1 bar, as `--to` that day
+    gives it (B1-execution plan 1.15)."""
     kept, run_steps = steps(bars, FAR)
+    if m1 is None:
+        m1 = [c.bar for c in kept[lowest_first(list(kept))[0]]]
+    if period_end is None:
+        last = RULE.to_server(m1[-1].time_utc).date() if m1 else FAR.date()
+        period_end = run_range(RULE, last, last)[1]
     return run_engine(
-        strategy, kept, run_steps, EURUSD, volume, 10, seed, make_rng, datasets or {}, elements
+        strategy,
+        kept,
+        run_steps,
+        EURUSD,
+        volume,
+        10,
+        seed,
+        make_rng,
+        datasets or {},
+        elements,
+        m1=columns(m1),
+        period_end=period_end,
+        progress=progress,
     )
 
 
@@ -75,6 +109,10 @@ def run(strategy: Strategy, bars: list[Bar] | None = None, volume: float = 1.0) 
     return run_full(strategy, bars, volume).trades
 
 
+def side(ctx: Context) -> str | None:
+    return None if ctx.position is None else ctx.position.side
+
+
 class Scripted(Strategy):
     """Places the orders of `script[i]` at the step where bar i closes."""
 
@@ -89,7 +127,7 @@ class Scripted(Strategy):
 
     def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
         i = len(ctx.bars(H1)) - 1
-        self.seen.append((i, ctx.position))
+        self.seen.append((i, side(ctx)))
         for order in self.script.get(i, []):
             getattr(ctx, order)()
 
@@ -147,21 +185,35 @@ def test_open_short_closes_at_the_last_close_plus_spread() -> None:
     assert trade == Trade(-1, t(1), 1.10050, t(4), 1.10310, 1.0, -260.0, -260.0, "end_of_run")
 
 
-# AC-27
+# B1-execution AC-18, AC-24 (D-3): a second entry adds to the position; one against it is rejected
 
 
-def test_second_open_while_a_position_is_open_fails_the_run() -> None:
-    with pytest.raises(StrategyFailed) as e:
-        run(Scripted({0: ["buy"], 1: ["buy"]}))
-    assert e.value.type_id == "scripted"
-    assert e.value.time_utc == t(2)
-    assert "OrderRefused" in e.value.error
+def test_a_second_buy_adds_to_the_long() -> None:
+    [trade] = run(Scripted({0: ["buy"], 1: ["buy"], 3: ["close"]}))
+    # Fills 1.10060 (bar 1) and 1.10110 (bar 2: 1.10100 + 0.00010): average 1.10085 on 2 lots.
+    # Close at bar 4 open 1.10150: 0.00065 = 65 points; 0.00065 x 100,000 x 2 = 130 USD.
+    assert (trade.entry_time, trade.exit_time, trade.exit_price) == (t(1), t(4), 1.10150)
+    assert trade.entry_price == pytest.approx(1.10085, abs=1e-12)
+    assert (trade.volume, trade.points, trade.usd, trade.exit_reason) == (
+        2.0,
+        65.0,
+        130.0,
+        "signal",
+    )
 
 
-def test_two_opens_on_one_bar_fail_the_run() -> None:
-    with pytest.raises(StrategyFailed) as e:
-        run(Scripted({0: ["buy", "sell"]}))
-    assert e.value.time_utc == t(1)
+def test_an_entry_against_the_position_is_rejected() -> None:
+    result = run_full(Scripted({0: ["buy", "sell"]}))
+    assert result.orders == [
+        OrderEvent(1, t(1), "placed", "market", "buy", 1.0),
+        OrderEvent(2, t(1), "placed", "market", "sell", 1.0),
+        OrderEvent(1, t(1), "filled", "market", "buy", 1.0, fill_price=1.10060),
+        OrderEvent(2, t(1), "rejected", "market", "sell", 1.0, reason="opposite_position"),
+        # B1-execution AC-61: the end-of-run close at bar 4's close 1.10300, with its open time.
+        OrderEvent(None, t(4), "filled", "position", "sell", 1.0, fill_price=1.10300,
+                   reason="end_of_run"),
+    ]  # fmt: skip
+    assert [(tr.entry_price, tr.exit_reason) for tr in result.trades] == [(1.10060, "end_of_run")]
 
 
 def test_close_then_buy_on_one_bar_reverses() -> None:
@@ -173,8 +225,15 @@ def test_close_then_buy_on_one_bar_reverses() -> None:
     ]
 
 
-def test_close_without_a_position_does_nothing() -> None:
-    assert run(Scripted({0: ["close"], 1: ["close"]})) == []
+def test_close_without_a_position_is_rejected() -> None:
+    result = run_full(Scripted({0: ["close"], 1: ["close"]}))
+    assert result.trades == []
+    assert [(e.order_id, e.time, e.event, e.reason) for e in result.orders] == [
+        (1, t(1), "placed", None),
+        (1, t(1), "rejected", "no_position"),  # B1-execution AC-25
+        (2, t(2), "placed", None),
+        (2, t(2), "rejected", "no_position"),
+    ]
 
 
 # AC-23
@@ -270,7 +329,9 @@ def test_rng_is_made_from_the_run_seed_once() -> None:
 
 
 def test_no_bars_no_trades() -> None:
-    assert run_full(Scripted({}), bars=[]) == EngineResult(trades=[], elements=[])
+    assert run_full(Scripted({}), bars=[]) == EngineResult(
+        trades=[], elements=[], orders=[], signals=[]
+    )
 
 
 # B1-strategy-sdk AC-34–AC-38: used and final element values, keyed by step time
@@ -601,14 +662,25 @@ def test_the_context_offers_exactly_its_members() -> None:
         "position",
         "buy",
         "sell",
+        "buy_limit",
+        "sell_limit",
+        "buy_stop",
+        "sell_stop",
         "close",
+        "cancel",
+        "change",
+        "set_stops",
+        "orders",
+        "trades",
+        "signal",  # B1-execution AC-1, AC-36: a strategy's own signal, not the run kind
         "dataset",
         "rng",
         "record",
         "revise",
     }
     # Nothing public tells the run kind (D-2).
-    assert not any(w in n for n in names for w in ("kind", "mode", "live", "backtest", "signal"))
+    words = ("kind", "mode", "live", "backtest")
+    assert not any(w in n for n in names for w in words)
 
 
 # AC-12
@@ -644,8 +716,38 @@ class SetupUser(Strategy):
         lambda ctx: ctx.close(),
         lambda ctx: ctx.record("x", 1.0),
         lambda ctx: ctx.revise("x", T0, 1.0),
+        # B1-execution AC-5
+        lambda ctx: ctx.buy_limit(1.1),
+        lambda ctx: ctx.sell_limit(1.1),
+        lambda ctx: ctx.buy_stop(1.1),
+        lambda ctx: ctx.sell_stop(1.1),
+        lambda ctx: ctx.cancel(1),
+        lambda ctx: ctx.change(1, price=1.1),
+        lambda ctx: ctx.set_stops(1.0, None),
+        lambda ctx: ctx.signal("x"),
+        lambda ctx: ctx.orders,
+        lambda ctx: ctx.trades,
     ],
-    ids=["bars", "position", "dataset", "buy", "sell", "close", "record", "revise"],
+    ids=[
+        "bars",
+        "position",
+        "dataset",
+        "buy",
+        "sell",
+        "close",
+        "record",
+        "revise",
+        "buy_limit",
+        "sell_limit",
+        "buy_stop",
+        "sell_stop",
+        "cancel",
+        "change",
+        "set_stops",
+        "signal",
+        "orders",
+        "trades",
+    ],  # fmt: skip
 )
 def test_run_reads_or_orders_in_setup_fail_the_run(use) -> None:
     strategy = SetupUser(use)
@@ -677,9 +779,8 @@ def test_an_error_in_setup_names_no_time() -> None:
     assert str(e.value) == "strategy setup_user failed in setup: RuntimeError: no state"
 
 
-# AC-16, AC-19–AC-21 on several timeframes, built from M1 in server time (Europe/Athens)
-
-RULE = ServerTimeRule(zone="Europe/Athens")
+# AC-16, AC-19–AC-21 on several timeframes, built from M1 in server time (Europe/Athens),
+# filled on those M1 bars (B1-execution AC-7, AC-8)
 
 
 def m1(start: datetime, minutes: int, skip: range = range(0)) -> list[Bar]:
@@ -723,33 +824,34 @@ def test_bars_of_each_timeframe_up_to_the_step_time() -> None:
             with pytest.raises(KeyError):
                 ctx.bars(H1)
 
-    engine(Looker(), built([H4, D1], TWO_DAYS))
+    engine(Looker(), built([H4, D1], TWO_DAYS), m1=TWO_DAYS)
     # The H4 bar closing at 00:00 server opened at 20:00 server (18:00Z); D1 holds Wednesday.
     assert seen[MIDNIGHT] == (6, 1, datetime(2025, 1, 15, 18, tzinfo=UTC))
     assert seen[MIDNIGHT - timedelta(hours=4)] == (5, 0, datetime(2025, 1, 15, 14, tzinfo=UTC))
 
 
-def test_an_order_at_the_h4_and_d1_close_fills_at_the_next_h4_open() -> None:
+def test_an_order_at_the_h4_and_d1_close_fills_at_the_next_m1_open() -> None:
     bars = built([H4, D1], TWO_DAYS)
     strategy = StepScript(script={MIDNIGHT: ["buy"], MIDNIGHT + timedelta(hours=8): ["close"]})
-    [trade] = engine(strategy, bars).trades
+    [trade] = engine(strategy, bars, m1=TWO_DAYS).trades
+    # The M1 open at an H4 open equals that H4 open.
     h4 = {c.bar.time_utc: c.bar for c in bars[H4]}
     entry, exit_ = h4[MIDNIGHT], h4[MIDNIGHT + timedelta(hours=8)]
     assert (trade.entry_time, trade.entry_price) == (MIDNIGHT, round(entry.open + 0.0001, 5))
     assert (trade.exit_time, trade.exit_price) == (exit_.time_utc, exit_.open)
-    # The position shows at the step where the filling bar closes.
+    # The position shows from the first step after its M1 bar closes (AC-9).
     at = {time: position for time, _, position in strategy.seen}
     assert at[MIDNIGHT + timedelta(hours=4)] == "long"
     assert at[MIDNIGHT] is None
 
 
-def test_an_order_at_a_d1_only_step_fills_at_the_next_h1_open() -> None:
+def test_an_order_at_a_d1_only_step_fills_at_the_next_m1_open() -> None:
     # 6.1: no M1 from 23:00 to 01:00 server on Wednesday night (21:00Z–23:00Z).
     bars = m1(datetime(2025, 1, 14, 22, tzinfo=UTC), 48 * 60, skip=range(23 * 60, 25 * 60))
     strategy = StepScript(script={datetime(2025, 1, 15, 22, tzinfo=UTC): ["sell"]})
-    [trade] = engine(strategy, built([H1, D1], bars)).trades
+    [trade] = engine(strategy, built([H1, D1], bars), m1=bars).trades
     assert ("D1",) in [kinds for _, kinds, _ in strategy.seen]
-    # The next H1 bar opens at 01:00 server = 23:00Z, at minute 25 * 60 of the series.
+    # The next M1 bar opens at 01:00 server = 23:00Z, at minute 25 * 60 of the series.
     assert trade.entry_time == datetime(2025, 1, 15, 23, tzinfo=UTC)
     assert trade.entry_price == round(1.1 + 25 * 60 * 0.00001, 5)
 
@@ -760,7 +862,7 @@ def test_an_order_before_a_weekend_fills_at_mondays_first_open() -> None:
     monday = m1(datetime(2025, 1, 19, 22, tzinfo=UTC), 120)
     friday_close = datetime(2025, 1, 17, 22, tzinfo=UTC)  # 00:00 server on Saturday
     strategy = StepScript(script={friday_close: ["buy"]})
-    [trade] = engine(strategy, built([H1], friday + monday)).trades
+    [trade] = engine(strategy, built([H1], friday + monday), m1=friday + monday).trades
     assert trade.entry_time == datetime(2025, 1, 19, 22, tzinfo=UTC)
     assert trade.entry_price == round(monday[0].open + 0.0001, 5)
     assert trade.exit_reason == "end_of_run"
@@ -769,12 +871,325 @@ def test_an_order_before_a_weekend_fills_at_mondays_first_open() -> None:
 def test_an_order_at_the_last_step_is_never_filled() -> None:
     bars = built([H4, D1], TWO_DAYS)
     last = max(c.close_utc for v in bars.values() for c in v)
-    assert engine(StepScript(script={last: ["buy"]}), bars).trades == []
+    assert engine(StepScript(script={last: ["buy"]}), bars, m1=TWO_DAYS).trades == []
 
 
 def test_an_open_position_closes_at_the_lowest_timeframes_last_close() -> None:
     bars = built([H4, D1], TWO_DAYS)
-    [trade] = engine(StepScript(script={MIDNIGHT: ["sell"]}), bars).trades
+    [trade] = engine(StepScript(script={MIDNIGHT: ["sell"]}), bars, m1=TWO_DAYS).trades
     last = bars[H4][-1].bar
     assert (trade.exit_time, trade.exit_reason) == (last.time_utc, "end_of_run")
     assert trade.exit_price == round(last.close + 0.0001, 5)
+
+
+# B1-execution: orders on M1 bars. Three hours of flat M1 bid bars at 1.10000 (ask 1.10010) from
+# Monday 2025-01-06 10:00Z (12:00 server), with some minutes changed; H1 steps at S1 11:00Z,
+# S2 12:00Z and S3 13:00Z, the last.
+
+H10 = datetime(2025, 1, 6, 10, tzinfo=UTC)
+S1, S2, S3 = H10 + timedelta(hours=1), H10 + timedelta(hours=2), H10 + timedelta(hours=3)
+FLAT = (1.10000, 1.10000, 1.10000, 1.10000)
+
+
+def minute(i: int) -> datetime:
+    return H10 + timedelta(minutes=i)
+
+
+def hours(changed: Mapping[int, tuple[float, float, float, float]] | None = None) -> list[Bar]:
+    """180 M1 bars; `changed[i]` gives minute i's (open, high, low, close)."""
+    return [Bar(minute(i), *(changed or {}).get(i, FLAT), 1, 0) for i in range(180)]
+
+
+class Calls(Strategy):
+    """Runs `script[step time](ctx)` and keeps its result; notes the position, the pending orders
+    and the closed trades at each step, before the call."""
+
+    type_id = "calls"
+    version = 1
+    Params = NoParams
+
+    def __init__(self, script: Mapping[datetime, Callable[[Context], object]]) -> None:
+        super().__init__(NoParams())
+        self.script = script
+        self.returned: dict[datetime, object] = {}
+        self.positions: dict[datetime, PositionInfo | None] = {}
+        self.orders: dict[datetime, list[OrderInfo]] = {}
+        self.trades: dict[datetime, list[Trade]] = {}
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        now = ctx.time
+        assert now is not None
+        self.positions[now] = ctx.position
+        self.orders[now] = ctx.orders
+        self.trades[now] = ctx.trades
+        if now in self.script:
+            self.returned[now] = self.script[now](ctx)
+
+
+def run_calls(
+    script: Mapping[datetime, Callable[[Context], object]],
+    m1: list[Bar] | None = None,
+    **kwargs: object,
+) -> tuple[Calls, EngineResult]:
+    bars = hours() if m1 is None else m1
+    strategy = Calls(script)
+    return strategy, engine(strategy, built([H1], bars), m1=bars, **kwargs)  # type: ignore[arg-type]
+
+
+# AC-1, AC-2, AC-6, AC-8
+
+
+def test_a_limit_is_first_considered_on_the_m1_bar_at_its_step_time() -> None:
+    # Minute 59 (10:59, closing at S1) and minute 75 (11:15) both go down to bid 1.09900, ask
+    # 1.09910, below the limit 1.09950. Placed at S1, it fills on minute 75 at the limit, the
+    # lower of 1.09950 and the ask open 1.10010 (AC-11).
+    dip = (1.10000, 1.10000, 1.09900, 1.10000)
+    strategy, result = run_calls({S1: lambda c: c.buy_limit(1.09950)}, hours({59: dip, 75: dip}))
+    assert strategy.returned[S1] == 1
+    assert strategy.positions[S2] == PositionInfo("long", 1.0, 1.09950, minute(75), None, None)
+    assert result.orders[:2] == [
+        OrderEvent(1, S1, "placed", "limit", "buy", 1.0, price=1.09950),
+        OrderEvent(1, minute(75), "filled", "limit", "buy", 1.0, price=1.09950, fill_price=1.09950),
+    ]
+
+
+def test_order_ids_count_from_1_and_pending_orders_show_in_the_context() -> None:
+    def place(c: Context) -> list[object]:
+        ids = [
+            c.sell_limit(1.10500, volume=0.5, sl=1.11000, tp=1.09000, expires=S3, oco="g"),
+            c.buy_stop(1.10500, oco="g"),
+            c.sell_stop(1.09500),
+        ]
+        return [ids, c.orders]
+
+    strategy, _ = run_calls({S1: place})
+    ids, pending = strategy.returned[S1]  # type: ignore[misc]
+    assert ids == [1, 2, 3]
+    assert pending == [
+        OrderInfo(1, S1, "limit", "sell", 0.5, 1.10500, 1.11000, 1.09000, S3, "g"),
+        OrderInfo(2, S1, "stop", "buy", 1.0, 1.10500, oco="g"),
+        OrderInfo(3, S1, "stop", "sell", 1.0, 1.09500),
+    ]
+    assert [o.id for o in strategy.orders[S2]] == [1, 2, 3]  # nothing reached 1.10500 or 1.09500
+
+
+def test_cancel_and_change_apply_at_once() -> None:
+    def place(c: Context) -> None:
+        a, b = c.buy_limit(1.09000), c.buy_limit(1.09100)
+        c.cancel(a)
+        c.change(b, price=1.09200, sl=1.08000)
+
+    strategy, result = run_calls({S1: place})
+    assert strategy.orders[S2] == [OrderInfo(2, S1, "limit", "buy", 1.0, 1.09200, 1.08000)]
+    assert [(e.order_id, e.event, e.price, e.reason) for e in result.orders[:4]] == [
+        (1, "placed", 1.09000, None),
+        (2, "placed", 1.09100, None),
+        (1, "cancelled", 1.09000, "strategy"),
+        (2, "changed", 1.09200, None),
+    ]
+
+
+def test_trades_show_the_closed_trades_oldest_first() -> None:
+    # Buy at S1: ask open 1.10010 at 11:00; close at S2: bid open 1.10000 at 12:00, -10 points.
+    strategy, _ = run_calls({S1: lambda c: c.buy(), S2: lambda c: c.close()})
+    assert strategy.trades[S2] == []
+    assert strategy.trades[S3] == [
+        Trade(1, S1, 1.10010, S2, 1.10000, 1.0, -10.0, -10.0, "signal"),
+    ]
+
+
+# AC-9
+
+
+@pytest.mark.parametrize(("spike", "closed_at"), [(119, S2), (120, S3)])
+def test_on_step_sees_every_m1_bar_closed_by_its_time_and_no_later_one(
+    spike: int, closed_at: datetime
+) -> None:
+    # A long from S1 at ask 1.10010 with take profit 1.10100; one minute's bid high is 1.10200.
+    # Minute 119 (11:59) closes at S2, so S2 sees the trade; minute 120 closes at 12:01, after S2.
+    up = (1.10000, 1.10200, 1.10000, 1.10000)
+    strategy, _ = run_calls({S1: lambda c: c.buy(tp=1.10100)}, hours({spike: up}))
+    [trade] = strategy.trades[closed_at]
+    # (1.10100 - 1.10010) = 0.00090: 90 points, 90 USD.
+    assert trade == Trade(1, S1, 1.10010, minute(spike), 1.10100, 1.0, 90.0, 90.0, "take_profit",
+                          initial_tp=1.10100)  # fmt: skip
+    if closed_at == S3:
+        assert strategy.positions[S2] is not None and strategy.trades[S2] == []
+
+
+def test_set_stops_checks_the_last_m1_close_after_bars_with_nothing_to_do() -> None:
+    # A long without stops from S1; minute 179 (12:59) closes at bid 1.09800. At S3 a stop loss
+    # of 1.09900 is above that close, so it is rejected (AC-28); 1.09700 is accepted.
+    drop = (1.10000, 1.10000, 1.09800, 1.09800)
+    _, result = run_calls(
+        {S1: lambda c: c.buy(), S3: lambda c: c.set_stops(1.09900, None)}, hours({179: drop})
+    )
+    assert OrderEvent(None, S3, "rejected", "position", "sell", 1.0, sl=1.09900,
+                      reason="invalid_stops") in result.orders  # fmt: skip
+    _, result = run_calls(
+        {S1: lambda c: c.buy(), S3: lambda c: c.set_stops(1.09700, 1.20000)}, hours({179: drop})
+    )
+    assert OrderEvent(None, S3, "changed", "position", "sell", 1.0, sl=1.09700,
+                      tp=1.20000) in result.orders  # fmt: skip
+
+
+# AC-33
+
+
+def test_the_end_cancels_pending_orders_at_the_last_step_and_closes_the_position() -> None:
+    _, result = run_calls(
+        {S1: lambda c: [c.sell(), c.sell_limit(1.20000)], S3: lambda c: c.close()}
+    )
+    # The short from S1 at bid 1.10000 closes at the last H1 bar's close 1.10000 + spread, with
+    # that bar's open time S2; the limit and the last `close` are cancelled at S3 (6.10).
+    assert [(e.order_id, e.time, e.event, e.reason) for e in result.orders] == [
+        (1, S1, "placed", None),
+        (2, S1, "placed", None),
+        (1, S1, "filled", None),
+        (None, S2, "filled", "end_of_run"),
+        (3, S3, "placed", None),
+        (2, S3, "cancelled", "end_of_run"),
+        (3, S3, "cancelled", "end_of_run"),
+    ]
+    assert result.trades == [Trade(-1, S1, 1.10000, S2, 1.10010, 1.0, -10.0, -10.0, "end_of_run")]
+
+
+def test_a_limit_expiring_after_the_last_m1_bar_inside_the_to_day_is_expired() -> None:
+    # The last M1 bar opens at 12:59Z; the server day 2025-01-06 ends at 22:00Z (UTC+2), the
+    # period end. Expiry 13:30Z is in the gap before it: expired at 13:30Z (6.7, D-11); 23:00Z is
+    # after it: cancelled at the last step S3. Neither limit is reached by the flat bars.
+    in_day, next_day = S3 + timedelta(minutes=30), datetime(2025, 1, 6, 23, tzinfo=UTC)
+    _, result = run_calls(
+        {
+            S2: lambda c: [
+                c.buy_limit(1.09000, expires=in_day),
+                c.buy_limit(1.09000, expires=next_day),
+            ]
+        }
+    )
+    assert [(e.order_id, e.time, e.event, e.reason) for e in result.orders] == [
+        (1, S2, "placed", None),
+        (2, S2, "placed", None),
+        (2, S3, "cancelled", "end_of_run"),
+        (1, in_day, "expired", None),
+    ]
+
+
+# AC-4, spec 6.12
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        (lambda c: c.buy(volume=0), "ValueError: volume must be a finite number above 0, got 0"),
+        (lambda c: c.sell(sl=float("nan")), "ValueError: sl must be a finite number above 0"),
+        (lambda c: c.buy(tp=-1.0), "ValueError: tp must be a finite number above 0"),
+        (lambda c: c.buy_limit(float("inf")), "ValueError: price must be a finite number"),
+        (lambda c: c.sell_stop(1.1, expires=S1), "ValueError: expires "),
+        (lambda c: c.buy_stop(1.1, oco=3), "ValueError: oco must be a text"),
+        (lambda c: c.buy(oco="g"), "TypeError: "),
+        (lambda c: c.close(oco="g"), "TypeError: "),
+        (lambda c: c.close(volume=float("nan")), "ValueError: volume must be a finite number"),
+        (lambda c: c.cancel(99), "ValueError: order 99 is not a pending order of the run"),
+        (lambda c: c.change(99, price=1.1), "ValueError: order 99 is not a pending order"),
+        (lambda c: c.change(c.buy_limit(1.0), size=2), "ValueError: change: unknown "),
+        (lambda c: c.set_stops(1.0, None), "ValueError: set_stops needs an open position"),
+    ],
+)
+def test_a_wrong_order_call_fails_the_run_at_its_step(call, error: str) -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: call})
+    assert e.value.time_utc == S1
+    assert e.value.error.startswith(error)
+
+
+def test_cancelling_a_filled_order_fails_the_run() -> None:
+    ids: list[int] = []
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: lambda c: ids.append(c.buy()), S2: lambda c: c.cancel(ids[0])})
+    assert (e.value.time_utc, e.value.error) == (
+        S2,
+        "ValueError: order 1 is not a pending order of the run",
+    )
+
+
+# AC-36, AC-37
+
+
+def test_signals_are_stored_at_the_step_time() -> None:
+    _, result = run_calls(
+        {
+            S1: lambda c: c.signal("cross up", 1, "fast above slow"),
+            S2: lambda c: [c.signal("reset"), c.signal("x" * 40, 1.5, "y" * 200)],
+        }
+    )
+    assert result.signals == [
+        Signal(S1, "cross up", 1.0, "fast above slow"),
+        Signal(S2, "reset"),
+        Signal(S2, "x" * 40, 1.5, "y" * 200),
+    ]
+    assert type(result.signals[0].price) is float
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        (("",), "ValueError: signal: name is empty"),
+        (("x" * 41,), f"ValueError: signal: name {'x' * 41!r} is over 40 characters"),
+        (("a\tb",), "ValueError: signal: name 'a\\tb' has a control character"),
+        ((5,), "ValueError: signal: name 5 is not a text"),
+        (("s", float("nan")), "ValueError: signal: s price nan is not a finite number"),
+        (("s", float("inf")), "ValueError: signal: s price inf is not a finite number"),
+        (("s", True), "ValueError: signal: s price True is not a finite number"),
+        (("s", "1.5"), "ValueError: signal: s price '1.5' is not a finite number"),
+        (("s", None, "y" * 201), "ValueError: signal: s text is over 200 characters"),
+        (("s", None, "a\nb"), "ValueError: signal: s text has a control character"),
+    ],
+)
+def test_a_wrong_signal_fails_the_run(args: tuple, error: str) -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S2: lambda c: c.signal(*args)})
+    assert (e.value.time_utc, e.value.error) == (S2, error)
+
+
+# AC-56: progress per broker-server-time month; Europe/Athens is UTC+2 in winter, so February
+# starts at 2025-01-31 22:00Z.
+
+
+def test_m1_columns_keep_the_bars_and_the_server_month_ends() -> None:
+    bars = m1(datetime(2025, 1, 31, 21, tzinfo=UTC), 180)
+    whole, split = columns(bars), columns(bars[:30])
+    split.add(bars[30:])
+    for cols in (whole, split):
+        assert len(cols) == 180
+        assert cols.month_ends == [(60, "2025-01"), (180, "2025-02")]
+    assert whole.opens[61] == bars[61].open and whole.closes[179] == bars[179].close
+    assert (whole.highs[0], whole.lows[0]) == (bars[0].high, bars[0].low)
+    assert whole.times[60] == int(datetime(2025, 1, 31, 22, tzinfo=UTC).timestamp() * 1000)
+    with pytest.raises(ValueError):
+        whole.add([bars[0]])
+    assert M1Columns(RULE).month_ends == []
+
+
+def test_progress_names_each_month_once_its_m1_bars_are_processed() -> None:
+    bars = m1(datetime(2025, 1, 31, 21, tzinfo=UTC), 180)
+    lines: list[str] = []
+
+    class Noter(Strategy):
+        type_id = "noter"
+        version = 1
+        Params = NoParams
+
+        def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+            lines.append(f"step {ctx.time:%H:%M}")
+
+    engine(Noter(NoParams()), built([H1], bars), m1=bars, progress=lines.append)
+    # Steps at 22:00Z, 23:00Z and 00:00Z; minutes 0-59 (January) close by 22:00Z, the rest
+    # (February) by 00:00Z.
+    assert lines == [
+        "processed 2025-01",
+        "step 22:00",
+        "step 23:00",
+        "processed 2025-02",
+        "step 00:00",
+    ]

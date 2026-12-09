@@ -1,0 +1,227 @@
+"""The golden case: `run_backtest` on fixed M1 bars and reference data, with no bridge
+(B1-execution AC-49)."""
+
+import bisect
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import golden
+import pytest
+
+from backtester.domain.market.broker import iso_utc
+from backtester.domain.strategy import registry
+from backtester.domain.strategy.sample_ma_cross import SampleMaCross
+
+CASE = golden.ROOT / "sample_ma_cross" / "case"
+
+
+def test_the_case_gives_trades_without_a_terminal(tmp_path: Path) -> None:
+    # `run_case` passes a `terminal_for` that raises `TerminalBuilt`, so a run that finishes
+    # never built a terminal.
+    trades, metrics = golden.run_case(CASE, tmp_path)
+    assert len(trades) >= 1
+    assert metrics["trades"] == len(trades)
+    assert isinstance(trades[0]["entry_time"], str) and trades[0]["entry_time"].endswith("Z")
+
+
+# B1-execution AC-44, D-8: with no stops and targets, `sample_ma_cross` gives the pre-change
+# results; only a fill moves to the open of the first M1 bar at or after the H1 bar's open, which
+# differs where that hour's first minutes have no M1 bar.
+
+AC36_COLUMNS = (
+    "direction",
+    "entry_time",
+    "entry_price",
+    "exit_time",
+    "exit_price",
+    "volume",
+    "points",
+    "usd",
+    "exit_reason",
+)
+
+
+def _first_m1_open_at_or_after(opens: list[str], time: str) -> str:
+    return opens[bisect.bisect_left(opens, time)]
+
+
+def test_without_stops_the_results_equal_the_pre_change_code(tmp_path: Path) -> None:
+    baseline = json.loads((CASE.parent / "pre_execution.json").read_text(encoding="utf-8"))
+    config = json.loads((CASE / "config.json").read_text(encoding="utf-8"))
+    config["params"].pop("stop_points", None)
+    config["params"].pop("target_points", None)
+    # ISO UTC strings of one format sort as times do.
+    opens = sorted(iso_utc(b.time_utc) for b in golden._bars(CASE / "m1.parquet"))
+    expected = []
+    for row in baseline["trades"]:
+        row = dict(row)
+        row["entry_time"] = _first_m1_open_at_or_after(opens, row["entry_time"])
+        if row["exit_reason"] != "end_of_run":
+            row["exit_time"] = _first_m1_open_at_or_after(opens, row["exit_time"])
+        expected.append(row)
+
+    trades, metrics = golden.run_case(CASE, tmp_path, config)
+
+    assert [{c: t[c] for c in AC36_COLUMNS} for t in trades] == expected
+    assert metrics == baseline["metrics"]
+
+
+# B1-execution AC-45–AC-48, AC-50, D-10
+
+
+def test_every_registered_type_matches_its_golden_result() -> None:
+    assert golden.problems(registry.REGISTERED, golden.ROOT) == []
+
+
+def test_the_sample_case_exits_by_stop_loss_and_take_profit() -> None:
+    config = json.loads((CASE / "config.json").read_text(encoding="utf-8"))
+    assert config["timeframes"] == ["H1"]
+    assert config["params"]["stop_points"] > 0 and config["params"]["target_points"] > 0
+    version = registry.STRATEGY_TYPES["sample_ma_cross"].version
+    rows = json.loads((CASE.parent / f"v{version}" / "trades.json").read_text(encoding="utf-8"))
+    reasons = {r["exit_reason"] for r in rows}
+    assert {"stop_loss", "take_profit"} <= reasons
+
+
+class Probe(SampleMaCross):
+    """A test type: `sample_ma_cross` under another ID and version."""
+
+    type_id = "golden_probe"
+    version = 3
+
+
+TYPES = (Probe,)
+COMMAND = "uv run python tests/golden.py write golden_probe"
+
+
+def probe_case(root: Path) -> Path:
+    """`root/golden_probe/case` with the sample case's bars and broker data."""
+    case = root / "golden_probe" / "case"
+    case.mkdir(parents=True)
+    for name in ("m1.parquet", "broker.json"):
+        shutil.copy(CASE / name, case / name)
+    config = json.loads((CASE / "config.json").read_text(encoding="utf-8"))
+    (case / "config.json").write_text(json.dumps(config | {"type": "golden_probe"}))
+    return case
+
+
+@pytest.fixture(scope="module")
+def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A root with the probe's case and its v3 result written by `golden.write`."""
+    root = tmp_path_factory.mktemp("golden")
+    probe_case(root)
+    golden.write("golden_probe", root, TYPES)
+    return root
+
+
+def copy_root(written: Path, tmp_path: Path) -> Path:
+    root = tmp_path / "root"
+    shutil.copytree(written, root)
+    return root
+
+
+def test_a_type_without_a_case_is_named(tmp_path: Path) -> None:
+    assert golden.problems(TYPES, tmp_path) == [
+        f"no golden case for golden_probe: {tmp_path}/golden_probe/case"
+    ]
+
+
+@pytest.mark.parametrize("missing", ["m1.parquet", "config.json", "broker.json"])
+def test_a_case_missing_a_file_is_named(tmp_path: Path, missing: str) -> None:
+    (probe_case(tmp_path) / missing).unlink()
+    assert golden.problems(TYPES, tmp_path) == [
+        f"no golden case for golden_probe: {tmp_path}/golden_probe/case"
+    ]
+
+
+def test_a_case_over_2_mb_of_bars_is_named(tmp_path: Path) -> None:
+    case = probe_case(tmp_path)
+    with (case / "m1.parquet").open("ab") as f:
+        f.write(b"\0" * 2_000_001)
+    assert golden.problems(TYPES, tmp_path) == [
+        f"no golden case for golden_probe: {tmp_path}/golden_probe/case"
+    ]
+
+
+def test_a_version_without_a_result_says_how_to_write_it(tmp_path: Path) -> None:
+    probe_case(tmp_path)
+    assert golden.problems(TYPES, tmp_path) == [
+        f"no golden result for golden_probe v3; write it with {COMMAND}"
+    ]
+
+
+def test_a_written_result_has_no_problems(written: Path) -> None:
+    assert sorted(p.name for p in (written / "golden_probe" / "v3").iterdir()) == [
+        "metrics.json",
+        "trades.json",
+    ]
+    assert golden.problems(TYPES, written) == []
+
+
+def test_writing_a_version_that_has_a_result_is_refused(written: Path, tmp_path: Path) -> None:
+    root = copy_root(written, tmp_path)
+    before = (root / "golden_probe" / "v3" / "trades.json").read_bytes()
+    refused = r"^golden_probe v3 already has a golden result; raise the version$"
+    with pytest.raises(golden.GoldenExists, match=refused):
+        golden.write("golden_probe", root, TYPES)
+    assert (root / "golden_probe" / "v3" / "trades.json").read_bytes() == before
+
+
+def _edit(root: Path, name: str, change) -> None:  # noqa: ANN001
+    path = root / "golden_probe" / "v3" / name
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data))
+
+
+def test_the_first_differing_trade_is_named(written: Path, tmp_path: Path) -> None:
+    root = copy_root(written, tmp_path)
+    got = json.loads((root / "golden_probe" / "v3" / "trades.json").read_text())[1]["exit_price"]
+
+    def change(rows: list[dict]) -> None:
+        rows[1]["exit_price"] = 9.5
+        rows[2]["exit_price"] = 9.5
+
+    _edit(root, "trades.json", change)
+    # Trades counted from 1: the row at index 1 is trade 2.
+    assert golden.problems(TYPES, root) == [
+        f"golden golden_probe v3: trade 2 exit_price expected 9.5, got {json.dumps(got)}"
+    ]
+
+
+def test_a_missing_trade_is_named_by_the_count(written: Path, tmp_path: Path) -> None:
+    root = copy_root(written, tmp_path)
+    n = len(json.loads((root / "golden_probe" / "v3" / "trades.json").read_text()))
+    _edit(root, "trades.json", lambda rows: rows.pop())
+    assert golden.problems(TYPES, root) == [
+        f"golden golden_probe v3: trade count expected {n - 1}, got {n}"
+    ]
+
+
+def test_a_differing_metric_is_named(written: Path, tmp_path: Path) -> None:
+    root = copy_root(written, tmp_path)
+    got = json.loads((root / "golden_probe" / "v3" / "metrics.json").read_text())["net_usd"]
+    _edit(root, "metrics.json", lambda m: m.update(net_usd=1.5))
+    assert golden.problems(TYPES, root) == [
+        f"golden golden_probe v3: metric net_usd expected 1.5, got {json.dumps(got)}"
+    ]
+
+
+def test_the_write_command_refuses_an_existing_version_with_exit_1() -> None:
+    # The script's own registry has sample_ma_cross v1, whose result is committed; checked first so
+    # that this test can never write it.
+    version = registry.STRATEGY_TYPES["sample_ma_cross"].version
+    assert (CASE.parent / f"v{version}" / "trades.json").is_file()
+    done = subprocess.run(
+        [sys.executable, str(Path(golden.__file__)), "write", "sample_ma_cross"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1
+    assert done.stderr.strip() == (
+        "sample_ma_cross v1 already has a golden result; raise the version"
+    )

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import Trade
 from backtester.domain.metrics.metrics import Metrics, metrics
 
 T = datetime(2025, 1, 6, tzinfo=UTC)

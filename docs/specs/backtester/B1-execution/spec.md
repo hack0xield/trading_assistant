@@ -1,6 +1,6 @@
 # B1: Execution: order types, M1 fill model, order and signal records, golden and property tests
 
-- Status: in progress
+- Status: done
 - Stage: `B1.20`, `B1.24`, `B1.33`, `B1.36` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-4 (D-1)
 

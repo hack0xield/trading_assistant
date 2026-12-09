@@ -1,0 +1,169 @@
+{
+  "metrics": {
+    "final_balance": 101115.0,
+    "max_drawdown_points": 1031.0,
+    "max_drawdown_usd": 1031.0,
+    "net_points": 1115.0,
+    "net_usd": 1115.0,
+    "starting_balance": 100000.0,
+    "trades": 14,
+    "win_rate": 0.5,
+    "wins": 7
+  },
+  "trades": [
+    {
+      "direction": "long",
+      "entry_price": 1.17353,
+      "entry_time": "2025-10-03T12:00:00Z",
+      "exit_price": 1.17266,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-06T03:00:00Z",
+      "points": -87.0,
+      "usd": -87.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.17266,
+      "entry_time": "2025-10-06T03:00:00Z",
+      "exit_price": 1.17104,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-06T23:00:00Z",
+      "points": 162.0,
+      "usd": 162.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.17104,
+      "entry_time": "2025-10-06T23:00:00Z",
+      "exit_price": 1.16766,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-07T08:00:00Z",
+      "points": -338.0,
+      "usd": -338.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.16766,
+      "entry_time": "2025-10-07T08:00:00Z",
+      "exit_price": 1.16451,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-09T03:00:00Z",
+      "points": 315.0,
+      "usd": 315.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.16451,
+      "entry_time": "2025-10-09T03:00:00Z",
+      "exit_price": 1.16155,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-09T13:00:00Z",
+      "points": -296.0,
+      "usd": -296.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.16155,
+      "entry_time": "2025-10-09T13:00:00Z",
+      "exit_price": 1.16132,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-10T16:00:00Z",
+      "points": 23.0,
+      "usd": 23.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.16132,
+      "entry_time": "2025-10-10T16:00:00Z",
+      "exit_price": 1.1575,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-13T14:00:00Z",
+      "points": -382.0,
+      "usd": -382.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.1575,
+      "entry_time": "2025-10-13T14:00:00Z",
+      "exit_price": 1.16103,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-14T18:00:00Z",
+      "points": -353.0,
+      "usd": -353.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.16103,
+      "entry_time": "2025-10-14T18:00:00Z",
+      "exit_price": 1.16705,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-17T17:00:00Z",
+      "points": 602.0,
+      "usd": 602.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.16705,
+      "entry_time": "2025-10-17T17:00:00Z",
+      "exit_price": 1.16089,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-22T21:00:00Z",
+      "points": 616.0,
+      "usd": 616.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.16089,
+      "entry_time": "2025-10-22T21:00:00Z",
+      "exit_price": 1.16013,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-23T06:00:00Z",
+      "points": -76.0,
+      "usd": -76.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.16013,
+      "entry_time": "2025-10-23T06:00:00Z",
+      "exit_price": 1.16162,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-23T21:00:00Z",
+      "points": -149.0,
+      "usd": -149.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "long",
+      "entry_price": 1.16162,
+      "entry_time": "2025-10-23T21:00:00Z",
+      "exit_price": 1.16467,
+      "exit_reason": "signal",
+      "exit_time": "2025-10-29T03:00:00Z",
+      "points": 305.0,
+      "usd": 305.0,
+      "volume": 1.0
+    },
+    {
+      "direction": "short",
+      "entry_price": 1.16467,
+      "entry_time": "2025-10-29T03:00:00Z",
+      "exit_price": 1.15694,
+      "exit_reason": "end_of_run",
+      "exit_time": "2025-10-30T21:00:00Z",
+      "points": 773.0,
+      "usd": 773.0,
+      "volume": 1.0
+    }
+  ]
+}

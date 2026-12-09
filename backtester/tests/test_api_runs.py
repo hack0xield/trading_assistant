@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -25,10 +26,11 @@ from fastapi.testclient import TestClient
 
 from backtester.adapters.storage.run_files import TIME, RunFiles, RunReader
 from backtester.adapters.storage.ulid import is_run_id
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints.api_runs import runs_router
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -40,6 +42,7 @@ NO_ELEMENTS = "01JFZ0000000000000000000EF"
 NO_TRADES = "01JFZ0000000000000000000GH"
 MISSING = "01JFZ0000000000000000000ZZ"
 TWO_FRAMES = "01JFZ0000000000000000000JK"  # stored by B1-strategy-sdk
+EXECUTION = "01JFZ0000000000000000000MN"  # stored by B1-execution
 
 T = datetime(2025, 3, 3, 9, tzinfo=UTC)
 T_S = int(T.timestamp())  # 2025-01-01 is 1735689600; + 61 days + 9 h = 1740992400
@@ -122,13 +125,21 @@ OLD_BARS = pa.schema(
      ("close", pa.float64()), ("tick_volume", pa.int64()), ("spread", pa.int64())]
 )  # fmt: skip
 OLD_ELEMENTS = pa.schema([("name", pa.string()), ("time", TIME), ("value", pa.float64())])
+OLD_TRADES = ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
+              "points", "usd", "exit_reason"]  # fmt: skip
 
 
 def write_old_run(
     root: Path, run_id: str, rec: dict, trades: list[Trade], bars: list[Bar], elements: list
 ) -> None:
-    """A run as stored before B1-strategy-sdk: no `timeframe` column, no `view` (plan 1.9)."""
-    RunFiles(root).write(run_id, rec, METRICS, trades, {Timeframe.H1: bars}, [], QUALITY)
+    """A run as stored before B1-strategy-sdk: no `timeframe` column, no `view` (plan 1.9); and
+    before B1-execution: no orders or signals, trades without their B1-execution columns (6.14)."""
+    RunFiles(root).write(run_id, rec, METRICS, trades, {Timeframe.H1: bars}, [], QUALITY, [], [])
+    folder = root / run_id
+    (folder / "orders.parquet").unlink()
+    (folder / "signals.parquet").unlink()
+    old_trades = pq.read_table(folder / "trades.parquet").select(OLD_TRADES)
+    pq.write_table(old_trades, folder / "trades.parquet")
     rows = [
         {"time": b.time_utc, "open": b.open, "high": b.high, "low": b.low, "close": b.close,
          "tick_volume": b.tick_volume, "spread": b.spread}
@@ -185,7 +196,16 @@ def write_runs(root: Path) -> None:
     write_old_run(root, NO_TRADES, record(NO_TRADES), [], BARS, [])
     by_tf = {Timeframe.H1: BARS, Timeframe.D1: D1_BARS}
     RunFiles(root).write(
-        TWO_FRAMES, two_frames_record(), METRICS, TRADES, by_tf, TWO_FRAMES_ELEMENTS, QUALITY
+        TWO_FRAMES, two_frames_record(), METRICS, TRADES, by_tf, TWO_FRAMES_ELEMENTS, QUALITY,
+        [], []
+    )  # fmt: skip
+    rec = two_frames_record() | {"run_id": EXECUTION}
+    rec["fill_model"] = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
+    trades = [replace(TRADES[0], initial_sl=1.07, ambiguous=True), TRADES[1]]
+    orders = [OrderEvent(1, T + timedelta(hours=1), "placed", "market", "buy", 1.0)]
+    signals = [Signal(T + timedelta(hours=1), "cross up", 1.08)]
+    RunFiles(root).write(
+        EXECUTION, rec, METRICS, trades, by_tf, TWO_FRAMES_ELEMENTS, QUALITY, orders, signals
     )
 
 
@@ -318,7 +338,7 @@ def big_run(root: Path, run_id: str, n: int, count: int | None = None) -> None:
     rec = record(run_id) | {"timeframe": "M1"}
     rec["bars"] = rec["bars"] | {"count": n if count is None else count}
     by_tf = {Timeframe.M1: bars}
-    RunFiles(root).write(run_id, rec, METRICS, [], by_tf, elements, QUALITY)
+    RunFiles(root).write(run_id, rec, METRICS, [], by_tf, elements, QUALITY, [], [])
 
 
 @pytest.fixture(scope="module")
@@ -609,3 +629,31 @@ def test_m1_elements_shift_by_one_minute(tmp_path: Path) -> None:
         "/api/v1/runs/01JFZ00000000000000000CAP4/chart"
     )
     assert [e["time"] for e in body.json()["elements"]] == [[T_S, T_S + 60, T_S + 120]] * 2
+
+
+# B1-execution AC-41, plan 1.11, 6.14: the trades endpoint keeps its shape for old and new runs
+
+
+def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: httpx.Client) -> None:
+    assert not (runs / FULL / "orders.parquet").exists()
+    assert not (runs / FULL / "signals.parquet").exists()
+    assert pq.read_table(runs / FULL / "trades.parquet").schema.names == OLD_TRADES
+    assert api.get(f"/api/v1/runs/{FULL}").status_code == 200
+    assert api.get(f"/api/v1/runs/{FULL}/chart").status_code == 200
+
+
+def test_a_new_run_gives_trades_in_the_shape_of_an_old_one(api: httpx.Client) -> None:
+    new = api.get(f"/api/v1/runs/{EXECUTION}/trades")
+    assert new.status_code == 200
+    # The same trades as FULL's, one of them with an initial stop and flagged ambiguous.
+    assert new.json() == api.get(f"/api/v1/runs/{FULL}/trades").json()
+
+
+def test_a_new_run_opens_as_before(api: httpx.Client) -> None:
+    # Spec 3.4: no endpoint changes, so the record keeps its shape without `fill_model`.
+    r = api.get(f"/api/v1/runs/{EXECUTION}")
+    assert r.status_code == 200
+    assert r.json()["record"] == two_frames_record() | {"run_id": EXECUTION}
+    assert api.get(f"/api/v1/runs/{EXECUTION}/chart").json() == (
+        api.get(f"/api/v1/runs/{TWO_FRAMES}/chart").json()
+    )

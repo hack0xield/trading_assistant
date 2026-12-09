@@ -69,7 +69,7 @@ def test_the_stored_config_has_every_default() -> None:
         "timeframes": ["H1"],
         "risk": {"volume": 1.0},
         "costs": {"spread_points": 10},
-        "params": {"fast": 10, "slow": 30},
+        "params": {"fast": 10, "slow": 30, "stop_points": 0, "target_points": 0},
         "datasets": [],
     }
 

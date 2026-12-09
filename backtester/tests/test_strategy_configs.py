@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from backtester.domain.strategy.config import config_file_problem
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.config import config_file_problem, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -40,6 +41,21 @@ def problems(root: Path) -> list[str]:
 def test_every_committed_config_is_valid() -> None:
     assert problems(PROJECT) == []
     assert (PROJECT / "strategies" / "sample_ma_cross" / "eurusd_h1.json").is_file()
+
+
+def test_the_m1_config_runs_with_stops_and_targets() -> None:
+    # B1-execution AC-60: EURUSD M1, volume 1.0, 10 spread points, fast 10, slow 30, stop 100,
+    # target 200.
+    data = json.loads((PROJECT / "strategies" / "sample_ma_cross" / "eurusd_m1.json").read_text())
+    parsed = parse_config(data, STRATEGY_TYPES)
+    config, params = parsed.config, parsed.params
+    assert (parsed.strategy.type_id, config.symbol, config.timeframes) == (
+        "sample_ma_cross",
+        "EURUSD",
+        [Timeframe.M1],
+    )
+    assert (config.risk.volume, config.costs.spread_points) == (1.0, 10)
+    assert params.model_dump() == {"fast": 10, "slow": 30, "stop_points": 100, "target_points": 200}
 
 
 def put(root: Path, rel: str, data: object) -> None:

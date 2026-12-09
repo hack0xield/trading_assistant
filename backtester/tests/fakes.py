@@ -11,12 +11,13 @@ from pathlib import Path
 from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.datasets import import_rows
 from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.signals import Signal
 
 
 @dataclass
@@ -103,6 +104,8 @@ class StoredRun:
     elements: list[ElementRow]
     quality: dict
     by_tf: dict[Timeframe, list[Bar]]  # every timeframe's, in the order given
+    orders: list[OrderEvent]
+    signals: list[Signal]
 
 
 @dataclass
@@ -118,12 +121,22 @@ class FakeRunStore:
         bars: Mapping[Timeframe, Sequence[Bar]],
         elements: list[ElementRow],
         quality: dict,
+        orders: list[OrderEvent],
+        signals: list[Signal],
     ) -> str:
         assert run_id not in self.runs
         by_tf = {tf: list(b) for tf, b in bars.items()}
         lowest = min(by_tf, key=lambda tf: tf.bar)
         self.runs[run_id] = StoredRun(
-            record, metrics, list(trades), by_tf[lowest], list(elements), quality, by_tf
+            record,
+            metrics,
+            list(trades),
+            by_tf[lowest],
+            list(elements),
+            quality,
+            by_tf,
+            list(orders),
+            list(signals),
         )
         return f"runs/{run_id}"
 

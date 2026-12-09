@@ -178,7 +178,7 @@ def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
     def local(t: datetime) -> str:
         return format_time(t, zone, seconds=False)
 
-    m = result.metrics
+    m, c = result.metrics, result.counts
     win_rate = "-" if m.win_rate is None else f"{m.win_rate * 100:.1f} %"
     after = result.to_day + timedelta(days=1)
     return [
@@ -194,6 +194,9 @@ def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
         f"net: {m.net_points:.1f} points, {m.net_usd:.2f} USD",
         f"balance: {m.starting_balance:.2f} -> {m.final_balance:.2f} USD",
         f"max drawdown: {m.max_drawdown_points:.1f} points, {m.max_drawdown_usd:.2f} USD",
+        f"orders: {c.placed} placed, {c.filled} filled, {c.cancelled} cancelled, "
+        f"{c.expired} expired, {c.rejected} rejected; signals: {c.signals}; "
+        f"ambiguous trades: {c.ambiguous}",  # B1-execution AC-57
         f"folder: {result.folder}",
     ]
 

@@ -54,7 +54,8 @@ class StepScript(Strategy):
         self.seen: list[tuple[datetime | None, tuple[str, ...], str | None]] = []
 
     def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
-        self.seen.append((ctx.time, tuple(str(c.tf) for c in closed), ctx.position))
+        side = None if ctx.position is None else ctx.position.side
+        self.seen.append((ctx.time, tuple(str(c.tf) for c in closed), side))
         for order in self.script.get(ctx.time, []):  # type: ignore[arg-type]
             getattr(ctx, order)()
 

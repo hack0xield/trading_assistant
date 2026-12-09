@@ -7,7 +7,7 @@ import hashlib
 import json
 import random
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -27,14 +27,17 @@ from fakes import (
 from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.backtest import (
     ProfileFile,
+    RunCounts,
     RunError,
     RunRequest,
     ShortHistory,
     run_backtest,
+    run_counts,
 )
 from backtester.app.datasets import CALENDAR, import_rows
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed
 from backtester.app.specs import SPECS
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, BrokerProfile, bars_sha256
 from backtester.domain.market.timeframe import Timeframe
@@ -45,6 +48,7 @@ from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.config import parse_config
 from backtester.domain.strategy.elements import ChartElement
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.signals import Signal
 from strategies import TEST_TYPES
 
 H1, M1 = Timeframe.H1, Timeframe.M1
@@ -351,7 +355,7 @@ def test_fully_stored_run_makes_no_terminal_request(env: Env) -> None:
     env.run(run_id="01JFZ0000000000000000000CD")
     assert len(env.terminal.calls) == calls
     assert env.built == ["metaquotes-demo"]  # built for the first run only
-    assert env.progress == []
+    assert [line for line in env.progress if not line.startswith("processed ")] == []
 
 
 def test_new_account_on_a_stored_profile_reuses_the_cache(env: Env) -> None:
@@ -469,6 +473,129 @@ def test_strategy_error_fails_the_run_and_writes_nothing(env: Env) -> None:
     # B1-strategy-sdk AC-13: the step time, the close of bar 4 (02:00Z).
     assert (e.value.type_id, e.value.time_utc) == ("broken", utc(2025, 1, 1, 3))
     assert env.runs.runs == {}
+
+
+class EveryOutcome(Strategy):
+    """At its first step: a buy limit far below that expires 2 hours later, a sell limit it
+    cancels, a market buy, and a market sell against it; a signal. At its second step a `close`
+    and a signal; at its third a sell stop far below, still pending at the end."""
+
+    type_id = "broken"
+    version = 1
+    Params = NoParams
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        n = len(ctx.bars(ctx.timeframes[0]))
+        assert ctx.time is not None
+        if n == 1:
+            ctx.buy_limit(0.5, expires=ctx.time + timedelta(hours=2))
+            ctx.cancel(ctx.sell_limit(5.0))
+            ctx.buy()
+            ctx.sell()
+            ctx.signal("start", 1.1)
+        elif n == 2:
+            ctx.close()
+            ctx.signal("closing", text="by hand")
+        elif n == 3:
+            ctx.sell_stop(0.5)
+
+
+def test_the_run_stores_its_orders_and_signals_and_counts_them(env: Env) -> None:
+    # B1-execution AC-34, AC-38, AC-57, plan 1.10. The first step is 2024-12-31 23:00Z, the
+    # close of the first bar (22:00Z).
+    request = broken_request(EveryOutcome)
+    result = run_backtest(
+        request,
+        profiles=PROFILES,
+        catalog=env.catalog,
+        cache=env.cache,
+        terminal_for=env.terminal_for,
+        runs=env.runs,
+        now=NOW,
+        run_id=RUN_ID,
+        make_rng=env.make_rng,
+        app_version="dev",
+        progress=env.progress.append,
+        definitions=env.definitions,
+        datasets=env.datasets,
+    )
+    stored = env.runs.runs[RUN_ID]
+    first = utc(2024, 12, 31, 23)
+    assert stored.signals == [
+        Signal(first, "start", 1.1),
+        Signal(first + H1.bar, "closing", None, "by hand"),
+    ]
+    # 6 placed: limit, limit, buy, sell, close, stop; filled: the buy and the close; cancelled:
+    # the sell limit (by the strategy) and the sell stop (end of run); expired: the buy limit;
+    # rejected: the sell (opposite position).
+    events = [(e.order_id, e.event) for e in stored.orders if e.event != "placed"]
+    assert sorted(events) == [
+        (1, "expired"), (2, "cancelled"), (3, "filled"), (4, "rejected"), (5, "filled"),
+        (6, "cancelled"),
+    ]  # fmt: skip
+    assert result.counts == RunCounts(
+        placed=6, filled=2, cancelled=2, expired=1, rejected=1, signals=2, ambiguous=0
+    )
+
+
+class LateLimits(Strategy):
+    """At the last step, 2025-01-02 11:00Z, two buy limits far below: one expiring 14:00Z, one
+    23:00Z."""
+
+    type_id = "broken"
+    version = 1
+    Params = NoParams
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if ctx.time == utc(2025, 1, 2, 11):
+            ctx.buy_limit(0.5, expires=utc(2025, 1, 2, 14))
+            ctx.buy_limit(0.5, expires=utc(2025, 1, 2, 23))
+
+
+def test_a_limit_expiring_after_the_last_bar_inside_the_to_day_is_expired() -> None:
+    # B1-execution AC-33, 6.7, D-11. The data ends with the bar opening 2025-01-02 10:00Z, so the
+    # last step is 11:00Z; `--to 2025-01-02` ends at 22:00Z (server UTC+2). 14:00Z is before it:
+    # expired at 14:00Z; 23:00Z is after it: cancelled `end_of_run` at the last step.
+    env = Env(
+        terminal=FakeTerminal(
+            specs_by_symbol=Env().terminal.specs_by_symbol,
+            series={("EURUSD", M1): hourly(utc(2024, 12, 30), utc(2025, 1, 2, 10))},
+        )
+    )
+    run_backtest(
+        broken_request(LateLimits),
+        profiles=PROFILES,
+        catalog=env.catalog,
+        cache=env.cache,
+        terminal_for=env.terminal_for,
+        runs=env.runs,
+        now=NOW,
+        run_id=RUN_ID,
+        make_rng=env.make_rng,
+        app_version="dev",
+        progress=env.progress.append,
+        definitions=env.definitions,
+        datasets=env.datasets,
+    )
+    last = utc(2025, 1, 2, 11)
+    assert [(e.order_id, e.time, e.event, e.reason) for e in env.runs.runs[RUN_ID].orders] == [
+        (1, last, "placed", None),
+        (2, last, "placed", None),
+        (2, last, "cancelled", "end_of_run"),
+        (1, utc(2025, 1, 2, 14), "expired", None),
+    ]
+
+
+def test_ambiguous_trades_are_counted() -> None:
+    trade = Trade(1, NOW, 1.1, NOW, 1.1, 1.0, 0.0, 0.0, "stop_loss")
+    orders = [
+        OrderEvent(1, NOW, "placed", "market", "buy", 1.0),
+        OrderEvent(1, NOW, "filled", "market", "buy", 1.0, fill_price=1.1),
+        OrderEvent(None, NOW, "filled", "position", "sell", 1.0, fill_price=1.1,
+                   reason="stop_loss"),  # not an order (plan 1.10)
+    ]  # fmt: skip
+    counts = run_counts(orders, [], [trade, replace(trade, ambiguous=True)] * 2)
+    assert counts == RunCounts(1, 1, 0, 0, 0, 0, 2)
 
 
 # B1-minimal-chart AC-1, AC-4, AC-5
@@ -598,6 +725,12 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         {"name": "SMA 2", "kind": "line"},
         {"name": "SMA 3", "kind": "line"},
     ]
+    # B1-execution AC-32
+    expected["fill_model"] = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
+    # B1-execution AC-42: the stored params carry the new defaults
+    expected["config"] = config | {
+        "params": {"fast": 2, "slow": 3, "stop_points": 0, "target_points": 0}
+    }
     sha = record.pop("config_sha256")
     record.pop("datasets")  # B1-reference-data AC-29, tested below
     record.pop("data_snapshot")  # B1-market-data AC-17, tested below
@@ -1197,6 +1330,37 @@ def test_several_timeframes_make_the_requests_of_the_lowest_alone() -> None:
     both.run(**days, config=multi(["H1", "D1"]))
     assert both.terminal.calls == alone.terminal.calls
     assert [c[2] for c in both.terminal.calls if c[0] == "bars"] == [M1, M1, M1]
+
+
+def test_an_h1_run_makes_the_terminal_calls_of_an_m1_run() -> None:
+    # B1-execution AC-7: fills read the M1 months the run already reads, nothing more.
+    days = {"from_day": date(2025, 1, 1), "to_day": date(2025, 2, 28)}
+    on_m1, on_h1 = Env(), Env()
+    on_m1.run(**days, config=multi(["M1"]))
+    on_h1.run(**days, config=multi(["H1"]))
+    assert on_h1.terminal.calls == on_m1.terminal.calls
+    # The run starts 2024-12-31 22:00Z, so it touches 2024-12 too.
+    assert [f"{c[3]:%Y-%m}" for c in on_h1.terminal.calls if c[0] == "bars"] == [
+        "2024-12",
+        "2025-01",
+        "2025-02",
+    ]
+
+
+def test_progress_names_each_server_month_of_the_run() -> None:
+    # B1-execution AC-56: 2025-01-01 00:00 server is 2024-12-31 22:00Z, so the 2024-12 UTC month
+    # holds only January bars; nothing of 2024-12 server time is in the run.
+    env = Env()
+    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 3, 31))
+    assert [line for line in env.progress if line.startswith("processed ")] == [
+        "processed 2025-01",
+        "processed 2025-02",
+        "processed 2025-03",
+    ]
+
+
+def test_the_engine_version_is_2() -> None:
+    assert ENGINE_VERSION == "2"  # B1-execution plan 1.12
 
 
 def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:

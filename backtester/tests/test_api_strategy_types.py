@@ -72,11 +72,17 @@ def params_of(schema: dict) -> dict:
 
 def test_sample_parameters_carry_description_default_category_and_range() -> None:
     params = params_of(config_schema(SampleMaCross))
-    assert set(params) == {"fast", "slow"}
-    for name, (default, low, high) in {"fast": (10, 2, 200), "slow": (30, 3, 500)}.items():
+    assert set(params) == {"fast", "slow", "stop_points", "target_points"}
+    for name, (default, low, high, category) in {
+        "fast": (10, 2, 200, "Entry"),
+        "slow": (30, 3, 500, "Entry"),
+        # B1-execution AC-42
+        "stop_points": (0, 0, 100_000, "Exit"),
+        "target_points": (0, 0, 100_000, "Exit"),
+    }.items():
         p = params[name]
         assert (p["default"], p["minimum"], p["maximum"]) == (default, low, high)
-        assert p["x-category"] == "Entry"
+        assert p["x-category"] == category
         assert p["description"]
         assert p["type"] == "integer"
 

@@ -1,7 +1,9 @@
 """`sample_ma_cross`: long when the fast SMA of the close crosses above the slow one, short when it
-crosses below (B1-walking-skeleton AC-28, AC-29, D-6). Declares both averages as `line` elements
-`SMA <fast>` and `SMA <slow>` and records them from the first bar each is defined on
-(B1-minimal-chart AC-5; B1-strategy-sdk AC-39)."""
+crosses below (B1-walking-skeleton AC-28, AC-29, D-6). An entry gets a stop loss and a take profit
+`stop_points` and `target_points` from the crossing bar's close, none at 0, and each cross records
+a `cross up` or `cross down` signal at that close (B1-execution AC-42, AC-43, D-8).
+Declares both averages as `line` elements `SMA <fast>` and `SMA <slow>` and records them from the
+first bar each is defined on (B1-minimal-chart AC-5; B1-strategy-sdk AC-39)."""
 
 from __future__ import annotations
 
@@ -29,6 +31,20 @@ class SampleMaCrossParams(StrategyParams):
         le=500,
         description="Bars in the slow simple moving average of the close; above fast",
         json_schema_extra={"x-category": "Entry"},
+    )
+    stop_points: int = Field(
+        0,
+        ge=0,
+        le=100_000,
+        description="Stop loss this many points from the entry bar's close; 0 for none",
+        json_schema_extra={"x-category": "Exit"},
+    )
+    target_points: int = Field(
+        0,
+        ge=0,
+        le=100_000,
+        description="Take profit this many points from the entry bar's close; 0 for none",
+        json_schema_extra={"x-category": "Exit"},
     )
 
     @model_validator(mode="after")
@@ -65,6 +81,8 @@ class SampleMaCross(Strategy):
         super().__init__(params)
         self.fast = params.fast
         self.slow = params.slow
+        self.stop_points = params.stop_points
+        self.target_points = params.target_points
         self._fast_sum = 0.0
         self._slow_sum = 0.0
         self._prev: tuple[float, float] | None = None
@@ -87,18 +105,31 @@ class SampleMaCross(Strategy):
         prev, self._prev = self._prev, now
         if prev is None:
             return
+        close = bars[i].close
         if prev[0] <= prev[1] and now[0] > now[1]:
-            self._go(ctx, "long")
+            ctx.signal("cross up", close)
+            self._go(ctx, "long", close)
         elif prev[0] >= prev[1] and now[0] < now[1]:
-            self._go(ctx, "short")
+            ctx.signal("cross down", close)
+            self._go(ctx, "short", close)
+
+    def _go(self, ctx: Context, side: str, close: float) -> None:
+        held = None if ctx.position is None else ctx.position.side
+        if held == side:
+            return
+        if held is not None:
+            ctx.close()
+        sign = 1 if side == "long" else -1
+        sl = self._offset(ctx, close, -sign * self.stop_points)
+        tp = self._offset(ctx, close, sign * self.target_points)
+        if side == "long":
+            ctx.buy(sl=sl, tp=tp)
+        else:
+            ctx.sell(sl=sl, tp=tp)
 
     @staticmethod
-    def _go(ctx: Context, side: str) -> None:
-        if ctx.position == side:
-            return
-        if ctx.position is not None:
-            ctx.close()
-        if side == "long":
-            ctx.buy()
-        else:
-            ctx.sell()
+    def _offset(ctx: Context, close: float, points: int) -> float | None:
+        """`close` moved by `points`, rounded to the instrument's digits; None for 0 points."""
+        if points == 0:
+            return None
+        return round(close + points * ctx.instrument.point, ctx.instrument.digits)

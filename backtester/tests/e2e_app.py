@@ -21,8 +21,9 @@ import uvicorn
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.app.engine import run_engine
 from backtester.domain.market.bars import ClosedBar
-from backtester.domain.market.broker import Bar, bars_sha256, iso_utc
+from backtester.domain.market.broker import Bar, ServerTimeRule, bars_sha256, iso_utc, run_range
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import metrics
@@ -106,7 +107,25 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
     kept, run_steps = steps({h1: closed}, closed[-1].close_utc)
     elements = SampleMaCross.chart_elements(params)
     strategy = SampleMaCross(params)
-    result = run_engine(strategy, kept, run_steps, EURUSD, 1.0, 10, 0, random.Random, {}, elements)
+    rule = ServerTimeRule(zone="UTC")
+    m1 = M1Columns(rule)
+    m1.add(bars)
+    last_day = rule.to_server(bars[-1].time_utc).date()
+    period_end = run_range(rule, last_day, last_day)[1]
+    result = run_engine(
+        strategy,
+        kept,
+        run_steps,
+        EURUSD,
+        1.0,
+        10,
+        0,
+        random.Random,
+        {},
+        elements,
+        m1=m1,
+        period_end=period_end,
+    )
     RunFiles(root).write(
         run_id,
         record(run_id, bars, params),
@@ -115,6 +134,8 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
         {h1: bars},
         result.elements,
         QUALITY,
+        result.orders,
+        result.signals,
     )
 
 
