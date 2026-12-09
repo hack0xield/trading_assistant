@@ -2,7 +2,7 @@
 
 <!-- Rules: docs/README.md §8; written by the implementation-planner skill. Temporary: deleted when the spec is done. At most 8 steps. Delete this line. -->
 
-- Spec: [spec.md](spec.md) · Project: <project> · Branch: `<branch>` · Workflow: single-agent | multi-agent
+- Spec: [spec.md](spec.md) · Project: <project> · Branch: `<branch>` · Workflow: single-agent | multi-agent · Chunks: <2.1–2.3> | <2.4–2.5> sonnet | main
 
 ## 1. Constraints
 

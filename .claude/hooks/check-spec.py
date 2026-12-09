@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2).
+"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2, 8.10, 8.11).
 
 python3 .claude/hooks/check-spec.py docs/specs/<project>/<stage-id>-<slug>   check one spec and its plan
 python3 .claude/hooks/check-spec.py --coverage                     BTS/BIZ items no stage item cites
@@ -203,8 +203,12 @@ def check_spec(folder: Path) -> list[str]:
                 found.append(f"plan.md: {criterion} has no Verification line")
             if criterion not in covers:
                 found.append(f"plan.md: no step's Covers line names {criterion}")
-        workflow = re.search(r"Workflow: (single-agent|multi-agent)\s*$", plan.split("\n## ", 1)[0], re.MULTILINE)
+        header = plan.split("\n## ", 1)[0]
+        workflow = re.search(r"Workflow: (single-agent|multi-agent)\s*(?:·|$)", header, re.MULTILINE)
         found += check_parallel_steps(plan_parts.get("Steps", ""), workflow.group(1) if workflow else "")
+        chunks = re.search(r"Chunks:(.*?)(?:·|$)", header, re.MULTILINE)
+        if chunks:
+            found += check_chunks(chunks.group(1), plan_parts.get("Steps", ""))
         for entry in entries(plan_parts.get("Open findings", "")):
             line = entry.strip()
             if not FINDING.match(line):
@@ -257,12 +261,8 @@ def overlaps(first: str, second: str) -> bool:
     return first == second or first.startswith(second + "/") or second.startswith(first + "/")
 
 
-def check_parallel_steps(body: str, workflow: str) -> list[str]:
-    """Steps that may run at the same time (neither needs the other through After:) share no file (docs/README.md 8.10).
-
-    A multi-agent plan has such steps; a single-agent plan has no After: lines (docs/README.md 8.9).
-    """
-    steps = plan_steps(body)
+def step_needs(steps: list[tuple[str, list[str] | None, set[str]]]) -> tuple[dict[str, set[str]], list[str]]:
+    """Each step's direct and indirect needs through After: (or the step before), and the After: errors."""
     order = [number for number, _, _ in steps]
     found = []
     needs: dict[str, set[str]] = {}
@@ -274,19 +274,76 @@ def check_parallel_steps(body: str, workflow: str) -> list[str]:
         needs[number] = set()
         for dep in direct & set(order[:index]):
             needs[number] |= {dep} | needs[dep]
+    return needs, found
+
+
+def parallel_pairs(steps: list[tuple[str, list[str] | None, set[str]]], needs: dict[str, set[str]]) -> list[tuple[str, str]]:
+    """Pairs of steps that may run at the same time: neither needs the other."""
+    numbers = [number for number, _, _ in steps]
+    return [(a, b) for i, a in enumerate(numbers) for b in numbers[i + 1 :] if a not in needs[b] and b not in needs[a]]
+
+
+def check_parallel_steps(body: str, workflow: str) -> list[str]:
+    """Steps that may run at the same time (neither needs the other through After:) share no file (docs/README.md 8.10).
+
+    A multi-agent plan has such steps; a single-agent plan has no After: lines (docs/README.md 8.9).
+    """
+    steps = plan_steps(body)
+    needs, found = step_needs(steps)
+    files = {number: paths for number, _, paths in steps}
     parallel = False
-    for i, (first, _, first_files) in enumerate(steps):
-        for second, _, second_files in steps[i + 1 :]:
-            if first in needs[second] or second in needs[first]:
-                continue
-            parallel = True
-            shared = sorted(a for a in first_files for b in second_files if overlaps(a, b))
-            if shared:
-                found.append(f"plan.md: steps {first} and {second} can run at the same time but share {', '.join(shared)}")
+    for first, second in parallel_pairs(steps, needs):
+        parallel = True
+        shared = sorted(a for a in files[first] for b in files[second] if overlaps(a, b))
+        if shared:
+            found.append(f"plan.md: steps {first} and {second} can run at the same time but share {', '.join(shared)}")
     if workflow == "multi-agent" and not parallel:
         found.append("plan.md: Workflow: multi-agent, but no two steps can run at the same time; use single-agent (docs/README.md 8.9)")
     if workflow == "single-agent" and any(after is not None for _, after, _ in steps):
         found.append("plan.md: Workflow: single-agent, but a step has an After: line; After: is for multi-agent only (docs/README.md 8.9)")
+    return found
+
+
+def check_chunks(value: str, body: str) -> list[str]:
+    """The Chunks: line is `main`, or ranges of steps in plan order, each with an optional model (docs/README.md 8.11).
+
+    The ranges cover every step that runs alone and no step in a parallel wave.
+    """
+    value = value.strip()
+    if value == "main":
+        return []
+    steps = plan_steps(body)
+    order = [number for number, _, _ in steps]
+    needs, _ = step_needs(steps)
+    in_wave = {number for pair in parallel_pairs(steps, needs) for number in pair}
+    found = []
+    seen: list[str] = []
+    for chunk in value.split("|"):
+        match = re.fullmatch(r"\s*(\d+(?:\.\d+)+)(?:\s*[–-]\s*(\d+(?:\.\d+)+))?(?:\s+(\S+))?\s*", chunk)
+        if not match:
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' is not '<step>[–<step>] [sonnet]' (docs/README.md 8.11)")
+            continue
+        first, last, model = match.groups()
+        last = last or first
+        if model is not None and model != "sonnet":
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' names model '{model}'; only 'sonnet' is allowed")
+        unknown = [n for n in (first, last) if n not in order]
+        if unknown:
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' names no step {', '.join(unknown)}")
+            continue
+        start, end = order.index(first), order.index(last)
+        if end < start:
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' runs backwards")
+            continue
+        if seen and start <= order.index(seen[-1]):
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' overlaps or comes before an earlier chunk")
+        for number in order[start : end + 1]:
+            if number in in_wave:
+                found.append(f"plan.md: Chunks: step {number} runs in a parallel wave, so no chunk may hold it")
+        seen += [n for n in order[start : end + 1] if n not in seen]
+    for number in order:
+        if number not in seen and number not in in_wave:
+            found.append(f"plan.md: Chunks: step {number} is in no chunk")
     return found
 
 
