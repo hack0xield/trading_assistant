@@ -57,7 +57,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.20** Bar-by-bar runner with order types: market, limit, stop, pending-order expiry, one-cancels-other, scale-in, partial close (BTS-1.2).
 - **B1.21** Costs: spread (from bar data or fixed in config), commission, slippage, swaps including the triple-swap day. Costs use the instrument specs valid on the trade date.
 - **B1.22** Margin check: an order needing more than free margin is rejected, using the margin valid on that date.
-- **B1.23** P&L is converted to the account currency at the historical rate of the conversion pair.
+- **B1.23** *Moved to B5.9, 2026-12-09: the first symbols all pay profit in USD (`B1-costs-margin` D-7).*
 - **B1.24** Same-bar rule: fills are checked on M1 bars. Where one M1 bar could have filled orders in more than one order (a stop loss and a take profit, an entry and its exit), the worse outcome for the account counts and the trade is flagged as ambiguous. Looking inside an M1 bar comes with tick-level backtests (B5.3). *Changed 2026-12-09 (founder, `B1-execution` D-2): was a per-run choice of `worst_case` or `lower_timeframe`.*
 - **B1.25** Deterministic: no wall-clock time; any randomness uses a seed stored with the run.
 
@@ -151,6 +151,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
 - **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
 - **B5.8** Multi-symbol strategies: several instruments in one run on one account, with data aligned so no bar sees a later bar. Moved from B1.15 (founder, 2026-12-08): no known strategy needs it yet (`B1-strategy-sdk` D-1).
+- **B5.9** P&L is converted to the account currency at the historical rate of the conversion pair. Moved from B1.23 (founder, 2026-12-09): EURUSD, GBPUSD and XAUUSD pay profit in USD, and crosses need a second symbol's bars (`B1-costs-margin` D-7).
 
 ## 2. Order of work
 

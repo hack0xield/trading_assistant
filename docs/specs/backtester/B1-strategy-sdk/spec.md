@@ -4,6 +4,7 @@
 - Stage: `B1.13`, `B1.15`, `B1.16`, `B1.17`, `B1.18`, `B1.34`, `B1.35` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-minimal-chart` D-2 (D-11)
 - Changed later: B1-execution (2026-12-09, after this spec was done): AC-11, AC-19, D-4
+- Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.7, AC-1, AC-11
 
 ## 1. Problem and motivation
 
@@ -30,7 +31,7 @@
 - 3.4 `B2.2`, `B2.6` — drawing zones, markers and final values, the legend, and a run header that shows every timeframe belong to `B2-run-viewer`. This spec changes no UI; the chart keeps drawing line and level values (AC-41).
 - 3.5 `B4.1`, `B4.5`, `B4.16` — tiers and configs in the strategy types list, MCP tools and the launcher form belong to `B4-api`, `B4-mcp` and `B4-launcher`.
 - 3.6 `B1.27` — rerunning a run from its record, including runs whose record holds the old flat config, belongs to `B1-run-store`.
-- 3.7 Later: elements in their own pane below the price chart (BTS-1.34 says "by default" on the price chart), colours per element, an account balance or currency in the config (`backtester/main-spec` 3.4.2), a description per config.
+- 3.7 Later: elements in their own pane below the price chart (BTS-1.34 says "by default" on the price chart), colours per element, an account balance or currency in the config (`backtester/main-spec` 3.4.2), a description per config. *Changed after this spec was done, by B1-costs-margin AC-2 (D-5), 2026-12-09: the config takes an account balance (and leverage); the currency stays USD.*
 
 ## 4. User stories
 
@@ -42,7 +43,7 @@
 
 ### Config format
 
-- **AC-1** The `bt run` config shall be a JSON object with the keys `type` (a strategy type id), `instruments` (a list of plain symbols), `timeframes` (a list of `M1`, `M5`, `M15`, `M30`, `H1`, `H4` or `D1`), `costs` (an object with `spread_points`, an integer of at least 0) and `params` (the type's parameters, each with its default), and the optional keys `risk` (an object with `volume`, lots above 0, default 1.0), `period` (an object with `from` and `to`, each `YYYY-MM-DD`) and `datasets` (as `B1-reference-data` AC-21) (D-5). (covers `B1.16`, `BTS-1.7`)
+- **AC-1** The `bt run` config shall be a JSON object with the keys `type` (a strategy type id), `instruments` (a list of plain symbols), `timeframes` (a list of `M1`, `M5`, `M15`, `M30`, `H1`, `H4` or `D1`), `costs` (an object with `spread_points`, an integer of at least 0) and `params` (the type's parameters, each with its default), and the optional keys `risk` (an object with `volume`, lots above 0, default 1.0), `period` (an object with `from` and `to`, each `YYYY-MM-DD`) and `datasets` (as `B1-reference-data` AC-21) (D-5). (covers `B1.16`, `BTS-1.7`) *Changed after this spec was done, by B1-costs-margin AC-1, AC-2, 2026-12-09: `costs` also takes `"bar"` for `spread_points`, and `min_spread_points`, `commission_per_lot` and `slippage_points`; an optional `account` takes `balance` and `leverage`.*
 - **AC-2** IF a config has a key AC-1 does not name (the old `symbol`, `timeframe`, `volume` and `spread_points` included), lacks a required key, or holds a value of the wrong type or out of its range, THEN `bt run` shall exit 1 with one line `<config file>: <field path>: <message>` and make no bridge request. (covers `B1.16`, `B1.17`, `BTS-1.7`)
 - **AC-45** WHEN a config gives a whole number with a zero fraction (`10.0`) where AC-1 or the type's parameter schema asks for an integer, `bt run` shall accept it as that integer and store it as an integer in `record.json` (D-14). (covers `B1.16`, `B1.17`)
 - **AC-3** IF `instruments` does not hold exactly one symbol, THEN `bt run` shall exit 1 with `<config file>: instruments: one instrument per run; multi-symbol runs come with B5.8` **[P]** (D-1). (covers `B1.16`)
@@ -56,7 +57,7 @@
 
 - **AC-9** The engine shall call a strategy's `setup(ctx)` once before the first step and its `on_step(ctx, closed)` once per step (AC-15), and call no other strategy method (D-2). (covers `B1.13`, `BTS-1.6`)
 - **AC-10** WHEN `bt run` runs `strategies/sample_ma_cross/eurusd_h1.json` on the same cached bars, dataset versions, period and seed as the code before this spec, its `trades.parquet` and `metrics.json` shall be byte-identical to the ones that code wrote. (covers `B1.13`, `BTS-1.6`)
-- **AC-11** The strategy context shall offer exactly these members: the run's parameters, its instrument, its timeframes, the step time, the closed bars of a timeframe (AC-16), the open position, market buy, sell and close (AC-19), `dataset(<name>)` (`B1-reference-data` AC-49), the seeded random number generator (`B1-walking-skeleton` AC-32), `record` (AC-34) and `revise` (AC-36); none of them names or depends on the run kind (D-2). (covers `B1.13`, `BTS-1.6`) *Changed after this spec was done, by B1-execution AC-1, AC-2 (D-3), 2026-12-09: the context also offers limit and stop orders, `close` with a volume, `cancel`, `change`, `set_stops`, `orders`, `trades` and `signal`, and `position` holds the position's details.*
+- **AC-11** The strategy context shall offer exactly these members: the run's parameters, its instrument, its timeframes, the step time, the closed bars of a timeframe (AC-16), the open position, market buy, sell and close (AC-19), `dataset(<name>)` (`B1-reference-data` AC-49), the seeded random number generator (`B1-walking-skeleton` AC-32), `record` (AC-34) and `revise` (AC-36); none of them names or depends on the run kind (D-2). (covers `B1.13`, `BTS-1.6`) *Changed after this spec was done, by B1-execution AC-1, AC-2 (D-3), 2026-12-09: the context also offers limit and stop orders, `close` with a volume, `cancel`, `change`, `set_stops`, `orders`, `trades` and `signal`, and `position` holds the position's details.* *Changed after this spec was done, by B1-costs-margin AC-18 (D-10), 2026-12-09: the context also offers `account`.*
 - **AC-12** IF the strategy reads bars, the open position or a dataset, places an order, or records or revises an element during `setup`, THEN `bt run` shall exit 1 with `strategy <type> failed in setup: <error>` and write no run folder. (covers `B1.13`)
 - **AC-13** IF the strategy raises an error in `on_step`, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8, the bar time being the step time. (covers `B1.13`)
 

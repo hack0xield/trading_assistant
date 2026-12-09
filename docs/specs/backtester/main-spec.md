@@ -33,7 +33,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.1.2 **Timeframe** *(new)*: M1 … D1. Bar boundaries for H4 and D1 follow broker server time, not UTC, because the broker builds its bars that way; the gateway converts them (B1.2).
 - 3.1.3 **Bar**: open time (UTC), OHLC on bid, tick volume, spread in points. Its **known time** *(new)* is its close time: a strategy receives a bar only once it is complete (margin_zone_e50 source §2).
 - 3.1.4 **Price series** *(new)*: the bars of one instrument and timeframe inside one data snapshot (B1.6).
-- 3.1.5 **Trading calendar** *(new)*: per instrument, the expected sessions, the daily break and holidays. It is an effective-dated reference dataset (B1.7.1). It tells a gap from a closure (BTS-1.41), defines the daily close at the break (margin_zone_e50 README 1.3) and the triple-swap day (B1.21).
+- 3.1.5 **Trading calendar** *(new)*: per instrument, the expected sessions, the daily break and holidays. It is an effective-dated reference dataset (B1.7.1). It tells a gap from a closure (BTS-1.41), defines the daily close at the break (margin_zone_e50 README 1.3) and the triple-swap day (B1.21). *Changed by B1-costs-margin D-4, 2026-12-09: the triple-swap day comes from `instrument_specs` (`swap_rollover3days`), not the trading calendar.*
 - 3.1.6 **First instruments**: EURUSD, GBPUSD, XAUUSD (founder, 2026-12-06). More are added through the symbol map (B1.3) and need no code change.
 - 3.1.7 **Broker profile**: as in the glossary (`B0-mt5-bridge` D-3). Every run is tied to one; the price cache is already kept per broker (4.3.1). SQLite maps each MT5 account (login, server) to its profile, so `bt run` finds it without the terminal and checks the logged-in account before any bridge request (`B1-walking-skeleton` D-3).
 
@@ -55,7 +55,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.4.2 **Fill**, **position**, **trade** (a closed round trip, possibly in parts) and **account** (balance, equity, used and free margin, account currency) *(new terms)*. Default account: USD with a starting balance of 100,000, the most common prop-challenge size; a config may set others (B1.16).
 - 3.4.3 **Broker** *(new)*: takes orders, returns fills and order updates. Three adapters (D-5): simulated, MT5 demo, signal-only.
 - 3.4.4 **Fill model** *(new)*: how the simulated broker fills against bars: ask is bid plus the bar's spread, slippage, the same-bar rule (B1.24), no fill before the first price after the order is placed. Settled by `B1-execution` D-1, D-2, D-6.
-- 3.4.5 **Cost model** *(new)*: spread, commission, slippage and swaps as of the trade date, converted to the account currency (B1.21, B1.23).
+- 3.4.5 **Cost model** *(new)*: spread, commission, slippage and swaps as of the trade date, converted to the account currency (B1.21, B1.23). *Changed by B1-costs-margin D-7, 2026-12-09: conversion (B1.23) moved to B5.9; costs are in USD.*
 
 ### 3.5 Runs
 
@@ -279,7 +279,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | 8+10 | `B1-market-data` | B1.1, B1.2, B1.3, B1.4, B1.5, B1.6, B1.31 | 4, 6, 9+13 | missing-range sync, UTC conversion, symbol map, snapshots; the M1-first rule of D-13; gaps against the trading calendar, outliers, summary stored with the run; short-history stop and `--accept-short-history`; CLI warnings |
 | 11 | `B1-strategy-sdk` | B1.13, B1.15, B1.16, B1.17, B1.18, B1.34, B1.35 | 6 | final strategy interface and context, multi-timeframe alignment, configs and JSON Schema export, type versions, chart-element declaration and used/final recording |
 | 12 | `B1-execution` | B1.20, B1.24, B1.33, B1.36 | 11 | all order types, same-bar rule including `lower_timeframe`, order and signal records, property tests, golden-test harness, run time measured (4.5.6) |
-| 14 | `B1-costs-margin` | B1.21, B1.22, B1.23 | 12, 9+13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
+| 14 | `B1-costs-margin` | B1.21, B1.22 *(B1.23 moved to B5.9, 2026-12-09)* | 12, 9+13 | costs and margin as of the trade date, swaps with triple day, conversion to account currency |
 | 15 | `B1-run-store` | B1.26, B1.27, B1.29, B1.30 | 8+10, 14 | full metrics, complete run record and a rerun check, final storage layout (D-6), find by strategy, instrument, period and requester, tiers, backups and disk watch |
 | 16 | `B1-mz-e50-core` | B1.32 (runs A–C), B1.37 | 4, 15 | ZigZag spike and shared indicator, margin zones, E50 entry, TP/SL, two-close exit, CME margins dataset, golden test; the contract rule and the XAUUSD formula (6.3) |
 | 17 | `B1-mz-e50-chain` | B1.32 (run D) | 16 | chain after TP with limit retest, run D vs C comparison |
