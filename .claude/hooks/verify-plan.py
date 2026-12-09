@@ -8,6 +8,8 @@ command, each once. A command is covered when it is `uv run [--frozen|--locked] 
 only `-q`, `-x`, `--tb=<style>`, `-k <expr>` and paths under `tests/`: it selects tests that
 check.sh's `pytest -q` already ran. If check.sh printed `ok   pytest`, a covered command runs
 only with `--collect-only`, to prove it still selects tests, and prints `(ran in check.sh)`.
+A step Check ending in `&& ./check.sh` (older plans) keeps only the part before it, since
+check.sh has just run; a step Check that is only `./check.sh` folds into the check.sh line.
 A Verification line that does not start with a backticked command is listed as manual.
 It writes nothing itself.
 
@@ -29,6 +31,7 @@ STEP = re.compile(r"^### (\d+(?:\.\d+)+) ")
 CHECK = re.compile(r"^- Check: `([^`]+)`")
 VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
 LEADING_COMMAND = re.compile(r"^`([^`]+)`")
+CHECK_SH_SUFFIX = re.compile(r"^(?:(.*?)\s*&&\s*)?\./check\.sh\s*$")
 CHECK_SH_PYTEST_OK = re.compile(r"^ok\s+pytest$", re.MULTILINE)
 COVERED_FLAGS = {"-q", "-x"}
 
@@ -71,7 +74,10 @@ def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
         elif match := STEP.match(line):
             step = match.group(1)
         elif section == "Steps" and (match := CHECK.match(line)):
-            commands.append((f"step {step}", match.group(1)))
+            command = match.group(1).strip()
+            if suffix := CHECK_SH_SUFFIX.match(command):
+                command = suffix.group(1) or "./check.sh"
+            commands.append((f"step {step}", command))
         elif section == "Verification" and (match := VERIFICATION.match(line)):
             label, text = match.groups()
             if command := LEADING_COMMAND.match(text):

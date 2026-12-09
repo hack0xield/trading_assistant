@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2, 8.10, 8.11).
+"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2, 8.3, 8.10, 8.11).
 
 python3 .claude/hooks/check-spec.py docs/specs/<project>/<stage-id>-<slug>   check one spec and its plan
 python3 .claude/hooks/check-spec.py --coverage                     BTS/BIZ items no stage item cites
@@ -194,6 +194,10 @@ def check_spec(folder: Path) -> list[str]:
         steps = len(re.findall(r"^### ", plan_parts.get("Steps", ""), re.MULTILINE))
         if steps > MAX_STEPS:
             found.append(f"plan.md: {steps} steps; the limit is {MAX_STEPS}")
+        for block in re.split(r"^### ", plan_parts.get("Steps", ""), flags=re.MULTILINE)[1:]:
+            number = block.split()[0]
+            if any("check.sh" in check for check in re.findall(r"^- Check:(.*)$", block, re.MULTILINE)):
+                found.append(f"plan.md: step {number}: Check runs check.sh; a step Check runs only its own tests (docs/README.md 8.3)")
         verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
         covers = set()
         for line in re.findall(r"^- Covers:(.*)$", plan_parts.get("Steps", ""), re.MULTILINE):
@@ -305,7 +309,9 @@ def check_parallel_steps(body: str, workflow: str) -> list[str]:
 
 
 def check_chunks(value: str, body: str) -> list[str]:
-    """The Chunks: line is `main`, or ranges of steps in plan order, each with an optional model (docs/README.md 8.11).
+    """The Chunks: line is `main`, or ranges of steps in plan order (docs/README.md 8.11).
+
+    A range may end with `sonnet` (older plans), which is ignored; any other model fails.
 
     The ranges cover every step that runs alone and no step in a parallel wave.
     """
@@ -321,12 +327,12 @@ def check_chunks(value: str, body: str) -> list[str]:
     for chunk in value.split("|"):
         match = re.fullmatch(r"\s*(\d+(?:\.\d+)+)(?:\s*[–-]\s*(\d+(?:\.\d+)+))?(?:\s+(\S+))?\s*", chunk)
         if not match:
-            found.append(f"plan.md: Chunks: '{chunk.strip()}' is not '<step>[–<step>] [sonnet]' (docs/README.md 8.11)")
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' is not '<step>[–<step>]' (docs/README.md 8.11)")
             continue
         first, last, model = match.groups()
         last = last or first
         if model is not None and model != "sonnet":
-            found.append(f"plan.md: Chunks: '{chunk.strip()}' names model '{model}'; only 'sonnet' is allowed")
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' names model '{model}'; chunks name no model (docs/README.md 8.11)")
         unknown = [n for n in (first, last) if n not in order]
         if unknown:
             found.append(f"plan.md: Chunks: '{chunk.strip()}' names no step {', '.join(unknown)}")
