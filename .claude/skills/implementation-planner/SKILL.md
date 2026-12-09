@@ -33,10 +33,10 @@ The planner plans; it does not specify. The spec says what and why, and only `sp
    - parallel steps (Workflow, below), only when the plan has steps worth running at the same time; otherwise don't ask.
 4. **Unusual answers.** When the founder's answer is unusual or overrides a default a future session would assume (a technical preference, a tool to avoid, a constraint not written anywhere), record it with `engineering-insights`, citing the spec. Same for a dead end found while reading the code.
 5. **Spec changes.** If an answer or an accepted recommendation changes what the spec says, or a technical choice is hard to reverse or spans modules (a decision, `docs/README.md` 5.1), it belongs in the spec. Stop planning; `spec-creator` updates the spec (in this session or another, never in the implementing one), and planning resumes from step 1 on the new text. Choices the code itself will show (versions, config values) stay in the plan.
-6. **Write the plan**: constraints, branch, workflow, at most 8 steps (inner layers before outer ones; every step leaves the tests passing), the criteria each step covers, a Verification line per criterion. Set the spec to `approved`.
+6. **Write the plan**: constraints, branch, workflow, the `Chunks:` line (below), at most 8 steps (inner layers before outer ones; every step leaves the tests passing), the criteria each step covers, a Verification line per criterion. Set the spec to `approved`.
 7. **Conflict check** (below). Fix every failed item.
 8. **Check**: `python3 .claude/hooks/check-spec.py docs/specs/<folder>` until it passes.
-9. **Stop** and reply: number of steps, the workflow, **[P]** choices, recommendations the founder declined or left open. Then: "Say *implement* in a new session to start the `implement` skill."
+9. **Stop** and reply: number of steps, the workflow, the chunks, **[P]** choices, recommendations the founder declined or left open. Then: "Say *implement* in a new session to start the `implement` skill."
 
 ## Requirements review
 
@@ -55,15 +55,26 @@ A finding that blocks planning (contradiction, untestable criterion, missing beh
 
 Write the result on the plan's `Workflow:` line. `implement` runs the plan the way it says.
 
-- **single-agent** is the default: one `implement` session does every step, test first, then code. Pick it without asking the founder.
+- **single-agent** is the default: steps run one after another, in chunks (below), test first, then code. Pick it without asking the founder.
 - **multi-agent** is only for **parallel steps**: parts that meet only at an interface, each big enough to be worth its own implementer (a module with its own tests, not a small edit), such as the web UI and a run API, or two adapters behind one port. Separate tests alone are not a reason. When the spec has such parts, ask the founder in step 3: which steps would run at the same time, and what that saves. On yes, write `multi-agent`; on no, `single-agent` with no `After:` lines. `check-spec.py` fails on `multi-agent` without parallel steps.
 
-Under `multi-agent`, `implement` does the steps that run alone itself; for each wave of parallel steps, one test-writer subagent writes the wave's tests from the criteria and the interfaces, then one implementer subagent per step makes them pass. A step's `After:` line names the steps it needs; without it, a step needs the one before. Steps that don't need each other run at the same time, so:
+Under `multi-agent`, the steps that run alone go in chunks; for each wave of parallel steps, one test-writer subagent writes the wave's tests from the criteria and the interfaces, then one implementer subagent per step makes them pass. A step's `After:` line names the steps it needs; without it, a step needs the one before. Steps that don't need each other run at the same time, so:
 
 - First a step that fixes the interface between them (port, schema, data format), with the names, signatures and shapes on its `Do:` line.
 - No shared file between steps that run at the same time, including `pyproject.toml`, `uv.lock`, `conftest.py` and shared `__init__.py` files. Put such edits in the interface step or a later joining step. `check-spec.py` enforces this.
 - Each parallel step's `Check` runs only its own tests (`uv run pytest -q -x --tb=short tests/<file>`; in `backtester/web`, `npm run test -- <file>`), not the whole project, because the other step is unfinished while it runs. The full `./check.sh` runs after the wave.
 - At most 3 steps at the same time.
+
+## Chunks
+
+Write the plan's header line `Chunks:` (`docs/README.md` 8.11). `implement` runs each chunk, a group of consecutive steps, in one fresh subagent, so its main session stays small: one session doing all 8 B1-strategy-sdk steps reached about 368k tokens and two compactions. Example: `Chunks: 2.1–2.3 | 2.4–2.6 sonnet | 2.7–2.8`.
+
+- A chunk is consecutive steps that read and change the same modules, so its agent reads them once. Start a new chunk where the next step needs a different set of files or skills.
+- At most about 3 steps or 100k tokens of work per chunk; a step averages about 45k tokens and 60 tool calls.
+- A step likely to raise a question for the founder ends its chunk, so the answer doesn't restart much work.
+- End a chunk with `sonnet` when its work is mechanical (renames, wiring, moving code). Without it, the subagent uses the main session's model.
+- `Chunks: main` means the main session does every step itself. Write it only when the whole plan is small (about 2 short steps), where a subagent is pure overhead.
+- Under `multi-agent`, the waves stay as they are: `Chunks:` covers only the steps that run alone, never a step in a wave of 2 or 3. `check-spec.py` checks the line.
 
 ## Conflict check
 
@@ -77,3 +88,4 @@ For every step:
 6. It needs no dependency, public interface, data format or file layout that the spec or plan doesn't name.
 7. Every criterion is on some step's `Covers:` line. Under multi-agent, the `Do:` lines of a wave's steps and of its interface step name every interface the test-writer needs: names, signatures, data shapes.
 8. Parallel steps follow the rules under Workflow: an interface step first, no shared file, a `Check` that runs only their own tests, at most 3 at a time.
+9. The `Chunks:` line follows the rules under Chunks: chunks split where the files or skills change, at most about 3 steps each, a likely question ends its chunk, `sonnet` only for mechanical work.

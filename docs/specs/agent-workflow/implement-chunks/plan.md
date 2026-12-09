@@ -3,7 +3,7 @@
 Repo tooling plan, no `spec.md` (`docs/README.md` 6.4). Temporary: deleted when done; the result lives in the skills, `check-spec.py` and the docs in step 3.5.
 
 - Branch: `tooling/implement-chunks` · Workflow: single-agent, main session
-- Status: draft, waiting for the founder to say implement
+- Status: implemented; 4.1 passes (2026-12-09); 4.2 waits for the next spec planned after the merge, then delete this plan
 
 ## 1. Problem
 
@@ -45,27 +45,27 @@ Rules in `implement`, which acts on them (rule placement), also passed to every 
 
 Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 
-### 3.1 [ ] The plan format
+### 3.1 [x] The plan format
 - Files: `docs/README.md` (8.9 changed, 8.11 new), `docs/specs/_template/plan.md` (header)
 - Do: 8.9 says `single-agent` steps run one after another, in chunks (8.11). 8.11 states 2.1.1–2.1.5 and the split rules 2.2 in two lines, with a one-line why (1.1). The template header gets `· Chunks: <2.1–2.3> | <2.4–2.5> sonnet | main`.
 - Check: `grep -F "Chunks:" docs/specs/_template/plan.md` and `grep -F "**8.11**" docs/README.md` find a line.
 
-### 3.2 [ ] `check-spec.py` checks the `Chunks:` line
+### 3.2 [x] `check-spec.py` checks the `Chunks:` line
 - Files: `.claude/hooks/check-spec.py` (change)
 - Do: when the header has `Chunks:`, it is `main`, or ranges of existing steps separated by `|`, each with an optional `sonnet`. The ranges are in plan order, don't overlap, and cover every step except those in a parallel wave (`check_parallel_steps`); a wave step in a chunk fails. No `Chunks:` line passes (2.1.5).
 - Check: a sample spec folder in the scratchpad (a copy of a `done` spec set to `approved`, plus a plan) fails on a gap, an overlap, ranges out of order, an unknown step, a wave step in a chunk and an unknown model word, and passes on a good line, on `main` and with no line.
 
-### 3.3 [ ] The planner writes chunks
+### 3.3 [x] The planner writes chunks
 - Files: `.claude/skills/implementation-planner/SKILL.md` (change)
 - Do: a `Chunks` section after Workflow with 2.1.2–2.1.4 and 2.2. Method 6 writes the `Chunks:` line. Conflict check item 9: the line follows that section. The Stop reply names the chunks.
 - Check: `grep -F "Chunks:" .claude/skills/implementation-planner/SKILL.md` finds a line; `check-spec.py` passes on one existing spec folder (`docs/specs/backtester/B1-minimal-chart`).
 
-### 3.4 [ ] Implement runs chunks
+### 3.4 [x] Implement runs chunks
 - Files: `.claude/skills/implement/SKILL.md` (change)
 - Do: a `Chunks` section before Multi-agent with 2.3.1–2.3.5 and 2.3.7, reusing Multi-agent 7 for the prompt rules rather than repeating them. Review 3 sends fixes to a subagent (2.3.6). The Multi-agent opening says steps that run alone go by Chunks. Limits get the habits 2.4, and Multi-agent 7 adds them to every subagent prompt.
 - Check: `grep -F "Chunks:" .claude/skills/implement/SKILL.md` and `grep -F -- "--tb=line" .claude/skills/implement/SKILL.md` find a line.
 
-### 3.5 [ ] Flow docs
+### 3.5 [x] Flow docs
 - Files: `.claude/agents/README.md` (flow row 4, Who writes what, Rules for this folder, a Why item with the 1.1 numbers), root `CLAUDE.md` (the "Subagents write nothing, except …" sentence), `.claude/skills/README.md` (the `implement` row, if its text no longer fits)
 - Do: each says that chunk subagents write only their chunk's step files, citing `docs/README.md` 8.11. `CLAUDE.md` doesn't get longer than one clause.
 - Check: `grep -rnF "8.11" CLAUDE.md .claude/agents/README.md` finds both.
