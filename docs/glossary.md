@@ -23,8 +23,9 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Run**: one execution of a strategy. Kinds: historical run, live run, signal run.
 - **Historical run** (backtest): a run on cached past price data.
 - **Live run**: a run that trades on the demo account (B3.1).
-- **Signal run**: a live run that emits signals and places no orders (B3.1).
-- **Signal**: a pattern found by a signal run: strategy, instrument, timeframe, direction, entry, stop, target, time (B3.8).
+- **Signal run**: a live run that sends trade signals and places no orders (B3.1).
+- **Signal**: an event a strategy records when one of its rules fires (a level crossed, a warning reset, a pending order decided), with its time and an optional price and text. Every run stores its signals, so a run can be debugged against the strategy's rules (B1.36, BTS-1.35). Not sent to traders.
+- **Trade signal**: what a signal run sends instead of placing an order: strategy, instrument, timeframe, direction, entry, stop, target, time (B3.8). Built from the strategy's entry order (`backtester/main-spec` D-5). Roadmap items B3.1, B3.7, B3.8, B3.10 and B4.12 say "signal" for it.
 - **Run record**: the versions a run ran on: broker profile, engine, strategy type, code commit, config hash, data snapshot, reference datasets, same-bar rule, seed (B1.27).
 - **Run period**: the range of a historical run, in broker trading days (broker server time), so the same request picks the same bars whoever sends it. Shown in broker time and the person's local time together (B1-walking-skeleton D-2).
 - **Data snapshot**: a version of the cached price data. A re-download that changes stored bars creates a new one (B1.6).

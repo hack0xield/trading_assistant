@@ -6,6 +6,7 @@
 - Changed later: B1-minimal-chart (2026-12-07, after this spec was done): AC-34, AC-39
 - Changed later: B1-reference-data (2026-12-08, after this spec was done): D-4
 - Changed later: B1-market-data (2026-12-08, after this spec was done): AC-17, D-7
+- Changed later: B1-execution (2026-12-09, after this spec was done): AC-27, AC-34, AC-36, AC-39
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.2, AC-2
 
 ## 1. Problem and motivation
@@ -86,7 +87,7 @@
 - **AC-24** WHEN the strategy places a market order on bar `i`, the engine shall fill it at the open of bar `i+1`: a buy at the bid open plus `spread_points` points, a sell at the bid open. A point is 10^-digits. (covers `BTS-1.2`)
 - **AC-25** IF the strategy places an order on the run's last bar, THEN the engine shall not fill it. (covers `ARCH-7.5`)
 - **AC-26** WHEN the run's last bar is reached with a position open, the engine shall close it at that bar's close, a long at the bid and a short at the bid plus the spread, with exit reason `end_of_run`. (covers `BTS-1.8`)
-- **AC-27** WHILE a position is open, the engine shall refuse an order that opens a second position, so at most one position of `volume` lots is open at a time. (covers `BTS-1.2`)
+- **AC-27** WHILE a position is open, the engine shall refuse an order that opens a second position, so at most one position of `volume` lots is open at a time. (covers `BTS-1.2`) *Changed after this spec was done, by B1-execution AC-18, AC-24 (D-3), 2026-12-09: an entry in the position's direction adds to it; one against it is recorded as rejected, not refused with an error.*
 - **AC-28** WHEN the fast simple moving average of the close crosses above the slow one on a bar, `sample_ma_cross` shall close any short position and open a long one. When it crosses below, it shall close any long position and open a short one. (covers `BTS-1.6`)
 - **AC-29** The `sample_ma_cross` parameter schema shall accept `fast` from 2 to 200 (default 10) and `slow` from 3 to 500 (default 30) **[P]**, and reject a config whose `fast` is not below `slow`. (covers `BTS-1.7`)
 - **AC-30** WHEN a trade closes, the engine shall compute its result as `(exit − entry) × direction / point` in points and `(exit − entry) × direction × contract size × volume` in USD, where direction is 1 for a long and −1 for a short (D-5). (covers `BTS-1.8`)
@@ -99,12 +100,12 @@
 
 ### Run folder and output
 
-- **AC-34** WHEN a run finishes, `bt run` shall write `runs/<run_id>/` with `record.json`, `metrics.json` and `trades.parquet`. The run ID is a new ULID (`backtester/main-spec` D-9). (covers `BTS-1.9`) *Changed after this spec was done, by B1-minimal-chart AC-1 and AC-4 (D-1, D-2), 2026-12-07: the run folder also holds `bars.parquet` and `elements.parquet`.*
+- **AC-34** WHEN a run finishes, `bt run` shall write `runs/<run_id>/` with `record.json`, `metrics.json` and `trades.parquet`. The run ID is a new ULID (`backtester/main-spec` D-9). (covers `BTS-1.9`) *Changed after this spec was done, by B1-minimal-chart AC-1 and AC-4 (D-1, D-2), 2026-12-07: the run folder also holds `bars.parquet` and `elements.parquet`.* *Changed after this spec was done, by B1-execution AC-34, AC-38, 2026-12-09: the run folder also holds `orders.parquet` and `signals.parquet`.*
 - **AC-35** The run's `record.json` shall hold the run ID, the creation time (UTC), the strategy type and its version, the engine version, the code commit (`APP_VERSION`), the account login and server, the broker profile id and the SHA-256 of its file, the symbol with its digits, contract size and profit currency, the timeframe, the period as given and in UTC, the config and its SHA-256, the seed, the bar count, the first and last bar's open time (UTC), and a SHA-256 of the bars. (covers `BTS-1.10`)
-- **AC-36** The run's `trades.parquet` shall hold one row per trade with its direction, entry time (UTC), entry price, exit time (UTC), exit price, volume, result in points, result in USD and exit reason (`signal` or `end_of_run`). (covers `BTS-1.8`)
+- **AC-36** The run's `trades.parquet` shall hold one row per trade with its direction, entry time (UTC), entry price, exit time (UTC), exit price, volume, result in points, result in USD and exit reason (`signal` or `end_of_run`). (covers `BTS-1.8`) *Changed after this spec was done, by B1-execution AC-39, AC-40 (D-4), 2026-12-09: trades also hold `initial_sl`, `initial_tp` and `ambiguous`; exit reasons add `stop_loss` and `take_profit`.*
 - **AC-37** The run's `metrics.json` shall hold the number of trades, wins, win rate (null with no trades), net result in points and in USD, starting balance (100,000 USD), final balance, and maximum drawdown of the closed-trade balance in points and in USD, each computed only from the run's trades (D-5). (covers `BTS-1.8`, `ARCH-7.3`)
 - **AC-38** IF a run fails or is stopped before it finishes, THEN `bt run` shall leave no folder under `runs/` for it, and it shall never write into an existing run folder. (covers `BTS-1.10`)
-- **AC-39** WHEN a run finishes, `bt run` shall print to stdout, in this order: the time zone its times are shown in, the run ID, the strategy type and version, the symbol and timeframe, the period in broker time and in local time (AC-42), the bar count with the first and last bar's time, the metrics of AC-37 in points and USD, and the run folder. (covers `BTS-1.8`, `ARCH-7.6`) *Changed after this spec was done, by B1-minimal-chart AC-7 (D-5), 2026-12-07: the run link follows the run folder as the last line.*
+- **AC-39** WHEN a run finishes, `bt run` shall print to stdout, in this order: the time zone its times are shown in, the run ID, the strategy type and version, the symbol and timeframe, the period in broker time and in local time (AC-42), the bar count with the first and last bar's time, the metrics of AC-37 in points and USD, and the run folder. (covers `BTS-1.8`, `ARCH-7.6`) *Changed after this spec was done, by B1-minimal-chart AC-7 (D-5), 2026-12-07: the run link follows the run folder as the last line.* *Changed after this spec was done, by B1-execution AC-57, 2026-12-09: an orders, signals and ambiguous-trades line follows the metrics.*
 
 ### Times for people
 
