@@ -14,7 +14,7 @@ _None yet._
 
 ## What Doesn't Work
 
-_None yet._
+- **2026-12-09**: Don't wait for a background check with `pgrep -f <pattern>` or stop it with `pkill -f`: both match the waiting shell, whose command line holds the pattern, so `while pgrep -f check.sh` never ends and `pkill -f` kills the caller (exit 144). Wait on a log file the command ends with `echo "exit $?"`, or on the job itself. Ref: review-b1-costs-margin 9.1, test-time-budgets D-7
 
 ## Codebase Patterns
 

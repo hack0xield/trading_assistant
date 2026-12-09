@@ -144,21 +144,53 @@ Measured with `session_metrics.py` (run from a scratch copy that skips a subagen
 
 ## 10. Proposals [P]
 
-10.1 **[P] A wait pattern that works for `check.sh`**, in `.claude/agents/implementer.md` Rule 5 (and the same clause in the implement skill, Multi-agent 7). Saves about 18 min of wall time per run (9.1).
+Founder decisions, 2026-12-09: 10.1 accepted; 10.2 replaced by a round limit of 4; 10.3 reversed: allow `git stash` without asking, accepted; 10.4 rejected; 10.5 accepted; 10.6 not decided yet (the founder asked first why `check.sh` grew into a 3 min gate).
+
+10.1 **[P] A wait pattern that works for `check.sh`** (accepted), in `.claude/agents/implementer.md` Rule 5 (and the same clause in the implement skill, Multi-agent 7). Saves about 18 min of wall time per run (9.1).
   - The rule: "`check.sh` runs past the harness's 180 s limit and gets moved to the background. Run `./check.sh > $CLAUDE_JOB_DIR/tmp/check.log 2>&1; echo "exit $?" >> …`, then wait with `timeout 170 bash -c 'until grep -q "^exit" …; do sleep 5; done'` and read the tail. Never use `pgrep -f` or `pkill -f`."
   - This changes Rule 5's "foreground", which cannot be honoured (8.6).
-10.2 **[P] Report behaviour-changing non-blocking findings instead of fixing them**, in implement skill Review 6.
-  - The rule: fix non-blocking test gaps, messages and refactors; a non-blocking finding that changes `src` behaviour goes to the Finish report for the founder.
-  - It would have saved 40.4 min and 2 review rounds here (9.2).
-  - Trade-off: N3's improvement (`ctx.account` at midnight) would have waited for a follow-up.
-10.3 **[P] Deny `git stash` in the git hook**, in `.claude/settings.json`. The rule takes `stash` out of the "ask" list and puts it in a "deny" that tells the agent to compare against `git show main:<file>` instead. Saves 8.8 min and a data-loss risk (9.3).
-  - This differs from the rejected `implement-session-review` 5.4, which was about denying all subagent git writes.
-  - New evidence: the "ask" reached the founder and was approved, so asking alone does not protect uncommitted work.
+10.2 **[P] Raise the review round limit from 2 to 4** (accepted; replaces "report behaviour-changing non-blocking findings", which the founder turned down: findings are fixed right away). Change `docs/README.md` 8.6, implement skill Review 5, `.claude/agents/reviewer.md` (description) and `.claude/agents/README.md` row 6.
+  - It saves the 10.6 min the founder was blocked on round 2's question (9.2), which was about a code bug that changed no requirement.
+  - Spec problems still go to the founder in any round (Review 4).
+10.3 **[P] Allow `git stash` without asking** (accepted; reverses the first draft, which would have denied it).
+  - Take `stash` out of the hook's "ask" list in `.claude/settings.json`. Every other git write still asks.
+  - In `implementer.md` Rule 8: stash, test and pop in one command (`git stash -q && <test>; git stash pop -q`), and never during a `multi-agent` wave, where parallel agents share the working tree.
+  - Change the CLAUDE.md rule "Subagents run read-only git only" to allow this exception.
+  - Saves the 8.8 min of 9.3. Asking added no safety: the prompt was approved without anyone being able to judge it.
 10.4 **[P] Close `implement-chunks` 4.2's context target as not met**, or set it to "max under 200k, no compaction".
   - The main session's first context is already 51k, and its inputs are the spec and the reports it must read (4.2).
   - No proposal here cuts it cheaply. Saves nothing directly: it ends a target that keeps the plan open.
 10.5 **[P] Fixes to `session_metrics.py`** (`.claude/skills/session-review/`): skip a meta without a transcript; count file-writing Bash calls as edits; take the final report from `SubagentHandback`; print "no cost-state: end the session (`/clear` or exit) and rerun". Add one line to the skill's "When and where": end the implement session before measuring. Saves about 10 min per review and makes cost measurable.
-10.6 What worked and should stay:
+10.6 **[P] A fast tier for `check.sh` inside chunks** (asked by the founder: why does `check.sh` take 3 min?). Measured 2026-12-09 on `main` at `1036aff`:
+  - Collection: 2 s. Pytest: 1,826 tests in 182.8 s. Web checks: 3.6 s.
+  - The domain and engine unit tests (`test_broker`, `test_costs`, `test_engine`, `test_metrics`, `test_broker_properties`, `test_run_config` and the like) take **2.5 s** in all.
+  - Nine integration and ops files take 137 s of the 177 s recorded:
+    - `test_bt_run` 31.1 s (83 tests, CLI end to end)
+    - `test_run_backtest` 28.6 s
+    - `test_deploy_script` 16.4 s
+    - `test_api_runs` 16.2 s
+    - `test_api` 11.9 s, including a 5 s bridge timeout
+    - `test_mt5ctl_launch` 9.8 s (real subprocess kill timeouts)
+    - `test_api_spa` 9.4 s
+    - `test_check_script` 7.1 s (it runs the check stages on a copy of the repo)
+    - `test_refdata_service` 6.8 s
+  - Fixture setup and teardown add 56 s. It is mostly a real bridge HTTP server or API app started per test (`tests/conftest.py` `bridge`): `test_api_runs` 11.1 s, `test_bt_run` 9.4 s, `test_api_spa` 9.1 s, `test_api` 6.2 s.
+  - Cause: criteria are written at the CLI, API and deploy level (`bt run`, REST, `deploy.sh`), so most tests are end-to-end. The suite is slow because of what it covers, not because of a few bad tests.
+  - Where it went wrong: `B0-onion-layout` D-3 made `check.sh` run all of pytest, with no time budget, and only `mt5` tests are excluded (7.1). The `onion-architecture` skill already says that adapters get "few integration tests, marked and skippable", but no marker other than `mt5` was ever added. So every CLI, API, deploy and launcher test went into the gate.
+  - Practice (sources in the founder answer, 2026-12-09):
+    - The commit stage takes under 5 min, 10 at most (Humble and Farley; DORA).
+    - A pre-commit or inner-loop check takes about 10 s or less (Thoughtworks).
+    - Small and unit tests have no network and no processes (Google's test sizes).
+    - Claude Code's guidance is to run single tests, not the whole suite, while iterating.
+  - Proposal, revised: two tiers with budgets.
+    - `./check.sh` is the fast gate: lint, import contract, the tests not marked `slow`, and web. Budget about 30 s. It runs at the end of a chunk and in fix rounds.
+    - `./check.sh --full` adds the `slow` tests. Budget 5 min. It runs once per review round, in `verify-plan`, and before merge.
+    - Rule, written in `onion-architecture`, `python-testing-patterns` and the planner: a test that starts a process or server, opens a socket or waits on a real timeout is `slow`.
+    - `check.sh` prints its elapsed time, and the fast tier fails when it goes over budget.
+    - The fast tier's time on today's suite is not measured yet; the plan's first step measures it.
+  - `-n auto` stays rejected (5.1). Module-scoped servers would cut part of the 56 s but share state between tests, so they are not proposed.
+
+10.7 What worked and should stay:
   - Sonnet `implementer` chunks: 0 escalations, every step Check passed on re-run, and no chunk over 95k mean context.
   - The Opus reviewer: R2.1 was a real money bug.
   - The subcommand-only git hook.

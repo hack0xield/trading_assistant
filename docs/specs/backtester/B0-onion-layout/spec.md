@@ -53,7 +53,7 @@ _None: the feature reads only the repo's own files._
 
 - **D-1** The `layers` contract is exhaustive: any module or package directly under `backtester` that is not a layer fails lint. Why: code beside the layers would escape the contract. Rejected: a non-exhaustive contract — new top-level packages go unchecked.
 - **D-2** `pytest` deselects `mt5` tests by default (`-m "not mt5"`); the server runs `uv run pytest -m mt5`. Why: there is one terminal (ARCH-3.1), and local checks must not need it.
-- **D-3** `./check.sh` runs ruff check, ruff format check, `lint-imports` and pytest in that order, stops at the first failure and prints one line per check.
+- **D-3** `./check.sh` runs ruff check, ruff format check, `lint-imports` and pytest in that order, stops at the first failure and prints one line per check. *Replaced by test-time-budgets D-1, 2026-12-09.*
 
 ## 11. Open questions
 
