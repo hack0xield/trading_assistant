@@ -42,6 +42,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-09**: Run M1 bars stay in memory as stdlib `array` columns (`'q'` times, `'d'` prices), not `Bar` objects (~500 MB for 5 years) and not numpy (founder, B1-execution planning), though main-spec 4.5.6 says "Arrow or NumPy". Ref: B1-execution D-1
 - **2026-12-09**: `GET /api/v1/runs/{id}` serves `record.json` through `RecordOut`, which silently drops keys it doesn't list: a new record key (e.g. `fill_model`) reaches the API and UI only after `RecordOut` changes. Ref: `src/backtester/entrypoints/api_runs.py:77`
 - **2026-12-09**: A new `sample_ma_cross` param with a default changes the stored `record.json` params and the type schema, breaking `test_run_config`, `test_bt_run`, `test_run_backtest` and `test_api_strategy_types`: a plan adding a param lists them in `Files`. Ref: B1-execution step 2.6
+- **2026-12-09**: The golden test fails on any new `trades.parquet` column or `metrics.json` key, not only on a changed result: `_difference` compares every column and key. A plan puts such an output change and the new golden write in one chunk. Ref: `tests/golden.py` `_difference`
 
 ## Tool & Library Notes
 

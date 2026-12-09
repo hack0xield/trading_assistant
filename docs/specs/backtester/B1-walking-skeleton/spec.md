@@ -8,7 +8,7 @@
 - Changed later: B1-market-data (2026-12-08, after this spec was done): AC-17, D-7
 - Changed later: B1-execution (2026-12-09, after this spec was done): AC-27, AC-34, AC-36, AC-39
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.2, AC-2
-- Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.4, AC-36, AC-37, AC-39, D-5
+- Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.4, AC-30, AC-36, AC-37, AC-39, D-5
 
 ## 1. Problem and motivation
 
@@ -91,7 +91,7 @@
 - **AC-27** WHILE a position is open, the engine shall refuse an order that opens a second position, so at most one position of `volume` lots is open at a time. (covers `BTS-1.2`) *Changed after this spec was done, by B1-execution AC-18, AC-24 (D-3), 2026-12-09: an entry in the position's direction adds to it; one against it is recorded as rejected, not refused with an error.*
 - **AC-28** WHEN the fast simple moving average of the close crosses above the slow one on a bar, `sample_ma_cross` shall close any short position and open a long one. When it crosses below, it shall close any long position and open a short one. (covers `BTS-1.6`)
 - **AC-29** The `sample_ma_cross` parameter schema shall accept `fast` from 2 to 200 (default 10) and `slow` from 3 to 500 (default 30) **[P]**, and reject a config whose `fast` is not below `slow`. (covers `BTS-1.7`)
-- **AC-30** WHEN a trade closes, the engine shall compute its result as `(exit − entry) × direction / point` in points and `(exit − entry) × direction × contract size × volume` in USD, where direction is 1 for a long and −1 for a short (D-5). (covers `BTS-1.8`)
+- **AC-30** WHEN a trade closes, the engine shall compute its result as `(exit − entry) × direction / point` in points and `(exit − entry) × direction × contract size × volume` in USD, where direction is 1 for a long and −1 for a short (D-5). (covers `BTS-1.8`) *Changed after this spec was done, by B1-costs-margin AC-19 (D-8), 2026-12-09: the result in USD is net: this price result plus the trade's commission and swap; the result in points stays the price result.*
 
 ### Determinism
 

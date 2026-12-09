@@ -14,6 +14,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Challenge rules**: per-account limits set by the prop firm: daily drawdown, max drawdown, profit target, news restrictions (BIZ-2.4).
 - **Investor password**: read-only MT5 access to a trader's account. Never used to place orders (BIZ-1.4).
 - **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
+- **Run account**: the simulated USD account of a historical run, with the balance and leverage from the run's config; it pays the run's costs and limits entries by margin. Not the demo account (`B1-costs-margin` D-5).
 - **Broker profile**: the settings of one broker, in `backtester/brokers/<id>.json`: its MT5 server, server time rule, symbol names and demo expiry rule. Each MT5 account (login, server) is stored with its profile, so `bt run` finds it without the terminal; a new account gets the profile whose MT5 server matches. Every run records it (B0-mt5-bridge D-3, B1-walking-skeleton D-3, B1.27).
 
 ## Strategies and runs
