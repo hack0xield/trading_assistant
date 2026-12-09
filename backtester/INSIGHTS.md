@@ -22,6 +22,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-07**: Server memory right after the first deploy: `api` 90 MiB (budget 300 MiB, spec 7.5), `mt5` 747 MiB at 16 % CPU while the terminal syncs after its first login. Ref: `docker --context server stats --no-stream`
 - **2026-12-08**: Serve the SPA from `app.router.default`, not a `/{path:path}` route: a catch-all route full-matches every path, so Starlette's 405 for a known path and its trailing-slash redirect stop working. Wrap `Path.resolve()` in `try/except (ValueError, OSError)`: `GET /%00` raises there (500). Ref: `src/backtester/entrypoints/api.py` `_spa`
 - **2026-12-08**: H1, H4 and D1 built from cached M1 (first open, max high, min low, last close, summed tick volume, **min spread**) match `MetaQuotes-Demo`'s own bars exactly, spread included, for EURUSD, GBPUSD and XAUUSD over 2026-11 broker days (B1-market-data AC-5, D-2). Ref: `uv run pytest -m mt5 tests/test_bars_from_m1_mt5.py`
+- **2026-12-09**: `sample_ma_cross/eurusd_m1.json` 2021–2025 on `server` (1,861,227 M1 bars, 74,794 trades, M1 cache warm): `bt run` wall 101 s (114 s via `bt.sh` with container start), peak RSS 2.6 GiB on a 3.3 GiB, 2-CPU host. Two such runs at once, or a big run while `mt5` syncs, will run out of memory. Ref: B1-execution AC-59, D-7
 
 ## What Doesn't Work
 
