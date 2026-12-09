@@ -56,7 +56,7 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 - **5.1** Persistent data lives in named volumes (ARCH-6.6), never inside an image or in bind mounts to paths on the dev machine. Through an SSH context, a bind-mount path refers to the server's disk, not the laptop's.
 - **5.2** Never run `compose down -v`, `docker volume prune` or `docker system prune --volumes` on a target. `stop.sh` runs `compose stop` (or `down` without `-v`).
 - **5.3** **[P]** Back up SQLite with `sqlite3 <db> ".backup <file>"` or `VACUUM INTO`, run inside the container on a schedule; never copy the live file. Back up run folders and datasets as files. Back up the Parquet cache too: the broker may stop serving old history (B0.5), so the cache can't always be fetched again.
-- **5.4** **[P]** A daily `restic` (or `borg`) job sends the backup folder off the server (B1.30). A backup counts only once a restore has been tried into a scratch folder. On restore, delete any stale `-wal` and `-shm` files next to the database first.
+- **5.4** A daily `restic` job keeps snapshots in a repository at `BACKUP_DIR` on the server's own disk, outside the Docker volumes, until the founder picks an off-server destination; that move changes only the repository setting in the target file (`B1-run-store` D-7). A backup counts only once a restore has been tried into a scratch folder. On restore, delete any stale `-wal` and `-shm` files next to the database first.
 - **5.5** `status.sh` shows disk use of each volume and of `/`; B5.4 alerting builds on it.
 
 ## Rollback and changes to data

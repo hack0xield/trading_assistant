@@ -127,16 +127,16 @@ flowchart LR
 - 4.2.3 SQLite in WAL mode is shared by `api`, `app`, `refdata`, `worker` and `live` for small writes; bulk data goes to files (4.3).
 - 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).
 
-### 4.3 Storage **[P]**
+### 4.3 Storage
 
-B1.28 left the run storage layout to B1 planning; this is the proposal the `B1-run-store` spec settles (D-6).
+B1.28 left the run storage layout to B1 planning; `B1-run-store` D-1 and D-2 settle it (D-6): run folders are the source of truth, the SQLite run index is rebuilt from them, and each run keeps its own bars.
 
 - 4.3.1 **Price cache** (B1.1, B1.6): Parquet, M1 bars only, one immutable file per broker profile, plain symbol, ended UTC month and version (`v1`, `v2`, …). Higher timeframes are built from M1 on each run and not stored. A re-download (`bt data refetch`) that changes a month's bars stores its next version; old versions stay. A run's **data snapshot** is the list of month versions it read with their hashes, kept in its `record.json`; its ID is the hash of that list. There is no snapshot catalogue (`B1-market-data` D-1, D-3, D-4, D-5).
 - 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
 - 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the dataset catalogue, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
-- 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30).
+- 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30); on the server's own disk until an off-server destination is chosen (`B1-run-store` D-7).
 
 ### 4.4 Data flow
 
@@ -220,7 +220,7 @@ def run_engine(strategy: Strategy, feed: Feed, broker: Broker, recorder: Recorde
 - **D-3** Build a walking skeleton first, then widen each part; a minimal run chart comes right after the skeleton (founder, 2026-12-06). Why: integration problems (bridge, storage, deploy, UI serving) show up in the first weeks, and the founder can check the ZigZag and zones against their own charts (B1.37). Rejected: layer by layer — nothing runs end to end until late in B1; strategy-driven only — generic parts would be rebuilt later.
 - **D-4** A strategy reads data only through its context (3.3.4). Why: makes ARCH-7.5 a property of the interface, not of each strategy's care. Rejected: handing strategies dataframes with a cursor — any slice can reach the future.
 - **D-5** `Broker` is a port with three adapters: simulated, MT5 demo, signal-only. A signal run's broker turns each order into a signal (entry, stop, target from the order) and places nothing. Why: signal mode then needs no strategy code of its own (B3.1, B3.8). Rejected: a separate `emit_signal` call in strategies — a second decision path that can drift from the trading one.
-- **D-6** **[P]** SQLite holds the index and changing state; immutable Parquet and JSON files hold prices, datasets and run artifacts (4.3). Why: runs are found by query (BTS-1.9) while bulky series are read by time range. Rejected: everything in SQLite — large series, slow range reads; everything in files — no job queue or run search.
+- **D-6** SQLite holds the index and changing state; immutable Parquet and JSON files hold prices, datasets and run artifacts (4.3). Why: runs are found by query (BTS-1.9) while bulky series are read by time range. Rejected: everything in SQLite — large series, slow range reads; everything in files — no job queue or run search. *Settled by B1-run-store D-1, 2026-12-09.*
 - **D-7** **[P]** Separate processes for API, historical jobs and live runs, plus the MT5 container (4.2). Why: a long backtest must not stall the API or a live run, and a crash in one must not stop the others. Rejected: one process with threads — CPU-bound backtests block it.
 - **D-8** **[P]** All MT5 access goes through the bridge, which serialises it; its one Linux client converts time to UTC; nothing else calls the terminal (2.8). Refined by `B0-mt5-bridge` D-9, which moved serialising from the client into the bridge. Why: one terminal (ARCH-3.1) and one place for time zones (ARCH-7.6).
 - **D-9** **[P]** Run IDs are ULIDs (4.3.5). Why: time-sortable for lists and hard to guess for open links (BIZ-7.4). Rejected: sequential integers — guessable; UUID4 — not sortable.

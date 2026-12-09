@@ -8,3 +8,4 @@ One row per reviewed implement run, written by `session-review` step 6 from `ses
 | B1-reference-data | 2026-12-08 | 54 | 183 | 15 | $21.63 | $0.40 | 51.3 M | 8 | 1 | 3 | – | main session does every step; Sonnet reviewer; third round after a reopen |
 | B1-strategy-sdk | 2026-12-08 | 47 | 367 | 262 | $31.77 | $0.68 | 61.5 M | 10 | 3 | 3 | – | main session does every step; Opus reviewer |
 | B1-execution | 2026-12-09 | 61 | 139 | 30 | $23.42 | $0.38 | 44.6 M | 21 | 0 | 1 | – | Opus chunk agents (`general-purpose`); step Checks end in `&& ./check.sh`; Sonnet reviewer |
+| B1-costs-margin | 2026-12-09 | 40 | 157 | 23 | n/a | n/a | 33.7 M | 16 | 0 | 3 | 0 | Sonnet `implementer` chunks, one `check.sh` per chunk; Opus reviewer; window includes the planner session (15 min, $4.15); cost n/a: implement session not ended; third round with founder approval |
