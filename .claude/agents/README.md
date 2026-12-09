@@ -31,6 +31,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | `spec-creator` | skill | `spec.md`, the spec's entry in `roadmap.md` §7 |
 | `implementation-planner` | skill | `plan.md`, the spec's `Status:` (`approved`); never the spec's content |
 | `implement` | skill | code, tests, the spec's status, the plan's markers and Open findings, the stage's status, `architecture.md` changes the spec decided, result docs, `INSIGHTS.md`; deletes the plan. Its `implementer` agents write only their steps' files (`docs/README.md` 8.11) |
+| `session-review` | skill, fresh session after a run | a report in `docs/specs/agent-workflow/review-<spec>/` and a row in its `baselines.md`; proposals only |
 | `implementer` | agent, `sonnet` (`opus` on escalation by `implement`) | its steps' `Files` and mechanical fallout, for a chunk, a fix round or a wave step; checks in the foreground |
 | `reviewer` | agent, `opus` | nothing; returns findings |
 | `check-spec.py`, `verify-plan.py`, `check.sh` | scripts | nothing tracked |
