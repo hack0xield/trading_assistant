@@ -15,5 +15,6 @@ __pycache__/
 /*/runs/
 /*/reports/
 
-# Claude Code local settings
+# Claude Code local settings and session worktrees
 .claude/settings.local.json
+.claude/worktrees/
