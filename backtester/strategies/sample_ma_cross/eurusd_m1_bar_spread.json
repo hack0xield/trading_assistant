@@ -1,0 +1,19 @@
+{
+  "type": "sample_ma_cross",
+  "instruments": ["EURUSD"],
+  "timeframes": ["M1"],
+  "risk": {
+    "volume": 1.0
+  },
+  "costs": {
+    "spread_points": "bar",
+    "min_spread_points": 2,
+    "commission_per_lot": 3.5
+  },
+  "params": {
+    "fast": 10,
+    "slow": 30,
+    "stop_points": 100,
+    "target_points": 200
+  }
+}

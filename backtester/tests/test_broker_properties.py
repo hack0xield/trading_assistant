@@ -1,14 +1,20 @@
-"""Property tests of the simulated broker through the engine (B1-execution AC-51–AC-55, D-10).
+"""Property tests of the simulated broker through the engine (B1-execution AC-51–AC-55, D-10;
+B1-costs-margin AC-6, AC-7, AC-14, AC-19, AC-26).
 
 Hypothesis draws M1 bars with gaps of minutes, hours and a weekend, and a seed; a strategy on M5
 uses `random.Random(seed)` to make, at every step, random valid calls of every AC-1 kind. Each
 case runs `run_engine` on all the bars with `period_end` the end of their last server day, and
 again on the bars up to the end of a drawn server day with `period_end` that day's end (plan 1.15).
 
-Instrument: 5 digits (point 0.00001), contract size 100,000; spread 10 points.
+Each case also draws cost settings (a fixed spread or the bars' own with a floor, commission,
+slippage, balance, leverage) and swap and margin terms. The oracles recompute commissions, slipped
+fill prices, free margin at each entry and the net result from the bars, events and trades.
+
+Instrument: 5 digits (point 0.00001), contract size 100,000.
 """
 
 import random
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,6 +25,7 @@ from hypothesis import strategies as st
 
 from backtester.app.engine import EngineResult, run_engine
 from backtester.domain.execution.broker import OrderEvent
+from backtester.domain.execution.costs import AccountSettings, CostSettings, Terms, day_ends, swap
 from backtester.domain.market.bars import BarBuilder, ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.instrument import Instrument
@@ -30,7 +37,6 @@ from backtester.domain.strategy.base import Context, Strategy
 from strategies import NoParams
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
-SPREAD = 10
 M5 = Timeframe.M5
 RULE = ServerTimeRule(zone="Europe/Athens")
 START = datetime(2025, 1, 9, 20, 30, tzinfo=UTC)  # Thursday 22:30 server: a new day soon
@@ -49,6 +55,7 @@ CALLS = (
     "orders",
     "trades",
     "position",
+    "account",
     "signal",
 )
 TERMINAL = {"filled", "cancelled", "expired", "rejected"}
@@ -68,7 +75,11 @@ def make_bars(price_seed: int, segments: Sequence[tuple[int, Gap]]) -> list[Bar]
             close = o + rng.randint(-15, 15)
             high = max(o, close) + rng.randint(0, 10)
             low = min(o, close) - rng.randint(0, 10)
-            bars.append(Bar(t, o / 1e5, high / 1e5, low / 1e5, close / 1e5, 1, 0))
+            bars.append(
+                Bar(
+                    t, o / 1e5, high / 1e5, low / 1e5, close / 1e5, 1, rng.choice((0, 0, 3, 12, 30))
+                )
+            )
             t += timedelta(minutes=1)
             jump = rng.randint(-2, 2)
         if kind == "minutes":
@@ -84,6 +95,56 @@ def make_bars(price_seed: int, segments: Sequence[tuple[int, Gap]]) -> list[Bar]
         jump = rng.randint(-60, 60)
     return bars
 
+
+@dataclass(frozen=True)
+class Config:
+    """The drawn cost, account and instrument-terms settings of one case. `spread` None means the
+    bars' own, never below `floor`."""
+
+    spread: int | None
+    floor: int
+    commission: float
+    slippage: int
+    balance: float
+    leverage: int
+    terms: Terms
+
+    @property
+    def costs(self) -> CostSettings:
+        return CostSettings(self.spread, self.floor, self.commission, self.slippage)
+
+    def points(self, bar: Bar) -> int:
+        return self.spread if self.spread is not None else max(bar.spread, self.floor)
+
+    def ask(self, bar: Bar, bid: float) -> float:
+        return round(bid + self.points(bar) * EURUSD.point, EURUSD.digits)
+
+
+@st.composite
+def terms_of(draw: st.DrawFn) -> Terms:
+    calc_mode = draw(st.sampled_from((0, 4)))
+    base = draw(st.booleans()) if calc_mode == 0 else False
+    rate = st.integers(-2000, 2000).map(lambda n: n / 100)
+    return Terms(
+        draw(st.sampled_from((0, 1))), draw(rate), draw(rate), draw(st.integers(0, 6)),
+        calc_mode, EURUSD.contract_size, base,
+    )  # fmt: skip
+
+
+configs = st.builds(
+    lambda spread, floor, comm, slip, balance, lev, terms: Config(
+        spread, 0 if spread is not None else floor, comm / 100, slip, float(balance), lev, terms
+    ),
+    spread=st.one_of(st.none(), st.integers(0, 30)),
+    floor=st.integers(0, 5),
+    comm=st.integers(0, 1000),
+    slip=st.integers(0, 20),
+    balance=st.integers(100, 1_000_000),
+    lev=st.integers(1, 1000),
+    terms=terms_of(),
+)
+# Both entry rejections and fills are common at this account size.
+MIXED = Config(None, 2, 3.5, 5, 2_000.0, 100, Terms(1, -7.5, 2.1, 3, 0, 100_000.0, False))
 
 gaps = st.one_of(
     st.tuples(st.just("minutes"), st.integers(1, 30)),
@@ -206,6 +267,9 @@ class RandomCalls(Strategy):
     def _position(self, ctx: Context) -> None:
         ctx.position  # noqa: B018
 
+    def _account(self, ctx: Context) -> None:
+        ctx.account  # noqa: B018
+
     def _signal(self, ctx: Context) -> None:
         price = self.r.choice((None, self._last(ctx)))
         ctx.signal(self.r.choice(("level", "reset")), price, self.r.choice((None, "note")))
@@ -213,13 +277,14 @@ class RandomCalls(Strategy):
 
 @dataclass(frozen=True)
 class Run:
+    cfg: Config
     m1: list[Bar]
     m5: list[ClosedBar]
     result: EngineResult
     made: Counter[str]
 
 
-def run(m1: list[Bar], seed: int, period_end: datetime) -> Run:
+def run(m1: list[Bar], seed: int, period_end: datetime, cfg: Config) -> Run:
     builder = BarBuilder(M5, RULE)
     builder.add(m1)
     kept, run_steps = steps({M5: builder.closed()}, FAR)
@@ -232,18 +297,22 @@ def run(m1: list[Bar], seed: int, period_end: datetime) -> Run:
         run_steps,
         EURUSD,
         1.0,
-        SPREAD,
+        cfg.costs,
         0,
         random.Random,
         {},
         m1=columns,
         period_end=period_end,
+        terms_at=lambda t: cfg.terms,
+        rule=RULE,
+        account=AccountSettings(cfg.balance, cfg.leverage),
     )
-    return Run(m1, kept[M5], result, strategy.made)
+    return Run(cfg, m1, kept[M5], result, strategy.made)
 
 
-def ask(bid: float) -> float:
-    return round(bid + SPREAD * EURUSD.point, EURUSD.digits)
+def bar_at(r: Run, time: datetime) -> Bar:
+    [bar] = [b for b in r.m1 if b.time_utc == time]
+    return bar
 
 
 def by_order(events: list[OrderEvent]) -> dict[int, list[OrderEvent]]:
@@ -268,8 +337,12 @@ def check_no_fill_before_the_order(r: Run) -> None:
 def in_bar(r: Run, e: OrderEvent) -> bool:
     """Whether the fill price is inside the bid range (a sell) or ask range (a buy) of the M1 bar
     opening at the fill's time."""
-    [bar] = [b for b in r.m1 if b.time_utc == e.time]
-    low, high = (bar.low, bar.high) if e.side == "sell" else (ask(bar.low), ask(bar.high))
+    bar = bar_at(r, e.time)
+    low, high = (
+        (bar.low, bar.high)
+        if e.side == "sell"
+        else tuple(r.cfg.ask(bar, x) for x in (bar.low, bar.high))
+    )
     return low <= round(e.fill_price, EURUSD.digits) <= high  # type: ignore[arg-type]
 
 
@@ -293,7 +366,11 @@ def check_orders_end_once_inside_the_bar(r: Run) -> None:
             continue
         if e.reason == "end_of_run":
             assert last is not None and e.time == last.time_utc
-            assert e.fill_price == (last.close if e.side == "sell" else ask(last.close)), e
+            # the ask of a short's close has the spread of the M1 bar that ends the last M5 bar
+            ender = [b for b in r.m1 if b.time_utc < r.m5[-1].close_utc][-1]
+            assert e.fill_price == (
+                last.close if e.side == "sell" else r.cfg.ask(ender, last.close)
+            ), e
         else:
             assert e.reason in ("stop_loss", "take_profit"), e
             assert in_bar(r, e), f"position fill outside its M1 bar: {e}"
@@ -310,7 +387,143 @@ def check_balance(r: Run) -> None:
         for e in r.result.orders
         if e.event == "filled"
     )
-    assert abs(cash - sum(t.usd for t in trades)) <= 0.005 * len(trades) + 1e-6
+    gross = sum(t.usd - t.commission - t.swap for t in trades)  # the price result of AC-19
+    assert abs(cash - gross) <= 0.005 * len(trades) + 1e-6
+
+
+ENTRY_TYPES = {"market", "limit", "stop"}
+
+
+def expected_price(r: Run, e: OrderEvent) -> float | None:
+    """The price AC-7 and AC-8 give an entry or exit event: the unslipped price of B1-execution
+    AC-10–AC-13 and AC-19, moved by the slippage where it applies, to within the bar's range.
+    None for an end-of-run close."""
+    if e.reason == "end_of_run":
+        return None
+    cfg, bar = r.cfg, bar_at(r, e.time)
+    move = cfg.slippage * EURUSD.point
+    bid_o, ask_o = bar.open, cfg.ask(bar, bar.open)
+    buy = e.side == "buy"
+    open_ = ask_o if buy else bid_o
+    slipped = False
+    if e.type == "market":
+        base, slipped = open_, True
+    elif e.type in ("limit", "stop"):
+        price = e.price
+        assert price is not None
+        down = (e.type == "limit") == buy
+        at_open = open_ <= price if down else open_ >= price
+        base, slipped = (open_ if at_open else price), e.type == "stop"
+    elif e.type == "close":
+        base, slipped = open_, True
+    elif e.reason == "stop_loss":
+        assert e.sl is not None
+        # a sell closes a long (stop below), a buy a short (stop above)
+        base, slipped = (min(e.sl, open_) if not buy else max(e.sl, open_)), True
+    elif e.reason == "take_profit":
+        assert e.tp is not None
+        base = max(e.tp, open_) if not buy else min(e.tp, open_)
+    else:
+        raise AssertionError(e)
+    if not slipped or move == 0:
+        return round(base, EURUSD.digits)
+    if buy:
+        return round(min(base + move, cfg.ask(bar, bar.high)), EURUSD.digits)
+    return round(max(base - move, bar.low), EURUSD.digits)
+
+
+def check_fill_prices(r: Run) -> None:
+    """AC-7, AC-8: each fill equals the unslipped price moved against the account by the slippage
+    (market orders, `close`, stop entries, stop losses), capped at the bar's range."""
+    for e in r.result.orders:
+        if e.event == "filled":
+            want = expected_price(r, e)
+            if want is not None:
+                assert abs(e.fill_price - want) < 1e-9, f"{e}: expected {want}"  # type: ignore[operator]
+
+
+def margin_of(cfg: Config, volume: float, price: float) -> float:
+    """AC-13 written out again."""
+    t = cfg.terms
+    value = volume * t.contract_size / cfg.leverage
+    if t.calc_mode == 4:
+        value *= price
+    if t.margin_in_base:
+        value *= price
+    return value
+
+
+def check_costs_and_margin(r: Run) -> None:
+    """Replays the events: AC-6 (each trade's commission is the sum of its fills' charges), AC-19
+    (`usd` is the price result plus commission plus swap), and AC-14 (a filled entry's margin is at
+    most the free margin before it, a rejected one's above it, skipping a margin within 0.01 USD
+    of it)."""
+    cfg, trades = r.cfg, r.result.trades
+    # the end-of-run close is recorded at the last M5 open, before later M1 bars' events
+    events = [e for e in r.result.orders if e.event in ("filled", "rejected")]
+    events = [e for e in events if e.reason != "end_of_run"] + [
+        e for e in events if e.reason == "end_of_run"
+    ]
+    opens = [b.time_utc for b in r.m1]
+    entries: list[tuple[float, float]] = []
+    exits: list[tuple[float, float]] = []
+    direction, fees, swaps, done, charged = 0, 0.0, 0.0, 0, None
+    for e in events:
+        if e.reason != "end_of_run" and e.time != charged:
+            if entries and charged is not None:
+                volume = sum(v for _, v in entries) - sum(v for _, v in exits)
+                for _, weekday in day_ends(RULE, charged, e.time):
+                    swaps += swap(cfg.terms, direction, volume, EURUSD.point, weekday)
+            charged = e.time
+        if e.event == "rejected" and e.reason != "insufficient_margin":
+            continue
+        is_entry = e.type in ENTRY_TYPES
+        if is_entry:
+            price = expected_price(r, e)
+            assert price is not None
+            d = 1 if e.side == "buy" else -1
+            volume = sum(v for _, v in entries) - sum(v for _, v in exits)
+            balance = cfg.balance + sum(t.usd for t in trades[:done])
+            used, floating = 0.0, 0.0
+            if entries:
+                avg = sum(p * v for p, v in entries) / sum(v for _, v in entries)
+                used = margin_of(cfg, volume, avg)
+                floating = sum((x - avg) * direction * 100_000 * v for x, v in exits)
+                k = bisect_left(opens, e.time) - 1
+                if k >= 0:
+                    prev = r.m1[k]
+                    last = prev.close if direction == 1 else cfg.ask(prev, prev.close)
+                    floating += (last - avg) * direction * 100_000 * volume
+                floating += fees + swaps
+            free = balance + floating - used
+            needed = margin_of(cfg, e.volume, price)  # type: ignore[arg-type]
+            if abs(needed - free) >= 0.01:
+                assert (needed <= free) == (e.event == "filled"), (
+                    f"{e}: needs {needed}, free {free}"
+                )
+        if e.event == "rejected":
+            continue
+        fill = e.fill_price
+        assert fill is not None and e.volume is not None
+        if is_entry:
+            if not entries:
+                direction, fees, swaps, exits = d, 0.0, 0.0, []
+            entries.append((fill, e.volume))
+        else:
+            exits.append((fill, e.volume))
+        fees += -round(cfg.commission * e.volume, 2)
+        if abs(sum(v for _, v in entries) - sum(v for _, v in exits)) < 1e-9:
+            t = trades[done]
+            assert abs(t.commission - round(fees, 2)) < 1e-9, (
+                f"trade {done}: {t.commission}, {fees}"
+            )
+            assert abs(t.swap - round(swaps, 2)) < 1e-9, f"trade {done}: {t.swap}, {swaps}"
+            raw = (t.exit_price - t.entry_price) * t.direction * 100_000 * t.volume
+            assert abs(t.usd - (raw + t.commission + t.swap)) <= 0.005 + 1e-6, t
+            assert t.usd == round(t.usd, 2)
+            done += 1
+            entries, exits = [], []
+    assert done == len(trades)
 
 
 def day_end(day: datetime) -> datetime:
@@ -328,7 +541,7 @@ def check_cut_run(full: Run, seed: int, day: datetime) -> None:
     Rows of that day or earlier, other than `end_of_run` ones, and the trades closed by then,
     other than `end_of_run` exits, are equal in both runs."""
     end = day_end(day)
-    cut = run([b for b in full.m1 if b.time_utc < end], seed, end)
+    cut = run([b for b in full.m1 if b.time_utc < end], seed, end, full.cfg)
 
     def orders(res: EngineResult) -> list[OrderEvent]:
         return [e for e in res.orders if e.time < end and e.reason != "end_of_run"]
@@ -349,16 +562,19 @@ def check_cut_run(full: Run, seed: int, day: datetime) -> None:
     parts=segments,
     seed=st.integers(0, 2**32 - 1),
     cut=st.integers(0, 1000),
+    cfg=configs,
 )
-def test_broker_invariants_hold_for_random_bars_and_orders(
-    price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int
+def test_broker_invariants_hold_for_random_bars_orders_and_costs(
+    price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int, cfg: Config
 ) -> None:
     m1 = make_bars(price_seed, parts)
     days = server_days(m1)
-    full = run(m1, seed, day_end(days[-1]))
+    full = run(m1, seed, day_end(days[-1]), cfg)
     check_no_fill_before_the_order(full)
     check_orders_end_once_inside_the_bar(full)
     check_balance(full)
+    check_fill_prices(full)
+    check_costs_and_margin(full)
     if len(days) > 1:
         check_cut_run(full, seed, days[:-1][cut % (len(days) - 1)])
 
@@ -369,6 +585,8 @@ def test_the_cases_exercise_every_call_and_outcome() -> None:
     made: Counter[str] = Counter()
     events: set[str] = set()
     exits: set[str] = set()
+    reasons: set[str | None] = set()
+    swaps: set[bool] = set()
     weekend = [
         (120, ("minutes", 3)),
         (90, ("hours", 2)),
@@ -377,10 +595,16 @@ def test_the_cases_exercise_every_call_and_outcome() -> None:
     ]
     for seed in range(5):
         m1 = make_bars(seed, weekend)
-        r = run(m1, seed, day_end(server_days(m1)[-1]))
+        r = run(m1, seed, day_end(server_days(m1)[-1]), MIXED)
+        check_fill_prices(r)
+        check_costs_and_margin(r)
         made += r.made
         events |= {e.event for e in r.result.orders}
         exits |= {t.exit_reason for t in r.result.trades}
+        reasons |= {e.reason for e in r.result.orders}
+        swaps |= {t.swap != 0 for t in r.result.trades}
     assert set(made) == set(CALLS)
     assert TERMINAL <= events
     assert {"stop_loss", "take_profit"} <= exits
+    assert "insufficient_margin" in reasons
+    assert True in swaps

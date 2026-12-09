@@ -20,6 +20,7 @@ import uvicorn
 
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.app.engine import run_engine
+from backtester.domain.execution.costs import CostSettings
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule, bars_sha256, iso_utc, run_range
 from backtester.domain.market.instrument import Instrument
@@ -118,7 +119,7 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
         run_steps,
         EURUSD,
         1.0,
-        10,
+        CostSettings(10),
         0,
         random.Random,
         {},

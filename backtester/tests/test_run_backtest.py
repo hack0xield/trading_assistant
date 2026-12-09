@@ -118,7 +118,8 @@ class Env:
         default_factory=lambda: FakeTerminal(
             specs_by_symbol={
                 "EURUSD": spec_values(),
-                "EURGBP": spec_values(currency_profit="GBP"),
+                # margin in USD, so the run gets past AC-17 to the profit currency check
+                "EURGBP": spec_values(currency_profit="GBP", currency_margin="USD"),
             },
             series={("EURUSD", M1): SERIES},
         )
@@ -729,7 +730,15 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
     expected["fill_model"] = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
     # B1-execution AC-42: the stored params carry the new defaults
     expected["config"] = config | {
-        "params": {"fast": 2, "slow": 3, "stop_points": 0, "target_points": 0}
+        "params": {"fast": 2, "slow": 3, "stop_points": 0, "target_points": 0},
+        # B1-costs-margin AC-1, AC-2: the stored config carries the cost and account defaults
+        "costs": {
+            "spread_points": 10,
+            "min_spread_points": 0,
+            "commission_per_lot": 0.0,
+            "slippage_points": 0,
+        },
+        "account": {"balance": 100_000.0, "leverage": 100},
     }
     sha = record.pop("config_sha256")
     record.pop("datasets")  # B1-reference-data AC-29, tested below
@@ -1359,8 +1368,8 @@ def test_progress_names_each_server_month_of_the_run() -> None:
     ]
 
 
-def test_the_engine_version_is_2() -> None:
-    assert ENGINE_VERSION == "2"  # B1-execution plan 1.12
+def test_the_engine_version_is_3() -> None:
+    assert ENGINE_VERSION == "3"  # B1-costs-margin AC-23
 
 
 def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:
@@ -1464,3 +1473,120 @@ def test_used_values_up_to_a_day_do_not_change_with_a_later_end() -> None:
     assert used(short) == used(longer)
     # Hourly steps from the first D1 close, 2025-01-06 22:00Z, to 2025-01-08 22:00Z included.
     assert len(used(short)) == 2 * 24 + 1
+
+
+# B1-costs-margin AC-12, AC-17: refused before any bars are requested, with no run folder
+
+
+def refused(env: Env, text: str) -> None:
+    assert error(env) == text
+    assert "bars" not in env.terminal.ops()
+    assert env.runs.runs == {} and env.cache.months == {}
+
+
+@pytest.mark.parametrize(
+    ("values", "text"),
+    [
+        ({"swap_mode": 2}, "EURUSD: swap mode 2 is not supported yet"),
+        ({"calc_mode": 1}, "EURUSD: margin calc mode 1 is not supported yet"),
+        ({"margin_initial": 1500.0}, "EURUSD: fixed margin per lot is not supported yet"),
+        ({"currency_margin": "GBP"}, "EURUSD: margin in GBP is not supported yet"),
+    ],
+)
+def test_an_unsupported_specs_row_refuses_the_run(env: Env, values: dict, text: str) -> None:
+    env.terminal.specs_by_symbol["EURUSD"] = spec_values(**values)
+    refused(env, text)
+
+
+def test_a_row_valid_in_the_period_refuses_but_one_after_it_does_not(env: Env) -> None:
+    rows = [specs_row(utc(2024, 1, 1)), specs_row(utc(2025, 6, 1), swap_mode=3)]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    refused(env, "EURUSD: swap mode 3 is not supported yet")
+    # a period that ends before the unsupported row's validity starts runs
+    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 5, 31))
+    assert env.runs.runs
+
+
+def test_a_row_replaced_before_the_period_does_not_refuse(env: Env) -> None:
+    rows = [
+        specs_row(utc(2024, 1, 1), swap_mode=3),
+        specs_row(utc(2024, 6, 1)),
+    ]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
+    env.run()
+    assert env.runs.runs
+
+
+# AC-5
+
+SPREADS_ZERO = "warning: {n} of {m} M1 bars have spread 0; set costs.min_spread_points"
+
+
+def with_spreads(env: Env, zero_every: int) -> int:
+    """M1 series where every `zero_every`-th bar has spread 0, else 1; the count of zeros."""
+    bars = [replace(b, spread=0 if i % zero_every == 0 else 1) for i, b in enumerate(SERIES)]
+    env.terminal.series[("EURUSD", M1)] = bars
+    inside = [b for b in bars if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 12, 31, 22)]
+    return sum(1 for b in inside if b.spread == 0), len(inside)
+
+
+def test_zero_spread_bars_in_bar_mode_print_a_warning(env: Env) -> None:
+    zeros, total = with_spreads(env, 10)
+    env.run(config={"costs": {"spread_points": "bar"}})
+    assert SPREADS_ZERO.format(n=zeros, m=total) in env.progress
+    assert env.runs.runs
+
+
+@pytest.mark.parametrize(
+    "costs",
+    [
+        {"spread_points": "bar", "min_spread_points": 2},
+        {"spread_points": 10},
+    ],
+)
+def test_no_zero_spread_warning_with_a_floor_or_a_fixed_spread(env: Env, costs: dict) -> None:
+    with_spreads(env, 10)
+    env.run(config={"costs": costs})
+    assert not [line for line in env.progress if "have spread 0" in line]
+
+
+def test_no_zero_spread_warning_when_no_bar_has_spread_0(env: Env) -> None:
+    env.run(config={"costs": {"spread_points": "bar"}})
+    assert not [line for line in env.progress if "have spread 0" in line]
+
+
+def test_the_cost_settings_of_the_config_reach_the_run(env: Env) -> None:
+    # The sample series has M1 spread 1, so the bar spread equals a fixed 1 and differs from 10;
+    # a floor of 10 on the bar spread equals a fixed 10.
+    def trades(costs: dict) -> list:
+        run = Env()
+        run.run(config={"costs": costs})
+        return run.runs.runs[RUN_ID].trades
+
+    fixed_1, fixed_10 = trades({"spread_points": 1}), trades({"spread_points": 10})
+    assert fixed_1 != fixed_10
+    assert trades({"spread_points": "bar"}) == fixed_1
+    assert trades({"spread_points": "bar", "min_spread_points": 10}) == fixed_10
+
+
+# B1-costs-margin AC-20, AC-14: the config's account reaches the metrics and the margin check
+
+
+def test_a_non_default_balance_is_the_starting_balance(env: Env) -> None:
+    result = env.run(config={"account": {"balance": 25_000.0}})
+    assert result.metrics.trades > 10
+    stored = env.runs.runs[RUN_ID].metrics
+    assert stored["starting_balance"] == 25_000.0
+    assert stored["final_balance"] == round(25_000.0 + stored["net_usd"], 2)
+
+
+@pytest.mark.parametrize("account", [{"balance": 100.0}, {"leverage": 1}])
+def test_the_config_account_reaches_the_margin_check(env: Env, account: dict) -> None:
+    # 1 lot of EURUSD with the margin in EUR needs about 1,100 USD at leverage 100.
+    if "leverage" in account:
+        account = account | {"balance": 50_000.0}
+    result = env.run(config={"account": account})
+    stored = env.runs.runs[RUN_ID]
+    assert result.metrics.trades == 0
+    assert [e.reason for e in stored.orders if e.event == "rejected"] != []
+    assert {e.reason for e in stored.orders if e.event == "rejected"} == {"insufficient_margin"}

@@ -6,7 +6,7 @@ B1-walking-skeleton AC-23, AC-32; B1-execution AC-1, AC-2, AC-5, AC-7–AC-9, AC
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,8 +21,9 @@ from backtester.domain.execution.broker import (
     Side,
     Trade,
 )
+from backtester.domain.execution.costs import AccountInfo, AccountSettings, CostSettings, Terms
 from backtester.domain.market.bars import ClosedBar
-from backtester.domain.market.broker import Bar, from_ms, to_ms
+from backtester.domain.market.broker import Bar, ServerTimeRule, from_ms, to_ms
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import Step, lowest_first
@@ -39,7 +40,7 @@ from backtester.domain.strategy.elements import (
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal, check_signal
 
-ENGINE_VERSION = "2"
+ENGINE_VERSION = "3"
 _M1_MS = 60_000
 _CHANGEABLE = frozenset({"price", "sl", "tp", "expires"})
 _OrderArg = float | datetime | str | None  # `volume`, `sl`, `tp`, `expires` or `oco`
@@ -171,6 +172,11 @@ class _Context:
     def position(self) -> PositionInfo | None:
         self._now("position")
         return self._broker.position
+
+    @property
+    def account(self) -> AccountInfo:
+        self._now("account")
+        return self._broker.account
 
     def _place(
         self,
@@ -317,7 +323,9 @@ def _feed(broker: Broker, m1: M1Columns, start: int, until: datetime) -> int:
     while i < end:
         if _idle(broker):
             i = end - 1
-        broker.on_bar(from_ms(m1.times[i]), m1.opens[i], m1.highs[i], m1.lows[i], m1.closes[i])
+        broker.on_bar(
+            from_ms(m1.times[i]), m1.opens[i], m1.highs[i], m1.lows[i], m1.closes[i], m1.spreads[i]
+        )
         i += 1
     return end
 
@@ -328,7 +336,7 @@ def run_engine(
     steps: Sequence[Step],
     instrument: Instrument,
     volume: float,
-    spread_points: int,
+    costs: CostSettings,
     seed: int,
     make_rng: Callable[[int], Rng],
     datasets: Mapping[str, AsOfDataset],
@@ -337,6 +345,9 @@ def run_engine(
     m1: M1Columns,
     period_end: datetime,
     progress: Callable[[str], None] = lambda line: None,
+    terms_at: Callable[[datetime], Terms] | None = None,
+    rule: ServerTimeRule | None = None,
+    account: AccountSettings = AccountSettings(),  # noqa: B008  # frozen
 ) -> EngineResult:
     """The run's closed trades, element rows, order events and signals. Raises StrategyFailed.
 
@@ -346,13 +357,14 @@ def run_engine(
     strategy reads `datasets` as of each step time (AC-22) and records only the declared
     `elements`, already checked (AC-46).
     `progress` gets `processed YYYY-MM` once a server month's M1 bars are done (B1-execution
-    AC-56).
+    AC-56). `terms_at` and `rule` switch swaps on (B1-costs-margin AC-9); without them none is
+    charged. `terms_at` also switches the margin check on, against `account` (AC-14).
     """
     if not steps:
         return EngineResult(trades=[], elements=[], orders=[], signals=[])
     tfs = lowest_first(list(bars))
     lowest = tfs[0]
-    broker = Broker(instrument, volume, spread_points)
+    broker = Broker(instrument, volume, costs, terms_at=terms_at, rule=rule, account=account)
     views = {tf: BarView(bars[tf]) for tf in tfs}
     ctx = _Context(
         views,
@@ -377,6 +389,10 @@ def run_engine(
             month += 1
         for c in step.closed:
             views[c.tf]._len += 1
+        if step is not steps[-1]:
+            # the account at a day-end step includes its swap; not at the last step, whose
+            # day end falls after the end-of-run close (recorded at the last bar's open)
+            broker.charge_swaps(step.time)
         ctx._start_step(step.time)
         try:
             strategy.on_step(ctx, step.closed)
@@ -385,7 +401,10 @@ def run_engine(
     for _, name in month_ends[month:]:  # bars after the last step change nothing
         progress(f"processed {name}")
     if bars[lowest]:
-        broker.finish(steps[-1].time, bars[lowest][-1].bar, period_end)
+        last = bars[lowest][-1]
+        # the M1 bar whose close ends the lowest timeframe's last bar (plan 1.5)
+        k = bisect_left(m1.times, to_ms(last.close_utc)) - 1
+        broker.finish(steps[-1].time, last.bar, period_end, m1.spreads[k] if k >= 0 else 0)
     rows = element_rows(ctx._kinds, ctx._used, ctx._final)
     orders = sorted(broker.events, key=lambda e: e.time)  # stable: then the order they happened
     return EngineResult(trades=broker.trades, elements=rows, orders=orders, signals=ctx._signals)

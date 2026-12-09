@@ -23,6 +23,7 @@ class M1Columns:
         self.highs = array("d")
         self.lows = array("d")
         self.closes = array("d")
+        self.spreads = array("l")
         self._ends: list[tuple[int, str]] = []
         self._month: str | None = None
         self._next_month_ms = 0  # the UTC start of the server month after `_month`
@@ -43,6 +44,7 @@ class M1Columns:
             self.highs.append(b.high)
             self.lows.append(b.low)
             self.closes.append(b.close)
+            self.spreads.append(b.spread)
 
     def _start_month(self, utc: datetime) -> None:
         if self._month is not None:

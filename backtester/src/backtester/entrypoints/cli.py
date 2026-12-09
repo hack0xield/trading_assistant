@@ -197,6 +197,7 @@ def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
         f"orders: {c.placed} placed, {c.filled} filled, {c.cancelled} cancelled, "
         f"{c.expired} expired, {c.rejected} rejected; signals: {c.signals}; "
         f"ambiguous trades: {c.ambiguous}",  # B1-execution AC-57
+        f"costs: commission {m.commission_usd:.2f} USD, swap {m.swap_usd:.2f} USD",
         f"folder: {result.folder}",
     ]
 

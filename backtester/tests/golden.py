@@ -27,6 +27,7 @@ from backtester.adapters.storage.price_cache import SCHEMA
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.app.backtest import RunRequest, run_backtest
 from backtester.app.datasets import import_rows
+from backtester.app.engine import ENGINE_VERSION
 from backtester.domain.market.broker import Bar, BrokerProfile, from_ms, iso_utc
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import check_rows
@@ -130,15 +131,17 @@ def run_case(
     return trades, metrics
 
 
-# Expected results per type version (B1-execution AC-45–AC-48, D-10): `<root>/<type>/v<version>/`
-# holds `trades.json` and `metrics.json`, written once by `write` and never overwritten.
+# Expected results per type version and engine version (B1-execution AC-45–AC-48, D-10;
+# B1-costs-margin AC-24, AC-25, D-9): `<root>/<type>/v<version>/engine-<engine>/` holds
+# `trades.json` and `metrics.json`, written once by `write` and never overwritten. A run is compared
+# only with the result of its type's current version and the current engine.
 
 MAX_BARS_BYTES = 2_000_000
 COMMAND = "uv run python tests/golden.py write"
 
 
 class GoldenExists(Exception):
-    """The type's current version already has an expected result (AC-48)."""
+    """The type's current version already has an expected result on this engine (AC-48)."""
 
 
 def _by_id(types: Iterable[type[Strategy]]) -> dict[str, type[Strategy]]:
@@ -180,9 +183,15 @@ def _difference(expected: tuple[list[dict], dict], got: tuple[list[dict], dict])
     return None
 
 
-def problems(types: Iterable[type[Strategy]], root: Path = ROOT) -> list[str]:
-    """One line per type whose case is missing, whose current version has no expected result, or
-    whose run differs from it (AC-45–AC-47)."""
+def _result_folder(root: Path, strategy: type[Strategy], engine: str) -> Path:
+    return root / strategy.type_id / f"v{strategy.version}" / f"engine-{engine}"
+
+
+def problems(
+    types: Iterable[type[Strategy]], root: Path = ROOT, engine: str = ENGINE_VERSION
+) -> list[str]:
+    """One line per type whose case is missing, whose current version has no expected result on
+    `engine`, or whose run differs from it (AC-45–AC-47)."""
     by_id = _by_id(types)
     out = []
     for type_id, strategy in by_id.items():
@@ -190,10 +199,10 @@ def problems(types: Iterable[type[Strategy]], root: Path = ROOT) -> list[str]:
         if case is None:
             out.append(f"no golden case for {type_id}: {root}/{type_id}/case")
             continue
-        version = root / type_id / f"v{strategy.version}"
+        version = _result_folder(root, strategy, engine)
         if not ((version / "trades.json").is_file() and (version / "metrics.json").is_file()):
             out.append(
-                f"no golden result for {type_id} v{strategy.version}; "
+                f"no golden result for {type_id} v{strategy.version} on engine {engine}; "
                 f"write it with {COMMAND} {type_id}"
             )
             continue
@@ -208,18 +217,22 @@ def problems(types: Iterable[type[Strategy]], root: Path = ROOT) -> list[str]:
 
 
 def write(
-    type_id: str, root: Path = ROOT, types: Iterable[type[Strategy]] = registry.REGISTERED
+    type_id: str,
+    root: Path = ROOT,
+    types: Iterable[type[Strategy]] = registry.REGISTERED,
+    engine: str = ENGINE_VERSION,
 ) -> Path:
-    """Runs the type's case and writes its current version's expected result; returns its folder.
-    Raises GoldenExists, writing nothing, when that version has one (AC-48), and ValueError for an
-    unknown type or a missing case."""
+    """Runs the type's case and writes its current version's expected result on `engine`; returns
+    its folder. Raises GoldenExists, writing nothing, when that pair has one (AC-48), and
+    ValueError for an unknown type or a missing case."""
     by_id = _by_id(types)
     if type_id not in by_id:
         raise ValueError(f"unknown strategy type: {type_id}")
-    version = root / type_id / f"v{by_id[type_id].version}"
+    version = _result_folder(root, by_id[type_id], engine)
     if (version / "trades.json").exists() or (version / "metrics.json").exists():
         raise GoldenExists(
-            f"{type_id} v{by_id[type_id].version} already has a golden result; raise the version"
+            f"{type_id} v{by_id[type_id].version} already has a golden result on engine {engine}; "
+            "raise a version"
         )
     case = _case(root, type_id)
     if case is None:

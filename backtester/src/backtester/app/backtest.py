@@ -33,9 +33,10 @@ from backtester.app.datasets import (
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed, run_engine
 from backtester.app.market_data import current_month, ended_month, is_ended
 from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
-from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
+from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs, terms
 from backtester.app.specs import instrument as specs_instrument
 from backtester.domain.execution.broker import OrderEvent, Trade
+from backtester.domain.execution.costs import unsupported
 from backtester.domain.market.bars import BarBuilder
 from backtester.domain.market.broker import (
     Bar,
@@ -301,6 +302,10 @@ def run_backtest(
         return checked[0]
 
     specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now)
+    own = [r for r in datasets.rows(specs.info) if r["symbol"] == symbol]
+    refused = unsupported(symbol, own, start, end)  # before any bars are requested
+    if refused is not None:
+        raise RunError(refused)
 
     # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
     tfs = lowest_first(config.timeframes)
@@ -322,6 +327,14 @@ def run_backtest(
             builder.add(inside)
         quality.add(inside)
         m1.add(b for b in inside if b.time_utc + M1.bar <= now)
+    c = config.costs
+    if c.spread_points == "bar" and c.min_spread_points == 0:
+        zero = sum(1 for x in m1.spreads if x == 0)
+        if zero:
+            progress(
+                f"warning: {zero} of {len(m1.spreads)} M1 bars have spread 0; "
+                "set costs.min_spread_points"
+            )
     # A bar closing after `now` is still forming: dropped (AC-17).
     kept, run_steps = steps({t: b.closed() for t, b in builders.items()}, now)
     del builders
@@ -354,7 +367,7 @@ def run_backtest(
         run_steps,
         instrument,
         config.risk.volume,
-        config.costs.spread_points,
+        config.cost_settings(),
         request.seed,
         make_rng,
         datasets={r.info.name: r.data for r in listed},
@@ -362,9 +375,12 @@ def run_backtest(
         m1=m1,
         period_end=end,
         progress=progress,
+        terms_at=lambda t: terms(specs.data.row((symbol,), t)),
+        rule=profile.server_time,
+        account=config.account_settings(),
     )
     del m1
-    result = metrics(engine.trades)
+    result = metrics(engine.trades, config.account_settings().balance)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )

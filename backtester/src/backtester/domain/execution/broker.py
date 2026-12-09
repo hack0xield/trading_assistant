@@ -1,20 +1,31 @@
 """The simulated broker: market, limit and stop entries, `close`, and one net position with a stop
 loss and a take profit, filled on M1 bid bars (B1-execution D-1–D-4, D-6, D-9).
 
-Prices in bars are bids; the ask is the bid plus `spread_points` points (spec 3.1). The engine
-places the orders of a step, then calls `on_bar` for each M1 bar; an order is considered first on
-the bar opening at or after its step time (AC-8), and each bar runs in the order of AC-29. Every
-order call, fill and refusal becomes an `OrderEvent` (AC-34).
+Prices in bars are bids; the ask is the bid plus the bar's spread in points (B1-costs-margin
+AC-4). The engine places the orders of a step, then calls `on_bar` for each M1 bar; an order
+is considered first on the bar opening at or after its step time (AC-8), and each bar runs in
+the order of AC-29. Every order call, fill and refusal becomes an `OrderEvent` (AC-34).
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
-from backtester.domain.market.broker import Bar
+from backtester.domain.execution.costs import (
+    AccountInfo,
+    AccountSettings,
+    CostSettings,
+    Terms,
+    commission,
+    day_ends,
+    margin,
+    swap,
+)
+from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.instrument import Instrument
 
 Kind = Literal["market", "limit", "stop"]
@@ -43,6 +54,8 @@ class Trade:
     initial_sl: float | None = None
     initial_tp: float | None = None
     ambiguous: bool = False
+    commission: float = 0.0
+    swap: float = 0.0
 
 
 def trade_result(
@@ -119,6 +132,8 @@ class _Position:
     exit_time: datetime | None = None
     exit_reason: ExitReason = "signal"
     ambiguous: bool = False
+    commission: float = 0.0
+    swap: float = 0.0
 
 
 class _Keep:
@@ -161,16 +176,36 @@ def _vwap(fills: list[tuple[float, float]]) -> float:
 class Broker:
     """At most one position, long or short (D-3); orders fill in the fixed order of AC-29."""
 
-    def __init__(self, instrument: Instrument, volume: float, spread_points: int) -> None:
+    def __init__(
+        self,
+        instrument: Instrument,
+        volume: float,
+        costs: CostSettings,
+        *,
+        terms_at: Callable[[datetime], Terms] | None = None,
+        rule: ServerTimeRule | None = None,
+        account: AccountSettings = AccountSettings(),  # noqa: B008  # frozen
+    ) -> None:
+        """Without `terms_at` and `rule` no swap is charged; without `terms_at` no margin is
+        checked (plan 1.2)."""
         self.instrument = instrument
         self.volume = volume
-        self._spread = spread_points * instrument.point
+        self._costs = costs
+        self._terms_at = terms_at
+        self._rule = rule
+        self._account = account
+        self._last_time: datetime | None = None  # open time of the last processed M1 bar
+        self._spread = 0.0
+        self._set_spread(0)
+        self._swapped_to: datetime | None = None  # day ends up to this time are charged
         self.events: list[OrderEvent] = []
         self.trades: list[Trade] = []
+        self._closed_usd = 0.0  # the sum of `trades`' usd, kept for `account`
         self._orders: dict[int, OrderInfo] = {}
         self._next_id = 1
         self._pos: _Position | None = None
         self._last_close: float | None = None  # the bid close of the last processed M1 bar
+        self._last_ask = 0.0  # its ask close, by that bar's own spread
         self._closed_inside: list[int] = []  # indices in `trades` closed inside the current bar
         self._bid = (0.0, 0.0, 0.0)  # open, high and low of the bar being processed
         self._ask = (0.0, 0.0, 0.0)
@@ -182,6 +217,25 @@ class Broker:
             return None
         side = "long" if p.direction == 1 else "short"
         return PositionInfo(side, p.volume, p.avg_price, p.opened, p.sl, p.tp)
+
+    @property
+    def account(self) -> AccountInfo:
+        """Balance, equity, used and free margin in USD at the last processed M1 close (AC-15)."""
+        balance = self._account.balance + self._closed_usd
+        pos = self._pos
+        if pos is None:
+            return AccountInfo(balance, balance, 0.0, balance)
+        point_value = self.instrument.contract_size
+        floating = sum((x - pos.avg_price) * pos.direction * point_value * v for x, v in pos.exits)
+        if self._last_close is not None:
+            last = self._last_close if pos.direction == 1 else self._last_ask
+            floating += (last - pos.avg_price) * pos.direction * point_value * pos.volume
+        equity = balance + floating + pos.commission + pos.swap
+        used = 0.0
+        if self._terms_at is not None and self._last_time is not None:
+            terms = self._terms_at(self._last_time)
+            used = margin(terms, pos.volume, pos.avg_price, self._account.leverage)
+        return AccountInfo(balance, equity, used, equity - used)
 
     @property
     def pending(self) -> list[OrderInfo]:
@@ -250,9 +304,21 @@ class Broker:
         pos.sl, pos.tp = sl, tp
         self._position_event(time, "changed", pos.volume, sl, tp)
 
-    def on_bar(self, time: datetime, open_: float, high: float, low: float, close: float) -> None:
-        """Process one M1 bid bar opening at `time` in the order of AC-29, where an entry inside
-        the bar takes its stop loss but not its take profit in that bar (AC-30, plan 1.8)."""
+    def on_bar(
+        self,
+        time: datetime,
+        open_: float,
+        high: float,
+        low: float,
+        close: float,
+        spread: int = 0,
+    ) -> None:
+        """Process one M1 bid bar opening at `time` with its `spread` in points, in the order of
+        AC-29, where an entry inside the bar takes its stop loss but not its take profit in that
+        bar (AC-30, plan 1.8). Swaps of the day ends up to `time` are charged first."""
+        self._charge_swaps(time)
+        self._last_time = time
+        self._set_spread(spread)
         self._bid = (open_, high, low)
         self._ask = (self._to_ask(open_), self._to_ask(high), self._to_ask(low))
         for o in [o for o in self._orders.values() if o.expires is not None and o.expires <= time]:
@@ -282,6 +348,7 @@ class Broker:
         if self._pos is not None and self._pos is not entered:
             self._exits(time, at_open=False, stop_loss=False)
         self._last_close = close
+        self._last_ask = self._to_ask(close)
 
     def cancel(self, order_id: int, time: datetime) -> None:
         """Cancel a pending order at once (AC-17); an ID that is not pending raises (AC-4)."""
@@ -326,12 +393,19 @@ class Broker:
         self._orders[order_id] = new
         self._record(new, time, "changed")
 
-    def finish(self, last_step_time: datetime, last_bar: Bar, period_end: datetime) -> None:
+    def finish(
+        self,
+        last_step_time: datetime,
+        last_bar: Bar,
+        period_end: datetime,
+        last_spread: int = 0,
+    ) -> None:
         """After the last step: record each pending order with `expires` at or before
         `period_end`, the end of the `--to` broker day, as expired at `expires`, since no M1 bar is
         left before it (D-11, spec 6.7); cancel the others at the last step time; then close the
         position at the close of `last_bar`, the lowest timeframe's last bar, with its open time
-        (AC-33, B1-strategy-sdk AC-21, plan 1.5, 1.15)."""
+        (AC-33, B1-strategy-sdk AC-21, plan 1.5, 1.15). A short closes at the ask of `last_spread`,
+        the spread of the M1 bar that ends `last_bar` (B1-costs-margin plan 1.5)."""
         orders = list(self._orders.values())
         self._orders.clear()
         live = []
@@ -344,6 +418,8 @@ class Broker:
             self._record(o, last_step_time, "cancelled", reason="end_of_run")
         pos = self._pos
         if pos is not None:
+            self._charge_swaps(last_bar.time_utc)
+            self._set_spread(last_spread)
             price = last_bar.close if pos.direction == 1 else self._to_ask(last_bar.close)
             self._exit(last_bar.time_utc, price, pos.volume, "end_of_run")
 
@@ -362,6 +438,37 @@ class Broker:
         oid = self._next_id
         self._next_id += 1
         return oid
+
+    def _set_spread(self, bar_spread: int) -> None:
+        c = self._costs
+        points = (
+            max(bar_spread, c.min_spread_points) if c.spread_points is None else c.spread_points
+        )
+        self._spread = points * self.instrument.point
+
+    def _slipped(self, side: Side, price: float) -> float:
+        """`price` moved against the account by the slippage, to no more than the bar's ask high
+        for a buy and no less than its bid low for a sell (AC-7)."""
+        move = self._costs.slippage_points * self.instrument.point
+        if move == 0:
+            return price
+        if side == "buy":
+            return min(price + move, self._ask[1])
+        return max(price - move, self._bid[2])
+
+    def charge_swaps(self, until: datetime) -> None:
+        """Charge the day ends up to `until` now, so `account` at a step time includes them."""
+        self._charge_swaps(until)
+
+    def _charge_swaps(self, until: datetime) -> None:
+        """Charge the open position the swap of each day end in (last charged, `until`] (AC-9)."""
+        after, self._swapped_to = self._swapped_to, max(until, self._swapped_to or until)
+        pos = self._pos
+        if pos is None or after is None or self._terms_at is None or self._rule is None:
+            return
+        for utc, weekday in day_ends(self._rule, after, until):
+            terms = self._terms_at(utc)
+            pos.swap += swap(terms, pos.direction, pos.volume, self.instrument.point, weekday)
 
     def _to_ask(self, bid: float) -> float:
         return round(bid + self._spread, self.instrument.digits)
@@ -455,22 +562,30 @@ class Broker:
         AC-21, AC-24, AC-27, AC-31)."""
         del self._orders[order.id]
         d = _direction(order.side)
-        price = round(price, self.instrument.digits)
         pos = self._pos
         if pos is not None and pos.direction != d:
             self._record(order, time, "rejected", reason="opposite_position")
             return False
+        if order.type in ("market", "stop"):
+            price = self._slipped(order.side, price)
+        price = round(price, self.instrument.digits)
         sl = order.sl if order.sl is not None or pos is None else pos.sl
         tp = order.tp if order.tp is not None or pos is None else pos.tp
         if _beyond(d, price, sl, tp):
             self._record(order, time, "rejected", reason="invalid_stops")
             return False
+        vol = order.volume
+        assert vol is not None
+        if self._terms_at is not None:
+            needed = margin(self._terms_at(time), vol, price, self._account.leverage)
+            if needed > self.account.free_margin:
+                self._record(order, time, "rejected", reason="insufficient_margin")
+                return False
         old_tp = None if pos is None else pos.tp
         if pos is None:
             pos = self._pos = _Position(d, time, sl, tp, sl, tp)
-        vol = order.volume
-        assert vol is not None
         pos.entries.append((price, vol))
+        pos.commission += commission(self._costs, vol)
         pos.volume = round(pos.volume + vol, _VOLUME_DIGITS)
         pos.avg_price = _vwap(pos.entries)
         pos.sl, pos.tp = sl, tp
@@ -493,7 +608,8 @@ class Broker:
         if vol > pos.volume:
             self._record(order, time, "rejected", reason="volume_exceeds_position")
             return
-        self._exit(time, self._prices(order.side)[0], vol, "signal", replace(order, volume=vol))
+        price = self._slipped(order.side, self._prices(order.side)[0])
+        self._exit(time, price, vol, "signal", replace(order, volume=vol))
 
     def _exits(
         self, time: datetime, *, at_open: bool, stop_loss: bool = True, take_profit: bool = True
@@ -515,6 +631,8 @@ class Broker:
                     pos.ambiguous = True  # AC-31: stop loss and take profit in one bar
                 o = self._prices(side)[0]
                 price = min(level, o) if down else max(level, o)
+                if reason == "stop_loss":
+                    price = self._slipped(side, price)
                 self._exit(time, price, pos.volume, reason)  # type: ignore[arg-type]
                 if not at_open:
                     self._closed_inside.append(len(self.trades) - 1)
@@ -568,10 +686,13 @@ class Broker:
         else:
             self._record(order, time, "filled", fill_price=price)
         pos.exits.append((price, volume))
+        pos.commission += commission(self._costs, volume)
         pos.exit_time, pos.exit_reason = time, reason
         pos.volume = round(pos.volume - volume, _VOLUME_DIGITS)
         if pos.volume <= 0:
-            self.trades.append(self._trade(pos))
+            trade = self._trade(pos)
+            self.trades.append(trade)
+            self._closed_usd += trade.usd
             self._pos = None
 
     def _trade(self, pos: _Position) -> Trade:
@@ -580,9 +701,10 @@ class Broker:
         total = round(sum(v for _, v in pos.entries), _VOLUME_DIGITS)
         point, size = self.instrument.point, self.instrument.contract_size
         points = round(sum((x - avg) * d / point * (v / total) for x, v in pos.exits), 1)
-        usd = round(sum((x - avg) * d * size * v for x, v in pos.exits), 2)
+        fees, swaps = round(pos.commission, 2) + 0.0, round(pos.swap, 2) + 0.0
+        usd = round(sum((x - avg) * d * size * v for x, v in pos.exits) + fees + swaps, 2)
         assert pos.exit_time is not None
         return Trade(
             d, pos.opened, avg, pos.exit_time, _vwap(pos.exits), total, points + 0.0, usd + 0.0,
-            pos.exit_reason, pos.initial_sl, pos.initial_tp, pos.ambiguous,
+            pos.exit_reason, pos.initial_sl, pos.initial_tp, pos.ambiguous, fees, swaps,
         )  # fmt: skip

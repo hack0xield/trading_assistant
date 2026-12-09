@@ -16,6 +16,12 @@ import pytest
 
 from backtester.app.engine import EngineResult, StrategyFailed, run_engine
 from backtester.domain.execution.broker import OrderEvent, OrderInfo, PositionInfo, Trade
+from backtester.domain.execution.costs import (
+    AccountInfo,
+    AccountSettings,
+    CostSettings,
+    Terms,
+)
 from backtester.domain.market.bars import BarBuilder, ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule, run_range
 from backtester.domain.market.instrument import Instrument
@@ -34,6 +40,7 @@ M1, M5, H1, H4, D1 = Timeframe.M1, Timeframe.M5, Timeframe.H1, Timeframe.H4, Tim
 RULE = ServerTimeRule(zone="Europe/Athens")
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
 FAR = datetime(2030, 1, 1, tzinfo=UTC)
+FIXED_SPREAD = CostSettings(10)
 OPENS = [1.10000, 1.10050, 1.10100, 1.10200, 1.10150]
 CLOSES = [1.10040, 1.10090, 1.10180, 1.10160, 1.10300]
 
@@ -68,6 +75,9 @@ def engine(
     elements: Sequence[ChartElement] = (),
     progress: Callable[[str], None] = lambda line: None,
     period_end: datetime | None = None,
+    costs: CostSettings = FIXED_SPREAD,
+    terms_at: Callable[[datetime], Terms] | None = None,
+    account: AccountSettings = AccountSettings(),  # noqa: B008
 ) -> EngineResult:
     """`period_end` defaults to the end of the server day of the last M1 bar, as `--to` that day
     gives it (B1-execution plan 1.15)."""
@@ -83,7 +93,7 @@ def engine(
         run_steps,
         EURUSD,
         volume,
-        10,
+        costs,
         seed,
         make_rng,
         datasets or {},
@@ -91,6 +101,9 @@ def engine(
         m1=columns(m1),
         period_end=period_end,
         progress=progress,
+        terms_at=terms_at,
+        rule=RULE,
+        account=account,
     )
 
 
@@ -183,6 +196,115 @@ def test_open_short_closes_at_the_last_close_plus_spread() -> None:
     [trade] = run(Scripted({0: ["sell"]}))
     # (1.10310 - 1.10050) x -1 = -0.00260.
     assert trade == Trade(-1, t(1), 1.10050, t(4), 1.10310, 1.0, -260.0, -260.0, "end_of_run")
+
+
+# B1-costs-margin AC-4, AC-6, AC-7: costs through the engine
+
+
+def spread_series(spreads: list[int]) -> list[Bar]:
+    return [Bar(t(i), OPENS[i], 1.2, 1.0, CLOSES[i], 1, sp) for i, sp in enumerate(spreads)]
+
+
+def test_bar_spread_sets_the_ask_of_each_m1_bar_and_the_floor_applies() -> None:
+    bars = spread_series([0, 30, 2, 0, 7])
+    costs = CostSettings(None, min_spread_points=5)
+    [trade] = run_full(Scripted({0: ["buy"]}), bars, costs=costs).trades
+    # Buy at bar 1's open 1.10050 + max(30, 5) = 1.10080; the end-of-run close is at the bid
+    # close 1.10300: 0.00220 = 220 points.
+    assert (trade.entry_price, trade.exit_price) == (1.10080, 1.10300)
+    assert (trade.points, trade.usd) == (220.0, 220.0)
+
+
+def test_the_end_of_run_short_closes_at_the_ask_of_the_last_m1_bar_spread() -> None:
+    bars = spread_series([0, 0, 0, 0, 25])
+    [trade] = run_full(Scripted({0: ["sell"]}), bars, costs=CostSettings(None)).trades
+    # Sell at bar 1's open bid 1.10050; closes at 1.10300 + 25 points = 1.10325.
+    assert (trade.entry_price, trade.exit_price) == (1.10050, 1.10325)
+    assert (trade.points, trade.usd) == (-275.0, -275.0)
+
+
+def test_commission_and_slippage_reach_the_trade_through_the_engine() -> None:
+    costs = CostSettings(10, commission_per_lot=3.5, slippage_points=4)
+    [trade] = run_full(Scripted({0: ["buy"]}), costs=costs).trades
+    # Buy at bar 1: ask open 1.10060 + 4 = 1.10064; the end-of-run close has no slippage:
+    # 1.10300 bid. 0.00236 x 100,000 = 236.0 USD, less 2 x 3.5 commission = 229.0.
+    assert (trade.entry_price, trade.exit_price) == (1.10064, 1.10300)
+    assert (trade.points, trade.commission, trade.swap, trade.usd) == (236.0, -7.0, 0.0, 229.0)
+
+
+# B1-costs-margin AC-14, AC-18: the account in the strategy context, the margin check
+
+
+class AccountPeek(Scripted):
+    """Notes `ctx.account` at every step."""
+
+    def __init__(self, script: dict[int, list[str]]) -> None:
+        super().__init__(script)
+        self.accounts: list[AccountInfo] = []
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        self.accounts.append(ctx.account)
+        super().on_step(ctx, closed)
+
+
+FOREX = Terms(0, 0.0, 0.0, 3, 0, 100_000.0, False)
+
+
+def test_the_strategy_sees_the_account_at_the_step_time() -> None:
+    strategy = AccountPeek({0: ["buy"]})
+    run_full(strategy, terms_at=lambda t: FOREX, account=AccountSettings(10_000.0, 100))
+    first, second = strategy.accounts[:2]
+    assert first == AccountInfo(10_000.0, 10_000.0, 0.0, 10_000.0)
+    # Bought at bar 1's ask open 1.10060; at step 1 the last bid close is 1.10090: +30 USD.
+    assert second.balance == 10_000.0
+    assert second.equity == pytest.approx(10_030.0)
+    assert second.margin == pytest.approx(1000.0)  # 1 lot, 100,000 / 100
+    assert second.free_margin == pytest.approx(9030.0)
+
+
+def test_an_entry_the_account_cannot_afford_is_rejected_through_the_engine() -> None:
+    result = run_full(
+        Scripted({0: ["buy"]}), terms_at=lambda t: FOREX, account=AccountSettings(999.0, 100)
+    )
+    assert result.trades == []
+    assert [e.reason for e in result.orders if e.event == "rejected"] == ["insufficient_margin"]
+
+
+def test_the_account_at_a_day_end_step_includes_that_days_swap() -> None:
+    # 2025-01-06 is a Monday; 22:00Z is its server midnight (Europe/Athens, UTC+2). The H1 bar
+    # opening 21:00Z closes then, so the step is at the day end. 1 lot long, -5 points: -5 USD.
+    swapping = Terms(1, -5.0, 0.0, 3, 0, 100_000.0, False)
+    bars = [Bar(t(i), 1.1, 1.1, 1.1, 1.1, 1, 0) for i in range(26)]
+    strategy = AccountPeek({0: ["buy"]})
+    run_full(strategy, bars, terms_at=lambda t: swapping)
+    at_midnight = strategy.accounts[21]  # the step closing the 21:00Z bar, at 22:00Z
+    before = strategy.accounts[20]
+    assert before.equity == pytest.approx(100_000.0 - 10.0)  # the 10-point spread, no swap yet
+    assert at_midnight.equity == pytest.approx(100_000.0 - 10.0 - 5.0)
+
+
+def test_the_end_of_run_close_pays_no_swap_for_the_day_end_after_the_last_bar() -> None:
+    # Same Monday midnight, but the last H1 bar (21:00Z) closes at 22:00Z: the end-of-run close
+    # is recorded at its open, before that day end, so it pays no swap for it (AC-9).
+    swapping = Terms(1, -5.0, 0.0, 3, 0, 100_000.0, False)
+    bars = [Bar(t(i), 1.1, 1.1, 1.1, 1.1, 1, 0) for i in range(22)]
+    [trade] = run_full(Scripted({0: ["buy"]}), bars, terms_at=lambda t: swapping).trades
+    assert (trade.exit_reason, trade.swap) == ("end_of_run", 0.0)
+
+
+def test_the_end_of_run_close_pays_no_swap_when_a_higher_timeframe_closes_at_the_day_end() -> None:
+    # The last H1 bar (19:00Z) closes at 20:00Z. The H4 bar (18:00Z) and the D1 bar (the server
+    # day opening 22:00Z the day before) close at 22:00Z, so the last step is that day end,
+    # after the last lowest-timeframe close. The end-of-run close is at the last H1 bar's open,
+    # before it: no swap (AC-9, plan 1.6).
+    swapping = Terms(1, -5.0, 0.0, 3, 0, 100_000.0, False)
+    h1 = [Bar(t(i), 1.1, 1.1, 1.1, 1.1, 1, 0) for i in range(20)]
+    h4 = [Bar(t(18), 1.1, 1.1, 1.1, 1.1, 1, 0)]
+    d1 = [Bar(t(-2), 1.1, 1.1, 1.1, 1.1, 1, 0)]
+    bars = {H1: closed(H1, h1), H4: closed(H4, h4), D1: closed(D1, d1)}
+    result = engine(Scripted({0: ["buy"]}), bars, terms_at=lambda t: swapping)
+    [trade] = result.trades
+    assert (trade.exit_reason, trade.exit_time, trade.swap) == ("end_of_run", t(19), 0.0)
 
 
 # B1-execution AC-18, AC-24 (D-3): a second entry adds to the position; one against it is rejected
@@ -660,6 +782,7 @@ def test_the_context_offers_exactly_its_members() -> None:
         "time",
         "bars",
         "position",
+        "account",
         "buy",
         "sell",
         "buy_limit",
@@ -710,6 +833,7 @@ class SetupUser(Strategy):
     [
         lambda ctx: ctx.bars(H1),
         lambda ctx: ctx.position,
+        lambda ctx: ctx.account,
         lambda ctx: ctx.dataset("news"),
         lambda ctx: ctx.buy(),
         lambda ctx: ctx.sell(),
@@ -731,6 +855,7 @@ class SetupUser(Strategy):
     ids=[
         "bars",
         "position",
+        "account",
         "dataset",
         "buy",
         "sell",
