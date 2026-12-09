@@ -3,8 +3,11 @@
 
 python3 .claude/hooks/verify-plan.py docs/specs/<project>/<stage-id>-<slug>
 
-Runs `./check.sh` in the plan's project, then each step's `Check` that is not plain pytest
-(check.sh already ran the whole suite) and each Verification command, each once.
+Runs `./check.sh` in the plan's project, then each step's `Check` and each Verification
+command, each once. A command is covered when it is `uv run [--frozen|--locked] pytest` with
+only `-q`, `-x`, `--tb=<style>`, `-k <expr>` and paths under `tests/`: it selects tests that
+check.sh's `pytest -q` already ran. If check.sh printed `ok   pytest`, a covered command runs
+only with `--collect-only`, to prove it still selects tests, and prints `(ran in check.sh)`.
 A Verification line that does not start with a backticked command is listed as manual.
 It writes nothing itself.
 
@@ -12,6 +15,7 @@ Exit 0: nothing failed. Exit 1: something failed. Exit 2: wrong usage, no plan, 
 """
 
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +29,36 @@ STEP = re.compile(r"^### (\d+(?:\.\d+)+) ")
 CHECK = re.compile(r"^- Check: `([^`]+)`")
 VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
 LEADING_COMMAND = re.compile(r"^`([^`]+)`")
-PLAIN_PYTEST = re.compile(r"^uv run (?:--(?:frozen|locked) )?pytest\b[^;&|]*$")
+CHECK_SH_PYTEST_OK = re.compile(r"^ok\s+pytest$", re.MULTILINE)
+COVERED_FLAGS = {"-q", "-x"}
+
+
+def covered(command: str) -> list[str] | None:
+    """The collect-only argv of a command that check.sh's pytest run covers, else None.
+
+    An allowlist: any flag or token not known to keep the selection inside check.sh's run
+    (`-m`, `-o`, `-p`, `&&`, `cd`, ...) makes the command not covered.
+    """
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return None
+    start = 3 if argv[2:3] in (["--frozen"], ["--locked"]) else 2
+    if argv[:2] != ["uv", "run"] or argv[start : start + 1] != ["pytest"]:
+        return None
+    args = argv[start + 1 :]
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in COVERED_FLAGS or re.fullmatch(r"--tb=\w+", arg):
+            index += 1
+        elif arg == "-k" and index + 1 < len(args):
+            index += 2
+        elif re.fullmatch(r"tests/[\w./-]+(::[\w\[\].-]+)*", arg) and ".." not in arg:
+            index += 1
+        else:
+            return None
+    return argv[: start + 1] + ["--collect-only"] + args
 
 
 def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -38,8 +71,7 @@ def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
         elif match := STEP.match(line):
             step = match.group(1)
         elif section == "Steps" and (match := CHECK.match(line)):
-            if not PLAIN_PYTEST.match(match.group(1)):
-                commands.append((f"step {step}", match.group(1)))
+            commands.append((f"step {step}", match.group(1)))
         elif section == "Verification" and (match := VERIFICATION.match(line)):
             label, text = match.groups()
             if command := LEADING_COMMAND.match(text):
@@ -49,10 +81,11 @@ def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     return commands, manual
 
 
-def run(command: str, cwd: Path) -> tuple[bool, str]:
+def run(command: str | list[str], cwd: Path) -> tuple[bool, str]:
+    """Run a shell command string, or an argv list without a shell."""
     try:
         result = subprocess.run(
-            ["bash", "-c", command],
+            ["bash", "-c", command] if isinstance(command, str) else command,
             check=False,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
@@ -88,18 +121,27 @@ def main() -> int:
     for label, command in commands:
         labels.setdefault(command, []).append(label)
 
-    failed = 0
+    failed = skipped = 0
+    pytest_ok = False
     for command, names in labels.items():
         label = ",".join(names)
-        ok, output = run(command, project)
-        print(f"{'ok' if ok else 'FAIL':<6} {label:<9} {command}")
+        collect_argv = covered(command) if pytest_ok else None
+        ok, output = run(collect_argv or command, project)
+        if command == "./check.sh":
+            pytest_ok = bool(CHECK_SH_PYTEST_OK.search(output))
+        suffix = " (ran in check.sh)" if collect_argv and ok else ""
+        skipped += bool(suffix)
+        print(f"{'ok' if ok else 'FAIL':<6} {label:<9} {command}{suffix}")
         if not ok:
             failed += 1
             for line in output.rstrip().splitlines()[-TAIL:]:
                 print("    " + line)
     for label, text in manual:
         print(f"{'manual':<6} {label:<9} {text}")
-    print(f"verify-plan: {len(labels) - failed} ok, {failed} failed, {len(manual)} manual")
+    print(
+        f"verify-plan: {len(labels) - failed} ok ({skipped} ran in check.sh), "
+        f"{failed} failed, {len(manual)} manual"
+    )
     return 1 if failed else 0
 
 

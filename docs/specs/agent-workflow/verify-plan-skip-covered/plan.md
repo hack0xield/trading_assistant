@@ -3,7 +3,7 @@
 Repo tooling plan, no `spec.md` (`docs/README.md` 6.4). Temporary: deleted when done; the result lives in `.claude/hooks/verify-plan.py` and the docs in step 3.2.
 
 - Branch: `tooling/verify-plan-skip-covered` · Workflow: single-agent, main session
-- Status: draft, waiting for the founder to say implement
+- Status: implemented; 4.1, 4.2 pass (2026-12-09); 4.3 waits for the next feature's plan, then delete this plan
 
 ## 1. Problem
 
@@ -26,12 +26,12 @@ Repo tooling plan, no `spec.md` (`docs/README.md` 6.4). Temporary: deleted when 
 
 Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 
-### 3.1 [ ] The covered rule in `verify-plan.py`
+### 3.1 [x] The covered rule in `verify-plan.py`
 - Files: `.claude/hooks/verify-plan.py` (change)
 - Do: `covered(command) -> list[str] | None` returns the collect-only argv for a covered command (2.1), or `None`. `main` keeps the `check.sh` output and checks it for `^ok\s+pytest$` (2.3). For covered commands it runs the collect-only form and prints as 2.5; it runs the rest as today. Update the module docstring to say this. Drop `PLAIN_PYTEST`.
 - Check: the sample plan in 4.1 gives the expected line for each command.
 
-### 3.2 [ ] Docs that describe what the script runs
+### 3.2 [x] Docs that describe what the script runs
 - Files: `.claude/skills/implement/SKILL.md` (Checks), `.claude/agents/reviewer.md` (items 1 and 2), `.claude/agents/README.md` (row 5 and the Why item on `verify-plan.py`), `.claude/skills/implementation-planner/SKILL.md` (Verification lines: prefer the covered form for pytest, so they cost no rerun)
 - Do: replace "each step Check that is not plain pytest and each Verification command" with the covered rule in one short clause, citing the script as the source. The reviewer takes `(ran in check.sh)` as evidence that the tests passed in the `check.sh` line. Extend the existing Why item with the 1.2 numbers (2026-12-09).
 - Check: `grep -rnF "not plain pytest" .claude` finds nothing; `grep -F "ran in check.sh" .claude/agents/reviewer.md` finds a line.
