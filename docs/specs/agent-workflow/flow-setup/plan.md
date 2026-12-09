@@ -1,6 +1,6 @@
 # Plan: agent workflow
 
-Plan for the repo tooling that takes a stage item from requirement to merge. Conventions are in [docs/README.md](../../README.md); tooling plans have no `spec.md` (6.4).
+Plan for the repo tooling that takes a stage item from requirement to merge. Conventions are in [docs/README.md](../../../README.md); tooling plans have no `spec.md` (6.4).
 
 - Status: in progress
 - Branch: `tooling/agent-workflow`
@@ -10,7 +10,7 @@ Plan for the repo tooling that takes a stage item from requirement to merge. Con
 
 ## 1. Target flow
 
-The current flow and who writes what: [.claude/agents/README.md](../../../.claude/agents/README.md). Step numbers below follow its table.
+The current flow and who writes what: [.claude/agents/README.md](../../../../.claude/agents/README.md). Step numbers below follow its table.
 
 - **1.1** The spec file carries the work between steps. Each step can start with a clean context.
 - **1.2** Steps 4–7 can run by hand or through `dev.sh` (phase 4), with the same skills, scripts and agent.

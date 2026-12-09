@@ -15,6 +15,7 @@
 | `specs/<project>/main-spec.md` | How one project (`backtester`, `agents`) is built: concepts, module map, decisions and the building blocks that become its feature specs. Permanent | `D-1` |
 | `specs/<project>/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (§7). Permanent | `AC-1`, `D-1` |
 | `specs/<project>/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
+| `specs/agent-workflow/<slug>/plan.md` | Plan for one piece of repo tooling work (6.4). No `spec.md`. Temporary | — |
 | `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `strategies/<type>/` | The founder's strategy descriptions, one folder per strategy type: `README.md` and the verbatim `source/` files (read-only). Conventions: [strategies/README.md](strategies/README.md) | — |
 | `guides/<slug>.md` | How-to guides, one task each. Result doc (3.5) | — |
@@ -57,7 +58,7 @@
 - **6.1** Founder brief → product items (`BIZ`, `BTS`) → stage item with "Done when" → interview and `spec.md` → spec check → founder says commit, spec committed → founder says plan it → `plan.md` → founder says implement → implementation → checks → review → result docs, `architecture.md`, plan deleted → founder merges → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). See 5.6.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
-- **6.4** Repo tooling (`.claude/`, scripts for agents) needs no spec and no stage row. Larger tooling work may keep a temporary `specs/<slug>/plan.md` with no `spec.md`; it is deleted when done (5.5).
+- **6.4** Repo tooling (`.claude/`, scripts for agents) needs no spec and no stage row. Larger tooling work may keep a temporary `specs/agent-workflow/<slug>/plan.md`, one folder per piece of work, with no `spec.md`; it is deleted when done (5.5).
 
 ## 7. Feature specs (`spec.md`)
 
