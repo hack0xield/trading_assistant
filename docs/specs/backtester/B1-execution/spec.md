@@ -3,7 +3,7 @@
 - Status: done
 - Stage: `B1.20`, `B1.24`, `B1.33`, `B1.36` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-4 (D-1)
-- Changed later: B1-costs-margin (2026-12-09, after this spec was done): AC-10, AC-12, AC-13, AC-19, AC-46, AC-48, D-10
+- Changed later: B1-costs-margin (2026-12-09, after this spec was done): AC-10, AC-12, AC-13, AC-19, AC-44, AC-46, AC-48, D-10
 
 ## 1. Problem and motivation
 
@@ -109,7 +109,7 @@
 
 - **AC-42** The `sample_ma_cross` parameter schema shall add `stop_points` and `target_points`, integers from 0 to 100,000 with default 0 (none), category `Exit` **[P]**; WHEN either is above 0, each entry shall carry a stop loss or take profit that many points from the last closed bar's close (D-8). (covers `B1.20`)
 - **AC-43** WHEN `sample_ma_cross` sees a cross, it shall record a signal `cross up` or `cross down` with the close of that bar. (covers `B1.36`)
-- **AC-44** WHEN `strategies/sample_ma_cross/eurusd_h1.json` runs on the same cached bars, period and seed as the code before this spec, the columns of `trades.parquet` that code wrote and `metrics.json` shall be equal to that code's, except that the `entry_time` or `exit_time` of a fill shall be the open time of the M1 bar it filled on (AC-8) (D-8). (covers `B1.20`, `BTS-1.10`)
+- **AC-44** WHEN `strategies/sample_ma_cross/eurusd_h1.json` runs on the same cached bars, period and seed as the code before this spec, the columns of `trades.parquet` that code wrote and `metrics.json` shall be equal to that code's, except that the `entry_time` or `exit_time` of a fill shall be the open time of the M1 bar it filled on (AC-8) (D-8). (covers `B1.20`, `BTS-1.10`) *Changed after this spec was done, by B1-costs-margin AC-9, AC-19, AC-20 (D-4, D-8), 2026-12-09: swaps now change `usd` and the USD metrics of `eurusd_h1.json`, and `metrics.json` adds `commission_usd` and `swap_usd`; the equality holds for the columns and metrics that code wrote when the symbol's `instrument_specs` row has `swap_mode` 0.*
 
 ### Golden results
 
