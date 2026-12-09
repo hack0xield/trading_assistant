@@ -1,5 +1,5 @@
 """What a strategy type is, and the context it sees the run through (B1-strategy-sdk AC-9, AC-11,
-AC-16, D-2; plan 1.7).
+AC-16, D-2; plan 1.7; B1-execution AC-1, AC-2, AC-36).
 
 The engine calls `setup` once, then `on_step` once per close time with every bar closing then,
 lowest timeframe first. The context is the strategy's only window on the run; nothing in it tells
@@ -10,16 +10,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import ClassVar, Literal, Protocol
+from typing import ClassVar, Protocol
 
+from backtester.domain.execution.broker import OrderInfo, PositionInfo, Trade
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ChartElement, Value
 from backtester.domain.strategy.params import StrategyParams
-
-Position = Literal["long", "short"] | None
 
 
 class Rng(Protocol):
@@ -42,13 +41,15 @@ class DatasetView(Protocol):
         ...
 
 
-class OrderRefused(Exception):
-    """An order that would leave a second position open (B1-walking-skeleton AC-27)."""
-
-
 class Context(Protocol):
-    """The run as the strategy sees it (AC-11). Reading bars, the position or a dataset, placing
-    an order, or recording during `setup` raises (AC-12)."""
+    """The run as the strategy sees it (AC-11). Reading bars, the position, the orders, the trades
+    or a dataset, an order call, or recording during `setup` raises (AC-12; B1-execution AC-5).
+
+    Orders fill on the run's M1 bars: an order placed at step time `T` is first considered on the
+    first M1 bar opening at or after `T`, and each step sees every M1 bar closed by its time
+    (B1-execution AC-8, AC-9). `volume` defaults to the config's `risk.volume`; prices, `sl`, `tp`
+    and `volume` must be finite numbers above 0, and `expires` (UTC) after the step time; a wrong
+    call raises ValueError (AC-3, AC-4). Each order call returns the order's ID, from 1 (AC-6)."""
 
     @property
     def params(self) -> StrategyParams: ...
@@ -72,21 +73,108 @@ class Context(Protocol):
         ...
 
     @property
-    def position(self) -> Position:
-        """The open position; an order fills when the lowest timeframe's bar opening at or after
-        its step time closes (AC-19)."""
+    def position(self) -> PositionInfo | None:
+        """The open position, at most one, long or short (B1-execution AC-2, D-3)."""
         ...
 
-    def buy(self) -> None:
-        """A market buy of the run's volume (AC-19)."""
+    def buy(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> int:
+        """A market buy at the ask open of the next M1 bar (B1-execution AC-10)."""
         ...
 
-    def sell(self) -> None:
-        """A market sell of the run's volume (AC-19)."""
+    def sell(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> int:
+        """A market sell at the bid open of the next M1 bar (B1-execution AC-10)."""
         ...
 
-    def close(self) -> None:
-        """Close the open position at the next fill."""
+    def buy_limit(
+        self,
+        price: float,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        """A buy at `price` or lower (B1-execution AC-11); `oco` names a one-cancels-other group
+        (AC-16)."""
+        ...
+
+    def sell_limit(
+        self,
+        price: float,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        """A sell at `price` or higher (B1-execution AC-11)."""
+        ...
+
+    def buy_stop(
+        self,
+        price: float,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        """A buy once the ask reaches `price` (B1-execution AC-12)."""
+        ...
+
+    def sell_stop(
+        self,
+        price: float,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        """A sell once the bid reaches `price` (B1-execution AC-12)."""
+        ...
+
+    def close(self, volume: float | None = None) -> int:
+        """Close `volume` lots, or the whole position, at the next M1 open (B1-execution AC-19,
+        AC-20)."""
+        ...
+
+    def cancel(self, order_id: int) -> None:
+        """Cancel a pending order at once (B1-execution AC-17)."""
+        ...
+
+    def change(self, order_id: int, **changes: float | datetime | None) -> None:
+        """Change a pending order's `price`, `sl`, `tp` or `expires` at once; None removes a
+        stop or the expiry (B1-execution AC-17)."""
+        ...
+
+    def set_stops(self, sl: float | None, tp: float | None) -> None:
+        """Replace the open position's stop loss and take profit, None removing one; with no
+        position open it raises ValueError (B1-execution AC-22, 6.12)."""
+        ...
+
+    @property
+    def orders(self) -> list[OrderInfo]:
+        """The pending orders, in the order placed."""
+        ...
+
+    @property
+    def trades(self) -> list[Trade]:
+        """The closed trades, oldest first."""
+        ...
+
+    def signal(self, name: str, price: float | None = None, text: str | None = None) -> None:
+        """Record a signal at the step time: a name of 1 to 40 characters, a finite price and a
+        text of at most 200 characters, neither with a control character (B1-execution AC-36,
+        AC-37)."""
         ...
 
     def dataset(self, name: str) -> DatasetView:

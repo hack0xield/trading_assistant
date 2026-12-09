@@ -145,7 +145,8 @@ def test_first_run_fetches_stores_and_prints_the_summary(
     assert bt_run(str(paths.config), *ARGS) == 0
     captured = capsys.readouterr()
     # 2025-01 in UTC: 2025-01-01 02:00 .. 2025-01-31 23:59 server, 742 hours of M1 (AC-1).
-    assert captured.err == "fetched EURUSD M1 2025-01: 44520 bars\n"
+    # The run's M1 bars are all in server month 2025-01 (B1-execution AC-56).
+    assert captured.err == "fetched EURUSD M1 2025-01: 44520 bars\nprocessed 2025-01\n"
     # At most 1 account, 1 symbols and 1 bars per missing period (7.4).
     assert bridge_ops(bridge) == ["account", "symbols", "bars"]
     [folder] = paths.run_folders()
@@ -153,8 +154,10 @@ def test_first_run_fetches_stores_and_prints_the_summary(
         "bars.parquet",
         "elements.parquet",
         "metrics.json",
+        "orders.parquet",  # B1-execution AC-34
         "quality.json",
         "record.json",
+        "signals.parquet",  # B1-execution AC-38
         "trades.parquet",
     ]
     assert f"folder: {folder}" in captured.out.splitlines()
@@ -185,21 +188,29 @@ def test_second_run_makes_no_bridge_call_and_gives_identical_files(
     assert "fetched" not in capsys.readouterr().err
     first, second = paths.run_folders()
     # B1-minimal-chart AC-6: bars and recorded values too.
-    for name in ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet"):
+    names = ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet")
+    for name in names + ("orders.parquet", "signals.parquet"):  # B1-execution 7.2
         assert (first / name).read_bytes() == (second / name).read_bytes(), name
 
 
 # B1-strategy-sdk AC-10: pinned from the code before B1-strategy-sdk (plan 1.3).
 AC10_TRADES_SHA256 = "820bae435fc21c0c348c2af502cb0d8d59443d9d6bcb3e44bf8f892bdbff8243"
 AC10_METRICS_SHA256 = "321e8b9da7d1714e06bc82627fff594991da0a1ad062f2a665fb8bbfae3b3af0"
+AC10_COLUMNS = ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
+                "points", "usd", "exit_reason"]  # fmt: skip
 
 
-def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(paths: Paths) -> None:
+def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(
+    paths: Paths, tmp_path: Path
+) -> None:
     assert bt_run(str(paths.config), *ARGS) == 0
     [folder] = paths.run_folders()
     metrics = json.loads((folder / "metrics.json").read_text())
     assert metrics["trades"] >= 2  # the hashes pin fills and exits
-    trades = hashlib.sha256((folder / "trades.parquet").read_bytes()).hexdigest()
+    # B1-execution AC-39 adds columns; the columns that code wrote, written alone, are its file.
+    table = pq.read_table(folder / "trades.parquet").select(AC10_COLUMNS)
+    pq.write_table(table, tmp_path / "trades.parquet")
+    trades = hashlib.sha256((tmp_path / "trades.parquet").read_bytes()).hexdigest()
     result = hashlib.sha256((folder / "metrics.json").read_bytes()).hexdigest()
     assert (trades, result) == (AC10_TRADES_SHA256, AC10_METRICS_SHA256)
 
@@ -233,7 +244,7 @@ def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
     text = (folder / "record.json").read_text()
     config = json.loads(text)["config"]
     assert config["costs"] == {"spread_points": 10}
-    assert config["params"] == {"fast": 2, "slow": 5}
+    assert config["params"] == {"fast": 2, "slow": 5, "stop_points": 0, "target_points": 0}
     assert '"spread_points": 10\n' in text
 
 
@@ -275,6 +286,12 @@ def test_summary_lines_in_order_in_bt_timezone(
         f"balance: 100000.00 -> {metrics['final_balance']:.2f} USD",
         f"max drawdown: {metrics['max_drawdown_points']:.1f} points, "
         f"{metrics['max_drawdown_usd']:.2f} USD",
+        # B1-execution AC-57. Each trade of `sample_ma_cross` is one market entry and one exit:
+        # a `close` order, or the end-of-run close of the last trade, which is no order (plan
+        # 1.10). Nothing is cancelled, expired or rejected. Each trade starts at a cross, which
+        # records one signal (AC-43).
+        f"orders: {2 * metrics['trades'] - 1} placed, {2 * metrics['trades'] - 1} filled, "
+        f"0 cancelled, 0 expired, 0 rejected; signals: {metrics['trades']}; ambiguous trades: 0",
         f"folder: {folder}",
         # B1-minimal-chart AC-7: the last line.
         f"link: http://localhost:8000/runs/{folder.name}",
@@ -733,7 +750,7 @@ def test_a_symbol_is_plain_everywhere_but_at_the_bridge(
     bridge.fake.rates["GBPUSD.zz"] = rates()
     cfg = write_config(paths, CONFIG | {"instruments": ["GBPUSD"]})
     assert bt_run(cfg, *ARGS) == 0
-    assert capsys.readouterr().err == "fetched GBPUSD M1 2025-01: 44520 bars\n"
+    assert capsys.readouterr().err == "fetched GBPUSD M1 2025-01: 44520 bars\nprocessed 2025-01\n"
     [request] = [c for c in bridge.fake.calls if c.name == "copy_rates_range"]
     assert request.args[0] == "GBPUSD.zz"
     assert (paths.cache / "metaquotes-demo" / "GBPUSD" / "M1" / "2025-01.parquet").is_file()
@@ -834,6 +851,7 @@ def test_a_hole_prints_one_quality_line_before_the_summary(
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
         "fetched EURUSD M1 2025-01: 44475 bars",
+        "processed 2025-01",
         "warning: data quality: 1 gaps, longest 0.8 h from 2025-01-15 10:00 +02:00; "
         "0 outlier bars; 0 missing sessions; 0 unknown days; 0 days after the calendar; "
         "details in quality.json",

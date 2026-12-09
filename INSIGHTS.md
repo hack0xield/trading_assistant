@@ -24,6 +24,7 @@ _None yet._
 
 - **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. Ref: `.claude/agents/reviewer.md`
 - **2026-12-04**: to measure a session's or subagent's token use, sum `message.usage` over the `assistant` lines of `~/.claude/projects/<project-dir>/<session>.jsonl`; subagents are in `<session>/subagents/*.jsonl` with the agent type in `*.meta.json`. Why: no built-in per-step report; the B0.8 implement session was `7597aea2`. Ref: `docs/specs/agent-workflow/flow-setup/plan.md` 3.3.2
+- **2026-12-09**: `verify-plan.py` collapses only bare pytest Checks to `--collect-only`; a step Check ending `&& ./check.sh` reruns the whole `check.sh` (~3 min in backtester) per distinct step, so B1-execution's 7 took ~25 min. Fix: strip a trailing `&& ./check.sh` there. Ref: `.claude/hooks/verify-plan.py` `main`
 
 ## Recurring Errors & Fixes
 

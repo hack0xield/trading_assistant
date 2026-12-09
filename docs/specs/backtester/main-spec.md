@@ -54,7 +54,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.4.1 **Order**: market, limit, stop; expiry; one-cancels-other group; attached stop loss and take profit; partial close; scale-in (B1.20). Each order carries its strategy's ID (B3.3).
 - 3.4.2 **Fill**, **position**, **trade** (a closed round trip, possibly in parts) and **account** (balance, equity, used and free margin, account currency) *(new terms)*. Default account: USD with a starting balance of 100,000, the most common prop-challenge size; a config may set others (B1.16).
 - 3.4.3 **Broker** *(new)*: takes orders, returns fills and order updates. Three adapters (D-5): simulated, MT5 demo, signal-only.
-- 3.4.4 **Fill model** *(new)*: how the simulated broker fills against bars: ask is bid plus the bar's spread, slippage, the same-bar rule (B1.24), no fill before the first price after the order is placed.
+- 3.4.4 **Fill model** *(new)*: how the simulated broker fills against bars: ask is bid plus the bar's spread, slippage, the same-bar rule (B1.24), no fill before the first price after the order is placed. Settled by `B1-execution` D-1, D-2, D-6.
 - 3.4.5 **Cost model** *(new)*: spread, commission, slippage and swaps as of the trade date, converted to the account currency (B1.21, B1.23).
 
 ### 3.5 Runs
@@ -169,7 +169,7 @@ flowchart LR
 - 4.5.3 The simulated broker fills on the run's execution timeframe, M1 by default, and never before the first price after the order was placed (margin_zone_e50 source §5, §7).
 - 4.5.4 Multi-timeframe runs merge all feeds into one stream (B1.15); multi-symbol runs will do the same on one account (B5.8, 8.6.8).
 - 4.5.5 Live: the live feed emits a closed bar when MT5 shows the next one. After a restart it replays missed bars to rebuild state, with orders suppressed for past signals (B3.5).
-- 4.5.6 Performance **[P]**: 5 years of M1 for one symbol and a simple strategy finish in under 3 minutes on the server. Indicators update in constant time per bar; the loop reads Arrow or NumPy arrays, not pandas. `B1-execution` measures this; sweeps (B5.1) run several engines in parallel processes.
+- 4.5.6 Performance: no run time target (founder, 2026-12-09, `B1-execution` D-7). `bt run` shows progress so a stuck run is visible; `B1-execution` measures a 5-year M1 run on the server, and the measured time sets the job timeout of B4.9. Indicators update in constant time per bar; the loop reads Arrow or NumPy arrays, not pandas; sweeps (B5.1) run several engines in parallel processes.
 
 Shape **[P]**, final in `B1-strategy-sdk`:
 
@@ -237,7 +237,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 6.2 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.*
 - 6.3 *Moved: the data to block 4 `B0-data-sources` (8.1.2); the contract rule and the XAUUSD formula to the `B1-mz-e50-core` interview, 2026-12-06.*
 - 6.4 *Moved to block 4 `B0-data-sources` (8.1.2), 2026-12-06.* Until tick-level backtests (B5.3), fills use M1 bars with the bar spread, which limits limit-order accuracy.
-- 6.5 **Run time target.** No requirement sets one; 4.5.6 proposes it.
+- 6.5 *Closed by `B1-execution` D-7, 2026-12-09: no run time target; the measured time sets the B4.9 job timeout.*
 - 6.6 **Minimal chart and walking skeleton.** Not stage items; they deliver parts of items owned by later blocks (D-3, 1.2).
 - 6.7 **Access without the SSH tunnel.** The server's API and web UI are reached only through the tunnel, and run links use `WEB_BASE_URL` (ARCH-6.10, `B1-minimal-chart` D-5). B2's "Done when" needs links that open on a phone, and traders open links from chat (ARCH-5.4, BTS-1.43), but no stage item says how. `B2-run-viewer` decides it: opening the port to the public, Tailscale, or a public read-only run viewer in front of a private API. The founder judges opening it to the public low-risk (2026-12-08). Whatever is chosen, the spec decides again what stays private before B3 adds live and signal run controls.
 

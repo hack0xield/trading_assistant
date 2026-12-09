@@ -1,22 +1,34 @@
-"""The step loop: `setup` once, then per step the fills, the bars closed by the step time and
-`on_step`; an open position closes at the end (B1-strategy-sdk AC-9, AC-11–AC-13, AC-16, AC-19–
-AC-22, AC-34–AC-38; B1-walking-skeleton AC-23–AC-27, AC-32)."""
+"""The step loop: `setup` once, then per step the M1 bars closed by the step time through the
+broker, the bars closed by the step time and `on_step`; at the end pending orders are cancelled
+and an open position closes (B1-strategy-sdk AC-9, AC-11–AC-13, AC-16, AC-21, AC-22, AC-34–AC-38;
+B1-walking-skeleton AC-23, AC-32; B1-execution AC-1, AC-2, AC-5, AC-7–AC-9, AC-33, AC-36, AC-56).
+"""
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import overload
 
-from backtester.domain.execution.simulated import Order, SimulatedBroker, Trade
+from backtester.domain.execution.broker import (
+    Broker,
+    Kind,
+    OrderEvent,
+    OrderInfo,
+    PositionInfo,
+    Side,
+    Trade,
+)
 from backtester.domain.market.bars import ClosedBar
-from backtester.domain.market.broker import Bar
+from backtester.domain.market.broker import Bar, from_ms, to_ms
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import Step, lowest_first
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.asof import AsOfDataset, DatasetNotListed
-from backtester.domain.strategy.base import DatasetView, Position, Rng, Strategy
+from backtester.domain.strategy.base import DatasetView, Rng, Strategy
 from backtester.domain.strategy.elements import (
     ChartElement,
     ElementRow,
@@ -25,16 +37,24 @@ from backtester.domain.strategy.elements import (
     element_rows,
 )
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.signals import Signal, check_signal
 
-ENGINE_VERSION = "1"
+ENGINE_VERSION = "2"
+_M1_MS = 60_000
+_CHANGEABLE = frozenset({"price", "sl", "tp", "expires"})
+_OrderArg = float | datetime | str | None  # `volume`, `sl`, `tp`, `expires` or `oco`
 
 
 @dataclass(frozen=True)
 class EngineResult:
-    """The run's closed trades, oldest first, and its element rows (AC-38)."""
+    """The run's closed trades, oldest first, its element rows (AC-38), its order events sorted by
+    time, then by the order they happened (B1-execution AC-34), and its signals in the order
+    recorded (AC-38)."""
 
     trades: list[Trade]
     elements: list[ElementRow]
+    orders: list[OrderEvent]
+    signals: list[Signal]
 
 
 class StrategyFailed(Exception):
@@ -94,7 +114,7 @@ class _Context:
     def __init__(
         self,
         views: dict[Timeframe, BarView],
-        broker: SimulatedBroker,
+        broker: Broker,
         rng: Rng,
         params: StrategyParams,
         instrument: Instrument,
@@ -113,6 +133,7 @@ class _Context:
         self._step_times = step_times
         self._used: dict[tuple[str, datetime], Value] = {}
         self._final: dict[tuple[str, datetime], Value | None] = {}
+        self._signals: list[Signal] = []
         self._time: datetime | None = None
 
     def _start_step(self, time: datetime) -> None:
@@ -147,21 +168,86 @@ class _Context:
         return view
 
     @property
-    def position(self) -> Position:
+    def position(self) -> PositionInfo | None:
         self._now("position")
         return self._broker.position
 
-    def _place(self, order: Order) -> None:
-        self._broker.place(order, self._now(order))
+    def _place(
+        self,
+        what: str,
+        kind: Kind,
+        side: Side,
+        price: float | None = None,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        time = self._now(what)
+        if expires is not None and not (isinstance(expires, datetime) and expires.tzinfo):
+            raise ValueError(f"expires must be a UTC time, got {expires!r}")
+        if oco is not None and not (isinstance(oco, str) and oco):
+            raise ValueError(f"oco must be a text, got {oco!r}")
+        return self._broker.place(
+            kind, side, time, volume=volume, price=price, sl=sl, tp=tp, expires=expires, oco=oco
+        )
 
-    def buy(self) -> None:
-        self._place("buy")
+    def buy(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> int:
+        return self._place("buy", "market", "buy", volume=volume, sl=sl, tp=tp)
 
-    def sell(self) -> None:
-        self._place("sell")
+    def sell(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> int:
+        return self._place("sell", "market", "sell", volume=volume, sl=sl, tp=tp)
 
-    def close(self) -> None:
-        self._place("close")
+    def buy_limit(self, price: float, **kw: _OrderArg) -> int:
+        return self._place("buy_limit", "limit", "buy", price, **kw)  # type: ignore[arg-type]
+
+    def sell_limit(self, price: float, **kw: _OrderArg) -> int:
+        return self._place("sell_limit", "limit", "sell", price, **kw)  # type: ignore[arg-type]
+
+    def buy_stop(self, price: float, **kw: _OrderArg) -> int:
+        return self._place("buy_stop", "stop", "buy", price, **kw)  # type: ignore[arg-type]
+
+    def sell_stop(self, price: float, **kw: _OrderArg) -> int:
+        return self._place("sell_stop", "stop", "sell", price, **kw)  # type: ignore[arg-type]
+
+    def close(self, volume: float | None = None) -> int:
+        return self._broker.close(self._now("close"), volume)
+
+    def cancel(self, order_id: int) -> None:
+        self._broker.cancel(order_id, self._now("cancel"))
+
+    def change(self, order_id: int, **changes: float | datetime | None) -> None:
+        time = self._now("change")
+        unknown = sorted(set(changes) - _CHANGEABLE)
+        if unknown:
+            raise ValueError(f"change: unknown {', '.join(unknown)}: price, sl, tp or expires")
+        expires = changes.get("expires")
+        if expires is not None and not (isinstance(expires, datetime) and expires.tzinfo):
+            raise ValueError(f"expires must be a UTC time, got {expires!r}")
+        self._broker.change(order_id, time, **changes)  # type: ignore[arg-type]
+
+    def set_stops(self, sl: float | None, tp: float | None) -> None:
+        self._broker.set_stops(self._now("set_stops"), sl, tp)
+
+    @property
+    def orders(self) -> list[OrderInfo]:
+        self._now("orders")
+        return self._broker.pending
+
+    @property
+    def trades(self) -> list[Trade]:
+        self._now("trades")
+        return list(self._broker.trades)
+
+    def signal(self, name: str, price: float | None = None, text: str | None = None) -> None:
+        time = self._now("signal")
+        self._signals.append(Signal(time, *check_signal(name, price, text)))
 
     def dataset(self, name: str) -> DatasetView:
         self._now("dataset")
@@ -214,6 +300,28 @@ def _error_text(e: Exception) -> str:
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 
+def _idle(broker: Broker) -> bool:
+    """No pending order and no stop loss or take profit: an M1 bar can change nothing."""
+    if broker.pending:
+        return False
+    pos = broker.position
+    return pos is None or (pos.sl is None and pos.tp is None)
+
+
+def _feed(broker: Broker, m1: M1Columns, start: int, until: datetime) -> int:
+    """Give the broker the M1 bars from index `start` that close at or before `until` (AC-9) and
+    return the index after them. While the broker is idle only the last of them is given, which
+    sets the close `set_stops` is checked against (plan 1.9, AC-28)."""
+    end = bisect_right(m1.times, to_ms(until) - _M1_MS, lo=start)
+    i = start
+    while i < end:
+        if _idle(broker):
+            i = end - 1
+        broker.on_bar(from_ms(m1.times[i]), m1.opens[i], m1.highs[i], m1.lows[i], m1.closes[i])
+        i += 1
+    return end
+
+
 def run_engine(
     strategy: Strategy,
     bars: Mapping[Timeframe, Sequence[ClosedBar]],
@@ -225,18 +333,26 @@ def run_engine(
     make_rng: Callable[[int], Rng],
     datasets: Mapping[str, AsOfDataset],
     elements: Sequence[ChartElement] = (),
+    *,
+    m1: M1Columns,
+    period_end: datetime,
+    progress: Callable[[str], None] = lambda line: None,
 ) -> EngineResult:
-    """The run's closed trades and element rows. Raises StrategyFailed.
+    """The run's closed trades, element rows, order events and signals. Raises StrategyFailed.
 
-    `bars` holds each timeframe's closed bars, `steps` the run's steps (`steps()`). The strategy
-    reads `datasets` as of each step time (AC-22) and records only the declared `elements`,
-    already checked (AC-46).
+    `bars` holds each timeframe's closed bars, `steps` the run's steps (`steps()`), and `m1` the
+    run's M1 bars, on which orders fill (B1-execution D-1); `period_end` is the end of the `--to`
+    broker day, up to which an order's expiry is recorded at the end (B1-execution AC-33). The
+    strategy reads `datasets` as of each step time (AC-22) and records only the declared
+    `elements`, already checked (AC-46).
+    `progress` gets `processed YYYY-MM` once a server month's M1 bars are done (B1-execution
+    AC-56).
     """
     if not steps:
-        return EngineResult(trades=[], elements=[])
+        return EngineResult(trades=[], elements=[], orders=[], signals=[])
     tfs = lowest_first(list(bars))
     lowest = tfs[0]
-    broker = SimulatedBroker(instrument, volume, spread_points)
+    broker = Broker(instrument, volume, spread_points)
     views = {tf: BarView(bars[tf]) for tf in tfs}
     ctx = _Context(
         views,
@@ -252,17 +368,24 @@ def run_engine(
         strategy.setup(ctx)
     except Exception as e:
         raise StrategyFailed(strategy.type_id, None, _error_text(e)) from e
+    month_ends = m1.month_ends
+    done, month = 0, 0
     for step in steps:
+        done = _feed(broker, m1, done, step.time)
+        while month < len(month_ends) and month_ends[month][0] <= done:
+            progress(f"processed {month_ends[month][1]}")
+            month += 1
         for c in step.closed:
-            if c.tf is lowest:
-                broker.fill(c.bar)
             views[c.tf]._len += 1
         ctx._start_step(step.time)
         try:
             strategy.on_step(ctx, step.closed)
         except Exception as e:
             raise StrategyFailed(strategy.type_id, step.time, _error_text(e)) from e
+    for _, name in month_ends[month:]:  # bars after the last step change nothing
+        progress(f"processed {name}")
     if bars[lowest]:
-        broker.finish(bars[lowest][-1].bar)
+        broker.finish(steps[-1].time, bars[lowest][-1].bar, period_end)
     rows = element_rows(ctx._kinds, ctx._used, ctx._final)
-    return EngineResult(trades=broker.trades, elements=rows)
+    orders = sorted(broker.events, key=lambda e: e.time)  # stable: then the order they happened
+    return EngineResult(trades=broker.trades, elements=rows, orders=orders, signals=ctx._signals)

@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.signals import Signal
 
 
 class Terminal(Protocol):
@@ -79,10 +80,13 @@ class RunStore(Protocol):
         bars: Mapping[Timeframe, Sequence[Bar]],
         elements: list[ElementRow],
         quality: dict,
+        orders: list[OrderEvent],
+        signals: list[Signal],
     ) -> str:
         """Writes the run with the bars it ran on, per timeframe lowest first (B1-minimal-chart
-        AC-1; B1-strategy-sdk AC-25), its element rows (B1-strategy-sdk AC-38) and its data
-        quality summary (B1-market-data AC-25, AC-30), and returns its folder."""
+        AC-1; B1-strategy-sdk AC-25), its element rows (B1-strategy-sdk AC-38), its data
+        quality summary (B1-market-data AC-25, AC-30), and its order events and signals
+        (B1-execution AC-34, AC-38), and returns its folder."""
         ...
 
 

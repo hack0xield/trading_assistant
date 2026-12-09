@@ -58,7 +58,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.21** Costs: spread (from bar data or fixed in config), commission, slippage, swaps including the triple-swap day. Costs use the instrument specs valid on the trade date.
 - **B1.22** Margin check: an order needing more than free margin is rejected, using the margin valid on that date.
 - **B1.23** P&L is converted to the account currency at the historical rate of the conversion pair.
-- **B1.24** Stop loss and take profit hit in the same bar: set per run. Options are `worst_case` (stop loss first) and `lower_timeframe` (look inside the bar on M1). **[P]** Default `worst_case`.
+- **B1.24** Same-bar rule: fills are checked on M1 bars. Where one M1 bar could have filled orders in more than one order (a stop loss and a take profit, an entry and its exit), the worse outcome for the account counts and the trade is flagged as ambiguous. Looking inside an M1 bar comes with tick-level backtests (B5.3). *Changed 2026-12-09 (founder, `B1-execution` D-2): was a per-run choice of `worst_case` or `lower_timeframe`.*
 - **B1.25** Deterministic: no wall-clock time; any randomness uses a seed stored with the run.
 
 #### Results and storage

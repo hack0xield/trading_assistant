@@ -3,37 +3,49 @@ B1-strategy-sdk AC-9)."""
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import pytest
 from pydantic import BaseModel
 
+from backtester.domain.execution.broker import PositionInfo
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
+from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.strategy.base import Position
 from backtester.domain.strategy.elements import ChartElement
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
 H1 = Timeframe.H1
+Side = Literal["long", "short"] | None
 
 
 class FakeContext:
-    """Bars 0…i of its one timeframe and the position; records the orders placed as (bar index,
-    order)."""
+    """Bars 0…i of its one timeframe and the position's side; records the orders placed as (bar
+    index, order)."""
 
     def __init__(self, params: BaseModel) -> None:
         self.series: Sequence[Bar] = []
         self.timeframes = (H1,)
-        self.position: Position = None
+        self.side: Side = None
         self.params = params
         self.rng = None
         self.orders: list[tuple[int, str]] = []
         self.recorded: list[tuple[int, str, float]] = []
+        self.stops: list[tuple[int, str, float | None, float | None]] = []
+        self.signals: list[tuple[int, str, float | None, str | None]] = []
+        self.instrument = Instrument("EURUSD", 5, 100_000.0, "USD")
 
     def bars(self, tf: Timeframe) -> Sequence[Bar]:
         assert tf is H1
         return self.series
+
+    @property
+    def position(self) -> PositionInfo | None:
+        if self.side is None:
+            return None
+        return PositionInfo(self.side, 1.0, 1.1, T0, None, None)
 
     def record(self, name: str, value: float) -> None:
         self.recorded.append((len(self.series) - 1, name, value))
@@ -41,14 +53,19 @@ class FakeContext:
     def _order(self, name: str) -> None:
         self.orders.append((len(self.series) - 1, name))
 
-    def buy(self) -> None:
+    def buy(self, *, sl: float | None = None, tp: float | None = None) -> None:
         self._order("buy")
+        self.stops.append((len(self.series) - 1, "buy", sl, tp))
 
-    def sell(self) -> None:
+    def sell(self, *, sl: float | None = None, tp: float | None = None) -> None:
         self._order("sell")
+        self.stops.append((len(self.series) - 1, "sell", sl, tp))
 
     def close(self) -> None:
         self._order("close")
+
+    def signal(self, name: str, price: float | None = None, text: str | None = None) -> None:
+        self.signals.append((len(self.series) - 1, name, price, text))
 
 
 def bars(closes: list[float]) -> list[Bar]:
@@ -63,11 +80,18 @@ def step(strategy: SampleMaCross, ctx: FakeContext, series: list[Bar], i: int) -
 
 
 def drive_ctx(
-    closes: list[float], fast: int = 2, slow: int = 3, position: Position = None
+    closes: list[float],
+    fast: int = 2,
+    slow: int = 3,
+    position: Side = None,
+    stop_points: int = 0,
+    target_points: int = 0,
 ) -> FakeContext:
-    params = SampleMaCrossParams(fast=fast, slow=slow)
+    params = SampleMaCrossParams(
+        fast=fast, slow=slow, stop_points=stop_points, target_points=target_points
+    )
     strategy, ctx = SampleMaCross(params), FakeContext(params)
-    ctx.position = position
+    ctx.side = position
     series = bars(closes)
     for i in range(len(series)):
         step(strategy, ctx, series, i)
@@ -75,7 +99,7 @@ def drive_ctx(
 
 
 def drive(
-    closes: list[float], fast: int = 2, slow: int = 3, position: Position = None
+    closes: list[float], fast: int = 2, slow: int = 3, position: Side = None
 ) -> list[tuple[int, str]]:
     return drive_ctx(closes, fast, slow, position).orders
 
@@ -128,7 +152,7 @@ def test_fewer_bars_than_slow_place_nothing() -> None:
 def naive(closes: list[float], fast: int, slow: int) -> list[tuple[int, str]]:
     """The same rule computed from scratch on every bar, with no position kept."""
     out: list[tuple[int, str]] = []
-    position: Position = None
+    position: Side = None
     for i in range(slow, len(closes)):
         f0 = sum(closes[i - fast : i]) / fast
         s0 = sum(closes[i - slow : i]) / slow
@@ -147,13 +171,13 @@ def naive(closes: list[float], fast: int, slow: int) -> list[tuple[int, str]]:
 class TrackingContext(FakeContext):
     """Fills each order at once, so the position follows the orders."""
 
-    def buy(self) -> None:
-        super().buy()
-        self.position = "long"
+    def buy(self, *, sl: float | None = None, tp: float | None = None) -> None:
+        super().buy(sl=sl, tp=tp)
+        self.side = "long"
 
-    def sell(self) -> None:
-        super().sell()
-        self.position = "short"
+    def sell(self, *, sl: float | None = None, tp: float | None = None) -> None:
+        super().sell(sl=sl, tp=tp)
+        self.side = "short"
 
 
 def test_running_sums_match_the_naive_rule_on_a_long_series() -> None:
@@ -215,3 +239,71 @@ def test_declares_both_averages_as_lines() -> None:
     recorded = {name for _, name, _ in drive_ctx([1, 2, 3, 4], fast=2, slow=3).recorded}
     declared = SampleMaCross.chart_elements(SampleMaCrossParams(fast=2, slow=3))
     assert recorded == {e.name for e in declared}
+
+
+# B1-execution AC-42, AC-43
+
+
+def test_stop_and_target_params_default_to_none_and_sit_in_exit() -> None:
+    params = SampleMaCrossParams()
+    assert (params.stop_points, params.target_points) == (0, 0)
+    props = SampleMaCrossParams.model_json_schema()["properties"]
+    for name in ("stop_points", "target_points"):
+        assert props[name]["type"] == "integer"
+        assert (props[name]["minimum"], props[name]["maximum"]) == (0, 100_000)
+        assert props[name]["x-category"] == "Exit"
+
+
+@pytest.mark.parametrize("bad", [-1, 100_001])
+def test_stop_and_target_out_of_range_are_refused(bad: int) -> None:
+    with pytest.raises(ValueError):
+        SampleMaCrossParams(stop_points=bad)
+    with pytest.raises(ValueError):
+        SampleMaCrossParams(target_points=bad)
+
+
+UP = [1.1, 1.1, 1.1, 1.1, 1.2]  # i=4: fast 1.15 > slow 3.4/3, so a cross up at close 1.2
+DOWN = [1.1, 1.1, 1.1, 1.1, 1.0]  # i=4: fast 1.05 < slow 3.2/3, so a cross down at close 1.0
+
+
+def test_defaults_place_entries_without_stops() -> None:
+    assert drive_ctx(UP).stops == [(4, "buy", None, None)]
+    assert drive_ctx(DOWN).stops == [(4, "sell", None, None)]
+
+
+def test_a_long_gets_its_stop_below_and_target_above_the_close() -> None:
+    # Point 0.00001: 100 points = 0.001, 200 points = 0.002 from the close 1.2.
+    ctx = drive_ctx(UP, stop_points=100, target_points=200)
+    assert ctx.stops == [(4, "buy", 1.199, 1.202)]
+
+
+def test_a_short_gets_its_stop_above_and_target_below_the_close() -> None:
+    # From the close 1.0: stop 1.0 + 0.001, target 1.0 - 0.002.
+    ctx = drive_ctx(DOWN, stop_points=100, target_points=200)
+    assert ctx.stops == [(4, "sell", 1.001, 0.998)]
+
+
+def test_only_a_stop_or_only_a_target() -> None:
+    assert drive_ctx(UP, stop_points=150).stops == [(4, "buy", 1.1985, None)]
+    assert drive_ctx(DOWN, target_points=300).stops == [(4, "sell", None, 0.997)]
+
+
+def test_a_reversal_closes_then_enters_with_stops() -> None:
+    ctx = drive_ctx(UP, position="short", stop_points=100, target_points=200)
+    assert ctx.orders == [(4, "close"), (4, "buy")]
+    assert ctx.stops == [(4, "buy", 1.199, 1.202)]
+
+
+def test_each_cross_records_a_signal_at_its_close() -> None:
+    assert drive_ctx(UP).signals == [(4, "cross up", 1.2, None)]
+    assert drive_ctx(DOWN).signals == [(4, "cross down", 1.0, None)]
+
+
+def test_a_cross_in_the_direction_held_still_records_its_signal() -> None:
+    ctx = drive_ctx(UP, position="long")
+    assert ctx.orders == []
+    assert ctx.signals == [(4, "cross up", 1.2, None)]
+
+
+def test_no_cross_records_no_signal() -> None:
+    assert drive_ctx([3] * 10).signals == []

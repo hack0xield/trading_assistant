@@ -1,0 +1,588 @@
+"""The simulated broker: market, limit and stop entries, `close`, and one net position with a stop
+loss and a take profit, filled on M1 bid bars (B1-execution D-1–D-4, D-6, D-9).
+
+Prices in bars are bids; the ask is the bid plus `spread_points` points (spec 3.1). The engine
+places the orders of a step, then calls `on_bar` for each M1 bar; an order is considered first on
+the bar opening at or after its step time (AC-8), and each bar runs in the order of AC-29. Every
+order call, fill and refusal becomes an `OrderEvent` (AC-34).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from typing import Literal
+
+from backtester.domain.market.broker import Bar
+from backtester.domain.market.instrument import Instrument
+
+Kind = Literal["market", "limit", "stop"]
+OrderType = Literal["market", "limit", "stop", "close", "position"]
+Side = Literal["buy", "sell"]
+EventName = Literal["placed", "changed", "filled", "cancelled", "expired", "rejected"]
+ExitReason = Literal["signal", "stop_loss", "take_profit", "end_of_run"]
+
+_VOLUME_DIGITS = 8  # so 0.1 + 0.2 lots is 0.3, not 0.30000000000000004
+
+
+@dataclass(frozen=True)
+class Trade:
+    """One position from its first fill until it is flat (D-4). `direction` is 1 for a long, -1
+    for a short; prices are volume-weighted averages and `volume` the total entered (AC-40)."""
+
+    direction: int
+    entry_time: datetime
+    entry_price: float
+    exit_time: datetime
+    exit_price: float
+    volume: float
+    points: float
+    usd: float
+    exit_reason: ExitReason
+    initial_sl: float | None = None
+    initial_tp: float | None = None
+    ambiguous: bool = False
+
+
+def trade_result(
+    instrument: Instrument, direction: int, entry: float, exit_: float, volume: float
+) -> tuple[float, float]:
+    """Points rounded to 1 decimal and USD to 2 (B1-walking-skeleton AC-30, D-5)."""
+    move = (exit_ - entry) * direction
+    points = round(move / instrument.point, 1)
+    usd = round(move * instrument.contract_size * volume, 2)
+    return points + 0.0, usd + 0.0  # no -0.0
+
+
+@dataclass(frozen=True)
+class OrderEvent:
+    """One row of `orders.parquet` (AC-34); `order_id` is None for type `position`."""
+
+    order_id: int | None
+    time: datetime
+    event: EventName
+    type: OrderType
+    side: Side
+    volume: float | None
+    price: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+    expires: datetime | None = None
+    oco: str | None = None
+    fill_price: float | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class OrderInfo:
+    """An order not yet filled, cancelled, expired or rejected. A `close` without `volume`
+    closes the whole position."""
+
+    id: int
+    time: datetime
+    type: Literal["market", "limit", "stop", "close"]
+    side: Side
+    volume: float | None
+    price: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+    expires: datetime | None = None
+    oco: str | None = None
+
+
+@dataclass(frozen=True)
+class PositionInfo:
+    """The open position: `avg_price` is the volume-weighted average of its entry fills and
+    `opened` the time of its first fill (AC-2)."""
+
+    side: Literal["long", "short"]
+    volume: float
+    avg_price: float
+    opened: datetime
+    sl: float | None
+    tp: float | None
+
+
+@dataclass
+class _Position:
+    direction: int
+    opened: datetime
+    sl: float | None
+    tp: float | None
+    initial_sl: float | None
+    initial_tp: float | None
+    volume: float = 0.0
+    avg_price: float = 0.0
+    entries: list[tuple[float, float]] = field(default_factory=list)  # (price, volume)
+    exits: list[tuple[float, float]] = field(default_factory=list)
+    exit_time: datetime | None = None
+    exit_reason: ExitReason = "signal"
+    ambiguous: bool = False
+
+
+class _Keep:
+    """A `change` argument not given: the order keeps its value."""
+
+
+KEEP = _Keep()
+
+
+def _positive(name: str, x: float | None, *, required: bool = False) -> None:
+    if x is None:
+        if required:
+            raise ValueError(f"{name} is required")
+        return
+    if isinstance(x, bool) or not isinstance(x, int | float) or not math.isfinite(x) or x <= 0:
+        raise ValueError(f"{name} must be a finite number above 0, got {x!r}")
+
+
+def _direction(side: Side) -> int:
+    return 1 if side == "buy" else -1
+
+
+def _closing_side(direction: int) -> Side:
+    return "sell" if direction == 1 else "buy"
+
+
+def _beyond(direction: int, price: float, sl: float | None, tp: float | None) -> bool:
+    """A long's stop at or above `price` or its target at or below it; a short's mirrored."""
+    if direction == 1:
+        return (sl is not None and sl >= price) or (tp is not None and tp <= price)
+    return (sl is not None and sl <= price) or (tp is not None and tp >= price)
+
+
+def _vwap(fills: list[tuple[float, float]]) -> float:
+    if len(fills) == 1:
+        return fills[0][0]
+    return sum(p * v for p, v in fills) / sum(v for _, v in fills)
+
+
+class Broker:
+    """At most one position, long or short (D-3); orders fill in the fixed order of AC-29."""
+
+    def __init__(self, instrument: Instrument, volume: float, spread_points: int) -> None:
+        self.instrument = instrument
+        self.volume = volume
+        self._spread = spread_points * instrument.point
+        self.events: list[OrderEvent] = []
+        self.trades: list[Trade] = []
+        self._orders: dict[int, OrderInfo] = {}
+        self._next_id = 1
+        self._pos: _Position | None = None
+        self._last_close: float | None = None  # the bid close of the last processed M1 bar
+        self._closed_inside: list[int] = []  # indices in `trades` closed inside the current bar
+        self._bid = (0.0, 0.0, 0.0)  # open, high and low of the bar being processed
+        self._ask = (0.0, 0.0, 0.0)
+
+    @property
+    def position(self) -> PositionInfo | None:
+        p = self._pos
+        if p is None:
+            return None
+        side = "long" if p.direction == 1 else "short"
+        return PositionInfo(side, p.volume, p.avg_price, p.opened, p.sl, p.tp)
+
+    @property
+    def pending(self) -> list[OrderInfo]:
+        """Orders not yet filled, cancelled, expired or rejected, in the order placed."""
+        return list(self._orders.values())
+
+    def place(
+        self,
+        kind: Kind,
+        side: Side,
+        time: datetime,
+        *,
+        volume: float | None = None,
+        price: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        expires: datetime | None = None,
+        oco: str | None = None,
+    ) -> int:
+        """Place an entry order at step time `time`; a wrong argument raises ValueError (AC-4)."""
+        if kind not in ("market", "limit", "stop"):
+            raise ValueError(f"unknown order kind {kind!r}")
+        if side not in ("buy", "sell"):
+            raise ValueError(f"unknown order side {side!r}")
+        _positive("volume", volume)
+        _positive("sl", sl)
+        _positive("tp", tp)
+        if kind == "market":
+            if price is not None or expires is not None or oco is not None:
+                raise ValueError("a market order takes no price, expires or oco")
+        else:
+            _positive("price", price, required=True)
+            if expires is not None and expires <= time:
+                raise ValueError(f"expires {expires} is not after the step time {time}")
+        vol = self.volume if volume is None else volume
+        order = OrderInfo(self._new_id(), time, kind, side, vol, price, sl, tp, expires, oco)
+        self._record(order, time, "placed")
+        if price is not None and _beyond(_direction(side), price, sl, tp):
+            self._record(order, time, "rejected", reason="invalid_stops")  # AC-26
+        else:
+            self._orders[order.id] = order
+        return order.id
+
+    def close(self, time: datetime, volume: float | None = None) -> int:
+        """Close `volume` lots, or the whole position, at the next M1 open (AC-19, AC-20)."""
+        _positive("volume", volume)
+        order = OrderInfo(self._new_id(), time, "close", self._expected_closing_side(), volume)
+        shown = volume if volume is not None or self._pos is None else self._pos.volume
+        self._record(replace(order, volume=shown), time, "placed")
+        self._orders[order.id] = order
+        return order.id
+
+    def set_stops(self, time: datetime, sl: float | None, tp: float | None) -> None:
+        """Replace the position's stops at once, checked against the last M1 close (AC-22,
+        AC-28); with no position open it raises ValueError (spec 6.12)."""
+        pos = self._pos
+        if pos is None:
+            raise ValueError("set_stops needs an open position")
+        _positive("sl", sl)
+        _positive("tp", tp)
+        assert self._last_close is not None  # a position opens only on a processed bar
+        last = self._last_close if pos.direction == 1 else self._to_ask(self._last_close)
+        if _beyond(pos.direction, last, sl, tp):
+            self._position_event(time, "rejected", pos.volume, sl, tp, reason="invalid_stops")
+            return
+        pos.sl, pos.tp = sl, tp
+        self._position_event(time, "changed", pos.volume, sl, tp)
+
+    def on_bar(self, time: datetime, open_: float, high: float, low: float, close: float) -> None:
+        """Process one M1 bid bar opening at `time` in the order of AC-29, where an entry inside
+        the bar takes its stop loss but not its take profit in that bar (AC-30, plan 1.8)."""
+        self._bid = (open_, high, low)
+        self._ask = (self._to_ask(open_), self._to_ask(high), self._to_ask(low))
+        for o in [o for o in self._orders.values() if o.expires is not None and o.expires <= time]:
+            del self._orders[o.id]
+            self._record(o, o.expires, "expired")  # type: ignore[arg-type]  # AC-15
+        due = [o for o in self._orders.values() if o.time <= time]
+        self._closed_inside = []
+        # (1) at the open
+        self._exits(time, at_open=True)
+        for o in due:
+            if o.type == "close":
+                self._fill_close(o, time)
+            elif o.type == "market":
+                self._enter(o, time, self._prices(o.side)[0], at_open=True)
+        for o in due:
+            if o.type in ("limit", "stop") and o.id in self._orders and self._reached(o, True):
+                self._enter(o, time, self._prices(o.side)[0], at_open=True)
+        # (2) inside the bar: pending orders nearest the open first, then in the order placed
+        self._exits(time, at_open=False, take_profit=False)
+        entered: _Position | None = None
+        for o in sorted((o for o in due if o.id in self._orders), key=self._distance):
+            if o.id not in self._orders or not self._reached(o, False):
+                continue
+            if self._enter(o, time, o.price, at_open=False):  # type: ignore[arg-type]
+                entered = self._pos
+                self._exits(time, at_open=False, take_profit=False)  # AC-30
+        if self._pos is not None and self._pos is not entered:
+            self._exits(time, at_open=False, stop_loss=False)
+        self._last_close = close
+
+    def cancel(self, order_id: int, time: datetime) -> None:
+        """Cancel a pending order at once (AC-17); an ID that is not pending raises (AC-4)."""
+        order = self._pending_order(order_id)
+        del self._orders[order_id]
+        self._record(order, time, "cancelled", reason="strategy")
+
+    def change(
+        self,
+        order_id: int,
+        time: datetime,
+        *,
+        price: float | _Keep = KEEP,
+        sl: float | None | _Keep = KEEP,
+        tp: float | None | _Keep = KEEP,
+        expires: datetime | None | _Keep = KEEP,
+    ) -> None:
+        """Change what is named of a pending order at once (AC-17); `None` removes a stop or the
+        expiry. Wrong stops reject the order (AC-26); a wrong argument raises (AC-4)."""
+        order = self._pending_order(order_id)
+        if order.type == "close":
+            raise ValueError(f"order {order_id} is a close: it has no price, stops or expiry")
+        changes: dict[str, object] = {}
+        if not isinstance(price, _Keep):
+            _positive("price", price, required=True)
+            changes["price"] = price
+        if not isinstance(expires, _Keep):
+            if expires is not None and expires <= time:
+                raise ValueError(f"expires {expires} is not after the step time {time}")
+            changes["expires"] = expires
+        if order.type == "market" and changes:
+            raise ValueError("a market order takes no price or expires")
+        for name, value in (("sl", sl), ("tp", tp)):
+            if not isinstance(value, _Keep):
+                _positive(name, value)
+                changes[name] = value
+        new = replace(order, **changes)  # type: ignore[arg-type]
+        if new.price is not None and _beyond(_direction(new.side), new.price, new.sl, new.tp):
+            del self._orders[order_id]
+            self._record(new, time, "rejected", reason="invalid_stops")
+            return
+        self._orders[order_id] = new
+        self._record(new, time, "changed")
+
+    def finish(self, last_step_time: datetime, last_bar: Bar, period_end: datetime) -> None:
+        """After the last step: record each pending order with `expires` at or before
+        `period_end`, the end of the `--to` broker day, as expired at `expires`, since no M1 bar is
+        left before it (D-11, spec 6.7); cancel the others at the last step time; then close the
+        position at the close of `last_bar`, the lowest timeframe's last bar, with its open time
+        (AC-33, B1-strategy-sdk AC-21, plan 1.5, 1.15)."""
+        orders = list(self._orders.values())
+        self._orders.clear()
+        live = []
+        for o in orders:
+            if o.expires is not None and o.expires <= period_end:
+                self._record(o, o.expires, "expired")
+            else:
+                live.append(o)
+        for o in live:
+            self._record(o, last_step_time, "cancelled", reason="end_of_run")
+        pos = self._pos
+        if pos is not None:
+            price = last_bar.close if pos.direction == 1 else self._to_ask(last_bar.close)
+            self._exit(last_bar.time_utc, price, pos.volume, "end_of_run")
+
+    def _pending_order(self, order_id: int) -> OrderInfo:
+        order = self._orders.get(order_id)
+        if order is None:
+            raise ValueError(f"order {order_id} is not a pending order of the run")
+        return order
+
+    def _distance(self, order: OrderInfo) -> tuple[float, int]:
+        """How far the order's price is from the open of the side it fills on (the ask for a buy,
+        the bid for a sell), then its ID."""
+        return abs(order.price - self._prices(order.side)[0]), order.id  # type: ignore[operator]
+
+    def _new_id(self) -> int:
+        oid = self._next_id
+        self._next_id += 1
+        return oid
+
+    def _to_ask(self, bid: float) -> float:
+        return round(bid + self._spread, self.instrument.digits)
+
+    def _prices(self, side: Side) -> tuple[float, float, float]:
+        """Open, high and low of the bar on the side an order of `side` fills on."""
+        return self._ask if side == "buy" else self._bid
+
+    def _hit(self, side: Side, down: bool, level: float, at_open: bool) -> bool:
+        """Whether the bar's price for `side` reaches `level` going down (or up)."""
+        o, h, low = self._prices(side)
+        if at_open:
+            return o <= level if down else o >= level
+        return low <= level if down else h >= level
+
+    def _reached(self, order: OrderInfo, at_open: bool) -> bool:
+        down = (order.type == "limit") == (order.side == "buy")  # buy limit, sell stop: below
+        return self._hit(order.side, down, order.price, at_open)  # type: ignore[arg-type]
+
+    def _expected_closing_side(self) -> Side:
+        """The side a `close` placed now would trade: against the position, else against the
+        last market entry waiting for its bar, else `sell`."""
+        if self._pos is not None:
+            return _closing_side(self._pos.direction)
+        for o in reversed(self._orders.values()):
+            if o.type == "market":
+                return _closing_side(_direction(o.side))
+        return "sell"
+
+    def _record(
+        self,
+        order: OrderInfo,
+        time: datetime,
+        event: EventName,
+        *,
+        fill_price: float | None = None,
+        reason: str | None = None,
+    ) -> None:
+        o = order
+        self.events.append(
+            OrderEvent(
+                o.id,
+                time,
+                event,
+                o.type,
+                o.side,
+                o.volume,
+                o.price,
+                o.sl,
+                o.tp,
+                o.expires,
+                o.oco,
+                fill_price,
+                reason,
+            )  # fmt: skip
+        )
+
+    def _position_event(
+        self,
+        time: datetime,
+        event: EventName,
+        volume: float,
+        sl: float | None,
+        tp: float | None,
+        *,
+        fill_price: float | None = None,
+        reason: str | None = None,
+    ) -> None:
+        assert self._pos is not None
+        side = _closing_side(self._pos.direction)
+        self.events.append(
+            OrderEvent(
+                None,
+                time,
+                event,
+                "position",
+                side,
+                volume,
+                None,
+                sl,
+                tp,
+                None,
+                None,
+                fill_price,
+                reason,
+            )  # fmt: skip
+        )
+
+    def _enter(self, order: OrderInfo, time: datetime, price: float, *, at_open: bool) -> bool:
+        """Fill an entry at `price`, at the bar's open or inside it, or reject it (AC-16, AC-18,
+        AC-21, AC-24, AC-27, AC-31)."""
+        del self._orders[order.id]
+        d = _direction(order.side)
+        price = round(price, self.instrument.digits)
+        pos = self._pos
+        if pos is not None and pos.direction != d:
+            self._record(order, time, "rejected", reason="opposite_position")
+            return False
+        sl = order.sl if order.sl is not None or pos is None else pos.sl
+        tp = order.tp if order.tp is not None or pos is None else pos.tp
+        if _beyond(d, price, sl, tp):
+            self._record(order, time, "rejected", reason="invalid_stops")
+            return False
+        old_tp = None if pos is None else pos.tp
+        if pos is None:
+            pos = self._pos = _Position(d, time, sl, tp, sl, tp)
+        vol = order.volume
+        assert vol is not None
+        pos.entries.append((price, vol))
+        pos.volume = round(pos.volume + vol, _VOLUME_DIGITS)
+        pos.avg_price = _vwap(pos.entries)
+        pos.sl, pos.tp = sl, tp
+        self._record(order, time, "filled", fill_price=price)
+        if order.oco is not None:
+            self._cancel_group(order, time, at_open)
+        if not at_open:
+            self._flag_inside_entry(pos, old_tp)
+        return True
+
+    def _fill_close(self, order: OrderInfo, time: datetime) -> None:
+        """A `close` at the open: the bid for a long, the ask for a short (AC-19, AC-20, AC-25)."""
+        del self._orders[order.id]
+        pos = self._pos
+        if pos is None:
+            self._record(order, time, "rejected", reason="no_position")
+            return
+        order = replace(order, side=_closing_side(pos.direction))
+        vol = pos.volume if order.volume is None else order.volume
+        if vol > pos.volume:
+            self._record(order, time, "rejected", reason="volume_exceeds_position")
+            return
+        self._exit(time, self._prices(order.side)[0], vol, "signal", replace(order, volume=vol))
+
+    def _exits(
+        self, time: datetime, *, at_open: bool, stop_loss: bool = True, take_profit: bool = True
+    ) -> None:
+        """Close the position at its stop loss or take profit if the bar reaches it, at the worse
+        of the level and the side's open (AC-13, AC-23, D-6): an entry filled at the open on the
+        other side of the spread can get a level that open already passed."""
+        pos = self._pos
+        if pos is None:
+            return
+        side = _closing_side(pos.direction)
+        long = pos.direction == 1
+        for level, down, reason, wanted in (
+            (pos.sl, long, "stop_loss", stop_loss),
+            (pos.tp, not long, "take_profit", take_profit),
+        ):
+            if wanted and level is not None and self._hit(side, down, level, at_open):
+                if not at_open and reason == "stop_loss" and self._reaches(pos, tp=pos.tp):
+                    pos.ambiguous = True  # AC-31: stop loss and take profit in one bar
+                o = self._prices(side)[0]
+                price = min(level, o) if down else max(level, o)
+                self._exit(time, price, pos.volume, reason)  # type: ignore[arg-type]
+                if not at_open:
+                    self._closed_inside.append(len(self.trades) - 1)
+                return
+
+    def _reaches(self, pos: _Position, *, sl: float | None = None, tp: float | None = None) -> bool:
+        """Whether the bar reaches a stop loss `sl` or a take profit `tp` of `pos`."""
+        side, long = _closing_side(pos.direction), pos.direction == 1
+        return (sl is not None and self._hit(side, long, sl, False)) or (
+            tp is not None and self._hit(side, not long, tp, False)
+        )
+
+    def _cancel_group(self, order: OrderInfo, time: datetime, at_open: bool) -> None:
+        """Cancel the rest of a filled order's `oco` group (AC-16); a member the bar reached as
+        well, at the open or inside it as the fill was, flags the position (AC-31)."""
+        pos = self._pos
+        assert pos is not None
+        for other in [o for o in self._orders.values() if o.oco == order.oco]:
+            if other.time <= time and self._reached(other, at_open):
+                pos.ambiguous = True
+            del self._orders[other.id]
+            self._record(other, time, "cancelled", reason="oco")
+
+    def _flag_inside_entry(self, pos: _Position, old_tp: float | None) -> None:
+        """An entry inside a bar that also reaches the position's stop loss or take profit, or
+        after a trade closed inside it, leaves the order to the same-bar rule (AC-31, 6.3)."""
+        if (
+            self._closed_inside
+            or self._reaches(pos, sl=pos.sl, tp=pos.tp)
+            or (self._reaches(pos, tp=old_tp))
+        ):
+            pos.ambiguous = True
+            for i in self._closed_inside:
+                self.trades[i] = replace(self.trades[i], ambiguous=True)
+
+    def _exit(
+        self,
+        time: datetime,
+        price: float,
+        volume: float,
+        reason: ExitReason,
+        order: OrderInfo | None = None,
+    ) -> None:
+        pos = self._pos
+        assert pos is not None
+        price = round(price, self.instrument.digits)
+        if order is None:
+            self._position_event(
+                time, "filled", volume, pos.sl, pos.tp, fill_price=price, reason=reason
+            )
+        else:
+            self._record(order, time, "filled", fill_price=price)
+        pos.exits.append((price, volume))
+        pos.exit_time, pos.exit_reason = time, reason
+        pos.volume = round(pos.volume - volume, _VOLUME_DIGITS)
+        if pos.volume <= 0:
+            self.trades.append(self._trade(pos))
+            self._pos = None
+
+    def _trade(self, pos: _Position) -> Trade:
+        """Averages and sums over the position's fills (AC-40, plan 1.6)."""
+        d, avg = pos.direction, pos.avg_price
+        total = round(sum(v for _, v in pos.entries), _VOLUME_DIGITS)
+        point, size = self.instrument.point, self.instrument.contract_size
+        points = round(sum((x - avg) * d / point * (v / total) for x, v in pos.exits), 1)
+        usd = round(sum((x - avg) * d * size * v for x, v in pos.exits), 2)
+        assert pos.exit_time is not None
+        return Trade(
+            d, pos.opened, avg, pos.exit_time, _vwap(pos.exits), total, points + 0.0, usd + 0.0,
+            pos.exit_reason, pos.initial_sl, pos.initial_tp, pos.ambiguous,
+        )  # fmt: skip

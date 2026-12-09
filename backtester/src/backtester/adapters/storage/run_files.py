@@ -1,12 +1,16 @@
 """Run folders: `<root>/<run_id>/` with `record.json`, `metrics.json`, `trades.parquet` (AC-34),
-`bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), and `quality.json`
-(B1-market-data AC-25, AC-30, plan 1.9).
+`bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), `quality.json`
+(B1-market-data AC-25, AC-30, plan 1.9), and `orders.parquet` and `signals.parquet`
+(B1-execution AC-34, AC-38).
 
 `bars.parquet` holds every bar the strategy received, with a `timeframe` column, sorted by
 timeframe from lowest, then time (B1-strategy-sdk AC-25, D-12). `elements.parquet` holds one
 `used` row per recorded value and one `final` row per revised value that differs, sorted by name,
 step time and view (AC-38, plan 1.9). Runs stored before have no `timeframe` column in
-`bars.parquet` and only `name`, `time` and `value` in `elements.parquet`.
+`bars.parquet` and only `name`, `time` and `value` in `elements.parquet`. Runs stored before
+B1-execution have no `orders.parquet` or `signals.parquet`, and only the `B1-walking-skeleton`
+AC-36 columns in `trades.parquet`, which are all `RunReader.trades` reads (B1-execution AC-41,
+plan 1.11). An empty table keeps its columns (B1-execution 6.13).
 
 A run is written into `<root>/.partial/<run_id>/` and renamed into place, so a folder under
 `<root>` is always whole. On any error, Ctrl-C or SIGTERM the staging folder is removed
@@ -26,14 +30,16 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, from_ms, to_ms
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.signals import Signal
 
 STAGING = ".partial"
 TIME = pa.timestamp("ms", tz="UTC")
-TRADES_SCHEMA = pa.schema(
+# The columns of B1-walking-skeleton AC-36, which every run's `trades.parquet` holds.
+TRADES_READ_SCHEMA = pa.schema(
     [
         ("direction", pa.string()),
         ("entry_time", TIME),
@@ -45,6 +51,30 @@ TRADES_SCHEMA = pa.schema(
         ("usd", pa.float64()),
         ("exit_reason", pa.string()),
     ]
+)
+TRADES_SCHEMA = pa.schema(
+    list(TRADES_READ_SCHEMA)
+    + [("initial_sl", pa.float64()), ("initial_tp", pa.float64()), ("ambiguous", pa.bool_())]
+)
+ORDERS_SCHEMA = pa.schema(
+    [
+        ("order_id", pa.int64()),
+        ("time", TIME),
+        ("event", pa.string()),
+        ("type", pa.string()),
+        ("side", pa.string()),
+        ("volume", pa.float64()),
+        ("price", pa.float64()),
+        ("sl", pa.float64()),
+        ("tp", pa.float64()),
+        ("expires", TIME),
+        ("oco", pa.string()),
+        ("fill_price", pa.float64()),
+        ("reason", pa.string()),
+    ]
+)
+SIGNALS_SCHEMA = pa.schema(
+    [("time", TIME), ("name", pa.string()), ("price", pa.float64()), ("text", pa.string())]
 )
 
 BARS_SCHEMA = pa.schema(
@@ -96,8 +126,53 @@ def trades_table(trades: list[Trade]) -> pa.Table:
             pa.array([t.points for t in trades], pa.float64()),
             pa.array([t.usd for t in trades], pa.float64()),
             pa.array([t.exit_reason for t in trades], pa.string()),
+            pa.array([t.initial_sl for t in trades], pa.float64()),
+            pa.array([t.initial_tp for t in trades], pa.float64()),
+            pa.array([t.ambiguous for t in trades], pa.bool_()),
         ],
         schema=TRADES_SCHEMA,
+    )
+
+
+def _ms(t: datetime | None) -> int | None:
+    return None if t is None else to_ms(t)
+
+
+def orders_table(orders: list[OrderEvent]) -> pa.Table:
+    """Rows by event time, then in the order given, the order they happened (B1-execution
+    AC-34)."""
+    rows = sorted(orders, key=lambda e: e.time)
+    return pa.table(
+        [
+            pa.array([e.order_id for e in rows], pa.int64()),
+            pa.array([to_ms(e.time) for e in rows], TIME),
+            pa.array([e.event for e in rows], pa.string()),
+            pa.array([e.type for e in rows], pa.string()),
+            pa.array([e.side for e in rows], pa.string()),
+            pa.array([e.volume for e in rows], pa.float64()),
+            pa.array([e.price for e in rows], pa.float64()),
+            pa.array([e.sl for e in rows], pa.float64()),
+            pa.array([e.tp for e in rows], pa.float64()),
+            pa.array([_ms(e.expires) for e in rows], TIME),
+            pa.array([e.oco for e in rows], pa.string()),
+            pa.array([e.fill_price for e in rows], pa.float64()),
+            pa.array([e.reason for e in rows], pa.string()),
+        ],
+        schema=ORDERS_SCHEMA,
+    )
+
+
+def signals_table(signals: list[Signal]) -> pa.Table:
+    """Rows by step time, then in the order recorded (B1-execution AC-38)."""
+    rows = sorted(signals, key=lambda s: s.time)
+    return pa.table(
+        [
+            pa.array([to_ms(s.time) for s in rows], TIME),
+            pa.array([s.name for s in rows], pa.string()),
+            pa.array([s.price for s in rows], pa.float64()),
+            pa.array([s.text for s in rows], pa.string()),
+        ],
+        schema=SIGNALS_SCHEMA,
     )
 
 
@@ -152,6 +227,8 @@ class RunFiles:
         bars: Mapping[Timeframe, Sequence[Bar]],
         elements: list[ElementRow],
         quality: dict,
+        orders: list[OrderEvent],
+        signals: list[Signal],
     ) -> str:
         final = self.root / run_id
         if final.exists():
@@ -166,6 +243,8 @@ class RunFiles:
             pq.write_table(trades_table(trades), staging / "trades.parquet")
             pq.write_table(bars_table(bars), staging / "bars.parquet")
             pq.write_table(elements_table(elements), staging / "elements.parquet")
+            pq.write_table(orders_table(orders), staging / "orders.parquet")
+            pq.write_table(signals_table(signals), staging / "signals.parquet")
             if final.exists():
                 raise RunExists(f"run folder {final} already exists")
             os.rename(staging, final)
@@ -195,8 +274,11 @@ class RunReader:
         return json.loads((self._folder(run_id) / "metrics.json").read_text(encoding="utf-8"))
 
     def trades(self, run_id: str) -> list[dict]:
-        """Rows of `trades.parquet` in file order; times are aware UTC datetimes."""
-        table = pq.read_table(self._folder(run_id) / "trades.parquet", schema=TRADES_SCHEMA)
+        """Rows of `trades.parquet` in file order, with the columns of B1-walking-skeleton AC-36
+        only, for runs stored before B1-execution and after (AC-41); times are aware UTC
+        datetimes."""
+        path = self._folder(run_id) / "trades.parquet"
+        table = pq.read_table(path, columns=TRADES_READ_SCHEMA.names, schema=TRADES_READ_SCHEMA)
         rows = []
         for row in table.to_pylist():
             for key in ("entry_time", "exit_time"):

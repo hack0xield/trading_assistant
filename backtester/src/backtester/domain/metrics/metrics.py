@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from backtester.domain.execution.simulated import Trade
+from backtester.domain.execution.broker import Trade
 
 STARTING_BALANCE = 100_000.0
 

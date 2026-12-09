@@ -7,7 +7,9 @@ bar, engine, metrics, record, run folder. The short-history stop comes before an
 reach the terminal (AC-22). The terminal is reached only when the profile has no
 instrument specs row for the symbol or an M1 month is missing or not ended, and its account is
 checked first (D-3, plan 1.3; B1-reference-data AC-35, AC-36). M1 months are read oldest first,
-one at a time, and each is dropped once its bars are built (B1-market-data plan 1.5).
+one at a time, and each is dropped once its bars are built (B1-market-data plan 1.5); the
+engine fills orders on their M1 bars, kept as columns, so a run needs no other bars
+(B1-execution AC-7, plan 1.2, 1.3).
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from backtester.app.market_data import current_month, ended_month, is_ended
 from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
 from backtester.app.specs import instrument as specs_instrument
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.bars import BarBuilder
 from backtester.domain.market.broker import (
     Bar,
@@ -42,6 +45,7 @@ from backtester.domain.market.broker import (
     run_range,
 )
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.quality import QualityCheck
 from backtester.domain.market.steps import lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe, period_bounds, touched_periods
@@ -53,8 +57,11 @@ from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig, config_dict
 from backtester.domain.strategy.elements import ChartElement, declared_problems
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.signals import Signal
 
 PROFIT_CURRENCY = "USD"  # D-5
+# How orders fill (B1-execution AC-32, D-1, D-2); `version` rises when fills change.
+FILL_MODEL = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
 M1 = Timeframe.M1
 _END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
@@ -90,6 +97,33 @@ class RunRequest:
 
 
 @dataclass(frozen=True)
+class RunCounts:
+    """Order events by kind, counting only rows with an order ID, signals and ambiguous trades
+    (B1-execution AC-57, plan 1.10)."""
+
+    placed: int
+    filled: int
+    cancelled: int
+    expired: int
+    rejected: int
+    signals: int
+    ambiguous: int
+
+
+def run_counts(orders: list[OrderEvent], signals: list[Signal], trades: list[Trade]) -> RunCounts:
+    events = [e.event for e in orders if e.order_id is not None]
+    return RunCounts(
+        placed=events.count("placed"),
+        filled=events.count("filled"),
+        cancelled=events.count("cancelled"),
+        expired=events.count("expired"),
+        rejected=events.count("rejected"),
+        signals=len(signals),
+        ambiguous=sum(1 for t in trades if t.ambiguous),
+    )
+
+
+@dataclass(frozen=True)
 class RunResult:
     run_id: str
     folder: str
@@ -107,6 +141,7 @@ class RunResult:
     last_bar_utc: datetime
     metrics: Metrics
     quality: dict  # B1-market-data AC-30
+    counts: RunCounts
 
 
 def _profile(
@@ -272,6 +307,7 @@ def run_backtest(
     builders = {t: BarBuilder(t, profile.server_time) for t in tfs}
     last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
     quality = QualityCheck(profile.server_time, calendar_rows, last_day, start, end)
+    m1 = M1Columns(profile.server_time)
     months: list[dict] = []
     for month in touched_periods(M1, start, end):
         if period_bounds(M1, month)[0] > now:  # not started (6.1)
@@ -285,6 +321,7 @@ def run_backtest(
         for builder in builders.values():
             builder.add(inside)
         quality.add(inside)
+        m1.add(b for b in inside if b.time_utc + M1.bar <= now)
     # A bar closing after `now` is still forming: dropped (AC-17).
     kept, run_steps = steps({t: b.closed() for t, b in builders.items()}, now)
     del builders
@@ -322,18 +359,31 @@ def run_backtest(
         make_rng,
         datasets={r.info.name: r.data for r in listed},
         elements=declared,
+        m1=m1,
+        period_end=end,
+        progress=progress,
     )
+    del m1
     result = metrics(engine.trades)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
     record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
+    record["fill_model"] = dict(FILL_MODEL)
     record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
     record["data_snapshot"] = {"id": _sha256_json(months), "months": months}  # AC-17
     used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
     record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
     folder = runs.write(
-        run_id, record, result.as_dict(), engine.trades, by_tf, engine.elements, checked_quality
+        run_id,
+        record,
+        result.as_dict(),
+        engine.trades,
+        by_tf,
+        engine.elements,
+        checked_quality,
+        engine.orders,
+        engine.signals,
     )
     return RunResult(
         run_id=run_id,
@@ -352,6 +402,7 @@ def run_backtest(
         last_bar_utc=bars[-1].time_utc,
         metrics=result,
         quality=checked_quality,
+        counts=run_counts(engine.orders, engine.signals, engine.trades),
     )
 
 
