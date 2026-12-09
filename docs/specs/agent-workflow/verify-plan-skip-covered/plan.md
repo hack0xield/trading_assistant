@@ -50,4 +50,4 @@ Markers: `[ ]` to do, `[x]` done, `[!]` blocked.
 ## 5. Later
 
 - **5.1** The pytest part of a step Check like `uv run pytest … && cd web && npm run check` still reruns; split such Checks or skip the parts `check.sh` covers.
-- **5.2** `pytest-xdist -n auto` in `check.sh` (150 s on 1 of 12 cores), once tests are known not to share ports, files or signals.
+- **5.2** *Dropped*: `pytest-xdist -n auto` in `check.sh`. Measured 165 s → 30 s on 12 cores, about 4.5 GB peak; the founder rejected it, since every core busy for 30 s slows the machine more than 165 s on one, and the run would depend on the core count. Fewer full-suite runs replaced it (`docs/README.md` 8.3, 2026-12-09).
