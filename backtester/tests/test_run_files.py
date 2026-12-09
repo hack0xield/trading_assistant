@@ -13,7 +13,8 @@ from backtester.adapters.storage.run_files import RunExists, RunFiles
 from backtester.adapters.storage.ulid import ALPHABET, new_run_id, ulid
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar, bars_sha256, from_ms
-from backtester.domain.strategy.base import Recorded
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.elements import ElementRow
 
 RUN_ID = "01JFZ0000000000000000000AB"
 T = datetime(2025, 3, 3, 9, tzinfo=UTC)
@@ -42,16 +43,22 @@ QUALITY = {  # B1-market-data plan 1.9
     "outliers": [],
     "short_history": None,
 }
-BARS = [
+H1, D1 = Timeframe.H1, Timeframe.D1
+H1_BARS = [
     Bar(T + timedelta(hours=i), 1.08 + i / 1000, 1.09, 1.07, 1.085 + i / 1000, 100 + i, 7 + i % 2)
     for i in range(10)
 ]
-# Recorded out of order on purpose: the file is sorted by name, then time (B1-minimal-chart AC-4).
+BARS = {H1: H1_BARS}
+# Out of order on purpose: the file is sorted by name, step time, then view (B1-strategy-sdk AC-38).
 ELEMENTS = [
-    Recorded("SMA 3", T + timedelta(hours=2), 1.081),
-    Recorded("SMA 2", T + timedelta(hours=1), 1.0805),
-    Recorded("SMA 3", T + timedelta(hours=3), 1.082),
-    Recorded("SMA 2", T + timedelta(hours=2), 1.0815),
+    ElementRow("SMA 3", "line", T + timedelta(hours=2), "used", value=1.081),
+    ElementRow("SMA 2", "line", T + timedelta(hours=1), "used", value=1.0805),
+    ElementRow("Zone", "zone", T + timedelta(hours=1), "used", low=1.07, high=1.08),
+    ElementRow("SMA 3", "line", T + timedelta(hours=3), "used", value=1.082),
+    ElementRow("Roll", "marker", T, "final"),
+    ElementRow("SMA 2", "line", T + timedelta(hours=2), "used", value=1.0815),
+    ElementRow("Roll", "marker", T, "used", value=1.08, text="True"),
+    ElementRow("SMA 2", "line", T + timedelta(hours=1), "final", value=1.08),
 ]
 
 
@@ -116,6 +123,7 @@ def test_bars_columns_and_types(tmp_path: Path) -> None:
     table = pq.read_table(tmp_path / RUN_ID / "bars.parquet")
     assert table.schema == pa.schema(
         [
+            ("timeframe", pa.string()),
             ("time", pa.timestamp("ms", tz="UTC")),
             ("open", pa.float64()),
             ("high", pa.float64()),
@@ -130,27 +138,63 @@ def test_bars_columns_and_types(tmp_path: Path) -> None:
 def test_bars_read_back_give_the_record_hash(tmp_path: Path) -> None:
     RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
     table = pq.read_table(tmp_path / RUN_ID / "bars.parquet")
+    assert set(table.column("timeframe").to_pylist()) == {"H1"}
     times = table.column("time").cast(pa.int64()).to_pylist()
-    cols = [table.column(n).to_pylist() for n in table.schema.names[1:]]
+    cols = [table.column(n).to_pylist() for n in table.schema.names[2:]]
     back = [Bar(from_ms(t), *row) for t, *row in zip(times, *cols, strict=True)]
-    assert back == BARS
-    assert bars_sha256(back) == bars_sha256(BARS)
+    assert back == H1_BARS
+    assert bars_sha256(back) == bars_sha256(H1_BARS)
+
+
+# B1-strategy-sdk AC-25, spec 6.2
+
+
+def test_bars_of_several_timeframes_lowest_first_then_by_time(tmp_path: Path) -> None:
+    d1 = [Bar(T - timedelta(hours=9), 1.0, 1.1, 0.9, 1.05, 1000, 5)]
+    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], {D1: d1, H1: H1_BARS}, [], QUALITY)
+    rows = pq.read_table(tmp_path / RUN_ID / "bars.parquet").to_pylist()
+    assert [r["timeframe"] for r in rows] == ["H1"] * 10 + ["D1"]
+    assert [r["time"] for r in rows] == [b.time_utc for b in H1_BARS] + [d1[0].time_utc]
+    assert rows[-1]["tick_volume"] == 1000
 
 
 # B1-minimal-chart AC-4
 
 
-def test_elements_sorted_by_name_then_time(tmp_path: Path) -> None:
+def test_elements_sorted_by_name_step_time_and_view(tmp_path: Path) -> None:
     RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY)
     table = pq.read_table(tmp_path / RUN_ID / "elements.parquet")
     assert table.schema == pa.schema(
-        [("name", pa.string()), ("time", pa.timestamp("ms", tz="UTC")), ("value", pa.float64())]
+        [
+            ("name", pa.string()),
+            ("kind", pa.string()),
+            ("time", pa.timestamp("ms", tz="UTC")),
+            ("view", pa.string()),
+            ("value", pa.float64()),
+            ("low", pa.float64()),
+            ("high", pa.float64()),
+            ("text", pa.string()),
+        ]
     )
+
+    def row(name, kind, hours, view, value=None, low=None, high=None, text=None):
+        time = T + timedelta(hours=hours)
+        return {"name": name, "kind": kind, "time": time, "view": view} | {
+            "value": value,
+            "low": low,
+            "high": high,
+            "text": text,
+        }
+
     assert table.to_pylist() == [
-        {"name": "SMA 2", "time": T + timedelta(hours=1), "value": 1.0805},
-        {"name": "SMA 2", "time": T + timedelta(hours=2), "value": 1.0815},
-        {"name": "SMA 3", "time": T + timedelta(hours=2), "value": 1.081},
-        {"name": "SMA 3", "time": T + timedelta(hours=3), "value": 1.082},
+        row("Roll", "marker", 0, "final"),
+        row("Roll", "marker", 0, "used", value=1.08, text="True"),
+        row("SMA 2", "line", 1, "final", value=1.08),
+        row("SMA 2", "line", 1, "used", value=1.0805),
+        row("SMA 2", "line", 2, "used", value=1.0815),
+        row("SMA 3", "line", 2, "used", value=1.081),
+        row("SMA 3", "line", 3, "used", value=1.082),
+        row("Zone", "zone", 1, "used", low=1.07, high=1.08),
     ]
 
 

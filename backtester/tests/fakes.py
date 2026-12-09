@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -16,7 +16,7 @@ from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
-from backtester.domain.strategy.base import Recorded
+from backtester.domain.strategy.elements import ElementRow
 
 
 @dataclass
@@ -99,9 +99,10 @@ class StoredRun:
     record: dict
     metrics: dict
     trades: list[Trade]
-    bars: list[Bar]
-    elements: list[Recorded]
+    bars: list[Bar]  # the lowest timeframe's
+    elements: list[ElementRow]
     quality: dict
+    by_tf: dict[Timeframe, list[Bar]]  # every timeframe's, in the order given
 
 
 @dataclass
@@ -114,13 +115,15 @@ class FakeRunStore:
         record: dict,
         metrics: dict,
         trades: list[Trade],
-        bars: list[Bar],
-        elements: list[Recorded],
+        bars: Mapping[Timeframe, Sequence[Bar]],
+        elements: list[ElementRow],
         quality: dict,
     ) -> str:
         assert run_id not in self.runs
+        by_tf = {tf: list(b) for tf, b in bars.items()}
+        lowest = min(by_tf, key=lambda tf: tf.bar)
         self.runs[run_id] = StoredRun(
-            record, metrics, list(trades), list(bars), list(elements), quality
+            record, metrics, list(trades), by_tf[lowest], list(elements), quality, by_tf
         )
         return f"runs/{run_id}"
 

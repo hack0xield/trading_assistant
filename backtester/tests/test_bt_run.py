@@ -5,6 +5,7 @@ B1-market-data AC-1, AC-7, AC-19, AC-43. `FakeMt5.rates` is keyed by symbol only
 are M1 bars (plan 1.14).
 """
 
+import hashlib
 import io
 import json
 import os
@@ -13,19 +14,23 @@ import shutil
 import signal
 import threading
 import time
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 from conftest import RunningBridge
 from fakes import calendar_rows, store_calendar
-from pydantic import BaseModel
 
 from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import ServerTimeRule
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
+from backtester.domain.strategy.params import StrategyParams
 from backtester.entrypoints import cli
+from strategies import TYPES
 
 NOW = datetime(2026, 12, 7, 10, tzinfo=UTC)
 DATASETS = Path(__file__).resolve().parents[1] / "datasets"
@@ -38,9 +43,9 @@ PROFILE = {
 }
 CONFIG = {
     "type": "sample_ma_cross",
-    "symbol": "EURUSD",
-    "timeframe": "H1",
-    "spread_points": 10,
+    "instruments": ["EURUSD"],
+    "timeframes": ["H1"],
+    "costs": {"spread_points": 10},
     "params": {"fast": 2, "slow": 5},
 }
 ARGS = ["--from", "2025-01-02", "--to", "2025-01-20"]
@@ -184,6 +189,54 @@ def test_second_run_makes_no_bridge_call_and_gives_identical_files(
         assert (first / name).read_bytes() == (second / name).read_bytes(), name
 
 
+# B1-strategy-sdk AC-10: pinned from the code before B1-strategy-sdk (plan 1.3).
+AC10_TRADES_SHA256 = "820bae435fc21c0c348c2af502cb0d8d59443d9d6bcb3e44bf8f892bdbff8243"
+AC10_METRICS_SHA256 = "321e8b9da7d1714e06bc82627fff594991da0a1ad062f2a665fb8bbfae3b3af0"
+
+
+def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(paths: Paths) -> None:
+    assert bt_run(str(paths.config), *ARGS) == 0
+    [folder] = paths.run_folders()
+    metrics = json.loads((folder / "metrics.json").read_text())
+    assert metrics["trades"] >= 2  # the hashes pin fills and exits
+    trades = hashlib.sha256((folder / "trades.parquet").read_bytes()).hexdigest()
+    result = hashlib.sha256((folder / "metrics.json").read_bytes()).hexdigest()
+    assert (trades, result) == (AC10_TRADES_SHA256, AC10_METRICS_SHA256)
+
+
+# B1-strategy-sdk AC-5, AC-45, spec 6.4
+
+
+def test_the_period_comes_from_the_config(paths: Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg = write_config(paths, CONFIG | {"period": {"from": "2025-01-02", "to": "2025-01-20"}})
+    assert bt_run(cfg) == 0
+    out = capsys.readouterr().out
+    assert "period: 2025-01-02 00:00 server .. 2025-01-21 00:00 server" in out
+
+
+def test_one_bound_on_the_command_line_the_other_from_the_config(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = write_config(paths, CONFIG | {"period": {"from": "2025-01-01", "to": "2025-01-20"}})
+    assert bt_run(cfg, "--from", "2025-01-06") == 0
+    assert "period: 2025-01-06 00:00 server .. 2025-01-21 00:00 server" in capsys.readouterr().out
+    assert bt_run(cfg, "--to", "2025-01-10") == 0
+    assert "period: 2025-01-01 00:00 server .. 2025-01-11 00:00 server" in capsys.readouterr().out
+
+
+def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
+    cfg = write_config(
+        paths, CONFIG | {"costs": {"spread_points": 10.0}, "params": {"fast": 2.0, "slow": 5}}
+    )
+    assert bt_run(cfg, *ARGS) == 0
+    [folder] = paths.run_folders()
+    text = (folder / "record.json").read_text()
+    config = json.loads(text)["config"]
+    assert config["costs"] == {"spread_points": 10}
+    assert config["params"] == {"fast": 2, "slow": 5}
+    assert '"spread_points": 10\n' in text
+
+
 def test_runs_without_the_bridge_once_everything_is_stored(
     paths: Paths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -307,8 +360,24 @@ PRE_BRIDGE = [
     ("missing config", None, ["{nope}", *ARGS], "{nope}: not a readable JSON file: "),
     ("bad JSON", "{", ["{cfg}", *ARGS], "{cfg}: not a readable JSON file: "),
     ("unknown key", CONFIG | {"x": 1}, ["{cfg}", *ARGS], "{cfg}: x: Extra inputs are not"),
-    ("missing key", {"type": "sample_ma_cross"}, ["{cfg}", *ARGS], "{cfg}: symbol: Field required"),
-    ("out of range", CONFIG | {"spread_points": -1}, ["{cfg}", *ARGS], "{cfg}: spread_points: "),
+    ("missing key", {"type": "sample_ma_cross"}, ["{cfg}", *ARGS],
+     "{cfg}: instruments: Field required"),
+    ("out of range", CONFIG | {"costs": {"spread_points": -1}}, ["{cfg}", *ARGS],
+     "{cfg}: costs.spread_points: "),
+    ("fraction", CONFIG | {"costs": {"spread_points": 2.5}}, ["{cfg}", *ARGS],
+     "{cfg}: costs.spread_points: "),
+    ("old format", {**CONFIG, "symbol": "EURUSD"}, ["{cfg}", *ARGS],
+     "{cfg}: symbol: Extra inputs are not"),
+    ("two symbols", CONFIG | {"instruments": ["EURUSD", "GBPUSD"]}, ["{cfg}", *ARGS],
+     "{cfg}: instruments: one instrument per run; multi-symbol runs come with B5.8"),
+    ("two frames", CONFIG | {"timeframes": ["H1", "D1"]}, ["{cfg}", *ARGS],
+     "{cfg}: timeframes: sample_ma_cross takes exactly 1 timeframe"),
+    ("no from", CONFIG, ["{cfg}", "--to", "2025-01-20"],
+     "no --from: give it on the command line or in the config's period"),
+    ("no to", CONFIG, ["{cfg}", "--from", "2025-01-02"],
+     "no --to: give it on the command line or in the config's period"),
+    ("period > cli to", CONFIG | {"period": {"from": "2025-01-21", "to": "2025-01-31"}},
+     ["{cfg}", "--to", "2025-01-20"], "--from is after --to"),
     ("bad param", CONFIG | {"params": {"fast": 1}}, ["{cfg}", *ARGS], "{cfg}: params.fast: "),
     ("unknown type", CONFIG | {"type": "nope"}, ["{cfg}", *ARGS], "unknown strategy type: nope"),
     ("bad from", CONFIG, ["{cfg}", *dates("2025-1-2", "2025-01-20")], "bad date: 2025-1-2"),
@@ -621,16 +690,16 @@ def test_an_unavailable_dataset_stops_before_any_bars(
     assert paths.run_folders() == []
 
 
-class NoParams(BaseModel):
+class NoParams(StrategyParams):
     pass
 
 
 class ReadsVix(Strategy):
     type_id = "reads_vix"
-    version = "1"
+    version = 1
     Params = NoParams
 
-    def on_bar(self, ctx: Context) -> None:
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
         ctx.dataset("vix").row()
 
 
@@ -646,7 +715,8 @@ def test_reading_an_unlisted_dataset_fails_the_run(
     assert bt_run(cfg, *ARGS) == 1
     err = capsys.readouterr().err.splitlines()
     assert err[-1] == (
-        "strategy reads_vix failed at 2025-01-01 22:00 +00:00: "
+        # B1-strategy-sdk AC-13: the first step, the close of the 22:00 bar.
+        "strategy reads_vix failed at 2025-01-01 23:00 +00:00: "
         "dataset vix is not listed in the config"
     )
     assert paths.run_folders() == []
@@ -661,7 +731,7 @@ def test_a_symbol_is_plain_everywhere_but_at_the_bridge(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bridge.fake.rates["GBPUSD.zz"] = rates()
-    cfg = write_config(paths, CONFIG | {"symbol": "GBPUSD"})
+    cfg = write_config(paths, CONFIG | {"instruments": ["GBPUSD"]})
     assert bt_run(cfg, *ARGS) == 0
     assert capsys.readouterr().err == "fetched GBPUSD M1 2025-01: 44520 bars\n"
     [request] = [c for c in bridge.fake.calls if c.name == "copy_rates_range"]
@@ -797,3 +867,46 @@ def test_run_help_names_every_option(capsys: pytest.CaptureFixture[str]) -> None
     for option in ("config", "--from", "--to", "--seed", "--accept-short-history"):
         assert option in text
     assert "history start" in text and "exit code 3" in text
+
+
+# B1-strategy-sdk AC-12
+
+
+class ReadsBarsInSetup(Strategy):
+    type_id = "reads_bars_in_setup"
+    version = 1
+    Params = NoParams
+
+    def setup(self, ctx: Context) -> None:
+        ctx.bars(ctx.timeframes[0])
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        pass
+
+
+def test_reading_bars_in_setup_fails_the_run(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    types = {"reads_bars_in_setup": ReadsBarsInSetup}
+    cfg = write_config(paths, CONFIG | {"type": "reads_bars_in_setup", "params": {}})
+    assert cli.main(["run", cfg, *ARGS], now=lambda: NOW, types=types) == 1
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "strategy reads_bars_in_setup failed in setup: NotInSetup: bars is not available in setup"
+    )
+    assert paths.run_folders() == []
+
+
+# B1-strategy-sdk AC-26, AC-25
+
+
+def test_the_summary_names_every_timeframe_lowest_first(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = write_config(
+        paths, CONFIG | {"type": "multi_frame", "timeframes": ["D1", "H1"], "params": {}}
+    )
+    assert cli.main(["run", cfg, *ARGS], now=lambda: NOW, types=TYPES) == 0
+    assert "symbol: EURUSD H1 D1" in capsys.readouterr().out.splitlines()
+    [folder] = paths.run_folders()
+    names = pq.read_table(folder / "bars.parquet", columns=["timeframe"]).column(0).to_pylist()
+    assert names == ["H1"] * 456 + ["D1"] * 19

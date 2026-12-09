@@ -5,6 +5,7 @@ Each port has a real adapter and an in-memory fake in `tests/fakes.py`.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -14,7 +15,7 @@ from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
-from backtester.domain.strategy.base import Recorded
+from backtester.domain.strategy.elements import ElementRow
 
 
 class Terminal(Protocol):
@@ -75,13 +76,13 @@ class RunStore(Protocol):
         record: dict,
         metrics: dict,
         trades: list[Trade],
-        bars: list[Bar],
-        elements: list[Recorded],
+        bars: Mapping[Timeframe, Sequence[Bar]],
+        elements: list[ElementRow],
         quality: dict,
     ) -> str:
-        """Writes the run with the bars it ran on, its recorded values (B1-minimal-chart AC-1,
-        AC-4) and its data quality summary (B1-market-data AC-25, AC-30), and returns its
-        folder."""
+        """Writes the run with the bars it ran on, per timeframe lowest first (B1-minimal-chart
+        AC-1; B1-strategy-sdk AC-25), its element rows (B1-strategy-sdk AC-38) and its data
+        quality summary (B1-market-data AC-25, AC-30), and returns its folder."""
         ...
 
 

@@ -1,4 +1,5 @@
-"""`sample_ma_cross` on hand-made closes (B1-walking-skeleton AC-28, edge case 6.4)."""
+"""`sample_ma_cross` on hand-made closes (B1-walking-skeleton AC-28, edge case 6.4;
+B1-strategy-sdk AC-9)."""
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -6,29 +7,39 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import BaseModel
 
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
+from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.base import Position
+from backtester.domain.strategy.elements import ChartElement
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
+H1 = Timeframe.H1
 
 
 class FakeContext:
-    """Bars 0…i and the position; records the orders placed as (bar index, order)."""
+    """Bars 0…i of its one timeframe and the position; records the orders placed as (bar index,
+    order)."""
 
     def __init__(self, params: BaseModel) -> None:
-        self.bars: Sequence[Bar] = []
+        self.series: Sequence[Bar] = []
+        self.timeframes = (H1,)
         self.position: Position = None
         self.params = params
         self.rng = None
         self.orders: list[tuple[int, str]] = []
         self.recorded: list[tuple[int, str, float]] = []
 
+    def bars(self, tf: Timeframe) -> Sequence[Bar]:
+        assert tf is H1
+        return self.series
+
     def record(self, name: str, value: float) -> None:
-        self.recorded.append((len(self.bars) - 1, name, value))
+        self.recorded.append((len(self.series) - 1, name, value))
 
     def _order(self, name: str) -> None:
-        self.orders.append((len(self.bars) - 1, name))
+        self.orders.append((len(self.series) - 1, name))
 
     def buy(self) -> None:
         self._order("buy")
@@ -44,6 +55,13 @@ def bars(closes: list[float]) -> list[Bar]:
     return [Bar(T0 + timedelta(hours=i), c, c, c, c, 1, 0) for i, c in enumerate(closes)]
 
 
+def step(strategy: SampleMaCross, ctx: FakeContext, series: list[Bar], i: int) -> None:
+    """Step `i`: bar `i` closes."""
+    ctx.series = series[: i + 1]
+    bar = series[i]
+    strategy.on_step(ctx, (ClosedBar(H1, bar, bar.time_utc + H1.bar),))  # type: ignore[arg-type]
+
+
 def drive_ctx(
     closes: list[float], fast: int = 2, slow: int = 3, position: Position = None
 ) -> FakeContext:
@@ -52,8 +70,7 @@ def drive_ctx(
     ctx.position = position
     series = bars(closes)
     for i in range(len(series)):
-        ctx.bars = series[: i + 1]
-        strategy.on_bar(ctx)
+        step(strategy, ctx, series, i)
     return ctx
 
 
@@ -64,7 +81,7 @@ def drive(
 
 
 def test_type_id_and_version() -> None:
-    assert (SampleMaCross.type_id, SampleMaCross.version) == ("sample_ma_cross", "1")
+    assert (SampleMaCross.type_id, SampleMaCross.version) == ("sample_ma_cross", 1)
 
 
 def test_cross_above_opens_a_long() -> None:
@@ -145,8 +162,7 @@ def test_running_sums_match_the_naive_rule_on_a_long_series() -> None:
     strategy, ctx = SampleMaCross(params), TrackingContext(params)
     series = bars(closes)
     for i in range(len(series)):
-        ctx.bars = series[: i + 1]
-        strategy.on_bar(ctx)
+        step(strategy, ctx, series, i)
     expected = naive(closes, 4, 11)
     assert len(expected) > 10
     assert ctx.orders == expected
@@ -177,8 +193,7 @@ def test_recording_leaves_the_trades_unchanged() -> None:
     strategy, ctx = SampleMaCross(params), TrackingContext(params)
     series = bars(closes)
     for i in range(len(series)):
-        ctx.bars = series[: i + 1]
-        strategy.on_bar(ctx)
+        step(strategy, ctx, series, i)
     assert ctx.orders == naive(closes, 4, 11)
     fast = {i: v for i, n, v in ctx.recorded if n == "SMA 4"}
     slow = {i: v for i, n, v in ctx.recorded if n == "SMA 11"}
@@ -186,3 +201,17 @@ def test_recording_leaves_the_trades_unchanged() -> None:
     assert sorted(slow) == list(range(10, 400))
     assert fast[50] == pytest.approx(sum(closes[47:51]) / 4)
     assert slow[50] == pytest.approx(sum(closes[40:51]) / 11)
+
+
+# B1-strategy-sdk AC-39
+
+
+def test_declares_both_averages_as_lines() -> None:
+    params = SampleMaCrossParams(fast=10, slow=30)
+    assert SampleMaCross.chart_elements(params) == [
+        ChartElement("SMA 10", "line"),
+        ChartElement("SMA 30", "line"),
+    ]
+    recorded = {name for _, name, _ in drive_ctx([1, 2, 3, 4], fast=2, slow=3).recorded}
+    declared = SampleMaCross.chart_elements(SampleMaCrossParams(fast=2, slow=3))
+    assert recorded == {e.name for e in declared}

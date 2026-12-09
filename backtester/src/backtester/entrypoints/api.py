@@ -35,7 +35,9 @@ from backtester.domain.market.terminal import (
     health_reason,
     mode_name,
 )
+from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints.api_runs import runs_router
+from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
 from backtester.entrypoints.mcp_server import build_mcp
 
@@ -176,6 +178,7 @@ def create_app(
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
     app.include_router(runs_router(RunReader(runs_root)))
+    app.include_router(types_router(STRATEGY_TYPES))
 
     @app.get("/api/v1/health")
     def health() -> Any:

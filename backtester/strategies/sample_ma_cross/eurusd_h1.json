@@ -1,9 +1,13 @@
 {
   "type": "sample_ma_cross",
-  "symbol": "EURUSD",
-  "timeframe": "H1",
-  "volume": 1.0,
-  "spread_points": 10,
+  "instruments": ["EURUSD"],
+  "timeframes": ["H1"],
+  "risk": {
+    "volume": 1.0
+  },
+  "costs": {
+    "spread_points": 10
+  },
   "params": {
     "fast": 10,
     "slow": 30

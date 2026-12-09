@@ -123,6 +123,25 @@
         }
       }
     },
+    "/api/v1/strategy-types": {
+      "get": {
+        "summary": "Strategy Types",
+        "description": "Every strategy type, sorted by type id.",
+        "operationId": "strategy_types_api_v1_strategy_types_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyTypesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -319,6 +338,30 @@
           "close"
         ],
         "title": "ChartBarsOut"
+      },
+      "ChartElementOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "level",
+              "zone",
+              "marker"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "ChartElementOut"
       },
       "ChartOut": {
         "properties": {
@@ -555,6 +598,36 @@
           },
           "bars": {
             "$ref": "#/components/schemas/BarsInfoOut"
+          },
+          "timeframes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TimeframeInfoOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeframes",
+            "description": "lowest first"
+          },
+          "chart_elements": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartElementOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chart Elements",
+            "description": "in declared order"
           }
         },
         "type": "object",
@@ -575,7 +648,7 @@
           "bars"
         ],
         "title": "RecordOut",
-        "description": "`record.json` as stored (B1-walking-skeleton AC-35)."
+        "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither."
       },
       "RunOut": {
         "properties": {
@@ -606,8 +679,16 @@
             "title": "Type"
           },
           "version": {
-            "type": "string",
-            "title": "Version"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Version",
+            "description": "an integer; a string in runs stored before B1"
           }
         },
         "type": "object",
@@ -616,6 +697,99 @@
           "version"
         ],
         "title": "StrategyOut"
+      },
+      "StrategyTypeOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "config_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Schema",
+            "description": "JSON Schema (draft 2020-12) of the type's whole `bt run` config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "version",
+          "description",
+          "config_schema"
+        ],
+        "title": "StrategyTypeOut"
+      },
+      "StrategyTypesOut": {
+        "properties": {
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyTypeOut"
+            },
+            "type": "array",
+            "title": "Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "types"
+        ],
+        "title": "StrategyTypesOut"
+      },
+      "TimeframeInfoOut": {
+        "properties": {
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "first_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Utc"
+          },
+          "last_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Utc"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timeframe",
+          "count",
+          "first_utc",
+          "last_utc",
+          "sha256"
+        ],
+        "title": "TimeframeInfoOut"
       },
       "TradeOut": {
         "properties": {

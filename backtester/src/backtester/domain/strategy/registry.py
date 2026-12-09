@@ -1,8 +1,13 @@
-"""The known strategy types by id (B1-walking-skeleton AC-4)."""
+"""The known strategy types (B1-walking-skeleton AC-4; B1-strategy-sdk AC-28).
+
+`REGISTERED` lists every type, so the checks see two that share an id; `STRATEGY_TYPES` keys
+them by id.
+"""
 
 from __future__ import annotations
 
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross
 
-STRATEGY_TYPES: dict[str, type[Strategy]] = {SampleMaCross.type_id: SampleMaCross}
+REGISTERED: tuple[type[Strategy], ...] = (SampleMaCross,)
+STRATEGY_TYPES: dict[str, type[Strategy]] = {t.type_id: t for t in REGISTERED}

@@ -1,6 +1,6 @@
 # B1: Strategy SDK: interface, configs, parameter schemas, multi-timeframe runs and chart elements
 
-- Status: draft
+- Status: done
 - Stage: `B1.13`, `B1.15`, `B1.16`, `B1.17`, `B1.18`, `B1.34`, `B1.35` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-minimal-chart` D-2 (D-11)
 
@@ -43,6 +43,7 @@
 
 - **AC-1** The `bt run` config shall be a JSON object with the keys `type` (a strategy type id), `instruments` (a list of plain symbols), `timeframes` (a list of `M1`, `M5`, `M15`, `M30`, `H1`, `H4` or `D1`), `costs` (an object with `spread_points`, an integer of at least 0) and `params` (the type's parameters, each with its default), and the optional keys `risk` (an object with `volume`, lots above 0, default 1.0), `period` (an object with `from` and `to`, each `YYYY-MM-DD`) and `datasets` (as `B1-reference-data` AC-21) (D-5). (covers `B1.16`, `BTS-1.7`)
 - **AC-2** IF a config has a key AC-1 does not name (the old `symbol`, `timeframe`, `volume` and `spread_points` included), lacks a required key, or holds a value of the wrong type or out of its range, THEN `bt run` shall exit 1 with one line `<config file>: <field path>: <message>` and make no bridge request. (covers `B1.16`, `B1.17`, `BTS-1.7`)
+- **AC-45** WHEN a config gives a whole number with a zero fraction (`10.0`) where AC-1 or the type's parameter schema asks for an integer, `bt run` shall accept it as that integer and store it as an integer in `record.json` (D-14). (covers `B1.16`, `B1.17`)
 - **AC-3** IF `instruments` does not hold exactly one symbol, THEN `bt run` shall exit 1 with `<config file>: instruments: one instrument per run; multi-symbol runs come with B5.8` **[P]** (D-1). (covers `B1.16`)
 - **AC-4** IF `timeframes` is empty, holds a timeframe twice, or breaks its type's rule on timeframes, THEN `bt run` shall exit 1 with `<config file>: timeframes: <message>`; `sample_ma_cross` accepts exactly one timeframe. (covers `B1.15`, `B1.16`)
 - **AC-5** WHERE a config has `period`, WHEN `bt run` runs without `--from` or without `--to`, it shall take the missing bound from `period` (D-5). (covers `B1.16`)
@@ -61,10 +62,10 @@
 ### Several timeframes
 
 - **AC-14** WHEN a run has several timeframes, `bt run` shall build each from the same cached M1 bars (`B1-market-data` AC-2) and make no bridge request a run of its lowest timeframe alone would not make. (covers `B1.15`, `ARCH-3.6`)
-- **AC-15** The engine shall make one step for each distinct close time (open time plus the timeframe's length) of the run's bars, in time order, and pass to `on_step` every bar that closes at that time, lowest timeframe first (D-3). (covers `B1.15`)
+- **AC-15** The engine shall make one step for each distinct close time of the run's bars, in time order, and pass to `on_step` every bar that closes at that time, lowest timeframe first (D-3). A bar's close time is the start of its next period in broker server time, in UTC (D-13). (covers `B1.15`)
 - **AC-16** WHEN `on_step` runs at step time `T`, the context shall return for each timeframe exactly the bars whose close time is at or before `T`, oldest first, and raise `IndexError` for any later bar. (covers `B1.15`, `ARCH-7.5`)
 - **AC-17** IF a bar's close time is after the run's creation time (a bar still forming), THEN `bt run` shall neither give it to the strategy nor store it in `bars.parquet` (D-3). (covers `B1.15`, `ARCH-7.5`)
-- **AC-18** WHEN the same config and seed run over a period that ends at broker day `d` and over a period that starts on the same day and ends later, the `used` rows of `elements.parquet` with a step time up to the end of `d` shall be equal in both runs. (covers `B1.15`, `ARCH-7.5`)
+- **AC-18** WHEN the same config and seed run with the same `--from`, once with `--to` broker day `d` and once with a later `--to`, the `used` rows of `elements.parquet` with a step time up to the end of `d` shall be equal in both runs. (covers `B1.15`, `ARCH-7.5`)
 - **AC-19** WHEN the strategy places a market order at step time `T`, the simulated broker shall fill it at the open of the first bar of the run's lowest timeframe whose open time is at or after `T`, at the prices of `B1-walking-skeleton` AC-24 (D-4). (covers `B1.15`)
 - **AC-20** IF the run's lowest timeframe has no bar that opens at or after the step time of an order, THEN the simulated broker shall not fill it. (covers `B1.15`, `ARCH-7.5`)
 - **AC-21** WHEN the run's last step is done with a position open, the engine shall close it at the close of the lowest timeframe's last bar, as `B1-walking-skeleton` AC-26 says. (covers `B1.15`)
@@ -85,11 +86,12 @@
 ### Chart elements
 
 - **AC-32** IF a registered strategy type's chart elements for its default parameters hold an empty or duplicate name, a name over 40 characters **[P]** or with a control character, or a kind other than `line`, `level`, `zone` or `marker`, THEN `./check.sh` shall fail and name the type (D-9, D-10). (covers `B1.34`, `BTS-1.32`)
+- **AC-46** IF the chart elements a strategy type declares for a run's parameters break a rule of AC-32, THEN `bt run` shall exit 1 with `strategy <type> failed in setup: <error>` and write no run folder. (covers `B1.34`)
 - **AC-33** WHEN a run starts, `bt run` shall store the chart elements the type declares for the run's parameters in `record.json` as `chart_elements`, a list of `{"name", "kind"}` in declaration order (D-10). (covers `B1.34`, `BTS-1.32`)
 - **AC-34** The strategy context shall offer `record(name, value)`, which stores the value the strategy used at the current step for a declared element: a number for `line` and `level`, a low and a high price for `zone`, and a price with an optional text for `marker` (D-9, D-11). (covers `B1.34`, `B1.35`, `BTS-1.32`, `BTS-1.33`)
 - **AC-35** IF the strategy records an undeclared name, a value of the wrong shape for the element's kind, a number that is not finite, a zone whose low is above its high, a marker text over 40 characters **[P]** or with a control character, or the same name twice in one step, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8 and write no run folder. (covers `B1.34`, `BTS-1.32`)
 - **AC-36** The strategy context shall offer `revise(name, time, value)`, which sets the final value of a declared element at an earlier or the current step time to `value`, or to no value when `value` is `None`; the last revision of a step counts (D-11). (covers `B1.35`, `BTS-1.33`)
-- **AC-37** IF the strategy revises an undeclared name, or a time that is after the current step or is not a step time of the run, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8 and write no run folder. (covers `B1.35`)
+- **AC-37** IF the strategy revises an undeclared name, a time that is after the current step or is not a step time of the run, or a value other than `None` that AC-35 refuses for `record`, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8 and write no run folder. (covers `B1.35`)
 - **AC-38** WHEN a run finishes, `bt run` shall write `elements.parquet` with one `used` row per recorded value and one `final` row per step whose final value differs from its used value (a removed value and a value where none was used included), each with the name, the kind, the step time (UTC), the view (`used` or `final`) and the columns `value`, `low`, `high` and `text`, sorted by name, step time and view (D-11). (covers `B1.35`, `BTS-1.33`)
 - **AC-39** WHEN `sample_ma_cross` runs, it shall declare `SMA <fast>` and `SMA <slow>` as `line` elements and record them as `B1-minimal-chart` AC-5 says. (covers `B1.34`)
 - **AC-40** WHEN the same config, period and seed run twice on the same month and dataset versions, the two runs' `elements.parquet` and `bars.parquet` shall be byte-identical. (covers `B1.35`, `ARCH-7.4`)
@@ -118,6 +120,8 @@
 - 6.10 A run of M1 with D1 over several years → the M1 bars reach the strategy and `bars.parquet` as an M1 run's do today; memory follows `B1-walking-skeleton` 3.12 until `B1-execution` measures run time (`backtester/main-spec` 4.5.6).
 - 6.11 An order at a step where the lowest timeframe's next bar comes after a weekend → filled at Monday's first bar open (AC-19).
 - 6.12 Runs stored before this spec → their `record.json` has no `timeframes` or `chart_elements` and their `elements.parquet` the old columns; they open as before (AC-42).
+- 6.13 A broker day with a DST change (Europe/Athens, last Sunday of March and of October) and bars on it → its D1 bar closes at the next server 00:00, after 23 or 25 hours, and the H4 or H1 period holding the change closes at its next period start (AC-15, D-13); no bar reaches the strategy before its last M1 bar has closed. MetaQuotes-Demo has no Sunday bars, so this shows only in synthetic data or with another broker.
+- 6.14 A config with `"fast": 10.5` or `"spread_points": 2.5` → still refused as the wrong type (AC-2); only a zero fraction is accepted (AC-45).
 
 ## 7. Non-functional requirements
 
@@ -155,6 +159,8 @@
 - **D-10** A type declares its elements from its parameters, so names can carry them (`SMA 10`); the run stores the declared list in `record.json`, and recording an undeclared name fails the run (founder, 2026-12-08). Why: the legend (B2.6) needs the list before any value is drawn, and the names already depend on parameters (`B1-minimal-chart` AC-5). Rejected: a fixed list per type — names could not show parameter values.
 - **D-11** Element values are keyed by step time; `record` stores the value used at the current step, `revise` sets the final value of the current or an earlier step, and a final value is stored only where it differs from the used one (founder, 2026-12-08). This replaces `B1-minimal-chart` D-2. Why: BTS-1.33 shows what the strategy used next to what the value turned out to be, such as a ZigZag candidate later replaced; a bar's open time is ambiguous when timeframes close at different moments (6.1). Rejected: keying by the bar's open time — two steps can fall on one bar of the lowest timeframe; indicators storing final values on their own — the strategy decides which values it used.
 - **D-12** **[P]** `record.json` keeps `timeframe` and `bars` for the lowest timeframe and adds `timeframes` (AC-24); `bars.parquet` gains a `timeframe` column (AC-25). Why: the run viewer and API read the lowest timeframe as before, and `B1-run-store` settles the final record (B1.27). Rejected: replacing `timeframe` and `bars` — the UI header and old runs would need changes now.
+- **D-13** A bar's close time is the start of its next period in broker server time, converted to UTC; it equals the open time plus the timeframe's length except across a DST change (founder, 2026-12-08). Why: on a 25-hour broker day the open plus 24 hours comes an hour before the D1 bar's last M1 bar, so the strategy would see prices from after the step time (ARCH-7.5); the bar builder already counts periods in server time (`B1-market-data` D-2). Rejected: the open time plus the length — wrong on DST-change days.
+- **D-14** A whole number with a zero fraction (`10.0`) counts as an integer in a config, as JSON Schema counts it (founder, 2026-12-08). Why: the exported schema (AC-29) then accepts and refuses exactly what `bt run` does (AC-31), so the launcher and MCP never pass a config `bt run` refuses. Rejected: refusing `10.0` in `bt run` — JSON Schema cannot refuse it, so AC-31 would need an exception.
 
 ## 11. Open questions
 

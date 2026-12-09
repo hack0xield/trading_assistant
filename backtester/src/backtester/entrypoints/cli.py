@@ -11,14 +11,12 @@ import signal
 import sys
 import time
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, TextIO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-from pydantic import BaseModel
 
 from backtester.adapters.mt5 import checks, depth
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, clean
@@ -38,7 +36,9 @@ from backtester.app.backtest import RunError, RunRequest, RunResult, ShortHistor
 from backtester.app.engine import StrategyFailed
 from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.market.quality import quality_line
-from backtester.domain.strategy.config import ConfigError, RunConfig, UnknownType, parse_config
+from backtester.domain.strategy.base import Strategy
+from backtester.domain.strategy.config import ConfigError, ParsedConfig, UnknownType, parse_config
+from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data
 
 SIGTERM_EXIT = 143
@@ -80,8 +80,14 @@ def _parser() -> argparse.ArgumentParser:
     groups = parser.add_subparsers(dest="group", required=True)
     run = groups.add_parser("run", help="run a strategy config on cached bars and store the run")
     run.add_argument("config", help="strategy config, strategies/<type>/<name>.json")
-    run.add_argument("--from", dest="from_day", required=True, help="first broker day, YYYY-MM-DD")
-    run.add_argument("--to", dest="to_day", required=True, help="last broker day, YYYY-MM-DD")
+    run.add_argument(
+        "--from",
+        dest="from_day",
+        help="first broker day, YYYY-MM-DD (default: the config's period)",
+    )
+    run.add_argument(
+        "--to", dest="to_day", help="last broker day, YYYY-MM-DD (default: the config's period)"
+    )
     run.add_argument("--seed", type=int, default=0, help="seed of the strategy's rng (default 0)")
     run.add_argument(
         "--accept-short-history",
@@ -118,15 +124,16 @@ def _day(value: str) -> date:
         raise SettingsError(f"bad date: {clean(value)}") from None
 
 
-def _read_config(path: str) -> tuple[RunConfig, BaseModel]:
-    """The config and its params, or SettingsError naming the file and the field (AC-3, AC-4)."""
+def _read_config(path: str, types: Mapping[str, type[Strategy]]) -> ParsedConfig:
+    """The config, its params and type, or SettingsError naming the file and the field
+    (B1-strategy-sdk AC-2–AC-4)."""
     name = clean(path)
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as e:
         raise SettingsError(f"{name}: not a readable JSON file: {e}") from e
     try:
-        return parse_config(data)
+        return parse_config(data, types)
     except ConfigError as e:
         raise SettingsError(f"{name}: {e.field}: {e.message}") from e
     except UnknownType as e:
@@ -178,7 +185,7 @@ def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
         f"times: {zone.key if zone else 'UTC'}",
         f"run: {result.run_id}",
         f"strategy: {result.strategy_type} {result.strategy_version}",
-        f"symbol: {result.symbol} {result.timeframe}",
+        f"symbol: {result.symbol} {' '.join(result.timeframes)}",  # B1-strategy-sdk AC-26
         f"period: {result.from_day.isoformat()} 00:00 server .. {after.isoformat()} 00:00 server",
         f"period: {local(result.start_utc)} .. {local(result.end_utc)}",
         f"bars: {result.bar_count}, first {local(result.first_bar_utc)}, "
@@ -191,11 +198,27 @@ def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
     ]
 
 
-def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> int:
+def _bound(value: str | None, period: date | None, option: str) -> date:
+    """A command-line bound, else the config's period (B1-strategy-sdk AC-5, AC-6)."""
+    if value is not None:
+        return _day(value)
+    if period is None:
+        raise SettingsError(f"no {option}: give it on the command line or in the config's period")
+    return period
+
+
+def _run(
+    args: argparse.Namespace,
+    now: Callable[[], datetime],
+    out: TextIO,
+    types: Mapping[str, type[Strategy]],
+) -> int:
     """`bt run`: every check that needs no bridge first (AC-3, AC-4, AC-6, AC-9, AC-41)."""
     zone = display_zone()
-    config, params = _read_config(args.config)
-    first, last = _day(args.from_day), _day(args.to_day)
+    parsed = _read_config(args.config, types)
+    period = parsed.config.period
+    first = _bound(args.from_day, period.first if period else None, "--from")
+    last = _bound(args.to_day, period.last if period else None, "--to")
     if first > last:
         raise SettingsError("--from is after --to")
     login, server = _account()
@@ -213,7 +236,15 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
         print(clean(line), file=sys.stderr, flush=True)
 
     request = RunRequest(
-        config, params, first, last, args.seed, login, server, args.accept_short_history
+        parsed.config,
+        parsed.params,
+        parsed.strategy,
+        first,
+        last,
+        args.seed,
+        login,
+        server,
+        args.accept_short_history,
     )
     try:
         with _sigterm_exits():
@@ -233,8 +264,10 @@ def _run(args: argparse.Namespace, now: Callable[[], datetime], out: TextIO) -> 
                 datasets=FileDatasetStore(cli_data.datasets_dir()),
                 show_time=lambda t: format_time(t, zone),
             )
-    except StrategyFailed as e:
-        when = format_time(e.bar_time_utc, zone, seconds=False)
+    except StrategyFailed as e:  # B1-strategy-sdk AC-12, AC-13
+        if e.time_utc is None:
+            raise RunError(f"strategy {e.type_id} failed in setup: {e.error}") from e
+        when = format_time(e.time_utc, zone, seconds=False)
         raise RunError(f"strategy {e.type_id} failed at {when}: {e.error}") from e
     except BadBar as e:
         when = format_time(e.time_utc, zone, seconds=False)
@@ -285,12 +318,13 @@ def main(
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO | None = None,
     stdin: BinaryIO | None = None,
+    types: Mapping[str, type[Strategy]] = STRATEGY_TYPES,
 ) -> int:
     args = _parser().parse_args(argv)
     out = out or sys.stdout
     try:
         if args.group == "run":
-            return _run(args, now, out)
+            return _run(args, now, out, types)
         if args.group == "data":
             url, brokers = settings()
             ctx = cli_data.DataContext(

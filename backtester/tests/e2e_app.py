@@ -20,8 +20,11 @@ import uvicorn
 
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.app.engine import run_engine
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, bars_sha256, iso_utc
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.steps import steps
+from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import metrics
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 from backtester.entrypoints.api import create_app
@@ -59,7 +62,7 @@ def hourly(n: int) -> list[Bar]:
 
 
 def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> dict:
-    return {
+    out = {
         "run_id": run_id,
         "created_utc": "2026-12-07T10:00:00Z",
         "strategy": {"type": SampleMaCross.type_id, "version": SampleMaCross.version},
@@ -90,16 +93,26 @@ def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> dict:
             "sha256": bars_sha256(bars),
         },
     }
+    out["timeframes"] = [out["bars"] | {"timeframe": "H1"}]
+    out["chart_elements"] = [
+        {"name": e.name, "kind": e.kind} for e in SampleMaCross.chart_elements(params)
+    ]
+    return out
 
 
 def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> None:
-    result = run_engine(SampleMaCross(params), bars, EURUSD, 1.0, 10, 0, random.Random)
+    h1 = Timeframe.H1
+    closed = [ClosedBar(h1, b, b.time_utc + h1.bar) for b in bars]
+    kept, run_steps = steps({h1: closed}, closed[-1].close_utc)
+    elements = SampleMaCross.chart_elements(params)
+    strategy = SampleMaCross(params)
+    result = run_engine(strategy, kept, run_steps, EURUSD, 1.0, 10, 0, random.Random, {}, elements)
     RunFiles(root).write(
         run_id,
         record(run_id, bars, params),
         metrics(result.trades).as_dict(),
         result.trades,
-        bars,
+        {h1: bars},
         result.elements,
         QUALITY,
     )

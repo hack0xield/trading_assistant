@@ -1,53 +1,64 @@
-"""The bar loop: hands bars 0…i to the strategy, fills its orders, keeps its recorded values,
-closes at the end (B1-walking-skeleton AC-23–AC-27, AC-32; B1-minimal-chart AC-2, AC-3)."""
+"""The step loop: `setup` once, then per step the fills, the bars closed by the step time and
+`on_step`; an open position closes at the end (B1-strategy-sdk AC-9, AC-11–AC-13, AC-16, AC-19–
+AC-22, AC-34–AC-38; B1-walking-skeleton AC-23–AC-27, AC-32)."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import overload
 
-from pydantic import BaseModel
-
-from backtester.domain.execution.simulated import SimulatedBroker, Trade
+from backtester.domain.execution.simulated import Order, SimulatedBroker, Trade
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
+from backtester.domain.market.steps import Step, lowest_first
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.asof import AsOfDataset, DatasetNotListed
-from backtester.domain.strategy.base import DatasetView, Position, Recorded, Rng, Strategy
+from backtester.domain.strategy.base import DatasetView, Position, Rng, Strategy
+from backtester.domain.strategy.elements import (
+    ChartElement,
+    ElementRow,
+    Value,
+    check_value,
+    element_rows,
+)
+from backtester.domain.strategy.params import StrategyParams
 
 ENGINE_VERSION = "1"
 
 
 @dataclass(frozen=True)
 class EngineResult:
-    """The run's closed trades and recorded values, both oldest first."""
+    """The run's closed trades, oldest first, and its element rows (AC-38)."""
 
     trades: list[Trade]
-    elements: list[Recorded]
+    elements: list[ElementRow]
 
 
 class StrategyFailed(Exception):
-    """The strategy raised on a bar (AC-8). The bar time is UTC; the caller formats it."""
+    """The strategy raised in `setup` (`time_utc` None, AC-12) or at a step (AC-13). The step
+    time is UTC; the caller formats it."""
 
-    def __init__(self, type_id: str, bar_time_utc: datetime, error: str) -> None:
-        super().__init__(f"strategy {type_id} failed at {bar_time_utc.isoformat()}: {error}")
+    def __init__(self, type_id: str, time_utc: datetime | None, error: str) -> None:
+        where = "in setup" if time_utc is None else f"at {time_utc.isoformat()}"
+        super().__init__(f"strategy {type_id} failed {where}: {error}")
         self.type_id = type_id
-        self.bar_time_utc = bar_time_utc
+        self.time_utc = time_utc
         self.error = error
 
 
-class BarView(Sequence[Bar]):
-    """Bars 0…i of the run; any later bar raises IndexError (AC-23)."""
+class NotInSetup(Exception):
+    """The strategy used, during `setup`, what exists only once steps run (AC-12)."""
 
-    def __init__(self, bars: Sequence[Bar]) -> None:
+
+class BarView(Sequence[Bar]):
+    """The first `n` bars of one timeframe; any later bar raises IndexError (AC-16)."""
+
+    def __init__(self, bars: Sequence[ClosedBar]) -> None:
         self._bars = bars
         self._len = 0
-
-    def _advance(self, i: int) -> None:
-        self._len = i + 1
 
     def __len__(self) -> int:
         return self._len
@@ -58,11 +69,11 @@ class BarView(Sequence[Bar]):
     def __getitem__(self, index: slice) -> Sequence[Bar]: ...
     def __getitem__(self, index: int | slice) -> Bar | Sequence[Bar]:
         if isinstance(index, slice):
-            return [self._bars[k] for k in range(*index.indices(self._len))]
+            return [self._bars[k].bar for k in range(*index.indices(self._len))]
         k = index + self._len if index < 0 else index
         if not 0 <= k < self._len:
-            raise IndexError(f"bar {index} is not readable on bar {self._len - 1}")
-        return self._bars[k]
+            raise IndexError(f"bar {index} is not closed yet: {self._len} bars are")
+        return self._bars[k].bar
 
 
 class _DatasetView:
@@ -71,77 +82,129 @@ class _DatasetView:
         self._ctx = ctx
 
     def row(self, *key: object) -> dict[str, object] | None:
-        return self._data.row(key, self._ctx.known)
+        return self._data.row(key, self._ctx._now())
 
     def events(self, start: datetime, end: datetime) -> list[dict[str, object]]:
-        return self._data.events(start, end, self._ctx.known)
+        return self._data.events(start, end, self._ctx._now())
 
 
 class _Context:
+    """The strategy's window on the run; its public names are exactly those of `Context`."""
+
     def __init__(
         self,
-        view: BarView,
+        views: dict[Timeframe, BarView],
         broker: SimulatedBroker,
         rng: Rng,
-        params: BaseModel,
-        tf: Timeframe,
+        params: StrategyParams,
+        instrument: Instrument,
         datasets: Mapping[str, AsOfDataset],
+        elements: Sequence[ChartElement],
+        step_times: set[datetime],
     ) -> None:
-        self._view = view
+        self._views = views
         self._broker = broker
         self._rng = rng
         self._params = params
-        self._tf = tf
+        self._instrument = instrument
+        self._tfs = tuple(views)
         self._datasets = {name: _DatasetView(d, self) for name, d in datasets.items()}
-        self.elements: list[Recorded] = []
-        self._names_on_bar: set[str] = set()
-        self.known = datetime.min
+        self._kinds = {e.name: e.kind for e in elements}
+        self._step_times = step_times
+        self._used: dict[tuple[str, datetime], Value] = {}
+        self._final: dict[tuple[str, datetime], Value | None] = {}
+        self._time: datetime | None = None
 
-    def _start_bar(self) -> None:
-        self._names_on_bar.clear()
-        self.known = self._view[-1].time_utc + self._tf.bar  # AC-23
+    def _start_step(self, time: datetime) -> None:
+        self._time = time
+
+    def _now(self, what: str = "") -> datetime:
+        if self._time is None:
+            raise NotInSetup(f"{what} is not available in setup")
+        return self._time
+
+    @property
+    def params(self) -> StrategyParams:
+        return self._params
+
+    @property
+    def instrument(self) -> Instrument:
+        return self._instrument
+
+    @property
+    def timeframes(self) -> tuple[Timeframe, ...]:
+        return self._tfs
+
+    @property
+    def time(self) -> datetime | None:
+        return self._time
+
+    def bars(self, tf: Timeframe) -> Sequence[Bar]:
+        self._now("bars")
+        view = self._views.get(tf)
+        if view is None:
+            raise KeyError(f"{tf} is not a timeframe of this run")
+        return view
+
+    @property
+    def position(self) -> Position:
+        self._now("position")
+        return self._broker.position
+
+    def _place(self, order: Order) -> None:
+        self._broker.place(order, self._now(order))
+
+    def buy(self) -> None:
+        self._place("buy")
+
+    def sell(self) -> None:
+        self._place("sell")
+
+    def close(self) -> None:
+        self._place("close")
 
     def dataset(self, name: str) -> DatasetView:
+        self._now("dataset")
         found = self._datasets.get(name)
         if found is None:
             raise DatasetNotListed(name)
         return found
 
     @property
-    def bars(self) -> Sequence[Bar]:
-        return self._view
-
-    @property
-    def position(self) -> Position:
-        return self._broker.position
-
-    @property
     def rng(self) -> Rng:
         return self._rng
 
-    @property
-    def params(self) -> BaseModel:
-        return self._params
+    def _kind(self, what: str, name: str) -> str:
+        kind = self._kinds.get(name)
+        if kind is None:
+            raise ValueError(f"{what}: {name!r} is not a declared chart element")
+        return kind
 
-    def buy(self) -> None:
-        self._broker.place("buy")
+    def record(self, name: str, value: Value) -> None:
+        time = self._now("record")
+        kind = self._kind("record", name)
+        try:
+            checked = check_value(kind, value)
+        except ValueError as e:
+            raise ValueError(f"record: {name} = {value} {e}") from None
+        if (name, time) in self._used:
+            raise ValueError(f"record: {name} recorded twice in one step")
+        self._used[(name, time)] = checked
 
-    def sell(self) -> None:
-        self._broker.place("sell")
-
-    def close(self) -> None:
-        self._broker.place("close")
-
-    def record(self, name: str, value: float) -> None:
-        finite = (
-            isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
-        )
-        if not finite:
-            raise ValueError(f"record: {name} = {value} is not a finite number")
-        if name in self._names_on_bar:
-            raise ValueError(f"record: {name} recorded twice on one bar")
-        self._names_on_bar.add(name)
-        self.elements.append(Recorded(name, self._view[-1].time_utc, float(value)))
+    def revise(self, name: str, time: datetime, value: Value | None) -> None:
+        now = self._now("revise")
+        kind = self._kind("revise", name)
+        if time not in self._step_times:
+            raise ValueError(f"revise: {name} at {time.isoformat()}: not a step time of the run")
+        if time > now:
+            raise ValueError(f"revise: {name} at {time.isoformat()}: after the current step")
+        if value is None:
+            self._final[(name, time)] = None
+            return
+        try:
+            self._final[(name, time)] = check_value(kind, value)
+        except ValueError as e:
+            raise ValueError(f"revise: {name} = {value} {e}") from None
 
 
 def _error_text(e: Exception) -> str:
@@ -153,32 +216,53 @@ def _error_text(e: Exception) -> str:
 
 def run_engine(
     strategy: Strategy,
-    bars: Sequence[Bar],
+    bars: Mapping[Timeframe, Sequence[ClosedBar]],
+    steps: Sequence[Step],
     instrument: Instrument,
     volume: float,
     spread_points: int,
     seed: int,
     make_rng: Callable[[int], Rng],
-    *,
-    tf: Timeframe,
     datasets: Mapping[str, AsOfDataset],
+    elements: Sequence[ChartElement] = (),
 ) -> EngineResult:
-    """The run's closed trades and recorded values. Raises StrategyFailed.
+    """The run's closed trades and element rows. Raises StrategyFailed.
 
-    The strategy reads `datasets` as of each bar's known time (B1-reference-data AC-23).
+    `bars` holds each timeframe's closed bars, `steps` the run's steps (`steps()`). The strategy
+    reads `datasets` as of each step time (AC-22) and records only the declared `elements`,
+    already checked (AC-46).
     """
-    if not bars:
+    if not steps:
         return EngineResult(trades=[], elements=[])
+    tfs = lowest_first(list(bars))
+    lowest = tfs[0]
     broker = SimulatedBroker(instrument, volume, spread_points)
-    view = BarView(bars)
-    ctx = _Context(view, broker, make_rng(seed), strategy.params, tf, datasets)
-    for i, bar in enumerate(bars):
-        broker.fill(bar)
-        view._advance(i)
-        ctx._start_bar()
+    views = {tf: BarView(bars[tf]) for tf in tfs}
+    ctx = _Context(
+        views,
+        broker,
+        make_rng(seed),
+        strategy.params,
+        instrument,
+        datasets,
+        elements,
+        {s.time for s in steps},
+    )
+    try:
+        strategy.setup(ctx)
+    except Exception as e:
+        raise StrategyFailed(strategy.type_id, None, _error_text(e)) from e
+    for step in steps:
+        for c in step.closed:
+            if c.tf is lowest:
+                broker.fill(c.bar)
+            views[c.tf]._len += 1
+        ctx._start_step(step.time)
         try:
-            strategy.on_bar(ctx)
+            strategy.on_step(ctx, step.closed)
         except Exception as e:
-            raise StrategyFailed(strategy.type_id, bar.time_utc, _error_text(e)) from e
-    broker.finish(bars[-1])
-    return EngineResult(trades=broker.trades, elements=ctx.elements)
+            raise StrategyFailed(strategy.type_id, step.time, _error_text(e)) from e
+    if bars[lowest]:
+        broker.finish(bars[lowest][-1].bar)
+    rows = element_rows(ctx._kinds, ctx._used, ctx._final)
+    return EngineResult(trades=broker.trades, elements=rows)

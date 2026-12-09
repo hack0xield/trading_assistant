@@ -15,17 +15,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from api_server import running_api
 from conftest import RunningBridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backtester.adapters.storage.run_files import RunFiles, RunReader
+from backtester.adapters.storage.run_files import TIME, RunFiles, RunReader
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar
-from backtester.domain.strategy.base import Recorded
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.elements import ElementRow
 from backtester.entrypoints.api_runs import runs_router
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -36,6 +39,7 @@ NO_CHART = "01JFZ0000000000000000000CD"
 NO_ELEMENTS = "01JFZ0000000000000000000EF"
 NO_TRADES = "01JFZ0000000000000000000GH"
 MISSING = "01JFZ0000000000000000000ZZ"
+TWO_FRAMES = "01JFZ0000000000000000000JK"  # stored by B1-strategy-sdk
 
 T = datetime(2025, 3, 3, 9, tzinfo=UTC)
 T_S = int(T.timestamp())  # 2025-01-01 is 1735689600; + 61 days + 9 h = 1740992400
@@ -49,11 +53,12 @@ TRADES = [
     Trade(-1, T + timedelta(hours=3), 1.0821, T + timedelta(hours=5), 1.0831, 1.0, -10.0, -100.0,
           "end_of_run"),
 ]  # fmt: skip
+# (name, bar open time, value), as runs stored before B1-strategy-sdk hold them.
 ELEMENTS = [
-    Recorded("SMA 3", T + timedelta(hours=2), 1.081),
-    Recorded("SMA 2", T + timedelta(hours=1), 1.0805),
-    Recorded("SMA 3", T + timedelta(hours=3), 1.082),
-    Recorded("SMA 2", T + timedelta(hours=2), 1.0815),
+    ("SMA 3", T + timedelta(hours=2), 1.081),
+    ("SMA 2", T + timedelta(hours=1), 1.0805),
+    ("SMA 3", T + timedelta(hours=3), 1.082),
+    ("SMA 2", T + timedelta(hours=2), 1.0815),
 ]
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -112,15 +117,76 @@ def record(run_id: str) -> dict:
     }
 
 
+OLD_BARS = pa.schema(
+    [("time", TIME), ("open", pa.float64()), ("high", pa.float64()), ("low", pa.float64()),
+     ("close", pa.float64()), ("tick_volume", pa.int64()), ("spread", pa.int64())]
+)  # fmt: skip
+OLD_ELEMENTS = pa.schema([("name", pa.string()), ("time", TIME), ("value", pa.float64())])
+
+
+def write_old_run(
+    root: Path, run_id: str, rec: dict, trades: list[Trade], bars: list[Bar], elements: list
+) -> None:
+    """A run as stored before B1-strategy-sdk: no `timeframe` column, no `view` (plan 1.9)."""
+    RunFiles(root).write(run_id, rec, METRICS, trades, {Timeframe.H1: bars}, [], QUALITY)
+    rows = [
+        {"time": b.time_utc, "open": b.open, "high": b.high, "low": b.low, "close": b.close,
+         "tick_volume": b.tick_volume, "spread": b.spread}
+        for b in bars
+    ]  # fmt: skip
+    pq.write_table(pa.Table.from_pylist(rows, OLD_BARS), root / run_id / "bars.parquet")
+    named = sorted(elements, key=lambda e: (e[0], e[1]))
+    table = pa.Table.from_pylist(
+        [{"name": n, "time": t, "value": v} for n, t, v in named], OLD_ELEMENTS
+    )
+    pq.write_table(table, root / run_id / "elements.parquet")
+
+
+H1_BAR, D1_BAR = timedelta(hours=1), timedelta(days=1)
+D1_BARS = [Bar(datetime(2025, 3, 2, 22, tzinfo=UTC), 1.07, 1.1, 1.06, 1.09, 900, 7)]
+
+
+def two_frames_record() -> dict:
+    """`record.json` of a run on H1 and D1, as B1-strategy-sdk writes it (AC-24, AC-33)."""
+    rec = record(TWO_FRAMES)
+    rec["strategy"]["version"] = 1
+    rec["timeframes"] = [
+        rec["bars"] | {"timeframe": "H1"},
+        {"timeframe": "D1", "count": 1, "first_utc": "2025-03-02T22:00:00Z",
+         "last_utc": "2025-03-02T22:00:00Z", "sha256": "d" * 64},
+    ]  # fmt: skip
+    rec["chart_elements"] = [
+        {"name": "SMA 2", "kind": "line"},
+        {"name": "E50", "kind": "level"},
+        {"name": "Zone", "kind": "zone"},
+        {"name": "Roll", "kind": "marker"},
+    ]
+    return rec
+
+
+# Keyed by step time: the close of the H1 bar each was recorded on (B1-strategy-sdk D-11).
+TWO_FRAMES_ELEMENTS = [
+    ElementRow("SMA 2", "line", T + 2 * H1_BAR, "used", value=1.0805),
+    ElementRow("SMA 2", "line", T + 2 * H1_BAR, "final", value=1.08),
+    ElementRow("SMA 2", "line", T + 3 * H1_BAR, "used", value=1.0815),
+    ElementRow("E50", "level", T + 3 * H1_BAR, "used", value=1.075),
+    ElementRow("Zone", "zone", T + 3 * H1_BAR, "used", low=1.07, high=1.08),
+    ElementRow("Roll", "marker", T + 4 * H1_BAR, "used", value=1.08, text="True"),
+]
+
+
 def write_runs(root: Path) -> None:
-    files = RunFiles(root)
-    files.write(FULL, record(FULL), METRICS, TRADES, BARS, ELEMENTS, QUALITY)
-    files.write(NO_CHART, record(NO_CHART), METRICS, TRADES, BARS, ELEMENTS, QUALITY)
+    write_old_run(root, FULL, record(FULL), TRADES, BARS, ELEMENTS)
+    write_old_run(root, NO_CHART, record(NO_CHART), TRADES, BARS, ELEMENTS)
     (root / NO_CHART / "bars.parquet").unlink()  # stored before B1-minimal-chart (3.6)
     (root / NO_CHART / "elements.parquet").unlink()
-    files.write(NO_ELEMENTS, record(NO_ELEMENTS), METRICS, TRADES, BARS, [], QUALITY)
+    write_old_run(root, NO_ELEMENTS, record(NO_ELEMENTS), TRADES, BARS, [])
     (root / NO_ELEMENTS / "elements.parquet").unlink()
-    files.write(NO_TRADES, record(NO_TRADES), METRICS, [], BARS, [], QUALITY)
+    write_old_run(root, NO_TRADES, record(NO_TRADES), [], BARS, [])
+    by_tf = {Timeframe.H1: BARS, Timeframe.D1: D1_BARS}
+    RunFiles(root).write(
+        TWO_FRAMES, two_frames_record(), METRICS, TRADES, by_tf, TWO_FRAMES_ELEMENTS, QUALITY
+    )
 
 
 def free_port() -> int:
@@ -226,6 +292,14 @@ def test_ac14_chart_as_columns_with_unix_seconds(api: httpx.Client) -> None:
         ],
     }
     assert T_S == 1740992400
+    old = (
+        '{"bars":{"time":[1740992400,1740996000,1740999600,1741003200,1741006800,1741010400],'
+        '"open":[1.08,1.081,1.082,1.083,1.084,1.085],"high":[1.09,1.091,1.092,1.093,1.094,1.095],'
+        '"low":[1.07,1.07,1.07,1.07,1.07,1.07],"close":[1.085,1.085,1.085,1.085,1.085,1.085]},'
+        '"elements":[{"name":"SMA 2","time":[1740996000,1740999600],"value":[1.0805,1.0815]},'
+        '{"name":"SMA 3","time":[1740999600,1741003200],"value":[1.081,1.082]}]}'
+    )
+    assert r.content == old.encode()
 
 
 def test_ac14_run_without_elements_file_gets_an_empty_list(api: httpx.Client) -> None:
@@ -235,11 +309,16 @@ def test_ac14_run_without_elements_file_gets_an_empty_list(api: httpx.Client) ->
     assert len(r.json()["bars"]["time"]) == 6
 
 
-def big_run(root: Path, run_id: str, n: int) -> None:
+def big_run(root: Path, run_id: str, n: int, count: int | None = None) -> None:
+    """An M1 run of `n` bars whose `record.json` says `count` bars (default `n`)."""
     bars = [Bar(T + timedelta(minutes=i), 1.1, 1.2, 1.0, 1.15, 1, 0) for i in range(n)]
-    elements = [Recorded("SMA 10", b.time_utc, 1.1) for b in bars]
-    elements += [Recorded("SMA 30", b.time_utc, 1.2) for b in bars]
-    RunFiles(root).write(run_id, record(run_id), METRICS, [], bars, elements, QUALITY)
+    step = timedelta(minutes=1)
+    elements = [ElementRow("SMA 10", "line", b.time_utc + step, "used", 1.1) for b in bars]
+    elements += [ElementRow("SMA 30", "line", b.time_utc + step, "used", 1.2) for b in bars]
+    rec = record(run_id) | {"timeframe": "M1"}
+    rec["bars"] = rec["bars"] | {"count": n if count is None else count}
+    by_tf = {Timeframe.M1: bars}
+    RunFiles(root).write(run_id, rec, METRICS, [], by_tf, elements, QUALITY)
 
 
 @pytest.fixture(scope="module")
@@ -473,3 +552,60 @@ def test_api_serves_a_chart_at_the_cap_within_300_mib(big_runs: Path, tmp_path: 
         proc.terminate()
         proc.wait(15)
         log.close()
+
+
+# B1-strategy-sdk AC-41, AC-42, plan 1.9–1.11: runs stored on several timeframes
+
+
+def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: httpx.Client) -> None:
+    r = api.get(f"/api/v1/runs/{TWO_FRAMES}/chart")
+    assert r.status_code == 200
+    assert r.json() == {
+        "bars": {
+            "time": [T_S + 3600 * i for i in range(6)],
+            "open": [b.open for b in BARS],
+            "high": [b.high for b in BARS],
+            "low": [1.07] * 6,
+            "close": [1.085] * 6,
+        },
+        # Line and level `used` values, at the open of the H1 bar of their step; zones,
+        # markers and final rows stay out.
+        "elements": [
+            {"name": "E50", "time": [T_S + 7200], "value": [1.075]},
+            {"name": "SMA 2", "time": [T_S + 3600, T_S + 7200], "value": [1.0805, 1.0815]},
+        ],
+    }
+
+
+def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: httpx.Client) -> None:
+    r = api.get(f"/api/v1/runs/{TWO_FRAMES}")
+    assert r.status_code == 200
+    assert r.json() == {"record": two_frames_record(), "metrics": METRICS, "chart": True}
+
+
+def test_an_old_run_record_has_no_new_keys(api: httpx.Client) -> None:
+    body = api.get(f"/api/v1/runs/{FULL}").json()["record"]
+    assert "timeframes" not in body and "chart_elements" not in body
+    assert body["strategy"]["version"] == "1"
+
+
+def test_the_cap_counts_the_lowest_timeframe_from_the_record(tmp_path: Path) -> None:
+    big_run(tmp_path, "01JFZ00000000000000000CAP2", 10, count=200_001)
+    big_run(tmp_path, "01JFZ00000000000000000CAP3", 10, count=200_000)
+    client = TestClient(app_for(RunReader(tmp_path)))
+    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP2/chart")
+    assert (r.status_code, r.json()["detail"]) == (
+        422,
+        "run has 200001 bars; charts above 200,000 bars come with range loading",
+    )
+    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP3/chart")
+    assert r.status_code == 200
+    assert len(r.json()["bars"]["time"]) == 10
+
+
+def test_m1_elements_shift_by_one_minute(tmp_path: Path) -> None:
+    big_run(tmp_path, "01JFZ00000000000000000CAP4", 3)
+    body = TestClient(app_for(RunReader(tmp_path))).get(
+        "/api/v1/runs/01JFZ00000000000000000CAP4/chart"
+    )
+    assert [e["time"] for e in body.json()["elements"]] == [[T_S, T_S + 60, T_S + 120]] * 2

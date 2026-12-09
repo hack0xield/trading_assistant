@@ -1,7 +1,9 @@
-"""Market orders filled at the next bar's open with a fixed spread (B1-walking-skeleton AC-24–27).
+"""Market orders filled at the next open with a fixed spread (B1-walking-skeleton AC-24–27).
 
-Prices are bid prices; the ask is the bid plus `spread_points` points. `B1-execution` and
-`B1-costs-margin` replace this (spec 3.3, 3.4).
+An order placed at step time `T` fills at the open of the first bar of the run's lowest timeframe
+that opens at or after `T` (B1-strategy-sdk AC-19, AC-20, D-4; plan 1.8). Prices are bid prices;
+the ask is the bid plus `spread_points` points. `B1-execution` and `B1-costs-margin` replace this
+(spec 3.3, 3.4).
 """
 
 from __future__ import annotations
@@ -51,8 +53,7 @@ class _Open:
 
 
 class SimulatedBroker:
-    """At most one position of `volume` lots; orders placed on a bar fill at the next bar's open,
-    in the order placed."""
+    """At most one position of `volume` lots; orders fill in the order placed."""
 
     def __init__(self, instrument: Instrument, volume: float, spread_points: int) -> None:
         self.instrument = instrument
@@ -60,7 +61,7 @@ class SimulatedBroker:
         self.spread = spread_points * instrument.point
         self.trades: list[Trade] = []
         self._open: _Open | None = None
-        self._pending: list[Order] = []
+        self._pending: list[tuple[Order, datetime]] = []  # order and its step time
 
     @property
     def position(self) -> Position:
@@ -73,15 +74,15 @@ class SimulatedBroker:
 
     def _open_after_pending(self) -> bool:
         is_open = self._open is not None
-        for order in self._pending:
+        for order, _ in self._pending:
             is_open = order != "close"
         return is_open
 
-    def place(self, order: Order) -> None:
-        """Queue an order for the next bar's open; refuse one that opens a second position."""
+    def place(self, order: Order, time: datetime) -> None:
+        """Queue an order placed at step time `time`; refuse one that opens a second position."""
         if order != "close" and self._open_after_pending():
             raise OrderRefused(f"{order} refused: a position is already open")
-        self._pending.append(order)
+        self._pending.append((order, time))
 
     def _close(self, time: datetime, bid: float, reason: ExitReason) -> None:
         assert self._open is not None
@@ -104,9 +105,11 @@ class SimulatedBroker:
         self._open = None
 
     def fill(self, bar: Bar) -> None:
-        """Fill the orders placed on the bar before, at this bar's open."""
-        pending, self._pending = self._pending, []
-        for order in pending:
+        """Fill, at the open of `bar` (a bar of the lowest timeframe), the orders placed at or
+        before its open time; later orders stay pending."""
+        due = [order for order, t in self._pending if t <= bar.time_utc]
+        self._pending = [(order, t) for order, t in self._pending if t > bar.time_utc]
+        for order in due:
             if order == "close":
                 if self._open is not None:
                     self._close(bar.time_utc, bar.open, "signal")
@@ -116,7 +119,8 @@ class SimulatedBroker:
                 self._open = _Open(-1, bar.time_utc, bar.open)
 
     def finish(self, last: Bar) -> None:
-        """Drop orders from the last bar; close an open position at its close (AC-25, AC-26)."""
+        """Drop unfilled orders; close an open position at the close of `last`, the lowest
+        timeframe's last bar, with its open time (AC-25, AC-26; B1-strategy-sdk AC-21)."""
         self._pending = []
         if self._open is not None:
             self._close(last.time_utc, last.close, "end_of_run")

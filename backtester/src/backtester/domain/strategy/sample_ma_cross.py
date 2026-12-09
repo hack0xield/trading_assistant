@@ -1,19 +1,35 @@
 """`sample_ma_cross`: long when the fast SMA of the close crosses above the slow one, short when it
-crosses below (B1-walking-skeleton AC-28, AC-29, D-6). Records both averages as `SMA <fast>` and
-`SMA <slow>` from the first bar each is defined on (B1-minimal-chart AC-5)."""
+crosses below (B1-walking-skeleton AC-28, AC-29, D-6). Declares both averages as `line` elements
+`SMA <fast>` and `SMA <slow>` and records them from the first bar each is defined on
+(B1-minimal-chart AC-5; B1-strategy-sdk AC-39)."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from collections.abc import Sequence
 
+from pydantic import Field, model_validator
+
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.strategy.base import Context, Strategy
+from backtester.domain.strategy.elements import ChartElement
+from backtester.domain.strategy.params import StrategyParams
 
 
-class SampleMaCrossParams(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    fast: int = Field(10, ge=2, le=200)
-    slow: int = Field(30, ge=3, le=500)
+class SampleMaCrossParams(StrategyParams):
+    fast: int = Field(
+        10,
+        ge=2,
+        le=200,
+        description="Bars in the fast simple moving average of the close",
+        json_schema_extra={"x-category": "Entry"},
+    )
+    slow: int = Field(
+        30,
+        ge=3,
+        le=500,
+        description="Bars in the slow simple moving average of the close; above fast",
+        json_schema_extra={"x-category": "Entry"},
+    )
 
     @model_validator(mode="after")
     def _fast_below_slow(self) -> SampleMaCrossParams:
@@ -30,8 +46,20 @@ class SampleMaCross(Strategy):
     """
 
     type_id = "sample_ma_cross"
-    version = "1"
+    version = 1
+    description = (
+        "Sample: long when the fast SMA of the close crosses above the slow one, short when it "
+        "crosses below"
+    )
     Params = SampleMaCrossParams
+    timeframe_count = (1, 1)
+
+    @classmethod
+    def chart_elements(cls, params: SampleMaCrossParams) -> list[ChartElement]:  # type: ignore[override]
+        return [
+            ChartElement(f"SMA {params.fast}", "line"),
+            ChartElement(f"SMA {params.slow}", "line"),
+        ]
 
     def __init__(self, params: SampleMaCrossParams) -> None:
         super().__init__(params)
@@ -41,8 +69,8 @@ class SampleMaCross(Strategy):
         self._slow_sum = 0.0
         self._prev: tuple[float, float] | None = None
 
-    def on_bar(self, ctx: Context) -> None:
-        bars = ctx.bars
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        bars = ctx.bars(ctx.timeframes[0])  # its one timeframe
         i = len(bars) - 1
         self._fast_sum += bars[i].close
         self._slow_sum += bars[i].close
