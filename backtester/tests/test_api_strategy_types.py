@@ -1,0 +1,248 @@
+"""`GET /api/v1/strategy-types` (B1-strategy-sdk AC-29–AC-31, AC-43, D-7)."""
+
+import socket
+from collections.abc import Iterator
+
+import httpx
+import jsonschema
+import pytest
+from api_server import running_api
+from conftest import RunningBridge
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backtester.domain.strategy.config import (
+    ConfigError,
+    UnknownType,
+    config_dict,
+    config_schema,
+    parse_config,
+)
+from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.domain.strategy.sample_ma_cross import SampleMaCross
+from backtester.entrypoints.api_types import types_router
+from strategies import TYPES, GoodParams, MixedChoices, bad_type
+
+PATH = "/api/v1/strategy-types"
+GOOD = bad_type("good", GoodParams)
+MIXED = bad_type("mixed", MixedChoices)
+
+
+def client(types: dict) -> TestClient:
+    app = FastAPI()
+    app.include_router(types_router(types))
+    return TestClient(app)
+
+
+# AC-29
+
+
+def test_lists_every_type_sorted_by_id() -> None:
+    types = dict(reversed(list((TYPES | {"good": GOOD}).items())))
+    r = client(types).get(PATH)
+    assert r.status_code == 200
+    body = r.json()
+    assert list(body) == ["types"]
+    assert [t["type"] for t in body["types"]] == sorted(types)
+    for entry in body["types"]:
+        assert set(entry) == {"type", "version", "description", "config_schema"}
+        assert entry["config_schema"] == config_schema(types[entry["type"]])
+
+
+def test_the_sample_type_with_its_version_and_description() -> None:
+    [entry] = client(STRATEGY_TYPES).get(PATH).json()["types"]
+    assert (entry["type"], entry["version"]) == ("sample_ma_cross", 1)
+    assert entry["description"] == SampleMaCross.description != ""
+    schema = entry["config_schema"]
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    jsonschema.Draft202012Validator.check_schema(schema)
+    assert schema["properties"]["type"]["const"] == "sample_ma_cross"
+    assert set(schema["required"]) == {"type", "instruments", "timeframes", "costs", "params"}
+    optional = set(schema["properties"]) - set(schema["required"])
+    assert optional == {"risk", "period", "datasets"}
+
+
+# AC-30
+
+
+def params_of(schema: dict) -> dict:
+    ref = schema["properties"]["params"]["$ref"].removeprefix("#/$defs/")
+    return schema["$defs"][ref]["properties"]
+
+
+def test_sample_parameters_carry_description_default_category_and_range() -> None:
+    params = params_of(config_schema(SampleMaCross))
+    assert set(params) == {"fast", "slow"}
+    for name, (default, low, high) in {"fast": (10, 2, 200), "slow": (30, 3, 500)}.items():
+        p = params[name]
+        assert (p["default"], p["minimum"], p["maximum"]) == (default, low, high)
+        assert p["x-category"] == "Entry"
+        assert p["description"]
+        assert p["type"] == "integer"
+
+
+def test_every_kind_of_parameter() -> None:
+    params = params_of(config_schema(GOOD))
+    n = params["n"]
+    assert (n["minimum"], n["maximum"], n["default"], n["x-category"]) == (1, 5, 3, "Entry")
+    assert params["x"]["exclusiveMinimum"] == 0 and params["x"]["exclusiveMaximum"] == 1
+    assert params["on"]["type"] == "boolean" and params["on"]["x-category"] == "Risk"
+    assert params["mode"]["enum"] == ["a", "b"] and params["mode"]["default"] == "a"
+    assert params["step"]["enum"] == [1, 2, 4]
+    for p in params.values():
+        assert p["description"] and p["x-category"] and "default" in p
+
+
+# AC-31: the schema accepts and refuses exactly what `bt run` does
+
+
+BASE = {
+    "type": "sample_ma_cross",
+    "instruments": ["EURUSD"],
+    "timeframes": ["H1"],
+    "costs": {"spread_points": 10},
+    "params": {},
+}
+
+
+def without(key: str) -> dict:
+    return {k: v for k, v in BASE.items() if k != key}
+
+
+SAMPLE_CASES = [
+    ("minimal", BASE, True),
+    ("everything", BASE | {
+        "risk": {"volume": 0.5},
+        "period": {"from": "2025-01-01", "to": "2025-12-31"},
+        "datasets": ["vix", "cme_margins@2"],
+        "params": {"fast": 5, "slow": 20},
+    }, True),
+    ("zero fraction", BASE | {"costs": {"spread_points": 10.0}, "params": {"fast": 5.0}}, True),
+    ("empty risk", BASE | {"risk": {}}, True),
+    ("integer volume", BASE | {"risk": {"volume": 2}}, True),
+    ("at the bounds", BASE | {"params": {"fast": 2, "slow": 500}}, True),
+    ("unknown key", BASE | {"x": 1}, False),
+    ("old key", BASE | {"symbol": "EURUSD"}, False),
+    ("unknown nested key", BASE | {"costs": {"spread_points": 1, "x": 1}}, False),
+    ("unknown param", BASE | {"params": {"other": 1}}, False),
+    ("unknown period key", BASE | {"period": {"from": "2025-01-01", "to": "2025-01-02", "x": 1}},
+     False),
+    ("no instruments", without("instruments"), False),
+    ("no timeframes", without("timeframes"), False),
+    ("no costs", without("costs"), False),
+    ("no params", without("params"), False),
+    ("no spread", BASE | {"costs": {}}, False),
+    ("no period end", BASE | {"period": {"from": "2025-01-01"}}, False),
+    ("other type", BASE | {"type": "multi_frame"}, False),
+    ("instruments not a list", BASE | {"instruments": "EURUSD"}, False),
+    ("two instruments", BASE | {"instruments": ["EURUSD", "GBPUSD"]}, False),
+    ("no instrument", BASE | {"instruments": []}, False),
+    ("no timeframe", BASE | {"timeframes": []}, False),
+    ("two timeframes", BASE | {"timeframes": ["H1", "D1"]}, False),
+    ("unknown timeframe", BASE | {"timeframes": ["H2"]}, False),
+    ("spread as text", BASE | {"costs": {"spread_points": "10"}}, False),
+    ("spread fraction", BASE | {"costs": {"spread_points": 2.5}}, False),
+    ("spread bool", BASE | {"costs": {"spread_points": True}}, False),
+    ("negative spread", BASE | {"costs": {"spread_points": -1}}, False),
+    ("zero volume", BASE | {"risk": {"volume": 0}}, False),
+    ("volume as text", BASE | {"risk": {"volume": "1"}}, False),
+    ("fast fraction", BASE | {"params": {"fast": 10.5}}, False),
+    ("fast below range", BASE | {"params": {"fast": 1}}, False),
+    ("slow above range", BASE | {"params": {"fast": 2, "slow": 501}}, False),
+    ("fast bool", BASE | {"params": {"fast": True}}, False),
+    ("period date format", BASE | {"period": {"from": "2025-1-1", "to": "2025-01-02"}}, False),
+    ("period null", BASE | {"period": None}, False),
+    ("bad dataset", BASE | {"datasets": ["Vix"]}, False),
+    ("not an object", [BASE], False),
+]  # fmt: skip
+
+GOOD_BASE = BASE | {"type": "good", "timeframes": ["H1", "H4"]}
+GOOD_CASES = [
+    ("choices", GOOD_BASE | {"params": {"mode": "b", "step": 4, "on": False, "x": 0.25}}, True),
+    ("int choice as 4.0", GOOD_BASE | {"params": {"step": 4.0}}, True),
+    ("three timeframes", GOOD_BASE | {"timeframes": ["H1", "H4", "D1"]}, True),
+    ("four timeframes", GOOD_BASE | {"timeframes": ["M1", "H1", "H4", "D1"]}, False),
+    ("a timeframe twice", GOOD_BASE | {"timeframes": ["H1", "H1"]}, False),
+    ("unknown choice", GOOD_BASE | {"params": {"mode": "c"}}, False),
+    ("choice by number", GOOD_BASE | {"params": {"step": 3}}, False),
+    ("bool as number", GOOD_BASE | {"params": {"on": 1}}, False),
+    ("int choice as true", GOOD_BASE | {"params": {"step": True}}, False),
+    ("int choice as false", GOOD_BASE | {"params": {"step": False}}, False),
+    ("int as true", GOOD_BASE | {"params": {"n": True}}, False),
+    ("float as true", GOOD_BASE | {"params": {"x": True}}, False),
+    ("open range edge", GOOD_BASE | {"params": {"x": 1.0}}, False),
+]
+
+
+MIXED_BASE = BASE | {"type": "mixed", "timeframes": ["H1"]}
+MIXED_CASES = [
+    ("mixed choices", MIXED_BASE | {"params": {"c": "a", "d": 2.5, "flag": False}}, True),
+    ("number choice as 1.0", MIXED_BASE | {"params": {"d": 1.0}}, True),
+    ("int or text choice as true", MIXED_BASE | {"params": {"c": True}}, False),
+    ("int or float choice as true", MIXED_BASE | {"params": {"d": True}}, False),
+    ("bool choice as 1", MIXED_BASE | {"params": {"flag": 1}}, False),
+    ("bool choice as 0", MIXED_BASE | {"params": {"flag": 0}}, False),
+    ("bool choice as 1.0", MIXED_BASE | {"params": {"flag": 1.0}}, False),
+    ("number choice off the list", MIXED_BASE | {"params": {"d": 2}}, False),
+    ("text enum choice", MIXED_BASE | {"params": {"colour": "blue"}}, True),
+    ("text enum choice off the list", MIXED_BASE | {"params": {"colour": "green"}}, False),
+]
+
+
+def accepted_by_bt_run(data: object, types: dict) -> bool:
+    try:
+        parse_config(data, types)
+    except (ConfigError, UnknownType):
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    ("type_id", "data", "accepted"),
+    [("sample_ma_cross", d, a) for _, d, a in SAMPLE_CASES]
+    + [("good", d, a) for _, d, a in GOOD_CASES]
+    + [("mixed", d, a) for _, d, a in MIXED_CASES],
+    ids=[c[0] for c in SAMPLE_CASES + GOOD_CASES + MIXED_CASES],
+)
+def test_schema_and_bt_run_agree(type_id: str, data: object, accepted: bool) -> None:
+    types = TYPES | {"good": GOOD, "mixed": MIXED}
+    # The schema is of one type; a config naming another fails it, and runs as that type.
+    in_bt_run = accepted_by_bt_run(data, {type_id: types[type_id]})
+    validator = jsonschema.Draft202012Validator(config_schema(types[type_id]))
+    assert (in_bt_run, validator.is_valid(data)) == (accepted, accepted)
+
+
+# AC-43
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def down() -> Iterator[httpx.Client]:
+    with running_api(bridge_url=f"http://127.0.0.1:{free_port()}", version="abc1234") as url:
+        with httpx.Client(base_url=url, trust_env=False, timeout=30) as c:
+            yield c
+
+
+def test_answers_the_same_with_the_bridge_up_and_down(
+    down: httpx.Client, bridge: RunningBridge
+) -> None:
+    assert down.get("/api/v1/health").status_code == 503  # the bridge is down
+    with running_api(bridge_url=bridge.url, version="abc1234") as url:
+        with httpx.Client(base_url=url, trust_env=False, timeout=30) as up:
+            a, b = up.get(PATH), down.get(PATH)
+    assert (a.status_code, a.json()) == (b.status_code, b.json())
+    assert a.status_code == 200
+    assert [t["type"] for t in a.json()["types"]] == ["sample_ma_cross"]
+
+
+def test_an_int_choice_given_as_4_0_is_stored_as_4() -> None:
+    # AC-45, D-14: an integer choice is `type: integer` in the schema, so it is stored so too.
+    parsed = parse_config(GOOD_BASE | {"params": {"step": 4.0}}, {"good": GOOD})
+    assert type(parsed.params.step) is int
+    stored = config_dict(parsed.config)["params"]["step"]
+    assert (type(stored), stored) == (int, 4)

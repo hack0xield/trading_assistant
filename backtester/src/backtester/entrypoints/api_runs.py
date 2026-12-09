@@ -27,7 +27,7 @@ class _Out(BaseModel):
 
 class StrategyOut(_Out):
     type: str
-    version: str
+    version: int | str = Field(description="an integer; a string in runs stored before B1")
 
 
 class AccountOut(_Out):
@@ -61,8 +61,22 @@ class BarsInfoOut(_Out):
     sha256: str
 
 
+class TimeframeInfoOut(_Out):
+    timeframe: str
+    count: int
+    first_utc: str | None
+    last_utc: str | None
+    sha256: str
+
+
+class ChartElementOut(_Out):
+    name: str
+    kind: Literal["line", "level", "zone", "marker"]
+
+
 class RecordOut(_Out):
-    """`record.json` as stored (B1-walking-skeleton AC-35)."""
+    """`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
+    come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither."""
 
     run_id: str
     created_utc: str
@@ -78,6 +92,8 @@ class RecordOut(_Out):
     config_sha256: str
     seed: int
     bars: BarsInfoOut
+    timeframes: list[TimeframeInfoOut] | None = Field(None, description="lowest first")
+    chart_elements: list[ChartElementOut] | None = Field(None, description="in declared order")
 
 
 class MetricsOut(_Out):
@@ -148,7 +164,8 @@ def runs_router(reader: RunReader) -> APIRouter:
             raise HTTPException(404, f"run not found: {clean(run_id)}")
         return run_id
 
-    @router.get("/{run_id}", response_model=RunOut)
+    # Unset optional fields stay out, so an older run answers as it did (B1-strategy-sdk AC-42).
+    @router.get("/{run_id}", response_model=RunOut, response_model_exclude_unset=True)
     def get_run(run_id: str) -> dict:
         run_id = stored(run_id)
         return {

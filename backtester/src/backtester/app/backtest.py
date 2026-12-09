@@ -18,8 +18,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
-from pydantic import BaseModel
-
 from backtester.app.datasets import (
     CALENDAR,
     DatasetUnavailable,
@@ -30,7 +28,7 @@ from backtester.app.datasets import (
     resolve,
     resolve_datasets,
 )
-from backtester.app.engine import ENGINE_VERSION, run_engine
+from backtester.app.engine import ENGINE_VERSION, StrategyFailed, run_engine
 from backtester.app.market_data import current_month, ended_month, is_ended
 from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
@@ -45,14 +43,16 @@ from backtester.domain.market.broker import (
 )
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.quality import QualityCheck
+from backtester.domain.market.steps import lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe, period_bounds, touched_periods
 from backtester.domain.metrics.metrics import Metrics, metrics
 from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.base import Rng, Strategy
-from backtester.domain.strategy.config import RunConfig
-from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.domain.strategy.config import RunConfig, config_dict
+from backtester.domain.strategy.elements import ChartElement, declared_problems
+from backtester.domain.strategy.params import StrategyParams
 
 PROFIT_CURRENCY = "USD"  # D-5
 M1 = Timeframe.M1
@@ -79,7 +79,8 @@ class ProfileFile:
 @dataclass(frozen=True)
 class RunRequest:
     config: RunConfig
-    params: BaseModel
+    params: StrategyParams
+    strategy: type[Strategy]
     from_day: date
     to_day: date
     seed: int
@@ -93,9 +94,10 @@ class RunResult:
     run_id: str
     folder: str
     strategy_type: str
-    strategy_version: str
+    strategy_version: int
     symbol: str
-    timeframe: str
+    timeframe: str  # the lowest
+    timeframes: tuple[str, ...]  # lowest first (B1-strategy-sdk AC-26)
     from_day: date
     to_day: date
     start_utc: datetime
@@ -187,7 +189,7 @@ def _history(
 ) -> tuple[RunRequest, dict | None]:
     """The request to run, from the history start when short history is accepted, and the
     `short_history` entry of `quality.json` (B1-market-data AC-21–AC-24, D-7)."""
-    tf, rule = request.config.timeframe, profile.server_time
+    tf, rule = request.config.lowest, profile.server_time
     first = history_start(calendar_rows, tf)
     start = run_range(rule, request.from_day, request.to_day)[0]
     if first is None or start >= first:
@@ -207,11 +209,6 @@ def _history(
         "accepted": True,
     }
     return accepted, entry
-
-
-def _config_dict(config: RunConfig, params: BaseModel) -> dict:
-    """The validated config with defaults filled in."""
-    return config.model_dump(mode="json") | {"params": params.model_dump(mode="json")}
 
 
 def _sha256_json(obj: object) -> str:
@@ -237,7 +234,7 @@ def run_backtest(
     show_time: Callable[[datetime], str] = iso_utc,
 ) -> RunResult:
     config = request.config
-    symbol, tf = config.symbol, config.timeframe
+    symbol, tf = config.symbol, config.lowest
     found = _profile(request, profiles, catalog, now)
     profile = found.profile
     if symbol not in profile.symbols:
@@ -270,7 +267,9 @@ def run_backtest(
 
     specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now)
 
-    builder = BarBuilder(tf, profile.server_time)
+    # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
+    tfs = lowest_first(config.timeframes)
+    builders = {t: BarBuilder(t, profile.server_time) for t in tfs}
     last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
     quality = QualityCheck(profile.server_time, calendar_rows, last_day, start, end)
     months: list[dict] = []
@@ -283,9 +282,14 @@ def run_backtest(
             read = current_month(symbol, month, terminal(), progress)
         months.append(read.entry())
         inside = [b for b in read.bars if start <= b.time_utc < end]
-        builder.add(inside)
+        for builder in builders.values():
+            builder.add(inside)
         quality.add(inside)
-    bars = builder.bars()
+    # A bar closing after `now` is still forming: dropped (AC-17).
+    kept, run_steps = steps({t: b.closed() for t, b in builders.items()}, now)
+    del builders
+    by_tf = {t: [c.bar for c in kept[t]] for t in tfs}
+    bars = by_tf[tf]
     if not bars:  # 6.1: also a period that ends before an accepted history start
         raise RunError(
             f"no bars for {symbol} {tf} from {asked.from_day.isoformat()} "
@@ -304,28 +308,32 @@ def run_backtest(
             f"{symbol} pays profit in {instrument.currency_profit}; only USD is supported yet"
         )
 
-    strategy_type = STRATEGY_TYPES[config.type]
+    strategy_type = request.strategy
+    declared = _declared(strategy_type, request.params)
     strategy = strategy_type(request.params)
     engine = run_engine(
         strategy,
-        bars,
+        kept,
+        run_steps,
         instrument,
-        config.volume,
-        config.spread_points,
+        config.risk.volume,
+        config.costs.spread_points,
         request.seed,
         make_rng,
-        tf=tf,
         datasets={r.info.name: r.data for r in listed},
+        elements=declared,
     )
     result = metrics(engine.trades)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
+    record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
+    record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
     record["data_snapshot"] = {"id": _sha256_json(months), "months": months}  # AC-17
     used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
     record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
     folder = runs.write(
-        run_id, record, result.as_dict(), engine.trades, bars, engine.elements, checked_quality
+        run_id, record, result.as_dict(), engine.trades, by_tf, engine.elements, checked_quality
     )
     return RunResult(
         run_id=run_id,
@@ -334,6 +342,7 @@ def run_backtest(
         strategy_version=strategy_type.version,
         symbol=symbol,
         timeframe=str(tf),
+        timeframes=tuple(str(t) for t in tfs),
         from_day=request.from_day,
         to_day=request.to_day,
         start_utc=start,
@@ -344,6 +353,19 @@ def run_backtest(
         metrics=result,
         quality=checked_quality,
     )
+
+
+def _declared(strategy_type: type[Strategy], params: StrategyParams) -> list[ChartElement]:
+    """The chart elements the type declares for the run's parameters; a broken list fails the run
+    as a setup error (B1-strategy-sdk AC-46)."""
+    try:
+        declared = list(strategy_type.chart_elements(params))
+    except Exception as e:
+        raise StrategyFailed(strategy_type.type_id, None, f"{type(e).__name__}: {e}") from e
+    problems = declared_problems(declared)
+    if problems:
+        raise StrategyFailed(strategy_type.type_id, None, problems[0])
+    return declared
 
 
 def _record(
@@ -358,7 +380,7 @@ def _record(
     bars: list[Bar],
 ) -> dict:
     """Every version the run ran on (AC-35)."""
-    config = _config_dict(request.config, request.params)
+    config = config_dict(request.config)
     start, end = period
     return {
         "run_id": run_id,
@@ -374,7 +396,7 @@ def _record(
             "contract_size": instrument.contract_size,
             "currency_profit": instrument.currency_profit,
         },
-        "timeframe": str(request.config.timeframe),
+        "timeframe": str(request.config.lowest),
         "period": {
             "from": request.from_day.isoformat(),
             "to": request.to_day.isoformat(),
@@ -384,10 +406,16 @@ def _record(
         "config": config,
         "config_sha256": _sha256_json(config),
         "seed": request.seed,
-        "bars": {
-            "count": len(bars),
-            "first_utc": iso_utc(bars[0].time_utc),
-            "last_utc": iso_utc(bars[-1].time_utc),
-            "sha256": bars_sha256(bars),
-        },
+        "bars": _bars_info(bars),
+    }
+
+
+def _bars_info(bars: list[Bar]) -> dict:
+    """Count, first and last open time (UTC) and SHA-256 of one timeframe's bars (AC-35;
+    B1-strategy-sdk AC-24)."""
+    return {
+        "count": len(bars),
+        "first_utc": iso_utc(bars[0].time_utc) if bars else None,
+        "last_utc": iso_utc(bars[-1].time_utc) if bars else None,
+        "sha256": bars_sha256(bars),
     }

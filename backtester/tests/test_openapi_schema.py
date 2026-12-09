@@ -36,6 +36,7 @@ def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
         "/api/v1/runs/{run_id}",
         "/api/v1/runs/{run_id}/trades",
         "/api/v1/runs/{run_id}/chart",
+        "/api/v1/strategy-types",  # B1-strategy-sdk AC-29
     ):
         assert set(paths[path]) == {"get"}
     assert all(p.startswith("/api/") for p in paths)

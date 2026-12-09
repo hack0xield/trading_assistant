@@ -1,18 +1,37 @@
-"""The `bt run` config: one JSON object, checked strictly (B1-walking-skeleton AC-2–AC-4).
+"""The `bt run` config: one JSON object, checked strictly (B1-strategy-sdk AC-1–AC-4, AC-45, D-5).
 
-`B1-strategy-sdk` replaces this format (spec 3.2).
+One pydantic model per strategy type, built from the type, both checks configs and gives the
+exported JSON Schema, so the two accept and refuse the same configs (AC-31; plan 1.5). Rules
+JSON Schema cannot state are checked after it: a dataset listed twice, `period.from` after
+`period.to`, a calendar-invalid date and the type's own parameter rules.
 """
 
-from __future__ import annotations
+# No `from __future__ import annotations`: `config_model` builds a class whose annotations name
+# the strategy type's own models, so they must be evaluated where the class is built.
 
-from typing import Annotated, Any
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
 
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.domain.strategy.base import Strategy
+from backtester.domain.strategy.params import StrategyParams, whole
 
 DATASET_REF = r"^[a-z][a-z0-9_]{0,39}(@[1-9][0-9]*)?$"
+DAY = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+ONE_INSTRUMENT = "one instrument per run; multi-symbol runs come with B5.8"
+STRICT = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
 def dataset_ref(ref: str) -> tuple[str, int | None]:
@@ -22,7 +41,7 @@ def dataset_ref(ref: str) -> tuple[str, int | None]:
 
 
 class ConfigError(Exception):
-    """The config fails its schema at `field` (AC-3)."""
+    """The config fails its schema at `field` (AC-2)."""
 
     def __init__(self, field: str, message: str) -> None:
         super().__init__(f"{field}: {message}")
@@ -31,52 +50,217 @@ class ConfigError(Exception):
 
 
 class UnknownType(Exception):
-    """The config's `type` is not a known strategy type (AC-4)."""
+    """The config's `type` is not a known strategy type (B1-walking-skeleton AC-4)."""
 
     def __init__(self, type_id: str) -> None:
         super().__init__(f"unknown strategy type: {type_id}")
         self.type_id = type_id
 
 
+def _no_default(schema: dict[str, Any]) -> None:
+    schema.pop("default", None)
+
+
+Whole = BeforeValidator(whole)
+
+
+class Costs(BaseModel):
+    model_config = STRICT
+
+    spread_points: Annotated[int, Field(ge=0), Whole]
+
+
+class Risk(BaseModel):
+    model_config = STRICT
+
+    volume: float = Field(1.0, gt=0, allow_inf_nan=False)
+
+
+class Period(BaseModel):
+    # Broker days; each bound is overridden by `--from` and `--to` (AC-5).
+    model_config = STRICT
+
+    from_: str = Field(alias="from", pattern=DAY)
+    to: str = Field(pattern=DAY)
+
+    @field_validator("from_", "to")
+    @classmethod
+    def _calendar_day(cls, value: str) -> str:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"not a calendar day: {value}") from None
+        return value
+
+    @property
+    def first(self) -> date:
+        return date.fromisoformat(self.from_)
+
+    @property
+    def last(self) -> date:
+        return date.fromisoformat(self.to)
+
+
+def _timeframe_rule(strategy: type[Strategy]) -> str:
+    lo, hi = strategy.timeframe_count
+    if lo == hi:
+        return f"{strategy.type_id} takes exactly {lo} timeframe{'' if lo == 1 else 's'}"
+    return f"{strategy.type_id} takes {lo} to {hi} timeframes"
+
+
 class RunConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    """The fields every type's config has; `config_model` narrows `type`, `timeframes` and
+    `params` to one strategy type."""
+
+    model_config = STRICT
 
     type: str
-    symbol: str
-    # JSON gives the timeframe as a string; strict mode would want the enum itself.
-    timeframe: Annotated[Timeframe, Field(strict=False)]
-    volume: float = Field(1.0, gt=0, allow_inf_nan=False)
-    spread_points: int = Field(ge=0)
-    params: dict[str, Any] = Field(default_factory=dict)
+    instruments: list[str]
+    # JSON gives a timeframe as a string; strict mode would want the enum itself.
+    timeframes: list[Annotated[Timeframe, Field(strict=False)]]
+    costs: Costs
+    params: StrategyParams
+    risk: Risk = Field(default_factory=Risk)
+    period: Period = Field(None, json_schema_extra=_no_default)  # type: ignore[assignment]
     # Datasets the strategy reads, each `<name>` or `<name>@<n>` (B1-reference-data AC-21).
     datasets: list[Annotated[str, Field(pattern=DATASET_REF)]] = Field(default_factory=list)
 
+    @property
+    def symbol(self) -> str:
+        """The run's one instrument (D-1)."""
+        return self.instruments[0]
 
-def _first_error(e: ValidationError, prefix: str = "") -> ConfigError:
-    error = e.errors()[0]
-    parts = [prefix] if prefix else []
-    parts += [str(part) for part in error["loc"]]
+    @property
+    def lowest(self) -> Timeframe:
+        """The run's lowest timeframe."""
+        return min(self.timeframes, key=lambda tf: tf.bar)
+
+    @field_validator("instruments")
+    @classmethod
+    def _one_instrument(cls, value: list[str]) -> list[str]:
+        if len(value) != 1:
+            raise ValueError(ONE_INSTRUMENT)
+        return value
+
+
+def config_model(strategy: type[Strategy]) -> type[RunConfig]:
+    """The config model of one strategy type (AC-1, AC-4; plan 1.5)."""
+    lo, hi = strategy.timeframe_count
+    rule = _timeframe_rule(strategy)
+    count = {"minItems": max(lo, 1), "maxItems": hi, "uniqueItems": True}
+    one = {"minItems": 1, "maxItems": 1}
+
+    class Config(RunConfig):
+        type: Literal[strategy.type_id]  # type: ignore[valid-type]
+        instruments: Annotated[list[str], Field(json_schema_extra=one)]
+        timeframes: Annotated[
+            list[Annotated[Timeframe, Field(strict=False)]], Field(json_schema_extra=count)
+        ]
+        params: strategy.Params  # type: ignore[name-defined]
+
+        @field_validator("timeframes")
+        @classmethod
+        def _timeframes(cls, value: list[Timeframe]) -> list[Timeframe]:
+            if not value:
+                raise ValueError("at least one timeframe is needed")
+            for i, tf in enumerate(value):
+                if tf in value[:i]:
+                    raise ValueError(f"{tf} is listed twice")
+            if not lo <= len(value) <= hi:
+                raise ValueError(rule)
+            return value
+
+    Config.__name__ = Config.__qualname__ = f"{strategy.__name__}Config"
+    return Config
+
+
+@dataclass(frozen=True)
+class ParsedConfig:
+    """A valid config, its type's parameters with defaults filled in, and the type."""
+
+    config: RunConfig
+    params: StrategyParams
+    strategy: type[Strategy]
+
+
+class _Typed(BaseModel):
+    model_config = ConfigDict(extra="allow", strict=True)
+
+    type: str
+
+
+def _first_error(e: ValidationError) -> ConfigError:
+    """An unknown key first, if any (spec 6.9), else pydantic's first error (plan 1.6)."""
+    errors = e.errors()
+    error = next((x for x in errors if x["type"] == "extra_forbidden"), errors[0])
+    path = ".".join(str(part) for part in error["loc"])
     message = str(error["msg"]).removeprefix("Value error, ")
-    return ConfigError(".".join(parts) or "(root)", message)
+    return ConfigError(path or "(root)", message)
 
 
-def parse_config(data: object) -> tuple[RunConfig, BaseModel]:
-    """The config and its type's parameters, validated; defaults filled in."""
+def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedConfig:
+    """The config validated against its type's model; defaults filled in."""
     try:
-        config = RunConfig.model_validate(data)
+        type_id = _Typed.model_validate(data).type
+    except ValidationError as e:
+        raise _first_error(e) from None
+    strategy = types.get(type_id)
+    if strategy is None:
+        raise UnknownType(type_id)
+    try:
+        config = config_model(strategy).model_validate(data)
     except ValidationError as e:
         raise _first_error(e) from None
     seen: set[str] = set()
     for ref in config.datasets:
         name, _ = dataset_ref(ref)
         if name in seen:
-            raise ConfigError("datasets", f"{name} is listed twice")  # AC-50
+            raise ConfigError("datasets", f"{name} is listed twice")  # B1-reference-data AC-50
         seen.add(name)
-    strategy = STRATEGY_TYPES.get(config.type)
-    if strategy is None:
-        raise UnknownType(config.type)
+    if config.period is not None and config.period.first > config.period.last:
+        raise ConfigError("period", "from is after to")
+    return ParsedConfig(config, config.params, strategy)
+
+
+def config_dict(config: RunConfig) -> dict:
+    """The validated config with defaults filled in, as stored in `record.json`."""
+    unset = {"period"} if config.period is None else set()
+    return config.model_dump(mode="json", by_alias=True, exclude=unset)
+
+
+CONFIG_NAME = r"^[a-z0-9][a-z0-9_]*$"
+
+
+def config_file_problem(
+    rel_path: str, data: object, types: Mapping[str, type[Strategy]]
+) -> str | None:
+    """Why a file under `strategies/` is not a valid config, naming it; None when it is
+    (AC-7). `rel_path` is relative to the project, `/`-separated; `data` its parsed JSON."""
+    parts = rel_path.split("/")
+    name = parts[-1].removesuffix(".json")
+    placed = (
+        len(parts) == 3
+        and parts[0] == "strategies"
+        and parts[2].endswith(".json")
+        and re.match(CONFIG_NAME, name) is not None
+    )
+    if not placed:
+        return f"{rel_path}: not at strategies/<type>/<name>.json with <name> {CONFIG_NAME}"
     try:
-        params = strategy.Params.model_validate(config.params)
-    except ValidationError as e:
-        raise _first_error(e, "params") from None
-    return config, params
+        parsed = parse_config(data, types)
+    except ConfigError as e:
+        return f"{rel_path}: {e.field}: {e.message}"
+    except UnknownType as e:
+        return f"{rel_path}: {e}"
+    if parsed.strategy.type_id != parts[1]:
+        return f"{rel_path}: type {parsed.strategy.type_id} is not its folder {parts[1]}"
+    return None
+
+
+JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
+
+
+def config_schema(strategy: type[Strategy]) -> dict:
+    """The JSON Schema (draft 2020-12) of the type's whole config, from the model that checks
+    `bt run` configs (AC-29–AC-31, D-7)."""
+    return {"$schema": JSON_SCHEMA} | config_model(strategy).model_json_schema()

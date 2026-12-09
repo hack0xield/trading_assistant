@@ -6,6 +6,7 @@ The terminal serves one M1 bar an hour, at minute 0, so the built H1 bars equal 
 import hashlib
 import json
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,6 @@ from fakes import (
     spec_values,
     store_calendar,
 )
-from pydantic import BaseModel
 
 from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.backtest import (
@@ -35,13 +35,17 @@ from backtester.app.backtest import (
 from backtester.app.datasets import CALENDAR, import_rows
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed
 from backtester.app.specs import SPECS
+from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, BrokerProfile, bars_sha256
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition, parse_definition
 from backtester.domain.refdata.rows import rows_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
-from backtester.domain.strategy.config import RunConfig, parse_config
+from backtester.domain.strategy.config import parse_config
+from backtester.domain.strategy.elements import ChartElement
+from backtester.domain.strategy.params import StrategyParams
+from strategies import TEST_TYPES
 
 H1, M1 = Timeframe.H1, Timeframe.M1
 LOGIN, SERVER = 5012345, "MetaQuotes-Demo"
@@ -151,14 +155,22 @@ class Env:
     ):
         data = {
             "type": "sample_ma_cross",
-            "symbol": symbol,
-            "timeframe": "H1",
-            "spread_points": 10,
+            "instruments": [symbol],
+            "timeframes": ["H1"],
+            "costs": {"spread_points": 10},
             "params": {"fast": 2, "slow": 3},
         } | (config or {})
-        cfg, params = parse_config(data)
+        parsed = parse_config(data, registry.STRATEGY_TYPES | TEST_TYPES)
         request = RunRequest(
-            cfg, params, from_day, to_day, seed, login, server, accept_short_history
+            parsed.config,
+            parsed.params,
+            parsed.strategy,
+            from_day,
+            to_day,
+            seed,
+            login,
+            server,
+            accept_short_history,
         )
         return run_backtest(
             request,
@@ -200,7 +212,7 @@ def test_runs_on_the_bars_of_the_broker_days(env: Env) -> None:
     assert result.bar_count == 365 * 24 - 1  # 2025-10-26 03:00 server repeats
     assert result.folder == f"runs/{RUN_ID}"
     assert result.metrics.trades > 10
-    assert (result.strategy_type, result.strategy_version) == ("sample_ma_cross", "1")
+    assert (result.strategy_type, result.strategy_version) == ("sample_ma_cross", 1)
     stored = env.runs.runs[RUN_ID]
     assert stored.metrics == result.metrics.as_dict()
     assert len(stored.trades) == result.metrics.trades
@@ -321,7 +333,9 @@ def test_ended_months_are_fetched_once_and_cached(env: Env) -> None:
 @pytest.mark.parametrize("tf", ["M5", "H4", "D1"])
 def test_every_timeframe_requests_only_m1(env: Env, tf: str) -> None:
     # AC-1: one M1 bar an hour builds one H4 bar from 6 of them, one D1 bar from 24.
-    result = env.run(from_day=date(2025, 1, 6), to_day=date(2025, 1, 10), config={"timeframe": tf})
+    result = env.run(
+        from_day=date(2025, 1, 6), to_day=date(2025, 1, 10), config={"timeframes": [tf]}
+    )
     assert {c[2] for c in env.terminal.calls if c[0] == "bars"} == {M1}
     assert result.bar_count == {"M5": 5 * 24, "H4": 5 * 6, "D1": 5}[tf]
     d1 = env.runs.runs[RUN_ID].bars
@@ -378,7 +392,9 @@ def test_months_not_started_are_not_requested(env: Env) -> None:
     result = env.run(from_day=date(2026, 11, 1), to_day=date(2027, 3, 1), now=utc(2026, 12, 7))
     months = [f"{c[3]:%Y-%m}" for c in env.terminal.calls if c[0] == "bars"]
     assert months == ["2026-10", "2026-11", "2026-12"]  # 2027 starts after now
-    assert result.last_bar_utc == utc(2026, 12, 7)  # the run ends at the newest bar
+    # The run ends at the newest closed bar: the 00:00 bar closes at 01:00, after now, so it is
+    # still forming (B1-strategy-sdk AC-17).
+    assert result.last_bar_utc == utc(2026, 12, 6, 23)
 
 
 # AC-19, AC-7; B1-market-data AC-49
@@ -404,26 +420,36 @@ def test_history_starting_after_from_uses_what_exists(env: Env) -> None:
 # AC-8
 
 
-class NoParams(BaseModel):
+class NoParams(StrategyParams):
     pass
+
+
+def broken_request(strategy: type[Strategy]) -> RunRequest:
+    data = {
+        "type": "broken",
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "costs": {"spread_points": 0},
+        "params": {},
+    }
+    parsed = parse_config(data, {"broken": strategy})
+    return RunRequest(
+        parsed.config, parsed.params, strategy, date(2025, 1, 1), date(2025, 1, 2), 0, LOGIN, SERVER
+    )
 
 
 class Broken(Strategy):
     type_id = "broken"
-    version = "3"
+    version = 3
     Params = NoParams
 
-    def on_bar(self, ctx: Context) -> None:
-        if len(ctx.bars) == 5:
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if len(ctx.bars(ctx.timeframes[0])) == 5:
             raise RuntimeError("bad state")
 
 
-def test_strategy_error_fails_the_run_and_writes_nothing(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setitem(registry.STRATEGY_TYPES, "broken", Broken)
-    cfg = RunConfig(type="broken", symbol="EURUSD", timeframe=H1, spread_points=0)
-    request = RunRequest(cfg, NoParams(), date(2025, 1, 1), date(2025, 1, 2), 0, LOGIN, SERVER)
+def test_strategy_error_fails_the_run_and_writes_nothing(env: Env) -> None:
+    request = broken_request(Broken)
     with pytest.raises(StrategyFailed) as e:
         run_backtest(
             request,
@@ -440,7 +466,8 @@ def test_strategy_error_fails_the_run_and_writes_nothing(
             definitions=env.definitions,
             datasets=env.datasets,
         )
-    assert (e.value.type_id, e.value.bar_time_utc) == ("broken", utc(2025, 1, 1, 2))
+    # B1-strategy-sdk AC-13: the step time, the close of bar 4 (02:00Z).
+    assert (e.value.type_id, e.value.time_utc) == ("broken", utc(2025, 1, 1, 3))
     assert env.runs.runs == {}
 
 
@@ -458,26 +485,28 @@ def test_stores_the_bars_it_ran_on_and_the_recorded_values(env: Env) -> None:
     sma2 = [e for e in stored.elements if e.name == "SMA 2"]
     sma3 = [e for e in stored.elements if e.name == "SMA 3"]
     assert {e.name for e in stored.elements} == {"SMA 2", "SMA 3"}
-    assert [e.time_utc for e in sma2] == [b.time_utc for b in stored.bars[1:]]
-    assert [e.time_utc for e in sma3] == [b.time_utc for b in stored.bars[2:]]
+    assert {(e.kind, e.view) for e in stored.elements} == {("line", "used")}
+    # Keyed by step time: the close of the bar each was recorded on (B1-strategy-sdk D-11).
+    assert [e.time for e in sma2] == [b.time_utc + H1.bar for b in stored.bars[1:]]
+    assert [e.time for e in sma3] == [b.time_utc + H1.bar for b in stored.bars[2:]]
     closes = [b.close for b in stored.bars]
     assert sma3[0].value == pytest.approx(sum(closes[0:3]) / 3)
     assert sma2[-1].value == pytest.approx(sum(closes[-2:]) / 2)
 
 
 class BadRecord(Broken):
-    def on_bar(self, ctx: Context) -> None:
-        if len(ctx.bars) == 4:
+    @classmethod
+    def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
+        return [ChartElement("line", "line")]
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if len(ctx.bars(ctx.timeframes[0])) == 4:
             ctx.record("line", float("nan"))
 
 
-def test_failing_record_fails_the_run_and_writes_nothing(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failing_record_fails_the_run_and_writes_nothing(env: Env) -> None:
     """B1-minimal-chart AC-3."""
-    monkeypatch.setitem(registry.STRATEGY_TYPES, "broken", BadRecord)
-    cfg = RunConfig(type="broken", symbol="EURUSD", timeframe=H1, spread_points=0)
-    request = RunRequest(cfg, NoParams(), date(2025, 1, 1), date(2025, 1, 2), 0, LOGIN, SERVER)
+    request = broken_request(BadRecord)
     with pytest.raises(StrategyFailed) as e:
         run_backtest(
             request,
@@ -494,8 +523,8 @@ def test_failing_record_fails_the_run_and_writes_nothing(
             definitions=env.definitions,
             datasets=env.datasets,
         )
-    assert (e.value.bar_time_utc, e.value.error) == (
-        utc(2025, 1, 1, 1),
+    assert (e.value.time_utc, e.value.error) == (
+        utc(2025, 1, 1, 2),
         "ValueError: record: line = nan is not a finite number",
     )
     assert env.runs.runs == {}
@@ -527,17 +556,17 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
     bars = [b for b in SERIES if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 12, 31, 22)]
     config = {
         "type": "sample_ma_cross",
-        "symbol": "EURUSD",
-        "timeframe": "H1",
-        "volume": 1.0,
-        "spread_points": 10,
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "risk": {"volume": 1.0},
+        "costs": {"spread_points": 10},
         "params": {"fast": 2, "slow": 3},
         "datasets": [],
     }
     expected = {
         "run_id": RUN_ID,
         "created_utc": "2026-12-07T10:00:00Z",
-        "strategy": {"type": "sample_ma_cross", "version": "1"},
+        "strategy": {"type": "sample_ma_cross", "version": 1},
         "engine_version": ENGINE_VERSION,
         "app_version": "1a2b3c4",
         "account": {"login": LOGIN, "server": SERVER},
@@ -564,6 +593,11 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
             "sha256": bars_sha256(bars),
         },
     }
+    expected["timeframes"] = [expected["bars"] | {"timeframe": "H1"}]  # B1-strategy-sdk AC-24
+    expected["chart_elements"] = [  # B1-strategy-sdk AC-33
+        {"name": "SMA 2", "kind": "line"},
+        {"name": "SMA 3", "kind": "line"},
+    ]
     sha = record.pop("config_sha256")
     record.pop("datasets")  # B1-reference-data AC-29, tested below
     record.pop("data_snapshot")  # B1-market-data AC-17, tested below
@@ -573,8 +607,8 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
 
 def test_config_sha256_follows_the_config(env: Env) -> None:
     env.run()
-    env.run(run_id="01JFZ0000000000000000000CD", config={"spread_points": 11})
-    env.run(run_id="01JFZ0000000000000000000EF", config={"volume": 1.0})
+    env.run(run_id="01JFZ0000000000000000000CD", config={"costs": {"spread_points": 11}})
+    env.run(run_id="01JFZ0000000000000000000EF", config={"risk": {"volume": 1.0}})
     a, b, c = (env.runs.runs[k].record["config_sha256"] for k in sorted(env.runs.runs))
     assert a != b
     assert a == c  # the default filled in
@@ -616,10 +650,14 @@ class Reader(Strategy):
     """Records the `margins` value it reads on each bar."""
 
     type_id = "reader"
-    version = "1"
+    version = 1
     Params = NoParams
 
-    def on_bar(self, ctx: Context) -> None:
+    @classmethod
+    def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
+        return [ChartElement("initial", "line")]
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
         row = ctx.dataset("margins").row("GC")
         ctx.record("initial", -1.0 if row is None else float(row["initial"]))  # type: ignore[arg-type]
 
@@ -641,7 +679,8 @@ def entry(env: Env, name: str, run_id: str = RUN_ID) -> dict:
 
 
 def recorded(env: Env) -> dict[datetime, float]:
-    return {e.time_utc: e.value for e in env.runs.runs[RUN_ID].elements}
+    """Recorded values by the open time of the H1 bar of their step."""
+    return {e.time - H1.bar: e.value for e in env.runs.runs[RUN_ID].elements}
 
 
 def test_a_listed_dataset_is_read_as_of_each_bar(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1011,10 +1050,14 @@ class CalendarReader(Strategy):
     """Records 1 for each bar whose calendar status is `open`, 0 for `unknown`."""
 
     type_id = "calendar_reader"
-    version = "1"
+    version = 1
     Params = NoParams
 
-    def on_bar(self, ctx: Context) -> None:
+    @classmethod
+    def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
+        return [ChartElement("open", "line")]
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
         row = ctx.dataset("trading_calendar").row("EURUSD")
         ctx.record("open", 1.0 if row is not None and row["status"] == "open" else 0.0)
 
@@ -1033,7 +1076,7 @@ def test_a_strategy_reads_unknown_after_the_calendars_last_day(
     assert values[utc(2026, 11, 30, 20)] == 1.0
     assert values[utc(2026, 11, 30, 21)] == 0.0
     assert set(v for t, v in values.items() if t >= utc(2026, 11, 30, 21)) == {0.0}
-    other = {e.time_utc: e.value for e in env.runs.runs["01JFZ0000000000000000000CD"].elements}
+    other = {e.time - H1.bar: e.value for e in env.runs.runs["01JFZ0000000000000000000CD"].elements}
     assert other == values  # AC-42
     assert env.datasets.stored[(CALENDAR, "metaquotes-demo")] == before
 
@@ -1072,7 +1115,7 @@ def test_a_start_before_the_history_stops_before_any_terminal_request(env: Env) 
 
 def test_d1_history_starts_at_the_first_calendar_day(env: Env) -> None:
     short_calendar(env, date(2025, 1, 6))
-    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 31), config={"timeframe": "D1"})
+    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 31), config={"timeframes": ["D1"]})
     assert env.runs.runs[RUN_ID].quality["short_history"] is None
 
 
@@ -1136,3 +1179,124 @@ def test_the_run_stores_its_quality_and_keeps_every_bar(env: Env) -> None:
     # One M1 bar an hour leaves a 59-minute hole after each, the one the range end cuts
     # included, since the next day is open too (AC-48).
     assert len(result.quality["gaps"]) == 48
+
+
+# B1-strategy-sdk AC-14, AC-17, AC-23–AC-25: several timeframes in a run
+
+D1, H4 = Timeframe.D1, Timeframe.H4
+
+
+def multi(timeframes: list[str]) -> dict:
+    return {"type": "multi_frame", "timeframes": timeframes, "params": {}}
+
+
+def test_several_timeframes_make_the_requests_of_the_lowest_alone() -> None:
+    days = {"from_day": date(2025, 1, 1), "to_day": date(2025, 2, 28)}
+    alone, both = Env(), Env()
+    alone.run(**days, config=multi(["H1"]))
+    both.run(**days, config=multi(["H1", "D1"]))
+    assert both.terminal.calls == alone.terminal.calls
+    assert [c[2] for c in both.terminal.calls if c[0] == "bars"] == [M1, M1, M1]
+
+
+def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:
+    # Now is 2025-06-04 09:30Z (12:30 server): the 09:00Z H1 bar closes at 10:00Z, the day's
+    # D1 bar at 21:00Z, both after now.
+    now = utc(2025, 6, 4, 9, 30)
+    env.run(from_day=date(2025, 6, 2), to_day=date(2025, 6, 4), now=now, config=multi(["H1", "D1"]))
+    stored = env.runs.runs[RUN_ID]
+    assert stored.by_tf[H1][-1].time_utc == utc(2025, 6, 4, 8)
+    assert [b.time_utc for b in stored.by_tf[D1]] == [utc(2025, 6, 1, 21), utc(2025, 6, 2, 21)]
+    record = stored.record
+    assert record["timeframes"][1]["count"] == 2
+
+
+def test_short_history_follows_the_lowest_timeframe(env: Env) -> None:
+    short_calendar(env, date(2025, 1, 6))
+    with pytest.raises(ShortHistory) as e:
+        env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 31), config=multi(["D1", "H1"]))
+    assert str(e.value).startswith("short history: EURUSD H1 starts 2025-01-06")
+
+
+def test_the_record_holds_every_timeframe_lowest_first(env: Env) -> None:
+    result = env.run(
+        from_day=date(2025, 1, 6), to_day=date(2025, 1, 10), config=multi(["D1", "H4"])
+    )
+    stored = env.runs.runs[RUN_ID]
+    h4, d1 = stored.by_tf[H4], stored.by_tf[D1]
+    assert list(stored.by_tf) == [H4, D1]  # 6.2
+    assert (len(h4), len(d1)) == (5 * 6, 5)
+    assert stored.record["timeframes"] == [
+        {
+            "timeframe": "H4",
+            "count": 30,
+            "first_utc": "2025-01-05T22:00:00Z",
+            "last_utc": "2025-01-10T18:00:00Z",
+            "sha256": bars_sha256(h4),
+        },
+        {
+            "timeframe": "D1",
+            "count": 5,
+            "first_utc": "2025-01-05T22:00:00Z",
+            "last_utc": "2025-01-09T22:00:00Z",
+            "sha256": bars_sha256(d1),
+        },
+    ]
+    assert stored.record["timeframe"] == "H4"  # D-12: the lowest
+    assert stored.record["bars"]["count"] == 30 and stored.bars == h4
+    assert (result.timeframe, result.timeframes) == ("H4", ("H4", "D1"))
+
+
+# B1-strategy-sdk AC-18, AC-33, AC-35, AC-37, AC-39, AC-46: chart elements in a run
+
+
+def test_the_record_lists_the_declared_elements_in_order(env: Env) -> None:
+    env.run(from_day=date(2025, 1, 1), to_day=date(2025, 1, 2))
+    assert env.runs.runs[RUN_ID].record["chart_elements"] == [
+        {"name": "SMA 2", "kind": "line"},
+        {"name": "SMA 3", "kind": "line"},
+    ]
+
+
+def test_an_element_never_recorded_is_still_listed(env: Env) -> None:
+    # 6.5: two days of H1 hold fewer bars than `slow`, so `SMA 60` is never recorded.
+    env.run(
+        from_day=date(2025, 1, 1),
+        to_day=date(2025, 1, 2),
+        config={"params": {"fast": 2, "slow": 60}},
+    )
+    stored = env.runs.runs[RUN_ID]
+    assert [e["name"] for e in stored.record["chart_elements"]] == ["SMA 2", "SMA 60"]
+    assert {e.name for e in stored.elements} == {"SMA 2"}
+
+
+@pytest.mark.parametrize("n", [0, 41])
+def test_a_broken_declaration_for_the_run_params_fails_it_in_setup(env: Env, n: int) -> None:
+    with pytest.raises(StrategyFailed) as e:
+        env.run(config={"type": "long_names", "params": {"n": n}})
+    assert e.value.time_utc is None
+    assert str(e.value).startswith("strategy long_names failed in setup: ")
+    assert env.runs.runs == {}
+
+
+def test_recording_an_undeclared_element_fails_the_run(env: Env) -> None:
+    with pytest.raises(StrategyFailed) as e:
+        env.run(config={"type": "records_undeclared", "params": {}})
+    assert e.value.error == "ValueError: record: 'nope' is not a declared chart element"
+    assert env.runs.runs == {}
+
+
+def test_used_values_up_to_a_day_do_not_change_with_a_later_end() -> None:
+    # AC-18: the `used` rows up to the end of broker day 2025-01-08 equal in both runs.
+    config = {"type": "daily_close", "timeframes": ["H1", "D1"], "params": {}}
+    short, longer = Env(), Env()
+    short.run(from_day=date(2025, 1, 6), to_day=date(2025, 1, 8), config=config)
+    longer.run(from_day=date(2025, 1, 6), to_day=date(2025, 1, 13), config=config)
+    end = utc(2025, 1, 8, 22)  # 2025-01-09 00:00 server
+
+    def used(env: Env) -> list:
+        return [e for e in env.runs.runs[RUN_ID].elements if e.view == "used" and e.time <= end]
+
+    assert used(short) == used(longer)
+    # Hourly steps from the first D1 close, 2025-01-06 22:00Z, to 2025-01-08 22:00Z included.
+    assert len(used(short)) == 2 * 24 + 1

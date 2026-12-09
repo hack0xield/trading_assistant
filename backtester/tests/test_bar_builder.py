@@ -97,3 +97,77 @@ def test_an_hour_with_no_m1_bar_gives_no_h1_bar() -> None:
 
 def test_no_m1_bars_no_bars() -> None:
     assert build(Timeframe.D1, []) == []
+
+
+# B1-strategy-sdk AC-15, D-13: a bar's close time is the start of its next period in server time
+
+
+def closes(tf: Timeframe, bars: list[Bar], chunks: int = 1) -> list[tuple[datetime, datetime]]:
+    builder = BarBuilder(tf, RULE)
+    size = max(1, -(-len(bars) // chunks))
+    for i in range(0, len(bars), size):
+        builder.add(bars[i : i + size])
+    closed = builder.closed()
+    assert [c.bar for c in closed] == builder.bars()
+    assert all(c.tf is tf for c in closed)
+    return [(c.bar.time_utc, c.close_utc) for c in closed]
+
+
+def test_m1_closes_a_minute_after_it_opens() -> None:
+    assert closes(Timeframe.M1, m1(utc(2025, 1, 15, 8), 2)) == [
+        (utc(2025, 1, 15, 8), utc(2025, 1, 15, 8, 1)),
+        (utc(2025, 1, 15, 8, 1), utc(2025, 1, 15, 8, 2)),
+    ]
+
+
+def test_h1_and_h4_close_at_their_next_period_start() -> None:
+    bars = m1(utc(2025, 1, 15, 8), 30)  # 10:00 server
+    assert closes(Timeframe.H1, bars) == [(utc(2025, 1, 15, 8), utc(2025, 1, 15, 9))]
+    # 08:00–12:00 server = 06:00–10:00 UTC.
+    assert closes(Timeframe.H4, bars) == [(utc(2025, 1, 15, 6), utc(2025, 1, 15, 10))]
+
+
+def test_d1_of_the_fall_back_day_closes_after_25_hours() -> None:
+    # 2025-10-26: 04:00 EEST becomes 03:00 EET. 23:00 server on 2025-10-25 to 01:00 on 10-27.
+    bars = m1(utc(2025, 10, 25, 20), 30 * 60)
+    out = closes(Timeframe.D1, bars, chunks=4)
+    assert out[1] == (utc(2025, 10, 25, 21), utc(2025, 10, 26, 22))
+    assert out[0][1] == utc(2025, 10, 25, 21)
+    assert out[2][0] == utc(2025, 10, 26, 22)
+
+
+def test_h4_holding_the_repeated_hour_closes_at_04_server() -> None:
+    bars = m1(utc(2025, 10, 25, 21), 6 * 60)  # 00:00 server on 2025-10-26
+    # The 00:00 H4 holds 03:00 twice: 21:00Z to 02:00Z, five hours.
+    assert closes(Timeframe.H4, bars)[0] == (utc(2025, 10, 25, 21), utc(2025, 10, 26, 2))
+
+
+def test_d1_of_the_spring_forward_day_closes_after_23_hours() -> None:
+    # 2025-03-30: 03:00 EET becomes 04:00 EEST.
+    bars = m1(utc(2025, 3, 29, 22), 10) + m1(utc(2025, 3, 30, 20), 5)
+    assert closes(Timeframe.D1, bars) == [(utc(2025, 3, 29, 22), utc(2025, 3, 30, 21))]
+
+
+def test_the_second_repeated_m5_period_closes_after_its_own_last_m1_bar() -> None:
+    # 03:00–03:59 server comes twice: 00:00–00:59Z (EEST), then 01:00–01:59Z (EET).
+    out = closes(Timeframe.M5, m1(utc(2025, 10, 26, 0), 70))
+    assert out[0] == (utc(2025, 10, 26, 0), utc(2025, 10, 26, 0, 5))
+    assert out[12][1] == utc(2025, 10, 26, 1, 5)
+    # The first 03:55 period ends when the clock goes back, at the second 03:00's start.
+    assert out[11] == (utc(2025, 10, 26, 0, 55), utc(2025, 10, 26, 1))
+    assert [c for _, c in out] == sorted(c for _, c in out)
+
+
+def test_a_bar_never_closes_before_its_last_m1_bar_has_closed() -> None:
+    # Ten hours around the fall-back, one M1 bar at a time, so each M1 bar's built bar is known.
+    bars = m1(utc(2025, 10, 25, 21), 10 * 60, skip=set(range(200, 230)))
+    for tf in Timeframe:
+        builder = BarBuilder(tf, RULE)
+        owner = []
+        for b in bars:
+            builder.add([b])
+            owner.append(len(builder.bars()) - 1)
+        built = builder.closed()
+        for b, i in zip(bars, owner, strict=True):
+            assert built[i].close_utc >= b.time_utc + timedelta(minutes=1), (tf, b)
+        assert [c.close_utc for c in built] == sorted(c.close_utc for c in built), tf

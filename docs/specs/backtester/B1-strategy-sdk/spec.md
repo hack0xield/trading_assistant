@@ -1,6 +1,6 @@
 # B1: Strategy SDK: interface, configs, parameter schemas, multi-timeframe runs and chart elements
 
-- Status: draft
+- Status: done
 - Stage: `B1.13`, `B1.15`, `B1.16`, `B1.17`, `B1.18`, `B1.34`, `B1.35` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-minimal-chart` D-2 (D-11)
 

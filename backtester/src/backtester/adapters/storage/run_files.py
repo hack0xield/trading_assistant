@@ -2,6 +2,12 @@
 `bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), and `quality.json`
 (B1-market-data AC-25, AC-30, plan 1.9).
 
+`bars.parquet` holds every bar the strategy received, with a `timeframe` column, sorted by
+timeframe from lowest, then time (B1-strategy-sdk AC-25, D-12). `elements.parquet` holds one
+`used` row per recorded value and one `final` row per revised value that differs, sorted by name,
+step time and view (AC-38, plan 1.9). Runs stored before have no `timeframe` column in
+`bars.parquet` and only `name`, `time` and `value` in `elements.parquet`.
+
 A run is written into `<root>/.partial/<run_id>/` and renamed into place, so a folder under
 `<root>` is always whole. On any error, Ctrl-C or SIGTERM the staging folder is removed
 (plan 1.4); nothing reads `.partial/`.
@@ -12,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -21,7 +28,8 @@ import pyarrow.parquet as pq
 
 from backtester.domain.execution.simulated import Trade
 from backtester.domain.market.broker import Bar, from_ms, to_ms
-from backtester.domain.strategy.base import Recorded
+from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.elements import ElementRow
 
 STAGING = ".partial"
 TIME = pa.timestamp("ms", tz="UTC")
@@ -41,6 +49,7 @@ TRADES_SCHEMA = pa.schema(
 
 BARS_SCHEMA = pa.schema(
     [
+        ("timeframe", pa.string()),
         ("time", TIME),
         ("open", pa.float64()),
         ("high", pa.float64()),
@@ -50,7 +59,20 @@ BARS_SCHEMA = pa.schema(
         ("spread", pa.int64()),
     ]
 )
-ELEMENTS_SCHEMA = pa.schema([("name", pa.string()), ("time", TIME), ("value", pa.float64())])
+ELEMENTS_SCHEMA = pa.schema(
+    [
+        ("name", pa.string()),
+        ("kind", pa.string()),
+        ("time", TIME),
+        ("view", pa.string()),
+        ("value", pa.float64()),
+        ("low", pa.float64()),
+        ("high", pa.float64()),
+        ("text", pa.string()),
+    ]
+)
+# Runs stored before B1-strategy-sdk (B1-minimal-chart AC-4).
+OLD_ELEMENTS_SCHEMA = pa.schema([("name", pa.string()), ("time", TIME), ("value", pa.float64())])
 
 
 class RunExists(Exception):
@@ -79,9 +101,14 @@ def trades_table(trades: list[Trade]) -> pa.Table:
     )
 
 
-def bars_table(bars: list[Bar]) -> pa.Table:
+def bars_table(by_tf: Mapping[Timeframe, Sequence[Bar]]) -> pa.Table:
+    """Rows by timeframe from lowest, then time, as each timeframe's bars come (AC-25)."""
+    tfs = sorted(by_tf, key=lambda tf: tf.bar)
+    names = [str(tf) for tf in tfs for _ in by_tf[tf]]
+    bars = [b for tf in tfs for b in by_tf[tf]]
     return pa.table(
         [
+            pa.array(names, pa.string()),
             pa.array([to_ms(b.time_utc) for b in bars], TIME),
             pa.array([b.open for b in bars], pa.float64()),
             pa.array([b.high for b in bars], pa.float64()),
@@ -94,14 +121,19 @@ def bars_table(bars: list[Bar]) -> pa.Table:
     )
 
 
-def elements_table(elements: list[Recorded]) -> pa.Table:
-    """One row per recorded value, sorted by name, then time (B1-minimal-chart AC-4)."""
-    rows = sorted(elements, key=lambda e: (e.name, e.time_utc))
+def elements_table(elements: list[ElementRow]) -> pa.Table:
+    """The rows sorted by name, step time and view (AC-38)."""
+    rows = sorted(elements, key=lambda e: (e.name, e.time, e.view))
     return pa.table(
         [
             pa.array([e.name for e in rows], pa.string()),
-            pa.array([to_ms(e.time_utc) for e in rows], TIME),
+            pa.array([e.kind for e in rows], pa.string()),
+            pa.array([to_ms(e.time) for e in rows], TIME),
+            pa.array([e.view for e in rows], pa.string()),
             pa.array([e.value for e in rows], pa.float64()),
+            pa.array([e.low for e in rows], pa.float64()),
+            pa.array([e.high for e in rows], pa.float64()),
+            pa.array([e.text for e in rows], pa.string()),
         ],
         schema=ELEMENTS_SCHEMA,
     )
@@ -117,8 +149,8 @@ class RunFiles:
         record: dict,
         metrics: dict,
         trades: list[Trade],
-        bars: list[Bar],
-        elements: list[Recorded],
+        bars: Mapping[Timeframe, Sequence[Bar]],
+        elements: list[ElementRow],
         quality: dict,
     ) -> str:
         final = self.root / run_id
@@ -176,17 +208,28 @@ class RunReader:
         return (self._folder(run_id) / "bars.parquet").is_file()
 
     def bar_count(self, run_id: str) -> int:
-        """From the Parquet footer, before any column is read (D-6)."""
-        return pq.ParquetFile(self._folder(run_id) / "bars.parquet").metadata.num_rows
+        """The lowest timeframe's bars, from `record.json`, which every run holds
+        (B1-minimal-chart D-6; B1-strategy-sdk plan 1.10)."""
+        return int(self.record(run_id)["bars"]["count"])
 
     def chart_json(self, run_id: str) -> bytes:
         """`{"bars": {...}, "elements": [...]}` as JSON: columns, times in Unix seconds (D-3),
         elements by name. Encoded one column at a time, so a run at the 200,000-bar cap keeps
-        `api` within its memory budget (spec 7.2)."""
+        `api` within its memory budget (spec 7.2).
+
+        A run stored by B1-strategy-sdk gives its lowest timeframe's bars and the `used` values of
+        its `line` and `level` elements, each at its step time minus that timeframe's length
+        (AC-41); an older run gives what it stored (AC-42)."""
         folder = self._folder(run_id)
-        bars = pq.read_table(
-            folder / "bars.parquet", columns=["time", "open", "high", "low", "close"]
-        )
+        path = folder / "bars.parquet"
+        columns = ["time", "open", "high", "low", "close"]
+        shift = 0
+        if "timeframe" in pq.ParquetFile(path).schema_arrow.names:
+            lowest = Timeframe(self.record(run_id)["timeframe"])
+            shift = int(lowest.bar.total_seconds())
+            bars = pq.read_table(path, columns=columns, filters=[("timeframe", "=", str(lowest))])
+        else:
+            bars = pq.read_table(path, columns=columns)
         parts = ['{"bars":{"time":', _json(_seconds(bars.column("time")))]
         for key in ("open", "high", "low", "close"):
             parts += [f',"{key}":', _json(bars.column(key))]
@@ -194,7 +237,11 @@ class RunReader:
         del bars
         path = folder / "elements.parquet"
         if path.is_file():
-            table = pq.read_table(path, schema=ELEMENTS_SCHEMA)
+            if "view" in pq.ParquetFile(path).schema_arrow.names:
+                used = [("view", "=", "used"), ("kind", "in", ["line", "level"])]
+                table = pq.read_table(path, columns=["name", "time", "value"], filters=used)
+            else:
+                table = pq.read_table(path, schema=OLD_ELEMENTS_SCHEMA)
             counts = pc.value_counts(table.column("name")).to_pylist()  # first-seen order
             offset = 0
             for i, entry in enumerate(counts):
@@ -205,7 +252,7 @@ class RunReader:
                     '{"name":',
                     json.dumps(entry["values"], ensure_ascii=False),
                     ',"time":',
-                    _json(_seconds(part.column("time"))),
+                    _json(pc.subtract(_seconds(part.column("time")), shift)),
                     ',"value":',
                     _json(part.column("value")),
                     "}",

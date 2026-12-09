@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategy-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strategy Types
+         * @description Every strategy type, sorted by type id.
+         */
+        get: operations["strategy_types_api_v1_strategy_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -160,6 +180,16 @@ export interface components {
             /** Close */
             close: number[];
         };
+        /** ChartElementOut */
+        ChartElementOut: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "line" | "level" | "zone" | "marker";
+        };
         /** ChartOut */
         ChartOut: {
             bars: components["schemas"]["ChartBarsOut"];
@@ -240,7 +270,8 @@ export interface components {
         };
         /**
          * RecordOut
-         * @description `record.json` as stored (B1-walking-skeleton AC-35).
+         * @description `record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
+         *     come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither.
          */
         RecordOut: {
             /** Run Id */
@@ -267,6 +298,16 @@ export interface components {
             /** Seed */
             seed: number;
             bars: components["schemas"]["BarsInfoOut"];
+            /**
+             * Timeframes
+             * @description lowest first
+             */
+            timeframes?: components["schemas"]["TimeframeInfoOut"][] | null;
+            /**
+             * Chart Elements
+             * @description in declared order
+             */
+            chart_elements?: components["schemas"]["ChartElementOut"][] | null;
         };
         /** RunOut */
         RunOut: {
@@ -282,8 +323,45 @@ export interface components {
         StrategyOut: {
             /** Type */
             type: string;
+            /**
+             * Version
+             * @description an integer; a string in runs stored before B1
+             */
+            version: number | string;
+        };
+        /** StrategyTypeOut */
+        StrategyTypeOut: {
+            /** Type */
+            type: string;
             /** Version */
-            version: string;
+            version: number;
+            /** Description */
+            description: string;
+            /**
+             * Config Schema
+             * @description JSON Schema (draft 2020-12) of the type's whole `bt run` config
+             */
+            config_schema: {
+                [key: string]: unknown;
+            };
+        };
+        /** StrategyTypesOut */
+        StrategyTypesOut: {
+            /** Types */
+            types: components["schemas"]["StrategyTypeOut"][];
+        };
+        /** TimeframeInfoOut */
+        TimeframeInfoOut: {
+            /** Timeframe */
+            timeframe: string;
+            /** Count */
+            count: number;
+            /** First Utc */
+            first_utc: string | null;
+            /** Last Utc */
+            last_utc: string | null;
+            /** Sha256 */
+            sha256: string;
         };
         /** TradeOut */
         TradeOut: {
@@ -434,6 +512,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_types_api_v1_strategy_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyTypesOut"];
                 };
             };
         };
