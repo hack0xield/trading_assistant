@@ -8,6 +8,7 @@ from datetime import datetime
 
 from backtester.app.datasets import ImportOutcome, import_rows, latest
 from backtester.app.ports import DatasetStore, Terminal
+from backtester.domain.execution.costs import Terms
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.refdata.definition import DatasetDefinition
@@ -76,4 +77,18 @@ def instrument(symbol: str, row: Row) -> Instrument:
         int(row["digits"]),  # type: ignore[call-overload]
         float(row["contract_size"]),  # type: ignore[arg-type]
         str(row["currency_profit"]),
+    )
+
+
+def terms(row: Row) -> Terms:
+    """What the costs and the margin take from an `instrument_specs` row (plan 1.7); the margin
+    is in the base currency when that is not USD."""
+    return Terms(
+        int(row["swap_mode"]),  # type: ignore[call-overload]
+        float(row["swap_long"]),  # type: ignore[arg-type]
+        float(row["swap_short"]),  # type: ignore[arg-type]
+        int(row["swap_rollover3days"]),  # type: ignore[call-overload]
+        int(row["calc_mode"]),  # type: ignore[call-overload]
+        float(row["contract_size"]),  # type: ignore[arg-type]
+        row["currency_margin"] == row["currency_base"] != "USD",
     )

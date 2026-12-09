@@ -43,6 +43,7 @@ NO_TRADES = "01JFZ0000000000000000000GH"
 MISSING = "01JFZ0000000000000000000ZZ"
 TWO_FRAMES = "01JFZ0000000000000000000JK"  # stored by B1-strategy-sdk
 EXECUTION = "01JFZ0000000000000000000MN"  # stored by B1-execution
+COSTS = "01JFZ0000000000000000000PQ"  # stored by B1-costs-margin
 
 T = datetime(2025, 3, 3, 9, tzinfo=UTC)
 T_S = int(T.timestamp())  # 2025-01-01 is 1735689600; + 61 days + 9 h = 1740992400
@@ -290,6 +291,23 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: httpx.Client) -> None
 
 def test_ac13_no_trades_gives_an_empty_list(api: httpx.Client) -> None:
     assert api.get(f"/api/v1/runs/{NO_TRADES}/trades").json() == {"trades": []}
+
+
+# B1-costs-margin AC-22: the new file columns and metric keys do not reach the answers.
+
+
+def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
+    runs: Path, api: httpx.Client
+) -> None:
+    trades = [replace(t, commission=-3.5, swap=-0.7) for t in TRADES]
+    metrics = METRICS | {"commission_usd": -7.0, "swap_usd": -1.4}
+    RunFiles(runs).write(
+        COSTS, record(COSTS), metrics, trades, {Timeframe.H1: BARS}, [], QUALITY, [], []
+    )
+    assert "swap" in pq.read_table(runs / COSTS / "trades.parquet").schema.names
+    assert api.get(f"/api/v1/runs/{COSTS}").json()["metrics"] == METRICS
+    full = api.get(f"/api/v1/runs/{FULL}/trades").json()
+    assert api.get(f"/api/v1/runs/{COSTS}/trades").json() == full
 
 
 # AC-14

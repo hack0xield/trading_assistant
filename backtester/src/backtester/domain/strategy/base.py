@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import ClassVar, Protocol
 
 from backtester.domain.execution.broker import OrderInfo, PositionInfo, Trade
+from backtester.domain.execution.costs import AccountInfo
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
@@ -75,6 +76,12 @@ class Context(Protocol):
     @property
     def position(self) -> PositionInfo | None:
         """The open position, at most one, long or short (B1-execution AC-2, D-3)."""
+        ...
+
+    @property
+    def account(self) -> AccountInfo:
+        """Balance, equity, used and free margin in USD at the step time (B1-costs-margin AC-18);
+        in `setup` it raises."""
         ...
 
     def buy(

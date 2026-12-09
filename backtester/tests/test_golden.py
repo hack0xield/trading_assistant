@@ -11,6 +11,7 @@ from pathlib import Path
 import golden
 import pytest
 
+from backtester.app.engine import ENGINE_VERSION
 from backtester.domain.market.broker import iso_utc
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross
@@ -63,10 +64,21 @@ def test_without_stops_the_results_equal_the_pre_change_code(tmp_path: Path) -> 
             row["exit_time"] = _first_m1_open_at_or_after(opens, row["exit_time"])
         expected.append(row)
 
-    trades, metrics = golden.run_case(CASE, tmp_path, config)
+    # The pre-change code charged no swap: a copy of the case whose specs row has swap mode 0
+    # (B1-costs-margin plan 1.16). Only the baseline's columns and metric keys are compared.
+    case = tmp_path / "case"
+    shutil.copytree(CASE, case)
+    broker = json.loads((case / "broker.json").read_text(encoding="utf-8"))
+    swapped = json.dumps(broker).count('"swap_mode": 1')
+    assert swapped >= 1
+    text = json.dumps(broker).replace('"swap_mode": 1', '"swap_mode": 0')
+    (case / "broker.json").write_text(text, encoding="utf-8")
+
+    trades, metrics = golden.run_case(case, tmp_path / "out", config)
 
     assert [{c: t[c] for c in AC36_COLUMNS} for t in trades] == expected
-    assert metrics == baseline["metrics"]
+    assert {k: v for k, v in metrics.items() if k in baseline["metrics"]} == baseline["metrics"]
+    assert (metrics["commission_usd"], metrics["swap_usd"]) == (0.0, 0.0)
 
 
 # B1-execution AC-45–AC-48, AC-50, D-10
@@ -81,7 +93,8 @@ def test_the_sample_case_exits_by_stop_loss_and_take_profit() -> None:
     assert config["timeframes"] == ["H1"]
     assert config["params"]["stop_points"] > 0 and config["params"]["target_points"] > 0
     version = registry.STRATEGY_TYPES["sample_ma_cross"].version
-    rows = json.loads((CASE.parent / f"v{version}" / "trades.json").read_text(encoding="utf-8"))
+    folder = CASE.parent / f"v{version}" / f"engine-{ENGINE_VERSION}"
+    rows = json.loads((folder / "trades.json").read_text(encoding="utf-8"))
     reasons = {r["exit_reason"] for r in rows}
     assert {"stop_loss", "take_profit"} <= reasons
 
@@ -95,6 +108,11 @@ class Probe(SampleMaCross):
 
 TYPES = (Probe,)
 COMMAND = "uv run python tests/golden.py write golden_probe"
+
+
+def result_folder(root: Path, engine: str = ENGINE_VERSION) -> Path:
+    """Where `golden.write` puts the probe's v3 result on `engine`."""
+    return root / "golden_probe" / "v3" / f"engine-{engine}"
 
 
 def probe_case(root: Path) -> Path:
@@ -149,12 +167,12 @@ def test_a_case_over_2_mb_of_bars_is_named(tmp_path: Path) -> None:
 def test_a_version_without_a_result_says_how_to_write_it(tmp_path: Path) -> None:
     probe_case(tmp_path)
     assert golden.problems(TYPES, tmp_path) == [
-        f"no golden result for golden_probe v3; write it with {COMMAND}"
+        f"no golden result for golden_probe v3 on engine {ENGINE_VERSION}; write it with {COMMAND}"
     ]
 
 
 def test_a_written_result_has_no_problems(written: Path) -> None:
-    assert sorted(p.name for p in (written / "golden_probe" / "v3").iterdir()) == [
+    assert sorted(p.name for p in result_folder(written).iterdir()) == [
         "metrics.json",
         "trades.json",
     ]
@@ -163,15 +181,55 @@ def test_a_written_result_has_no_problems(written: Path) -> None:
 
 def test_writing_a_version_that_has_a_result_is_refused(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
-    before = (root / "golden_probe" / "v3" / "trades.json").read_bytes()
-    refused = r"^golden_probe v3 already has a golden result; raise the version$"
+    before = (result_folder(root) / "trades.json").read_bytes()
+    refused = (
+        rf"^golden_probe v3 already has a golden result on engine {ENGINE_VERSION}; "
+        r"raise a version$"
+    )
     with pytest.raises(golden.GoldenExists, match=refused):
         golden.write("golden_probe", root, TYPES)
-    assert (root / "golden_probe" / "v3" / "trades.json").read_bytes() == before
+    assert (result_folder(root) / "trades.json").read_bytes() == before
+
+
+# B1-costs-margin AC-24, AC-25: one expected result per type version and engine version
+
+
+def test_a_result_of_another_engine_is_kept_and_never_compared(
+    written: Path, tmp_path: Path
+) -> None:
+    root = copy_root(written, tmp_path)
+    old = result_folder(root, "1")
+    old.mkdir()
+    (old / "trades.json").write_text("[]")  # would differ from any run
+    (old / "metrics.json").write_text("{}")
+    assert golden.problems(TYPES, root) == []
+    assert golden.problems(TYPES, root, engine="1") != []
+
+
+def test_a_new_engine_has_no_result_and_the_message_names_it(written: Path, tmp_path: Path) -> None:
+    root = copy_root(written, tmp_path)
+    assert golden.problems(TYPES, root, engine="9") == [
+        "no golden result for golden_probe v3 on engine 9; "
+        "write it with uv run python tests/golden.py write golden_probe"
+    ]
+
+
+def test_writing_on_a_new_engine_keeps_the_other_engines_result(
+    written: Path, tmp_path: Path
+) -> None:
+    root = copy_root(written, tmp_path)
+    before = (result_folder(root) / "trades.json").read_bytes()
+    folder = golden.write("golden_probe", root, TYPES, engine="9")
+    assert folder == result_folder(root, "9")
+    assert sorted(p.name for p in folder.iterdir()) == ["metrics.json", "trades.json"]
+    assert (result_folder(root) / "trades.json").read_bytes() == before
+    assert golden.problems(TYPES, root, engine="9") == []
+    with pytest.raises(golden.GoldenExists, match="on engine 9; raise a version$"):
+        golden.write("golden_probe", root, TYPES, engine="9")
 
 
 def _edit(root: Path, name: str, change) -> None:  # noqa: ANN001
-    path = root / "golden_probe" / "v3" / name
+    path = result_folder(root) / name
     data = json.loads(path.read_text(encoding="utf-8"))
     change(data)
     path.write_text(json.dumps(data))
@@ -179,7 +237,7 @@ def _edit(root: Path, name: str, change) -> None:  # noqa: ANN001
 
 def test_the_first_differing_trade_is_named(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
-    got = json.loads((root / "golden_probe" / "v3" / "trades.json").read_text())[1]["exit_price"]
+    got = json.loads((result_folder(root) / "trades.json").read_text())[1]["exit_price"]
 
     def change(rows: list[dict]) -> None:
         rows[1]["exit_price"] = 9.5
@@ -194,7 +252,7 @@ def test_the_first_differing_trade_is_named(written: Path, tmp_path: Path) -> No
 
 def test_a_missing_trade_is_named_by_the_count(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
-    n = len(json.loads((root / "golden_probe" / "v3" / "trades.json").read_text()))
+    n = len(json.loads((result_folder(root) / "trades.json").read_text()))
     _edit(root, "trades.json", lambda rows: rows.pop())
     assert golden.problems(TYPES, root) == [
         f"golden golden_probe v3: trade count expected {n - 1}, got {n}"
@@ -203,7 +261,7 @@ def test_a_missing_trade_is_named_by_the_count(written: Path, tmp_path: Path) ->
 
 def test_a_differing_metric_is_named(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
-    got = json.loads((root / "golden_probe" / "v3" / "metrics.json").read_text())["net_usd"]
+    got = json.loads((result_folder(root) / "metrics.json").read_text())["net_usd"]
     _edit(root, "metrics.json", lambda m: m.update(net_usd=1.5))
     assert golden.problems(TYPES, root) == [
         f"golden golden_probe v3: metric net_usd expected 1.5, got {json.dumps(got)}"
@@ -214,7 +272,7 @@ def test_the_write_command_refuses_an_existing_version_with_exit_1() -> None:
     # The script's own registry has sample_ma_cross v1, whose result is committed; checked first so
     # that this test can never write it.
     version = registry.STRATEGY_TYPES["sample_ma_cross"].version
-    assert (CASE.parent / f"v{version}" / "trades.json").is_file()
+    assert (CASE.parent / f"v{version}" / f"engine-{ENGINE_VERSION}" / "trades.json").is_file()
     done = subprocess.run(
         [sys.executable, str(Path(golden.__file__)), "write", "sample_ma_cross"],
         capture_output=True,
@@ -223,5 +281,6 @@ def test_the_write_command_refuses_an_existing_version_with_exit_1() -> None:
     )
     assert done.returncode == 1
     assert done.stderr.strip() == (
-        "sample_ma_cross v1 already has a golden result; raise the version"
+        f"sample_ma_cross v1 already has a golden result on engine {ENGINE_VERSION}; "
+        "raise a version"
     )

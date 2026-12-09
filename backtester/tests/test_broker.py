@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from backtester.domain.execution.broker import Broker, OrderEvent, PositionInfo, Trade
+from backtester.domain.execution.costs import CostSettings
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
 
@@ -24,7 +25,7 @@ def m(i: int) -> datetime:
 
 
 def broker(volume: float = 1.0) -> Broker:
-    return Broker(EURUSD, volume, 10)
+    return Broker(EURUSD, volume, CostSettings(10))
 
 
 def bar(b: Broker, i: int, prices: tuple[float, float, float, float]) -> None:

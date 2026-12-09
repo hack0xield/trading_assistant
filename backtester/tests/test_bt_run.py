@@ -24,6 +24,7 @@ from conftest import RunningBridge
 from fakes import calendar_rows, store_calendar
 
 from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.adapters.storage.run_files import json_text
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import ServerTimeRule
 from backtester.domain.strategy import registry
@@ -201,17 +202,22 @@ AC10_COLUMNS = ["direction", "entry_time", "entry_price", "exit_time", "exit_pri
 
 
 def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(
-    paths: Paths, tmp_path: Path
+    paths: Paths, bridge: RunningBridge, tmp_path: Path
 ) -> None:
+    # The old code charged no swap: the run's symbol has swap mode 0, and the metric keys of
+    # B1-costs-margin AC-19 are left out of the file (plan 1.16).
+    bridge.fake.symbols["EURUSD"]["swap_mode"] = 0
     assert bt_run(str(paths.config), *ARGS) == 0
     [folder] = paths.run_folders()
-    metrics = json.loads((folder / "metrics.json").read_text())
+    full = json.loads((folder / "metrics.json").read_text())
+    assert (full.pop("commission_usd"), full.pop("swap_usd")) == (0.0, 0.0)
+    metrics = full
     assert metrics["trades"] >= 2  # the hashes pin fills and exits
     # B1-execution AC-39 adds columns; the columns that code wrote, written alone, are its file.
     table = pq.read_table(folder / "trades.parquet").select(AC10_COLUMNS)
     pq.write_table(table, tmp_path / "trades.parquet")
     trades = hashlib.sha256((tmp_path / "trades.parquet").read_bytes()).hexdigest()
-    result = hashlib.sha256((folder / "metrics.json").read_bytes()).hexdigest()
+    result = hashlib.sha256(json_text(metrics).encode()).hexdigest()
     assert (trades, result) == (AC10_TRADES_SHA256, AC10_METRICS_SHA256)
 
 
@@ -243,7 +249,13 @@ def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
     [folder] = paths.run_folders()
     text = (folder / "record.json").read_text()
     config = json.loads(text)["config"]
-    assert config["costs"] == {"spread_points": 10}
+    assert config["costs"] == {
+        "spread_points": 10,
+        "min_spread_points": 0,
+        "commission_per_lot": 0.0,
+        "slippage_points": 0,
+    }
+    assert config["account"] == {"balance": 100_000.0, "leverage": 100}
     assert config["params"] == {"fast": 2, "slow": 5, "stop_points": 0, "target_points": 0}
     assert '"spread_points": 10\n' in text
 
@@ -292,6 +304,8 @@ def test_summary_lines_in_order_in_bt_timezone(
         # records one signal (AC-43).
         f"orders: {2 * metrics['trades'] - 1} placed, {2 * metrics['trades'] - 1} filled, "
         f"0 cancelled, 0 expired, 0 rejected; signals: {metrics['trades']}; ambiguous trades: 0",
+        f"costs: commission {metrics['commission_usd']:.2f} USD, "
+        f"swap {metrics['swap_usd']:.2f} USD",  # B1-costs-margin AC-20
         f"folder: {folder}",
         # B1-minimal-chart AC-7: the last line.
         f"link: http://localhost:8000/runs/{folder.name}",
@@ -383,6 +397,12 @@ PRE_BRIDGE = [
      "{cfg}: costs.spread_points: "),
     ("fraction", CONFIG | {"costs": {"spread_points": 2.5}}, ["{cfg}", *ARGS],
      "{cfg}: costs.spread_points: "),
+    ("floor with a fixed spread", CONFIG | {"costs": {"spread_points": 10, "min_spread_points": 2}},
+     ["{cfg}", *ARGS], '{cfg}: costs.min_spread_points: applies only when spread_points is "bar"'),
+    ("bad commission", CONFIG | {"costs": {"spread_points": 10, "commission_per_lot": -1}},
+     ["{cfg}", *ARGS], "{cfg}: costs.commission_per_lot: "),
+    ("bad leverage", CONFIG | {"account": {"leverage": 1001}}, ["{cfg}", *ARGS],
+     "{cfg}: account.leverage: "),
     ("old format", {**CONFIG, "symbol": "EURUSD"}, ["{cfg}", *ARGS],
      "{cfg}: symbol: Extra inputs are not"),
     ("two symbols", CONFIG | {"instruments": ["EURUSD", "GBPUSD"]}, ["{cfg}", *ARGS],
@@ -928,3 +948,40 @@ def test_the_summary_names_every_timeframe_lowest_first(
     [folder] = paths.run_folders()
     names = pq.read_table(folder / "bars.parquet", columns=["timeframe"]).column(0).to_pylist()
     assert names == ["H1"] * 456 + ["D1"] * 19
+
+
+# B1-costs-margin AC-12, AC-17: refused before any bars are requested; no run folder
+
+
+@pytest.mark.parametrize(
+    ("values", "text"),
+    [
+        ({"swap_mode": 4}, "EURUSD: swap mode 4 is not supported yet"),
+        ({"trade_calc_mode": 2}, "EURUSD: margin calc mode 2 is not supported yet"),
+        ({"margin_initial": 2.5}, "EURUSD: fixed margin per lot is not supported yet"),
+        ({"currency_margin": "CHF"}, "EURUSD: margin in CHF is not supported yet"),
+    ],
+)
+def test_unsupported_specs_exit_1_before_any_bars(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    values: dict,
+    text: str,
+) -> None:
+    bridge.fake.symbols["EURUSD"] |= values
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert capsys.readouterr().err == f"{text}\n"
+    assert "bars" not in bridge_ops(bridge)
+    assert paths.run_folders() == []
+    assert not paths.cache.exists()
+
+
+def test_a_currency_name_is_printed_cleaned(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bridge.fake.symbols["EURUSD"] |= {"currency_margin": "C\x1b[2JH\nF"}
+    assert bt_run(str(paths.config), *ARGS) == 1
+    err = capsys.readouterr().err
+    assert err == "EURUSD: margin in C[2JH F is not supported yet\n"
+    assert "bars" not in bridge_ops(bridge)

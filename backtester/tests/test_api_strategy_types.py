@@ -59,7 +59,7 @@ def test_the_sample_type_with_its_version_and_description() -> None:
     assert schema["properties"]["type"]["const"] == "sample_ma_cross"
     assert set(schema["required"]) == {"type", "instruments", "timeframes", "costs", "params"}
     optional = set(schema["properties"]) - set(schema["required"])
-    assert optional == {"risk", "period", "datasets"}
+    assert optional == {"risk", "account", "period", "datasets"}
 
 
 # AC-30
@@ -85,6 +85,34 @@ def test_sample_parameters_carry_description_default_category_and_range() -> Non
         assert p["x-category"] == category
         assert p["description"]
         assert p["type"] == "integer"
+
+
+def test_cost_and_account_fields_carry_description_default_and_range() -> None:
+    # B1-costs-margin AC-30
+    schema = config_schema(SampleMaCross)
+    defs = schema["$defs"]
+    costs = defs[schema["properties"]["costs"]["$ref"].removeprefix("#/$defs/")]["properties"]
+    account = defs[schema["properties"]["account"]["$ref"].removeprefix("#/$defs/")]["properties"]
+    assert set(costs) == {
+        "spread_points",
+        "min_spread_points",
+        "commission_per_lot",
+        "slippage_points",
+    }
+    assert "default" not in costs["spread_points"]
+    assert {"type": "integer", "minimum": 0} in costs["spread_points"]["anyOf"]
+    assert {"type": "string", "const": "bar"} in costs["spread_points"]["anyOf"]
+    for name, (default, low) in {
+        "min_spread_points": (0, 0),
+        "commission_per_lot": (0.0, 0),
+        "slippage_points": (0, 0),
+    }.items():
+        assert (costs[name]["default"], costs[name]["minimum"]) == (default, low)
+    assert (account["balance"]["default"], account["balance"]["exclusiveMinimum"]) == (100_000, 0)
+    assert (account["leverage"]["default"], account["leverage"]["minimum"]) == (100, 1)
+    assert account["leverage"]["maximum"] == 1000
+    for field in [*costs.values(), *account.values()]:
+        assert field["description"]
 
 
 def test_every_kind_of_parameter() -> None:

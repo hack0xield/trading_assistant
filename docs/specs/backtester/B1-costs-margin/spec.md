@@ -1,6 +1,6 @@
 # B1: Costs and margin: spread, commission, slippage, swaps, margin check
 
-- Status: approved
+- Status: done
 - Stage: `B1.21`, `B1.22` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-execution` D-10 in part: golden results are kept per type version and engine version (D-9)
 

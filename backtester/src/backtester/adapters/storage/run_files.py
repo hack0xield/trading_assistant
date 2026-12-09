@@ -54,7 +54,13 @@ TRADES_READ_SCHEMA = pa.schema(
 )
 TRADES_SCHEMA = pa.schema(
     list(TRADES_READ_SCHEMA)
-    + [("initial_sl", pa.float64()), ("initial_tp", pa.float64()), ("ambiguous", pa.bool_())]
+    + [
+        ("initial_sl", pa.float64()),
+        ("initial_tp", pa.float64()),
+        ("ambiguous", pa.bool_()),
+        ("commission", pa.float64()),
+        ("swap", pa.float64()),
+    ]
 )
 ORDERS_SCHEMA = pa.schema(
     [
@@ -129,6 +135,8 @@ def trades_table(trades: list[Trade]) -> pa.Table:
             pa.array([t.initial_sl for t in trades], pa.float64()),
             pa.array([t.initial_tp for t in trades], pa.float64()),
             pa.array([t.ambiguous for t in trades], pa.bool_()),
+            pa.array([t.commission for t in trades], pa.float64()),
+            pa.array([t.swap for t in trades], pa.float64()),
         ],
         schema=TRADES_SCHEMA,
     )

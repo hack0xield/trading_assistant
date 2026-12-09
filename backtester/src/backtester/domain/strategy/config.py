@@ -24,6 +24,7 @@ from pydantic import (
     field_validator,
 )
 
+from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.params import StrategyParams, whole
@@ -67,7 +68,44 @@ Whole = BeforeValidator(whole)
 class Costs(BaseModel):
     model_config = STRICT
 
-    spread_points: Annotated[int, Field(ge=0), Whole]
+    # No default in the schema: every config states its spread (plan 1.8).
+    spread_points: Annotated[
+        Annotated[int, Field(ge=0), Whole] | Literal["bar"],
+        Field(
+            description=(
+                'Spread in points, fixed (an integer of at least 0), or "bar" for the spread '
+                "of each M1 bar"
+            )
+        ),
+    ]
+    min_spread_points: int = Field(
+        0,
+        ge=0,
+        description='Floor of the spread in points; only with spread_points "bar"',
+    )
+    commission_per_lot: float = Field(
+        0.0,
+        ge=0,
+        allow_inf_nan=False,
+        description="Commission in USD per lot per side (entry and exit each pay it)",
+    )
+    slippage_points: int = Field(
+        0,
+        ge=0,
+        description="Points a market, stop entry or stop loss fill moves against the account",
+    )
+
+
+class Account(BaseModel):
+    model_config = STRICT
+
+    balance: float = Field(
+        100_000.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Account balance in USD at the start of the run",
+    )
+    leverage: int = Field(100, ge=1, le=1000, description="Account leverage, from 1 to 1,000")
 
 
 class Risk(BaseModel):
@@ -121,6 +159,7 @@ class RunConfig(BaseModel):
     costs: Costs
     params: StrategyParams
     risk: Risk = Field(default_factory=Risk)
+    account: Account = Field(default_factory=Account)
     period: Period = Field(None, json_schema_extra=_no_default)  # type: ignore[assignment]
     # Datasets the strategy reads, each `<name>` or `<name>@<n>` (B1-reference-data AC-21).
     datasets: list[Annotated[str, Field(pattern=DATASET_REF)]] = Field(default_factory=list)
@@ -134,6 +173,15 @@ class RunConfig(BaseModel):
     def lowest(self) -> Timeframe:
         """The run's lowest timeframe."""
         return min(self.timeframes, key=lambda tf: tf.bar)
+
+    def cost_settings(self) -> CostSettings:
+        """The costs as the simulated broker takes them."""
+        c = self.costs
+        spread = None if c.spread_points == "bar" else c.spread_points
+        return CostSettings(spread, c.min_spread_points, c.commission_per_lot, c.slippage_points)
+
+    def account_settings(self) -> AccountSettings:
+        return AccountSettings(self.account.balance, self.account.leverage)
 
     @field_validator("instruments")
     @classmethod
@@ -193,7 +241,13 @@ def _first_error(e: ValidationError) -> ConfigError:
     """An unknown key first, if any (spec 6.9), else pydantic's first error (plan 1.6)."""
     errors = e.errors()
     error = next((x for x in errors if x["type"] == "extra_forbidden"), errors[0])
-    path = ".".join(str(part) for part in error["loc"])
+    # A union adds a tag such as `literal['bar']` to the location. An unknown key is the last
+    # part of its own location and is kept, whatever it contains.
+    loc = error["loc"]
+    last = len(loc) - 1 if error["type"] == "extra_forbidden" else -1
+    path = ".".join(
+        str(p) for i, p in enumerate(loc) if i == last or not (isinstance(p, str) and "[" in p)
+    )
     message = str(error["msg"]).removeprefix("Value error, ")
     return ConfigError(path or "(root)", message)
 
@@ -217,6 +271,8 @@ def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedCon
         if name in seen:
             raise ConfigError("datasets", f"{name} is listed twice")  # B1-reference-data AC-50
         seen.add(name)
+    if "min_spread_points" in config.costs.model_fields_set and config.costs.spread_points != "bar":
+        raise ConfigError("costs.min_spread_points", 'applies only when spread_points is "bar"')
     if config.period is not None and config.period.first > config.period.last:
         raise ConfigError("period", "from is after to")
     return ParsedConfig(config, config.params, strategy)

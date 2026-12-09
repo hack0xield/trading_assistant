@@ -3,6 +3,7 @@ spec 6.9, 6.14; B1-walking-skeleton AC-29; B1-reference-data AC-21, AC-50)."""
 
 import pytest
 
+from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.config import (
     ConfigError,
@@ -68,7 +69,13 @@ def test_the_stored_config_has_every_default() -> None:
         "instruments": ["EURUSD"],
         "timeframes": ["H1"],
         "risk": {"volume": 1.0},
-        "costs": {"spread_points": 10},
+        "costs": {
+            "spread_points": 10,
+            "min_spread_points": 0,
+            "commission_per_lot": 0.0,
+            "slippage_points": 0,
+        },
+        "account": {"balance": 100_000.0, "leverage": 100},
         "params": {"fast": 10, "slow": 30, "stop_points": 0, "target_points": 0},
         "datasets": [],
     }
@@ -230,6 +237,85 @@ def test_other_fractions_are_still_the_wrong_type(data: dict, field: str) -> Non
     assert field_of(data)[0] == field
 
 
+# B1-costs-margin AC-1–AC-3
+
+COSTS = {
+    "spread_points": 3,
+    "commission_per_lot": 3.5,
+    "slippage_points": 2,
+}
+
+
+def test_the_cost_and_account_fields_are_read() -> None:
+    config = parse(VALID | {"costs": COSTS, "account": {"balance": 5000.5, "leverage": 30}}).config
+    assert config.cost_settings() == CostSettings(3, 0, 3.5, 2)
+    assert config.account_settings() == AccountSettings(5000.5, 30)
+
+
+def test_bar_spread_with_a_floor() -> None:
+    config = parse(VALID | {"costs": {"spread_points": "bar", "min_spread_points": 4}}).config
+    assert config.cost_settings() == CostSettings(None, 4, 0.0, 0)
+
+
+def test_the_defaults_of_the_costs_and_the_account() -> None:
+    config = parse(VALID).config
+    assert config.cost_settings() == CostSettings(10, 0, 0.0, 0)
+    assert config.account_settings() == AccountSettings(100_000.0, 100)
+
+
+@pytest.mark.parametrize(
+    ("costs", "field"),
+    [
+        ({"spread_points": "wide"}, "costs.spread_points"),
+        ({"spread_points": 1, "min_spread_points": -1}, "costs.min_spread_points"),
+        ({"spread_points": 1, "min_spread_points": 1.5}, "costs.min_spread_points"),
+        ({"spread_points": 1, "commission_per_lot": -0.1}, "costs.commission_per_lot"),
+        ({"spread_points": 1, "commission_per_lot": float("inf")}, "costs.commission_per_lot"),
+        ({"spread_points": 1, "commission_per_lot": float("nan")}, "costs.commission_per_lot"),
+        ({"spread_points": 1, "slippage_points": -1}, "costs.slippage_points"),
+        ({"spread_points": 1, "slippage_points": 0.5}, "costs.slippage_points"),
+    ],
+)
+def test_bad_cost_fields(costs: dict, field: str) -> None:
+    assert field_of(VALID | {"costs": costs})[0] == field
+
+
+@pytest.mark.parametrize(
+    ("account", "field"),
+    [
+        ({"balance": 0}, "account.balance"),
+        ({"balance": -5}, "account.balance"),
+        ({"balance": float("inf")}, "account.balance"),
+        ({"balance": float("nan")}, "account.balance"),
+        ({"leverage": 0}, "account.leverage"),
+        ({"leverage": 1001}, "account.leverage"),
+        ({"leverage": 10.5}, "account.leverage"),
+        ({"x": 1}, "account.x"),
+    ],
+)
+def test_bad_account_fields(account: dict, field: str) -> None:
+    assert field_of(VALID | {"account": account})[0] == field
+
+
+def test_the_account_limits_are_accepted() -> None:
+    config = parse(VALID | {"account": {"balance": 0.01, "leverage": 1000}}).config
+    assert config.account_settings() == AccountSettings(0.01, 1000)
+    assert parse(VALID | {"account": {"leverage": 1}}).config.account.leverage == 1
+
+
+@pytest.mark.parametrize("floor", [0, 5])
+def test_a_floor_with_a_fixed_spread_is_refused(floor: int) -> None:
+    data = VALID | {"costs": {"spread_points": 10, "min_spread_points": floor}}
+    assert field_of(data) == (
+        "costs.min_spread_points",
+        'applies only when spread_points is "bar"',
+    )
+
+
+def test_a_floor_of_zero_with_bar_is_accepted() -> None:
+    assert parse(VALID | {"costs": {"spread_points": "bar", "min_spread_points": 0}})
+
+
 # B1-walking-skeleton AC-29
 
 
@@ -285,3 +371,10 @@ def test_datasets_must_be_a_list() -> None:
 @pytest.mark.parametrize("refs", [["vix", "vix@2"], ["vix@1", "vix@2"], ["vix", "vix"]])
 def test_a_dataset_listed_twice(refs: list[str]) -> None:
     assert field_of(VALID | {"datasets": refs}) == ("datasets", "vix is listed twice")
+
+
+def test_an_unknown_key_with_a_bracket_is_named() -> None:
+    assert field_of(VALID | {"costs": {"spread_points": 10, "a[1]": 1}}) == (
+        "costs.a[1]",
+        "Extra inputs are not permitted",
+    )

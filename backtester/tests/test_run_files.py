@@ -134,11 +134,15 @@ def test_trades_columns(tmp_path: Path) -> None:
         "initial_sl",  # B1-execution AC-39
         "initial_tp",
         "ambiguous",
+        "commission",  # B1-costs-margin AC-19
+        "swap",
     ]
     assert table.schema.field("entry_time").type == pa.timestamp("ms", tz="UTC")
     assert table.schema.field("initial_sl").type == pa.float64()
     assert table.schema.field("initial_tp").type == pa.float64()
     assert table.schema.field("ambiguous").type == pa.bool_()
+    assert table.schema.field("commission").type == pa.float64()
+    assert table.schema.field("swap").type == pa.float64()
     rows = table.to_pylist()
     assert [r["direction"] for r in rows] == ["long", "short"]
     assert [r["exit_reason"] for r in rows] == ["signal", "end_of_run"]
@@ -172,7 +176,8 @@ def test_the_reader_gives_trades_their_first_columns_only(tmp_path: Path) -> Non
         (
             "trades.parquet",
             ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
-             "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous"],
+             "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous",
+             "commission", "swap"],
         ),
         (
             "orders.parquet",

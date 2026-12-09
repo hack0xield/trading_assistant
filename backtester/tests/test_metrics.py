@@ -13,7 +13,7 @@ def trade(points: float, usd: float) -> Trade:
 
 
 def test_no_trades() -> None:
-    assert metrics([]) == Metrics(0, 0, None, 0.0, 0.0, 100_000.0, 100_000.0, 0.0, 0.0)
+    assert metrics([]) == Metrics(0, 0, None, 0.0, 0.0, 100_000.0, 100_000.0, 0.0, 0.0, 0.0, 0.0)
 
 
 def test_hand_calculated() -> None:
@@ -68,4 +68,17 @@ def test_as_dict_has_the_ac37_fields() -> None:
         "final_balance",
         "max_drawdown_points",
         "max_drawdown_usd",
+        "commission_usd",
+        "swap_usd",
     }
+
+
+def test_commission_and_swap_are_summed_in_dollars() -> None:
+    # B1-costs-margin AC-19: the trades' own charges, rounded again.
+    trades = [
+        Trade(1, T, 1.1, T, 1.1, 1.0, 10.0, 6.8, "signal", commission=-3.5, swap=-0.7),
+        Trade(1, T, 1.1, T, 1.1, 1.0, 10.0, 4.2, "signal", commission=-3.5, swap=-2.1),
+    ]
+    m = metrics(trades)
+    assert (m.commission_usd, m.swap_usd) == (-7.0, -2.8)
+    assert m.net_usd == 11.0

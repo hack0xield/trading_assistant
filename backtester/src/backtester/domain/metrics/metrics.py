@@ -20,6 +20,8 @@ class Metrics:
     final_balance: float
     max_drawdown_points: float
     max_drawdown_usd: float
+    commission_usd: float
+    swap_usd: float
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -55,4 +57,6 @@ def metrics(trades: list[Trade], starting_balance: float = STARTING_BALANCE) -> 
         final_balance=round(starting_balance + net_usd, 2),
         max_drawdown_points=round(_max_drawdown(points, 0.0), 1) + 0.0,
         max_drawdown_usd=round(_max_drawdown(usd, starting_balance), 2) + 0.0,
+        commission_usd=round(sum(t.commission for t in trades), 2) + 0.0,
+        swap_usd=round(sum(t.swap for t in trades), 2) + 0.0,
     )
