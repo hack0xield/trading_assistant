@@ -73,6 +73,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches: 533 s and peak RSS 256 MiB on `local`, 3,589 s on `server` (about 6× slower per fetch); a cached rerun takes 140 s on `local`. Ref: B1-reference-data AC-53
 - **2026-12-09**: `MetaQuotes-Demo` cached M1 bar spreads are often 0 or flat (server, first month of a year): XAUUSD 2005-01 and 2010-01 all 0, EURUSD 2023-01 65 % 0; EURUSD 2005-01 flat 30, GBPUSD 40; 2020+ medians 3–13 points. Never trust a bar spread without a floor. Ref: B1-costs-margin D-1
 
+- **2026-12-09**: The dev host's locale uses a decimal comma: bash `time` prints `2m55,249s`, and `awk` misreads pytest's `0.35s` and prints `9,0`. A script that parses or prints durations (`check.sh` tiers) sets `LC_ALL=C`. Ref: test-time-budgets AC-4–AC-7
+
 ## Recurring Errors & Fixes
 
 - **2026-12-06**: `wine python.exe ...` fails with "ShellExecuteEx failed: File not found" because the Python installer runs with `PrependPath=0`. Call `C:\Python312\python.exe`, or rely on `WINEPATH=C:\Python312` set in the image. Ref: `mt5bridge/Dockerfile` ENV

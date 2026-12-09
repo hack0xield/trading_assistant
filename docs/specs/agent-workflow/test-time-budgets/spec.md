@@ -1,6 +1,6 @@
 # Test time budgets and the B1-costs-margin tooling fixes
 
-- Status: draft
+- Status: approved
 - Stage: — (repo tooling, no stage item; `docs/README.md` 6.4) — Done when: "`./check.sh` is a fast gate and `./check.sh --full` adds the `slow` tests, both within their budgets; every criterion of a `done` spec still has a test; the skills and agents follow the tiers; the accepted items of `review-b1-costs-margin` §10 are in place."
 - Supersedes: `B0-onion-layout D-3`
 
@@ -47,18 +47,18 @@ Tiers (`backtester/check.sh`):
 - **AC-1** WHEN `./check.sh` runs with no argument, `check.sh` shall run ruff check, ruff format check, `lint-imports`, the pytest tests marked neither `slow` nor `mt5`, and the web checks, in that order. (covers `review-b1-costs-margin` 10.6, `B0-onion-layout` D-3)
 - **AC-2** WHEN `./check.sh --full` runs, `check.sh` shall run the checks of AC-1 and then, as a stage named `pytest-slow`, the tests marked `slow` and not `mt5`. (covers 10.6)
 - **AC-3** IF `check.sh` gets an argument other than `--full`, THEN it shall print `usage: ./check.sh [--full]`, run no check and exit 2. (covers 10.6)
-- **AC-4** WHEN a check passes, `check.sh` shall print `ok   <name>` followed by the check's elapsed time in seconds with one decimal. (covers 10.6)
-- **AC-5** WHEN every check passes, `check.sh` shall print the last line `check.sh <fast|full>: <seconds> s (budget <budget> s)` and exit 0. (covers 10.6)
-- **AC-6** IF every check passes and the total time is over the tier's budget, THEN `check.sh` shall print `WARN budget: <fast|full> took <seconds> s, budget <budget> s` and the 10 slowest tests of the run, and still exit 0. (covers 10.6)
+- **AC-4** WHEN a check passes, `check.sh` shall print `ok   <name> <seconds> s`, with the check's elapsed seconds to one decimal (`ok   pytest 12.3 s`). (covers 10.6)
+- **AC-5** WHEN every check passes, `check.sh` shall print the last line `check.sh <fast|full>: <seconds> s (budget <budget> s)`, seconds to one decimal, and exit 0. (covers 10.6)
+- **AC-6** IF every check passes and the total time is over the tier's budget, THEN `check.sh` shall print `WARN budget: <fast|full> took <seconds> s, budget <budget> s` and the 10 slowest test phases of the run as pytest's `--durations` lists them, across both pytest stages under `--full`, and still exit 0. (covers 10.6)
 - **AC-7** WHEN the fast pytest stage passes and a test phase (setup, call or teardown) took over 0.2 s, `check.sh` shall print `WARN unmarked slow: <test id> <phase> <seconds> s` for that phase, and still exit 0. (covers 10.6)
-- **AC-8** The backtester's pytest configuration shall declare the marker `slow` with the text `starts a process or server, opens a socket or waits on a real timeout`. (covers 10.6)
+- **AC-8** The backtester's pytest configuration shall declare the marker `slow` with the text `starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink`. (covers 10.6)
 
 Rewritten suite (`backtester/tests/`):
 
 - **AC-9** WHEN `uv run pytest -m "not slow and not mt5" --durations=0 --durations-min=0.2` runs after the rewrite, pytest shall list no test phase. (covers 10.6)
 - **AC-10** WHEN `./check.sh` runs after the rewrite on the local machine with warm caches, `check.sh` shall report a fast-tier time within the fast budget of D-2. (covers 10.6)
 - **AC-11** WHEN `./check.sh --full` runs after the rewrite on the local machine with warm caches, `check.sh` shall report a full-tier time within the full budget of D-2. (covers 10.6)
-- **AC-12** The rewritten suite shall cite, in some test, every acceptance criterion of every spec that a test on the rewrite's base commit cites (a bare `AC-n` belongs to the spec named in its file's header). (covers 10.6)
+- **AC-12** The rewritten suite shall cite, in some test, every acceptance criterion of every spec that a test on the rewrite's base commit cites. A citation is `AC-n`, or `acN` in a test name; it belongs to the nearest spec folder name before it in the same file, else to the first one in the file's docstring; a range (`AC-5–AC-22`, `AC-31–35`) cites each criterion in it. (covers 10.6)
 - **AC-13** WHEN the rewritten suite passes, `git diff <base> -- backtester/tests/golden` shall be empty. (covers 10.6)
 - **AC-14** The rewritten suite shall keep at least one `slow` end-to-end test for each entrypoint and ops script that had one on the base commit (`bt` subcommands, REST API, MCP, `mt5ctl`, `deploy.sh`, `check.sh` and the other scripts). (covers 10.6)
 
@@ -103,6 +103,7 @@ Accepted report items:
 - 6.7 An `mt5` test → still deselected in both tiers; runs only on the server as before (`B0-onion-layout` 7.1).
 - 6.8 `test_check_script` runs `check.sh` on a copy of the repo → it is `slow` and checks both tiers.
 - 6.9 A `session_metrics.py` run inside the implement session → AC-33's message, no crash.
+- 6.10 A test over 0.2 s that does no I/O → it shrinks its inputs below 0.2 s where its criterion allows; otherwise it is `slow` (D-3), as the golden cases are, which AC-13 freezes.
 
 ## 7. Non-functional requirements
 
@@ -125,7 +126,7 @@ Accepted report items:
 
 - **D-1** `./check.sh` has two tiers: the fast gate (lint, `lint-imports`, tests not marked `slow` or `mt5`, web) and `./check.sh --full`, which adds the `slow` tests. Implementers run the fast gate at the end of a chunk and in fix rounds; `verify-plan.py` runs `--full` once per review round and before merge. Why: a 181 s gate passes the harness's 180 s limit and is 6× the inner-loop practice, while the end-to-end tests must still run before review. Replaces `B0-onion-layout` D-3. Rejected: test parallelism (`-n auto`) — rejected earlier, hides the cause; module-scoped servers shared across tests — they share state; running only changed tests — misses breakage elsewhere.
 - **D-2** The budgets are targets kept in `check.sh`: fast 30 s **[P]**, full 300 s **[P]**. Over budget, `check.sh` warns and exits 0. The plan measures the fast tier before and after the rewrite; if it is still over 30 s after the rewrite, `implement` asks the founder for the budget instead of raising it. Why: the founder (2026-12-09) wants the budget set from a measurement, and a warning does not fail a green change on a cold cache or a busy machine. Rejected: failing over budget — flaky on load; no budget — how D-3 of `B0-onion-layout` went unnoticed.
-- **D-3** A test is `slow` when it starts a process or server, opens a socket or waits on a real timeout; a fast test has no phase over 0.2 s. One marker covers CLI, API, launcher and ops tests (`test_check_script`, `test_deploy_script`). Why: the definition is by what a test does (Google test sizes) and the 0.2 s limit makes it measurable. Rejected: a separate `ops` marker — a second tier rule with no time saved.
+- **D-3** A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout, or computes over 0.2 s on inputs it cannot shrink (a golden case, a property test's examples, a series a criterion needs whole, such as a year for a DST rule); a fast test has no phase over 0.2 s. A test shrinks its inputs first: only what still computes over 0.2 s is `slow`. One marker covers CLI, API, launcher and ops tests (`test_check_script`, `test_deploy_script`). Why: the definition is by what a test does (Google test sizes) and the 0.2 s limit makes it measurable; on `1036aff` about 50 phases of 0.2–2.3 s did no I/O (`test_run_backtest`, `test_golden`, `test_infer_calendar`, `test_broker_properties`), and fewer property examples would weaken a test (founder, 2026-12-09). Rejected: a separate `ops` marker — a second tier rule with no time saved; a higher phase limit — over 2.2 s it misses the 0.1–0.4 s socket and process tests it exists to catch; a per-test exemption from the limit — a third category for about 12 s.
 - **D-4** Behaviour is tested at the lowest level that proves it: domain and app unit tests with fakes at the ports; an entrypoint keeps a thin `slow` end-to-end layer for what only it does. No test is deleted unless a test citing the same criterion replaces it (AC-12). Why: the suite is slow because criteria are tested where they are written, at `bt run` and REST (1.4). Rejected: marking today's end-to-end tests `slow` without moving checks down — the full tier keeps growing with every spec.
 - **D-5** The review round limit is 4, not 2. Why: on B1-costs-margin round 2's question to the founder was a code bug that changed no requirement (`review-b1-costs-margin` 9.2); spec problems still go to the founder in any round. Rejected: reporting non-blocking findings instead of fixing them — the founder wants findings fixed at once.
 - **D-6** `git stash` runs without approval, with every subcommand (founder, 2026-12-09). A subagent stashes only in one stash-test-pop command and never in a multi-agent wave, where agents share the working tree. Why: the 8.8 min approval in 9.3 added no safety. Rejected: deny `stash` — the report's first draft; keep asking — nobody can judge the prompt.
