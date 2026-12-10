@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a feature spec maps its requirements (docs/README.md 7.6, 7.7, 7.9, 8.2, 8.3, 8.10, 8.11).
+"""Check that a feature spec maps its requirements (docs/README.md 3.5, 7.6, 7.7, 7.9, 8.2, 8.3, 8.10, 8.11).
 
 python3 .claude/hooks/check-spec.py docs/specs/<project>/<stage-id>-<slug>   check one spec and its plan
 python3 .claude/hooks/check-spec.py --coverage                     BTS/BIZ items no stage item cites
@@ -26,6 +26,7 @@ ROADMAPS = (DOCS / "roadmap-backtester.md", DOCS / "roadmap-agents.md")
 SPEC_TEMPLATE = SPECS / "_template" / "spec.md"
 PLAN_TEMPLATE = SPECS / "_template" / "plan.md"
 MAX_STEPS = 8
+README_LIMIT_KB = 25
 
 NUMBER = r"\d+a?(?:\.\d+)+"
 ID = rf"(?:(?:BTS|BIZ|DEV|ARCH)-{NUMBER}|[AB]\d(?:\.\d+)+)"
@@ -186,6 +187,8 @@ def check_spec(folder: Path) -> list[str]:
         found.append("plan.md must be deleted once the spec is done (docs/README.md 8.1)")
     if status in ("approved", "in progress") and not plan:
         found.append("plan.md is missing")
+    if status == "done":
+        found += check_readme(folder)
 
     for entry in entries(parts.get("Acceptance criteria", "")):
         match = CRITERION.match(entry)
@@ -278,6 +281,21 @@ def check_spec(folder: Path) -> list[str]:
         if not covered(item, mapped, known):
             found.append(f"{item} has neither an acceptance criterion nor a Non-goals entry")
     return found
+
+
+def check_readme(folder: Path) -> list[str]:
+    """A project README that restates its specs grows with every spec (docs/README.md 3.5)."""
+    project = folder.resolve().parent.name
+    readme = ROOT / project / "README.md"
+    if not readme.is_file():
+        return []
+    size = readme.stat().st_size
+    if size <= README_LIMIT_KB * 1000:
+        return []
+    return [
+        f"{project}/README.md is {size // 1000} KB, over {README_LIMIT_KB} KB: "
+        "link to the spec instead of restating it (docs/README.md 3.5)"
+    ]
 
 
 def plan_steps(body: str) -> list[tuple[str, list[str] | None, set[str]]]:

@@ -117,3 +117,29 @@ def test_a_manual_verification_line_passes(tmp_path: Path) -> None:
     found = backtick_findings(tmp_path, PYTEST, "the reader sees `--full` in the help")
 
     assert found == []
+
+
+def readme_case(tmp_path: Path, monkeypatch, size: int) -> list[str]:
+    folder = tmp_path / "docs" / "specs" / "proj" / "B1-x"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC.replace("Status: approved", "Status: done"))
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "README.md").write_text("x" * size)
+    monkeypatch.setattr(cs, "ROOT", tmp_path)
+    return cs.check_readme(folder)
+
+
+def test_a_project_readme_over_the_limit_is_refused(tmp_path: Path, monkeypatch) -> None:
+    assert readme_case(tmp_path, monkeypatch, 26_000) == [
+        "proj/README.md is 26 KB, over 25 KB: link to the spec instead of restating it (docs/README.md 3.5)"
+    ]
+
+
+def test_a_project_readme_at_the_limit_passes(tmp_path: Path, monkeypatch) -> None:
+    assert readme_case(tmp_path, monkeypatch, 25_000) == []
+
+
+def test_a_folder_with_no_project_readme_passes(tmp_path: Path) -> None:
+    folder = tmp_path / "agent-workflow" / "x"
+    folder.mkdir(parents=True)
+    assert cs.check_readme(folder) == []
