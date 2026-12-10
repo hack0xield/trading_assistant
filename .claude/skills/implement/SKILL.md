@@ -80,7 +80,7 @@ Run `python3 .claude/hooks/verify-plan.py <folder>` once, in the background. It 
 When nothing blocks:
 
 1. Apply the `docs/architecture.md` changes the spec's decisions call for, citing them (`<folder> D-n`) (`docs/README.md` 5.3).
-2. Update the result docs (`docs/README.md` 3.5). Document only what the code does now, cite requirement IDs, draw diagrams in Mermaid with the real names. Run `verify-plan.py` again only if code or tests changed since its last run; after docs-only changes, step 4's `check-spec.py` is enough.
+2. Update the result docs (`docs/README.md` 3.5). Document only what the code does now. In the project README add only new commands, env vars, services, ports and ops steps, plus the spec's row in its Specs table; never restate criteria, outputs or error texts. Draw diagrams in Mermaid with the real names. Run `verify-plan.py` again only if code or tests changed since its last run; after docs-only changes, step 4's `check-spec.py` is enough.
 3. Load `engineering-insights` and record confirmed findings: your own and the reviewer's "Insights for the main session".
 4. Delete `plan.md` with `rm`, never `git rm` (the founder's commit records the deletion; a git write waits on an approval), set the spec to `done`, and run `check-spec.py` on the folder.
 5. Report: steps and criteria with command evidence, changed files, rejected findings with reasons, deviations, escalations (chunk, trigger), suggested promotions or decisions. Merging is the founder's.
