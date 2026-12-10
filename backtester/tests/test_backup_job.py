@@ -198,7 +198,34 @@ def test_the_heartbeat_is_touched_at_most_60_s_apart(job: Job) -> None:
 def test_stop_ends_the_wait(job: Job) -> None:
     job.run = restic = Restic()
     backup.serve(job, lambda: NOW, threading.Event(), lambda s: True)
-    assert restic.calls == []
+    assert restic.words() == ["cat"]  # the repository is opened at start; no backup runs
+
+
+def test_the_repository_is_created_at_start(job: Job) -> None:
+    """AC-48: right after a deploy `--status` reads an empty repository (`backup: none`), not
+    a missing one, so the repository is created before the first backup is due."""
+    job.run = restic = Restic(cat=(10, "", "no repository"))
+    backup.serve(job, lambda: NOW, threading.Event(), lambda s: True)
+    assert restic.words() == ["cat", "init"]
+
+
+def test_a_failed_open_at_start_is_logged_and_the_loop_goes_on(
+    job: Job, capsys: pytest.CaptureFixture[str]
+) -> None:
+    job.run = restic = Restic(cat=(1, "", "wrong password\nfatal"))
+    clock = [datetime(2026, 1, 10, 0, tzinfo=UTC)]
+
+    def wait(seconds: float) -> bool:
+        clock[0] += timedelta(seconds=seconds)
+        return False
+
+    backup.serve(job, lambda: clock[0], threading.Event(), wait, max_backups=1)
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert lines[0]["event"] == "open"
+    assert lines[0]["result"] == "failed"
+    assert "fatal" in lines[0]["error"]
+    assert lines[1]["event"] == "backup"  # the scheduled backup still runs and tries again
+    assert restic.words() == ["cat", "cat"]
 
 
 def test_health_follows_the_heartbeat_age(job: Job) -> None:

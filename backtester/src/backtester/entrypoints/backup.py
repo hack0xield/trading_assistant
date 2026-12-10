@@ -230,6 +230,12 @@ def serve(
     wait = wait or stop.wait
     done = 0
     job.touch()
+    # Created now, not at the first backup, so `--status` reads `none` right after a deploy (AC-48).
+    try:
+        job.open_repository()
+    except Exception as e:  # noqa: BLE001 - logged; each scheduled backup opens it again
+        error = str(e) if isinstance(e, BackupError) else f"{type(e).__name__}: {clean(str(e))}"
+        log("open", now(), result="failed", error=error)
     while not stop.is_set() and (max_backups is None or done < max_backups):
         due = next_backup(now())
         while True:
