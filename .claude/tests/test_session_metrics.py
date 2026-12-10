@@ -1,4 +1,7 @@
-"""Tests of `session-review/session_metrics.py`: test-time-budgets AC-30 to AC-33, edge 6.9."""
+"""Tests of `session-review/session_metrics.py`.
+
+test-time-budgets AC-30 to AC-33, edge 6.9; the criteria and diff counts.
+"""
 
 import json
 import subprocess
@@ -252,3 +255,56 @@ def test_ac33_with_a_cost_state_the_total_line_has_a_dollar_cost(run) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "no cost-state" not in total
     assert "$" in total
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def commit(repo: Path, name: str) -> None:
+    (repo / name).write_text(name)
+    git(repo, "add", name)
+    git(repo, "commit", "-q", "-m", name)
+
+
+def summary(stdout: str) -> str:
+    return next(ln for ln in stdout.splitlines() if ln.startswith("- Criteria:"))
+
+
+def test_criteria_counts_only_the_criteria_the_spec_defines(run, tmp_path: Path) -> None:
+    spec = tmp_path / "repo/docs/specs/p/spec-a/spec.md"
+    spec.write_text(
+        "- **AC-1** The tool shall run.\n"
+        "- **AC-2** The tool shall stop within the limit of `spec-b` AC-45.\n"
+        "- 6.1 An edge case (AC-1, AC-2).\n"
+    )
+
+    result, _ = run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert summary(result.stdout).startswith("- Criteria: 2 ")
+
+
+def test_the_diff_of_a_branch_merged_twice_spans_both_merges(run, tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    git(repo, "checkout", "-q", "-b", "main")
+    commit(repo, "base")
+    git(repo, "checkout", "-q", "-b", BRANCH)
+    commit(repo, "work")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", f"Merge branch '{BRANCH}'", BRANCH)
+    git(repo, "checkout", "-q", BRANCH)
+    git(repo, "merge", "-q", "--ff-only", "main")
+    commit(repo, "close")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", f"Merge branch '{BRANCH}'", BRANCH)
+
+    result, _ = run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "git diff: 2 files changed" in summary(result.stdout)

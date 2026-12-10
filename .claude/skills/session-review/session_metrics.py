@@ -284,8 +284,11 @@ def git_stats(repo, branch):
     def run(*a):
         return subprocess.run(["git", "-C", str(repo), *a], check=False, capture_output=True, text=True).stdout.strip()
 
-    merge = run("log", "--merges", "--format=%H", "-1", "--grep", f"Merge branch '{branch}'", "main")
-    rng = [f"{merge}^1", merge] if merge else ["main..." + branch]
+    # A branch merged more than once (a Close commit after the merge) spans its first merge's
+    # parent on main to its last merge.
+    grep = f"Merge branch '{branch}'"
+    merges = run("log", "--merges", "--format=%H", "--grep", grep, "main").split()
+    rng = [f"{merges[-1]}^1", merges[0]] if merges else ["main..." + branch]
     return run("diff", "--shortstat", *rng)
 
 
@@ -357,7 +360,9 @@ def main():
             details["agent_prompts"].append(f"### {name} ({kind})\n\n{prompts.get(name, '(not found)')[:3000]}\n")
 
     spec = folder / "spec.md"
-    criteria = len(set(re.findall(r"\bAC-(\d+)\b", spec.read_text()))) if spec.exists() else 0
+    # Only criteria the spec defines (`**AC-n**`), not ones it cites from other specs.
+    ids = re.findall(r"\*\*AC-(\d+)\*\*", spec.read_text()) if spec.exists() else []
+    criteria = len(set(ids))
     total = Counter()
     for r in rows:
         for k in ("turns", "cache_read", "cache_write", "output"):
