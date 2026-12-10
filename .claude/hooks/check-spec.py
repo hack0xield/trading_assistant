@@ -226,8 +226,8 @@ def check_spec(folder: Path) -> list[str]:
         for line in plan_parts.get("Verification", "").splitlines():
             if not (match := VERIFICATION.match(line)):
                 continue
-            label, text = match.groups()
-            if cut_off(text, LEADING_COMMAND.match(text)):
+            label, command = match.groups()
+            if cut_off(command, LEADING_COMMAND.match(command)):
                 found.append(f"plan.md: {label} Verification command {BACKTICK}")
         verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
         covers = set()
