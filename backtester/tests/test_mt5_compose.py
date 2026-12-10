@@ -245,6 +245,8 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
         "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
+        "BACKUP_DIR": "",  # B1-run-store D-10
+        "RESTIC_PASSWORD": "",
     }
     assert example_values("server") == {
         "DOCKER_CONTEXT": "server",
@@ -255,6 +257,8 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
         "WEB_BASE_URL": "http://localhost:8000",
+        "BACKUP_DIR": "",
+        "RESTIC_PASSWORD": "",
     }
 
 

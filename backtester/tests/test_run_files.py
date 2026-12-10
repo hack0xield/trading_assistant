@@ -15,6 +15,7 @@ from backtester.adapters.storage.ulid import ALPHABET, new_run_id, ulid
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, bars_sha256, from_ms
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
@@ -84,7 +85,7 @@ ELEMENTS = [
 ]
 
 
-def test_writes_the_eight_files(tmp_path: Path) -> None:
+def test_writes_the_nine_files(tmp_path: Path) -> None:
     folder = RunFiles(tmp_path).write(
         RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
     )
@@ -92,6 +93,7 @@ def test_writes_the_eight_files(tmp_path: Path) -> None:
     assert sorted(p.name for p in Path(folder).iterdir()) == [
         "bars.parquet",
         "elements.parquet",
+        "equity.parquet",
         "metrics.json",
         "orders.parquet",
         "quality.json",
@@ -111,6 +113,32 @@ def test_json_form_is_sorted_indented_utf8_with_a_final_newline(tmp_path: Path) 
     text = (tmp_path / RUN_ID / "metrics.json").read_text()
     assert text == '{\n  "trades": 2,\n  "win_rate": 0.5,\n  "wins": 1\n}\n'
     assert "Київ" in (tmp_path / RUN_ID / "record.json").read_text(encoding="utf-8")
+
+
+# B1-run-store AC-9
+
+
+def test_equity_columns_types_and_order(tmp_path: Path) -> None:
+    equity = [
+        EquityPoint(T, 100_000.0, 0.0),
+        EquityPoint(T + H, 100_150.0, 0.0),
+        EquityPoint(T + 2 * H, 100_050.0, 100.0),
+    ]
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS, equity
+    )
+    table = pq.read_table(tmp_path / RUN_ID / "equity.parquet")
+    assert table.schema.names == ["time", "balance", "drawdown_usd"]
+    assert table.schema.types == [pa.timestamp("ms", tz="UTC"), pa.float64(), pa.float64()]
+    assert table.column("time").to_pylist() == [p.time_utc for p in equity]
+    assert table.column("balance").to_pylist() == [100_000.0, 100_150.0, 100_050.0]
+    assert table.column("drawdown_usd").to_pylist() == [0.0, 0.0, 100.0]
+
+
+def test_no_equity_gives_an_empty_table_with_its_columns(tmp_path: Path) -> None:
+    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY, [], [])
+    table = pq.read_table(tmp_path / RUN_ID / "equity.parquet")
+    assert (table.num_rows, table.schema.names) == (0, ["time", "balance", "drawdown_usd"])
 
 
 # AC-36

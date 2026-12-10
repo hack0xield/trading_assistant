@@ -37,7 +37,7 @@ v2/
 - **2.3** Each project runs in Docker Compose.
 - **2.4** Secrets (MT5 logins, API keys) live in per-target `.env` files, never in git.
 - **2.5** Every stage ends deployed and running on the server, not only locally.
-- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). How runs are stored is decided when B1 is planned.
+- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). Runs are stored as `runs/<run_id>/` folders, written once, which are the source of truth; the SQLite `runs` table is an index derived from them and rebuilt by `bt runs reindex` (B1-run-store D-1).
 - **2.7** **[P]** `backtester` web UI: a React single-page app served by `backtester`, using the REST API (4.7).
 
 ## 3. MT5
@@ -62,7 +62,8 @@ flowchart LR
     MT5["MT5 bridge"] -- missing bars --> CACHE["Parquet cache<br/>versioned snapshots"]
     CACHE --> RUN
     REF["reference datasets"] --> RUN
-    RUN --> STORE[("run storage<br/>layout decided in B1 planning")]
+    RUN --> STORE[("run folders<br/>runs/&lt;run_id&gt;/")]
+    STORE -- derived --> INDEX[("SQLite run index")]
     STORE --> API["REST API"]
     API --> UI["web UI"]
     API --> MCP["MCP"]
@@ -93,9 +94,9 @@ flowchart LR
 - **6.4** Deploy steps: build → copy/start containers → run health check → print status.
 - **6.5** Remote deploy uses Docker contexts over SSH, so no container registry is needed at first.
 - **6.6** Persistent volumes: MT5 terminal data, historical data cache, SQLite database, run results, dataset versions (B1-reference-data D-7).
-- **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`.
+- **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`, `./backup.sh <target>`, `./restore.sh <target> <snapshot|latest> <dir>` (B1-run-store D-8).
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
-- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1), and the long-running `refdata` service: the daily instrument specs snapshot, healthy only after a snapshot within 25 h (B1-reference-data D-7, D-13), then the `trading_calendar` rebuild once the last ended month is not covered (B1-market-data D-10).
+- **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1), and the long-running `refdata` service: the daily instrument specs snapshot, healthy only after a snapshot within 25 h (B1-reference-data D-7, D-13), then the `trading_calendar` rebuild once the last ended month is not covered (B1-market-data D-10). When the target file sets `BACKUP_DIR`, the same image also runs the long-running `backup` service (compose profile `backup`, uid 10001): a daily `restic` backup at 03:00 `Europe/Kyiv` into a repository at `BACKUP_DIR` on the host, outside the Docker volumes (B1-run-store D-7, D-10).
 - **6.10** **[P]** Published ports bind to `127.0.0.1` on every target. The founder reaches the server's API and MCP through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Tailscale or public access is decided by the B2 spec that serves the web UI (B0-deploy-skeleton D-3). Run links take their base from `WEB_BASE_URL` in the target file, `http://localhost:8000` on both targets until `B2-run-viewer` decides that access, which then changes only this value (B1-minimal-chart D-5).
 
 ## 7. Invariants

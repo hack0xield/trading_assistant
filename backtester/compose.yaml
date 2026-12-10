@@ -158,6 +158,53 @@ services:
         condition: service_healthy
         restart: true
 
+  # The daily backup into a restic repository at BACKUP_DIR on the host (B1-run-store D-10, AC-41).
+  # In the `backup` profile, which deploy.sh turns on only when the target file sets BACKUP_DIR.
+  # uid 10001 like the other app services: a root process would create a root-owned -shm or -wal
+  # next to the database and lock the others out of it. `db` is read-write because SQLite's backup
+  # API needs it; the rest is read-only. No `depends_on` on `mt5`: a backup needs no terminal.
+  backup:
+    profiles: [backup]
+    image: backtester-app:current
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    stop_grace_period: 30s
+    command: ["python", "-m", "backtester.entrypoints.backup"]
+    environment:
+      TZ: UTC
+      RESTIC_REPOSITORY: /backup
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-} # empty while the profile is off; restic then fails loudly
+    volumes:
+      - type: volume
+        source: db
+        target: /app/data/db
+      - type: volume
+        source: runs
+        target: /app/runs
+        read_only: true
+      - type: volume
+        source: datasets
+        target: /app/data/datasets
+        read_only: true
+      - type: volume
+        source: price-cache
+        target: /app/data/price-cache
+        read_only: true
+      - type: bind # the placeholder only lets the file parse while the profile is off
+        source: ${BACKUP_DIR:-/nonexistent-backup-dir}
+        target: /backup
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-m", "backtester.entrypoints.backup", "--health"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
 volumes:
   mt5-terminal:
   price-cache: # ARCH-6.6

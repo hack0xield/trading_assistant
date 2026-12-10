@@ -293,7 +293,7 @@ def test_same_rows_again_are_unchanged(paths: Paths, capsys) -> None:
 def test_data_offers_no_command_that_changes_a_version() -> None:
     parser = cli._parser()
     groups = next(a for a in parser._actions if a.dest == "group")
-    assert set(groups.choices) == {"run", "mt5", "data"}
+    assert set(groups.choices) == {"run", "rerun", "runs", "tiers", "mt5", "data"}  # B1-run-store
     data = groups.choices["data"]
     commands = next(a for a in data._actions if a.dest == "command")
     assert set(commands.choices) == {

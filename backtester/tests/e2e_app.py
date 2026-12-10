@@ -130,7 +130,7 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
     RunFiles(root).write(
         run_id,
         record(run_id, bars, params),
-        metrics(result.trades).as_dict(),
+        metrics(result.trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict(),
         result.trades,
         {h1: bars},
         result.elements,

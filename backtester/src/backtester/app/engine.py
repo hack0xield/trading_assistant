@@ -40,7 +40,7 @@ from backtester.domain.strategy.elements import (
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal, check_signal
 
-ENGINE_VERSION = "3"
+ENGINE_VERSION = "4"
 _M1_MS = 60_000
 _CHANGEABLE = frozenset({"price", "sl", "tp", "expires"})
 _OrderArg = float | datetime | str | None  # `volume`, `sl`, `tp`, `expires` or `oco`

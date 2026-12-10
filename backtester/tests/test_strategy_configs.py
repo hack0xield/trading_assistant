@@ -43,6 +43,18 @@ def test_every_committed_config_is_valid() -> None:
     assert (PROJECT / "strategies" / "sample_ma_cross" / "eurusd_h1.json").is_file()
 
 
+def test_a_stored_config_validates_again_to_itself() -> None:  # AC-56
+    from backtester.domain.strategy.config import config_dict
+
+    files = sorted((PROJECT / "strategies").rglob("*.json"))
+    assert files
+    for path in files:
+        data = json.loads(path.read_text())
+        stored = config_dict(parse_config(data, STRATEGY_TYPES).config)
+        again = config_dict(parse_config(stored, STRATEGY_TYPES).config)
+        assert again == stored, path.name
+
+
 def test_the_m1_config_runs_with_stops_and_targets() -> None:
     # B1-execution AC-60: EURUSD M1, volume 1.0, 10 spread points, fast 10, slow 30, stop 100,
     # target 200.

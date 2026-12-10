@@ -12,6 +12,7 @@ load_target "${1:-}"
 [[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
 
 SERVICES=(mt5 api refdata)
+[[ -n $BACKUP_DIR ]] && SERVICES+=(backup)
 INSPECT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}} {{.Image}}'
 # Prints the body even on a 503; exits 1 unless the status is 200.
 HEALTH_PY='import sys, http.client as h; c = h.HTTPConnection("127.0.0.1", 8000, timeout=12); c.request("GET", "/api/v1/health"); r = c.getresponse(); print(r.read().decode()); sys.exit(r.status != 200)'
@@ -70,6 +71,31 @@ volumes=$(d system df -v |
 root=$(d run --rm --pull never --network none -v /:/host:ro backtester-app:current df -h /host |
     awk 'NR == 2 { print "disk: / size " $2 " used " $3 " (" $5 ") avail " $4 }') || root=
 echo "${root:-disk: / unavailable}"
+if [[ $root =~ \(([0-9]+)%\) ]] && ((BASH_REMATCH[1] > 85)); then
+    echo "WARNING disk / ${BASH_REMATCH[1]} % used"
+fi
+
+# The last backup and its age (B1-run-store AC-48, AC-49).
+if [[ -n $BACKUP_DIR ]]; then
+    status_out=
+    if [[ ${line[backup]:-} == "backup running"* ]]; then
+        status_out=$(dc exec -T backup python -m backtester.entrypoints.backup --status) || status_out=
+    fi
+    if [[ $status_out == none ]]; then
+        echo "backup: none"
+        echo "WARNING backup none taken yet"
+    elif [[ $status_out =~ ^last\ ([0-9T:.Z+-]+)\ ([0-9a-f]+)\ ([0-9]+)$ ]]; then
+        when=${BASH_REMATCH[1]} snap=${BASH_REMATCH[2]} bytes=${BASH_REMATCH[3]}
+        echo "backup: last $(local_time "$when"), snapshot $snap, repository $(LC_ALL=C numfmt --to=iec "$bytes")"
+        age=$(($(date +%s) - $(date -d "$when" +%s)))
+        if ((age > 26 * 3600)); then
+            echo "WARNING backup last snapshot is $((age / 3600)) h old"
+        fi
+    else
+        echo "backup: unreadable"
+        echo "WARNING backup status unreadable"
+    fi
+fi
 
 ((ok)) && exit 0
 exit 1

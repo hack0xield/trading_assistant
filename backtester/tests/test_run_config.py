@@ -303,13 +303,19 @@ def test_the_account_limits_are_accepted() -> None:
     assert parse(VALID | {"account": {"leverage": 1}}).config.account.leverage == 1
 
 
-@pytest.mark.parametrize("floor", [0, 5])
+@pytest.mark.parametrize("floor", [5])
 def test_a_floor_with_a_fixed_spread_is_refused(floor: int) -> None:
     data = VALID | {"costs": {"spread_points": 10, "min_spread_points": floor}}
     assert field_of(data) == (
         "costs.min_spread_points",
         'applies only when spread_points is "bar"',
     )
+
+
+def test_a_floor_of_zero_with_a_fixed_spread_is_the_same_as_none() -> None:  # AC-57
+    a = parse(VALID | {"costs": {"spread_points": 10, "min_spread_points": 0}}).config
+    b = parse(VALID | {"costs": {"spread_points": 10}}).config
+    assert a.cost_settings() == b.cost_settings()
 
 
 def test_a_floor_of_zero_with_bar_is_accepted() -> None:

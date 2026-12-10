@@ -71,6 +71,12 @@ class ParquetPriceCache:
             return None
         return StoredMonth(version, _read(self.month_path(profile_id, symbol, month, version)))
 
+    def version(self, profile_id: str, symbol: str, month: str, version: int) -> StoredMonth | None:
+        if version < 1:
+            return None
+        path = self.month_path(profile_id, symbol, month, version)
+        return StoredMonth(version, _read(path)) if path.is_file() else None
+
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         if not bars:
             raise ValueError("no bars to cache")

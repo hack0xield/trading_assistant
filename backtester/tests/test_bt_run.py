@@ -151,6 +151,13 @@ def bridge_ops(bridge: RunningBridge) -> list[str]:
     return [json.loads(line)["op"] for line in lines if '"op"' in line]
 
 
+B1_RUN_STORE_KEYS = (
+    "losses", "gross_profit_usd", "gross_loss_usd", "profit_factor", "expectancy_usd",
+    "expectancy_points", "avg_r", "r_trades", "max_drawdown_pct", "max_consecutive_losses",
+    "worst_day",
+)  # fmt: skip
+
+
 def bt_run(*argv: str) -> int:
     return cli.main(["run", *argv], now=lambda: NOW)
 
@@ -173,6 +180,7 @@ def test_first_run_fetches_stores_and_prints_the_summary(
     assert sorted(p.name for p in folder.iterdir()) == [
         "bars.parquet",
         "elements.parquet",
+        "equity.parquet",  # B1-run-store AC-9
         "metrics.json",
         "orders.parquet",  # B1-execution AC-34
         "quality.json",
@@ -232,6 +240,8 @@ def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(
     [folder] = paths.run_folders()
     full = json.loads((folder / "metrics.json").read_text())
     assert (full.pop("commission_usd"), full.pop("swap_usd")) == (0.0, 0.0)
+    for key in B1_RUN_STORE_KEYS:  # B1-run-store AC-1 adds keys; the old ones are unchanged
+        full.pop(key)
     metrics = full
     assert metrics["trades"] >= 2  # the hashes pin fills and exits
     # B1-execution AC-39 adds columns; the columns that code wrote, written alone, are its file.
@@ -298,6 +308,10 @@ def test_runs_without_the_bridge_once_everything_is_stored(
 # AC-39, AC-40, AC-42
 
 
+def _n(value: float | None, digits: int = 2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
 @pytest.mark.slow
 def test_summary_lines_in_order_in_bt_timezone(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -316,14 +330,23 @@ def test_summary_lines_in_order_in_bt_timezone(
         # 2025-01-02 00:00 server = 2025-01-01 22:00 UTC = 17:00 EST.
         "period: 2025-01-01 17:00 -05:00 .. 2025-01-20 17:00 -05:00",
         "bars: 456, first 2025-01-01 17:00 -05:00, last 2025-01-20 16:00 -05:00",
-        f"trades: {metrics['trades']}, wins {metrics['wins']}, "
-        f"win rate {metrics['win_rate'] * 100:.1f} %",
+        f"trades: {metrics['trades']}, wins {metrics['wins']}, losses {metrics['losses']}, "
+        f"win rate {metrics['win_rate'] * 100:.2f} %",
     ]
+    worst = metrics["worst_day"]
     assert lines[8:] == [
-        f"net: {metrics['net_points']:.1f} points, {metrics['net_usd']:.2f} USD",
+        f"net: {metrics['net_points']:.1f} points, {metrics['net_usd']:.2f} USD; "
+        f"gross profit {metrics['gross_profit_usd']:.2f} USD, "
+        f"gross loss {metrics['gross_loss_usd']:.2f} USD",
+        f"profit factor: {_n(metrics['profit_factor'])}; "
+        f"expectancy: {_n(metrics['expectancy_usd'])} USD, "
+        f"{_n(metrics['expectancy_points'], 1)} points per trade",
+        f"average R: {_n(metrics['avg_r'])} over {metrics['r_trades']} trades",
         f"balance: 100000.00 -> {metrics['final_balance']:.2f} USD",
         f"max drawdown: {metrics['max_drawdown_points']:.1f} points, "
-        f"{metrics['max_drawdown_usd']:.2f} USD",
+        f"{metrics['max_drawdown_usd']:.2f} USD, {metrics['max_drawdown_pct']:.2f} %",
+        f"max consecutive losses: {metrics['max_consecutive_losses']}",
+        "worst day: " + ("-" if worst is None else f"{worst['day']} {worst['usd']:.2f} USD"),
         # B1-execution AC-57. Each trade of `sample_ma_cross` is one market entry and one exit:
         # a `close` order, or the end-of-run close of the last trade, which is no order (plan
         # 1.10). Nothing is cancelled, expired or rejected. Each trade starts at a cross, which
@@ -357,7 +380,7 @@ def test_no_trades_shows_a_dash_for_the_win_rate(
     # 6.4: fewer bars than `slow`.
     paths.config.write_text(json.dumps(CONFIG | {"params": {"fast": 10, "slow": 500}}))
     assert bt_run(str(paths.config), *ARGS) == 0
-    assert "trades: 0, wins 0, win rate -" in capsys.readouterr().out.splitlines()
+    assert "trades: 0, wins 0, losses 0, win rate -" in capsys.readouterr().out.splitlines()
 
 
 # B1-minimal-chart AC-7, AC-8: the run link
@@ -1034,3 +1057,34 @@ def test_a_currency_name_is_printed_cleaned(
     err = capsys.readouterr().err
     assert err == "EURUSD: margin in C[2JH F is not supported yet\n"
     assert "bars" not in bridge_ops(bridge)
+
+
+# B1-run-store AC-12, AC-13, AC-14, AC-15
+
+
+@pytest.mark.slow
+def test_record_holds_name_requester_and_hash(paths: Paths) -> None:
+    from backtester.domain.runs.record import record_sha256
+
+    assert bt_run(str(paths.config), *ARGS, "--requester", "ann_1") == 0
+    [folder] = paths.run_folders()
+    record = json.loads((folder / "record.json").read_text())
+    assert record["strategy"]["name"] == paths.config.name.removesuffix(".json")
+    assert record["requester"] == "ann_1"
+    assert "rerun_of" not in record
+    assert record["record_sha256"] == record_sha256(record)
+
+
+@pytest.mark.slow
+def test_requester_defaults_to_admin(paths: Paths) -> None:
+    assert bt_run(str(paths.config), *ARGS) == 0
+    [folder] = paths.run_folders()
+    assert json.loads((folder / "record.json").read_text())["requester"] == "admin"
+
+
+@pytest.mark.parametrize("bad", ["", "Ann", "a b", "a" * 65, "é"])
+def test_bad_requester_exits_2_before_the_config_is_read(
+    bad: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert bt_run("no/such/config.json", *ARGS, "--requester", bad) == 2
+    assert capsys.readouterr().err == "--requester must match [a-z0-9_-]{1,64}\n"

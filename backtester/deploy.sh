@@ -9,6 +9,9 @@ source deploy/lib.sh
 
 load_target "${1:-}"
 [[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
+if [[ -n $BACKUP_DIR && $BACKUP_PASSWORD_SET != 1 ]]; then
+    die "RESTIC_PASSWORD is empty in deploy/targets/$TARGET.env (BACKUP_DIR is set)"
+fi
 unset APP_TAG MT5_TAG # set only for `build`, so `up` never changes an unchanged service
 
 d() { run docker --context "$DOCKER_CONTEXT" "$@"; }
@@ -42,6 +45,20 @@ fi
 if ! run timeout 60 docker --context "$DOCKER_CONTEXT" info --format '{{.ServerVersion}}' >/dev/null; then
     die "cannot reach Docker on $TARGET"
 fi
+# The backup folder must lie outside every Docker volume (B1-run-store AC-41).
+if [[ -n $BACKUP_DIR ]]; then
+    root=$(run docker --context "$DOCKER_CONTEXT" info --format '{{.DockerRootDir}}') || root=
+    [[ $root == /* ]] || die "cannot read the Docker root folder of $TARGET"
+    root=${root%/}
+    dir=${BACKUP_DIR%/}
+    if [[ $dir == "$root" || $dir == "$root"/* ]]; then
+        die "BACKUP_DIR $BACKUP_DIR is inside the Docker root folder $root; use a folder outside the volumes"
+    fi
+    # The folder is chowned and chmodded as root below, so `/` or a parent of the root must stop here.
+    if [[ $root == "$dir"/* ]]; then
+        die "BACKUP_DIR $BACKUP_DIR holds the Docker root folder $root; use a folder of its own"
+    fi
+fi
 # Compose reads the target file here, so a missing or empty variable stops the deploy before
 # any `current` tag moves (AC-4).
 dc ps -a -q >/dev/null
@@ -61,11 +78,17 @@ for service in "${build[@]}"; do
     APP_TAG=$app_tag MT5_TAG=$mt5_tag dc build "$service"
 done
 
+# The backup repository's folder, owned by the `backup` service's uid (B1-run-store D-10).
+if [[ -n $BACKUP_DIR ]]; then
+    d run --rm --pull never --network none --user 0 -v "$BACKUP_DIR:/backup" --entrypoint sh \
+        backtester-app:current -c 'chown 10001:10001 /backup && chmod 700 /backup'
+fi
+
 # Start and wait (AC-1, AC-12).
 if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
     dc ps -a
-    for service in mt5 api refdata; do
+    for service in mt5 api refdata ${BACKUP_DIR:+backup}; do
         cid=$(dc ps -a -q "$service") || cid=
         cid=${cid%%$'\n'*}
         health=

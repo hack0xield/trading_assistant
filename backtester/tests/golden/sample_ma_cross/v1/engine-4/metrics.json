@@ -1,0 +1,27 @@
+{
+  "avg_r": 0.05,
+  "commission_usd": 0.0,
+  "expectancy_points": 4.4,
+  "expectancy_usd": 4.04,
+  "final_balance": 100056.6,
+  "gross_loss_usd": 1436.7,
+  "gross_profit_usd": 1493.3,
+  "losses": 9,
+  "max_consecutive_losses": 4,
+  "max_drawdown_pct": 0.58,
+  "max_drawdown_points": 588.0,
+  "max_drawdown_usd": 588.0,
+  "net_points": 61.0,
+  "net_usd": 56.6,
+  "profit_factor": 1.04,
+  "r_trades": 14,
+  "starting_balance": 100000.0,
+  "swap_usd": -4.4,
+  "trades": 14,
+  "win_rate": 0.3571,
+  "wins": 5,
+  "worst_day": {
+    "day": "2025-10-23",
+    "usd": -302.0
+  }
+}

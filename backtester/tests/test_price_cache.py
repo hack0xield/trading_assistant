@@ -177,3 +177,23 @@ def test_an_interrupted_add_leaves_no_file(tmp_path: Path, monkeypatch: pytest.M
 def test_add_refuses_no_bars(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         ParquetPriceCache(tmp_path).add("p", "EURUSD", "2025-01", [])
+
+
+# B1-run-store AC-19
+
+
+def test_version_reads_a_named_version(tmp_path: Path) -> None:
+    cache = ParquetPriceCache(tmp_path)
+    cache.add(P, S, "2024-12", bars(3))
+    cache.add(P, S, "2024-12", bars(4))
+    assert cache.version(P, S, "2024-12", 1) == StoredMonth(1, bars(3))
+    assert cache.version(P, S, "2024-12", 2) == StoredMonth(2, bars(4))
+    assert cache.latest(P, S, "2024-12") == StoredMonth(2, bars(4))
+
+
+def test_version_of_a_missing_version_is_none(tmp_path: Path) -> None:
+    cache = ParquetPriceCache(tmp_path)
+    assert cache.version(P, S, "2024-12", 1) is None
+    cache.add(P, S, "2024-12", bars())
+    assert cache.version(P, S, "2024-12", 2) is None
+    assert cache.version(P, S, "2024-12", 0) is None

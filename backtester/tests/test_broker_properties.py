@@ -381,7 +381,7 @@ def check_balance(r: Run) -> None:
     """AC-54: the final balance is the starting balance plus the trades' results; those results
     are the cash of every fill, within the cent each trade is rounded to."""
     trades = r.result.trades
-    m = metrics(trades)
+    m = metrics(trades, 100_000.0, EURUSD.point, lambda t: t.date())
     assert m.final_balance == round(m.starting_balance + sum(t.usd for t in trades), 2)
     cash = sum(
         (1 if e.side == "sell" else -1) * e.fill_price * e.volume * EURUSD.contract_size  # type: ignore[operator]

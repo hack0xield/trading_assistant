@@ -24,3 +24,4 @@ Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `py
 
 ## Gotchas
 - A test that copies the project to a temporary directory and runs a tool there sets `PYTHONPATH` to the copy's `src`. Otherwise the tool reads the installed original.
+- The dev host's locale uses a decimal comma (`awk` prints `9,0`, `numfmt` `1,5M`, bash `time` `2m55,249s`). A script that parses or prints numbers sets `LC_ALL=C`, as `check.sh` and `status.sh` do.
