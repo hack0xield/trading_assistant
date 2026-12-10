@@ -15,7 +15,7 @@ from typing import ClassVar, Protocol
 from backtester.domain.execution.broker import OrderInfo, PositionInfo, Trade
 from backtester.domain.execution.costs import AccountInfo
 from backtester.domain.market.bars import ClosedBar
-from backtester.domain.market.broker import Bar
+from backtester.domain.market.broker import Bar, DailyClose, ServerTimeRule
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ChartElement, Value
@@ -66,6 +66,16 @@ class Context(Protocol):
     @property
     def time(self) -> datetime | None:
         """The step time (UTC); None during `setup`."""
+        ...
+
+    @property
+    def server_time(self) -> ServerTimeRule | None:
+        """The broker profile's server time rule; also in `setup` (B1-mz-e50-core D-10)."""
+        ...
+
+    @property
+    def daily_close(self) -> DailyClose | None:
+        """The broker profile's rollover, None when it has none; also in `setup` (D-10)."""
         ...
 
     def bars(self, tf: Timeframe) -> Sequence[Bar]:
@@ -216,6 +226,10 @@ class Strategy:
     Params: ClassVar[type[StrategyParams]]
     # The fewest and most timeframes a config may list (B1-strategy-sdk AC-4).
     timeframe_count: ClassVar[tuple[int, int]] = (1, 1)
+    # When set, a config lists exactly these timeframes, in any order (B1-mz-e50-core D-10).
+    required_timeframes: ClassVar[tuple[Timeframe, ...]] = ()
+    # Whether the run's broker profile must have a `daily_close` (D-10).
+    needs_daily_close: ClassVar[bool] = False
 
     def __init__(self, params: StrategyParams) -> None:
         self.params = params
@@ -224,6 +238,12 @@ class Strategy:
     def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
         """The elements a run with `params` may record, in legend order (AC-33, D-10)."""
         return []
+
+    @classmethod
+    def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
+        """The config's field and message when its instruments or dataset names break the type's
+        rules, else None; run after the generic checks (B1-mz-e50-core D-10)."""
+        return None
 
     def setup(self, ctx: Context) -> None:
         """Called once before the first step."""

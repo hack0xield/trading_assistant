@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -53,6 +54,40 @@ class ServerTimeRule(BaseModel):
         return self.to_server(utc) - utc.astimezone(UTC).replace(tzinfo=None)
 
 
+class DailyClose(BaseModel):
+    """The broker's rollover: `time` (`HH:MM`) wall time in the IANA `zone` (B1-mz-e50-core D-2)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    zone: str
+    time: str
+
+    @field_validator("zone")
+    @classmethod
+    def _known_zone(cls, zone: str) -> str:
+        try:
+            ZoneInfo(zone)
+        except (ZoneInfoNotFoundError, ValueError) as e:
+            raise ValueError(f"unknown time zone: {zone}") from e
+        return zone
+
+    @field_validator("time")
+    @classmethod
+    def _clock_time(cls, text: str) -> str:
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
+            raise ValueError(f"time must be HH:MM, got {text!r}")
+        return text
+
+    @cached_property
+    def _tz(self) -> ZoneInfo:
+        return ZoneInfo(self.zone)
+
+    def instant(self, day: date) -> datetime:
+        """The UTC instant of this time on the date `day` in `zone`."""
+        hour, minute = int(self.time[:2]), int(self.time[3:])
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=self._tz).astimezone(UTC)
+
+
 class DemoExpiry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -70,6 +105,7 @@ class BrokerProfile(BaseModel):
     server_time: ServerTimeRule
     symbols: dict[str, str]
     demo_expiry: DemoExpiry
+    daily_close: DailyClose | None = None
 
 
 def run_range(rule: ServerTimeRule, first: date, last: date) -> tuple[datetime, datetime]:

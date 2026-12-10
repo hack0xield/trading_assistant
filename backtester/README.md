@@ -22,6 +22,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Spread, commission, slippage, swaps, margin | [B1-costs-margin](../docs/specs/backtester/B1-costs-margin/spec.md) |
 | Metrics, `record_sha256`, `bt rerun`, run index, `bt runs`, `bt tiers`, backups | [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md) |
 | Run memory estimate and warning, `RUN_MEMORY_MIB`, `bt.sh` exit 137 | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
+| `margin_zone_e50` type, MT5 ZigZag indicator, broker `daily_close`, `cme_margins`, `bt data convert cme-margins` | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -103,6 +104,7 @@ flowchart LR
 - `rerun <run_id> [--set field=value]… [--from] [--to] [--seed] [--requester] [--accept-short-history]`: a new run from a stored run's config and data versions.
 - `runs [filters]`, `runs reindex`, `tiers`: list indexed runs, rebuild the index from the run folders, count runs per strategy.
 - `data import <dataset> <file or -> [--profile ID]`, `data list [<dataset>]`, `data snapshot-specs`, `data infer-calendar`, `data refetch <symbol> --from YYYY-MM --to YYYY-MM`. `-` reads stdin, so `./bt.sh server data import vix - < vix.csv` imports a file from your machine. Run `refetch` after a fresh terminal volume (`docs/guides/data-sources.md` 1.3). The first `infer-calendar` on an empty cache takes about an hour on the server.
+- `data convert cme-margins <pdf>…`: prints the `cme_margins` CSV from CME's margin PDFs. They are downloaded by hand into `data/sources/cme/margins/` (`docs/guides/data-sources.md` 4.2), so run it on your machine: `uv run bt data convert cme-margins data/sources/cme/margins/*.pdf | ./bt.sh server data import cme_margins -`.
 - `mt5 smoke [--symbol EURUSD]`: proves the path end to end, including one demo order of minimum volume that it opens and closes (magic `990001`). `mt5 info`: account, profile symbols and a server-time check. `mt5 depth`: history depth per symbol and timeframe; run it twice after a start, a full read takes 6–9 min.
 
 A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parquet`, `orders.parquet`, `signals.parquet`, `bars.parquet`, `elements.parquet` and `quality.json`. Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`. Nothing deletes a run folder.

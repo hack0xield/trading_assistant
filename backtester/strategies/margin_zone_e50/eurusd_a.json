@@ -1,0 +1,21 @@
+{
+  "type": "margin_zone_e50",
+  "instruments": ["EURUSD"],
+  "timeframes": ["M1", "H4"],
+  "risk": {
+    "volume": 1.0
+  },
+  "costs": {
+    "spread_points": "bar",
+    "min_spread_points": 4
+  },
+  "params": {
+    "take_profit": "mz100",
+    "early_exit": false
+  },
+  "datasets": ["cme_margins", "trading_calendar"],
+  "period": {
+    "from": "2020-10-01",
+    "to": "2026-09-30"
+  }
+}

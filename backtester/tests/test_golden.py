@@ -296,3 +296,44 @@ def test_the_write_command_refuses_an_existing_version_with_exit_1() -> None:
         f"sample_ma_cross v1 already has a golden result on engine {ENGINE_VERSION}; "
         "raise a version"
     )
+
+
+# B1-mz-e50-core AC-40: real EURUSD M1 bars in the case, a period in its config, a `global` dataset
+
+MZ_CASE = golden.ROOT / "margin_zone_e50" / "case"
+
+
+def test_the_margin_zone_case_is_small_and_names_its_data() -> None:
+    config = json.loads((MZ_CASE / "config.json").read_text(encoding="utf-8"))
+    broker = json.loads((MZ_CASE / "broker.json").read_text(encoding="utf-8"))
+    assert (MZ_CASE / "m1.parquet").stat().st_size <= golden.MAX_BARS_BYTES
+    assert config["type"] == "margin_zone_e50" and config["timeframes"] == ["M1", "H4"]
+    assert config["period"] == {"from": "2022-10-02", "to": "2022-12-30"}  # three UTC months
+    assert set(broker["datasets"]) == {"instrument_specs", "trading_calendar", "cme_margins"}
+    assert {r["product"] for r in broker["datasets"]["cme_margins"]["rows"]} == {"EC"}
+    # 17:00 America/Chicago: 22:00Z in summer time, 23:00Z in winter time (D-4)
+    margins = {r["valid_from"]: r["margin"] for r in broker["datasets"]["cme_margins"]["rows"]}
+    assert margins["2022-07-15T22:00:00.000000Z"] == 2650.0
+    assert margins["2020-09-30T22:00:00.000000Z"] == 2500.0
+    assert margins["2021-01-14T23:00:00.000000Z"] == 2000.0
+
+
+def test_the_margin_zone_case_gives_trades() -> None:
+    version = registry.STRATEGY_TYPES["margin_zone_e50"].version
+    folder = MZ_CASE.parent / f"v{version}" / f"engine-{ENGINE_VERSION}"
+    rows = json.loads((folder / "trades.json").read_text(encoding="utf-8"))
+    assert len(rows) >= 1
+    assert json.loads((folder / "metrics.json").read_text(encoding="utf-8"))["trades"] == len(rows)
+
+
+@pytest.mark.slow
+def test_the_harness_reads_the_months_the_period_touches(tmp_path: Path) -> None:
+    # The case holds 2022-10 to 2022-12; a period reaching into 2023-01 needs a month it lacks,
+    # so the run would ask the terminal, which the harness refuses.
+    config = json.loads((MZ_CASE / "config.json").read_text(encoding="utf-8"))
+    config["period"] = {"from": "2022-12-02", "to": "2023-01-10"}
+    with pytest.raises(golden.TerminalBuilt):
+        golden.run_case(MZ_CASE, tmp_path, config)
+    config["period"] = {"from": "2022-11-02", "to": "2022-11-30"}
+    trades, metrics = golden.run_case(MZ_CASE, tmp_path, config)
+    assert metrics["trades"] == len(trades)  # one month of the case's bars is enough to run

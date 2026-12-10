@@ -1,0 +1,12 @@
+{
+  "name": "cme_margins",
+  "kind": "effective_dated",
+  "scope": "global",
+  "description": "CME maintenance margin per contract in USD, front month of EC (6E), BP (6B) and GC, valid from 17:00 America/Chicago on its business date (B1-mz-e50-core AC-35, D-4).",
+  "key": ["product"],
+  "columns": {
+    "product": {"type": "text", "values": ["EC", "BP", "GC"]},
+    "valid_from": "time",
+    "margin": "number"
+  }
+}

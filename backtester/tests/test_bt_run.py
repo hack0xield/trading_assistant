@@ -1220,3 +1220,63 @@ def test_ac12_the_warning_changes_neither_files_nor_exit_code(
     names = ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet", "quality.json")
     for name in names + ("orders.parquet", "signals.parquet", "equity.parquet"):
         assert (first / name).read_bytes() == (second / name).read_bytes(), name
+
+
+# B1-mz-e50-core AC-30, AC-31, AC-32, AC-33, D-10
+
+MZ = {
+    "type": "margin_zone_e50",
+    "instruments": ["EURUSD"],
+    "timeframes": ["M1", "H4"],
+    "costs": {"spread_points": 10},
+    "params": {},
+    "datasets": ["cme_margins", "trading_calendar"],
+}
+MZ_REFUSED = [
+    ("one timeframe", MZ | {"timeframes": ["H4"]},
+     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
+    ("three timeframes", MZ | {"timeframes": ["M1", "H1", "H4"]},
+     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
+    ("a timeframe twice", MZ | {"timeframes": ["M1", "M1"]},
+     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
+    ("H4 twice", MZ | {"timeframes": ["M1", "H4", "H4"]},
+     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
+    ("no timeframes", MZ | {"timeframes": []},
+     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
+    ("other symbol", MZ | {"instruments": ["USDJPY"]},
+     "{cfg}: instruments: margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD"),
+    ("no margins", MZ | {"datasets": ["trading_calendar"]},
+     "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
+    ("no calendar", MZ | {"datasets": ["cme_margins"]},
+     "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
+    ("a pinned margins, no calendar", MZ | {"datasets": ["cme_margins@1"]},
+     "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
+]  # fmt: skip
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("data", "expected"), [c[1:] for c in MZ_REFUSED], ids=[c[0] for c in MZ_REFUSED]
+)
+def test_mz_e50_config_rules_refuse_before_any_bridge_request(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    data: object,
+    expected: str,
+) -> None:
+    cfg = write_config(paths, data)
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == expected.format(cfg=cfg) + "\n"
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+@pytest.mark.slow
+def test_mz_e50_on_a_profile_without_daily_close_refuses_before_any_bridge_request(
+    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert bt_run(write_config(paths, MZ), *ARGS) == 1
+    assert capsys.readouterr().err == "broker profile metaquotes-demo has no daily_close\n"
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []

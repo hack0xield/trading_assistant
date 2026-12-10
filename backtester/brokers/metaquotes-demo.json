@@ -2,6 +2,7 @@
   "id": "metaquotes-demo",
   "mt5_server": "MetaQuotes-Demo",
   "server_time": {"zone": "Europe/Athens", "shift_hours": 0},
+  "daily_close": {"zone": "America/New_York", "time": "17:00"},
   "symbols": {"EURUSD": "EURUSD", "GBPUSD": "GBPUSD", "XAUUSD": "XAUUSD"},
   "demo_expiry": {
     "rule": "unconfirmed: no official rule; reported deleted after about 1 month without a login, then the journal says the demo account was deleted on the trade server",

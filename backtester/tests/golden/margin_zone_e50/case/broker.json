@@ -1,0 +1,822 @@
+{
+  "profile": "metaquotes-demo",
+  "datasets": {
+    "instrument_specs": {
+      "version": 1,
+      "source": "mt5 symbols",
+      "source_sha256": "c4afd1a83a17c2bb0ddfcb2e39cc6b12ecfb213e81423635c47b6fd1cbf2a81a",
+      "imported_utc": "2026-12-08T00:32:47.037Z",
+      "rows": [
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2026-12-08T00:32:47.037758Z",
+          "digits": 5,
+          "contract_size": 100000.0,
+          "currency_base": "EUR",
+          "currency_profit": "USD",
+          "currency_margin": "EUR",
+          "calc_mode": 0,
+          "margin_initial": 0.0,
+          "margin_maintenance": 0.0,
+          "margin_hedged": 100000.0,
+          "tick_size": 1e-05,
+          "tick_value": 1.0,
+          "swap_mode": 1,
+          "swap_long": -0.7,
+          "swap_short": -1.0,
+          "swap_rollover3days": 3,
+          "volume_min": 0.01,
+          "volume_step": 0.01
+        }
+      ]
+    },
+    "trading_calendar": {
+      "version": 1,
+      "source": "price cache M1",
+      "source_sha256": "900f6846a81de11b1cb322c4b5f0e7f39faf9c7c697f8d912a1fe68501388515",
+      "imported_utc": "2026-12-08T01:13:39.167Z",
+      "rows": [
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-09-29T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-09-30T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-01T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-02T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-03T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-04T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-05T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-06T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-07T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-08T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-09T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-10T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-11T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-12T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-13T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-14T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-15T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-16T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-17T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-18T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-19T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-20T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-21T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-22T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-23T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-24T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-25T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-26T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-27T21:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-28T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-29T21:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-30T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-10-31T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-02T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-03T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-04T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-05T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-06T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-07T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-08T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-09T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-10T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-11T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-12T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-13T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-14T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-15T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-16T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-17T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-18T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-19T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-20T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-21T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-22T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-23T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-24T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-25T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-26T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-27T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-28T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-29T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-11-30T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-02T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-03T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-04T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-05T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-06T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-07T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-08T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-09T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-10T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-11T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-12T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-13T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-14T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-15T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-16T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-17T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-18T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-19T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-20T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-21T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-22T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-23T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-24T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-25T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-26T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-27T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-28T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-29T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-30T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2022-12-31T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2023-01-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "EURUSD",
+          "valid_from": "2023-01-02T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        }
+      ]
+    },
+    "cme_margins": {
+      "version": 1,
+      "source": "docs/guides/data-sources.md 4.5",
+      "source_sha256": "b85f01c13b5425f007bbe99baa657cb4fcd5a3468f624b15262ecb28af661241",
+      "imported_utc": "2026-12-10T00:00:00.000Z",
+      "rows": [
+        {
+          "product": "EC",
+          "valid_from": "2020-09-30T22:00:00.000000Z",
+          "margin": 2500.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2020-10-09T22:00:00.000000Z",
+          "margin": 2900.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2020-11-13T23:00:00.000000Z",
+          "margin": 2600.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2020-12-01T23:00:00.000000Z",
+          "margin": 2300.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2021-01-14T23:00:00.000000Z",
+          "margin": 2000.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2021-04-16T22:00:00.000000Z",
+          "margin": 2200.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2022-02-25T23:00:00.000000Z",
+          "margin": 2400.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2022-07-15T22:00:00.000000Z",
+          "margin": 2650.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2023-06-16T22:00:00.000000Z",
+          "margin": 2400.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2023-11-03T22:00:00.000000Z",
+          "margin": 2100.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2024-10-04T22:00:00.000000Z",
+          "margin": 2400.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2024-10-18T22:00:00.000000Z",
+          "margin": 2800.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2024-11-14T23:00:00.000000Z",
+          "margin": 2300.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2025-02-07T23:00:00.000000Z",
+          "margin": 2600.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2025-04-04T22:00:00.000000Z",
+          "margin": 2900.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2025-04-11T22:00:00.000000Z",
+          "margin": 3400.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2025-08-08T22:00:00.000000Z",
+          "margin": 2900.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2025-10-03T22:00:00.000000Z",
+          "margin": 2700.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2026-05-01T22:00:00.000000Z",
+          "margin": 2400.0
+        },
+        {
+          "product": "EC",
+          "valid_from": "2026-07-10T22:00:00.000000Z",
+          "margin": 2100.0
+        }
+      ]
+    }
+  }
+}
