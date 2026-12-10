@@ -140,6 +140,9 @@ services:
       MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
       # The base of the run link `bt run` prints (B1-minimal-chart AC-7, AC-10, D-5).
       WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
+      # The memory `bt run` may use on this target; empty means no check (B1-run-memory-warning
+      # D-1). Not `:?`, since a target file may leave the line out (AC-2).
+      RUN_MEMORY_MIB: ${RUN_MEMORY_MIB:-}
     volumes:
       - type: volume
         source: price-cache

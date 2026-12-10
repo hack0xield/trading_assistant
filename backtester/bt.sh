@@ -36,4 +36,7 @@ fi
 
 code=0
 dc run --rm ${env_args[@]+"${env_args[@]}"} app bt "$@" || code=$?
+if [[ $code -eq 137 ]]; then
+    echo "bt was killed (exit 137): out of memory?" >&2
+fi
 exit "$code"

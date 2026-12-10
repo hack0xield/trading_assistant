@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
+from math import ceil
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -27,6 +28,7 @@ from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.run_files import json_text
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import ServerTimeRule
+from backtester.domain.runs.memory import MODEL
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.params import StrategyParams
@@ -116,6 +118,7 @@ def prepare(p: Paths, monkeypatch: pytest.MonkeyPatch, bridge_url: str) -> None:
         "MT5_SERVER": "MetaQuotes-Demo",
         "APP_VERSION": "1a2b3c4",
         "WEB_BASE_URL": "http://localhost:8000",
+        "RUN_MEMORY_MIB": "1000000",  # high: no memory warning in other tests (plan 1.5)
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("BT_TIMEZONE", raising=False)
@@ -1088,3 +1091,132 @@ def test_bad_requester_exits_2_before_the_config_is_read(
 ) -> None:
     assert bt_run("no/such/config.json", *ARGS, "--requester", bad) == 2
     assert capsys.readouterr().err == "--requester must match [a-z0-9_-]{1,64}\n"
+
+
+# B1-run-memory-warning AC-4, AC-5, AC-8–AC-10, AC-12
+# The fixture calendar has every day open with no break: 19 days of 1440 = 27360 M1 bars. An H1
+# run's estimate is AC-6's `ceil(base + other_per_bar x n)` with the measured MODEL constants.
+MEMORY_N = 19 * 1440
+
+
+def h1_estimate(n: int) -> int:
+    return ceil(MODEL.base_mib + MODEL.other_mib_per_bar * n)
+
+
+MEMORY_ESTIMATE = h1_estimate(MEMORY_N)
+
+
+def memory_line(limit: int, n: int = MEMORY_N) -> str:
+    estimate = h1_estimate(n)
+    return (
+        f"warning: this run may need about {estimate} MiB for {n} M1 bars; "
+        f"RUN_MEMORY_MIB on this target is {limit} MiB, so it may run out of memory"
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("0", "0"),
+        ("08", "08"),
+        ("-1", "-1"),
+        ("1.5", "1.5"),
+        ("abc", "abc"),
+        ("1\x012", "1\\x012"),
+        ("1\u200b2", "1\\u200b2"),
+    ],
+)
+def test_ac4_a_bad_limit_exits_1_before_any_bridge_request(
+    paths: Paths,
+    bridge: RunningBridge,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+    shown: str,
+) -> None:
+    monkeypatch.setenv("RUN_MEMORY_MIB", value)
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert capsys.readouterr().err == f"bad RUN_MEMORY_MIB: {shown}\n"
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("empty", [False, True])
+def test_ac5_an_unset_or_empty_limit_prints_the_notice_and_runs(
+    paths: Paths,
+    bridge: RunningBridge,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    empty: bool,
+) -> None:
+    if empty:
+        monkeypatch.setenv("RUN_MEMORY_MIB", "")
+    else:
+        monkeypatch.delenv("RUN_MEMORY_MIB")
+    assert bt_run(str(paths.config), *ARGS) == 0
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == "RUN_MEMORY_MIB not set; no memory check"
+    assert err[1].startswith("fetched")
+    assert not any("may need about" in line for line in err)
+
+
+@pytest.mark.slow
+def test_ac8_a_limit_below_the_estimate_warns_with_the_hand_counted_bars(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1")
+    assert bt_run(str(paths.config), *ARGS) == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines()[0] == memory_line(1)
+    assert "may need about" not in captured.out
+
+
+@pytest.mark.slow
+def test_ac9_a_limit_at_the_estimate_prints_nothing(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    monkeypatch.setenv("RUN_MEMORY_MIB", str(MEMORY_ESTIMATE))
+    assert bt_run(str(paths.config), *ARGS) == 0
+    assert "may need about" not in capsys.readouterr().err
+    monkeypatch.setenv("RUN_MEMORY_MIB", str(MEMORY_ESTIMATE - 1))
+    assert bt_run(str(paths.config), *ARGS) == 0
+    assert memory_line(MEMORY_ESTIMATE - 1) in capsys.readouterr().err.splitlines()
+
+
+@pytest.mark.slow
+def test_ac10_the_warning_follows_short_history_and_coverage_notes_and_precedes_fetching(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    history_from(paths, date(2024, 1, 1), date(2025, 1, 6))
+    late = b"time,close\n2025-01-10T00:00Z,12.5\n2025-02-01T00:00Z,13.5\n"
+    code = cli.main(["data", "import", "vix", "-"], now=lambda: NOW, stdin=io.BytesIO(late))
+    assert code == 0
+    cfg = write_config(paths, CONFIG | {"datasets": ["vix"]})
+    capsys.readouterr()
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1")
+    assert bt_run(cfg, *ARGS, "--accept-short-history") == 0
+    lines = capsys.readouterr().err.splitlines()
+    # Accepted from 2025-01-06: 15 days.
+    assert lines[0] == "warning: short history accepted: running from 2025-01-06"
+    assert lines[1].startswith("warning: dataset vix v1 covers")
+    assert lines[2] == memory_line(1, n=15 * 1440)
+    assert lines[3].startswith("fetched")
+
+
+@pytest.mark.slow
+def test_ac12_the_warning_changes_neither_files_nor_exit_code(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1")
+    assert bt_run(str(paths.config), *ARGS) == 0
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1000000")
+    assert bt_run(str(paths.config), *ARGS) == 0
+    first, second = paths.run_folders()
+    names = ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet", "quality.json")
+    for name in names + ("orders.parquet", "signals.parquet", "equity.parquet"):
+        assert (first / name).read_bytes() == (second / name).read_bytes(), name
