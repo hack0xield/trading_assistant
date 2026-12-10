@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.37` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B0-mt5-bridge` D-4 in part: the broker profile gains `daily_close` (D-2)
+- Changed later: B1-mz-e50-chain (2026-12-11, after this spec was done): AC-18, AC-29, AC-40, D-8
 
 ## 1. Problem and motivation
 
@@ -67,7 +68,7 @@
 ### Crossings and entry
 
 - **AC-17** WHEN two consecutive valid daily closes, both known strictly after the newest zone version's known time, lie strictly on opposite sides of its E50, the strategy shall record the signal `true cross` at the second close's price when the move is toward the zone (down for a short zone, up for a long one), and `false cross` otherwise. (covers `BTS-1.6`)
-- **AC-18** WHEN a `true cross` is recorded while no position is open and no entry is pending, and its zone version has made no trade, the strategy shall place a market order in the zone's direction at that step, with take profit MZ0 rounded to the instrument's digits and no stop loss (D-7). (covers `BTS-1.6`)
+- **AC-18** WHEN a `true cross` is recorded while no position is open and no entry is pending, and its zone version has made no trade, the strategy shall place a market order in the zone's direction at that step, with take profit MZ0 rounded to the instrument's digits and no stop loss (D-7). (covers `BTS-1.6`) *Changed after this spec was done, by B1-mz-e50-chain AC-18 (D-5), 2026-12-11: with `chain` true, a pending child zone does not block the entry; the entry supersedes it.*
 - **AC-19** IF either close of a `true cross` became known at or before the last exit of a position filled, THEN the strategy shall place no entry. (covers `BTS-1.6`)
 - **AC-20** IF an entry would fill at or beyond MZ0, THEN the run shall hold no position from it: the simulated broker rejects it with `invalid_stops` (`B1-execution` AC-27), in every variant (D-7). (covers `BTS-1.6`)
 - **AC-21** WHEN an entry fills at price E, the strategy shall set, at the next step, a stop loss of `2E − MZ100` and a take profit of MZ0 (`take_profit: mz0`) or MZ100 (`take_profit: mz100`), both rounded to the instrument's digits. The stop loss does not depend on `take_profit` (source §13.2). (covers `BTS-1.6`)
@@ -84,7 +85,7 @@
 
 ### Parameters and configs
 
-- **AC-29** The parameter schema of `margin_zone_e50` shall have `take_profit` (`mz0` or `mz100`, default `mz0`, category `Exit`), `early_exit` (boolean, default true, `Exit`), `zigzag_depth` (integer 2–100, default 12, `Entry`), `zigzag_deviation` (points, integer 0–10,000, default 5, `Entry`) and `zigzag_backstep` (integer 1–50, default 3, `Entry`). The ranges are **[P]**. (covers `B1.17`)
+- **AC-29** The parameter schema of `margin_zone_e50` shall have `take_profit` (`mz0` or `mz100`, default `mz0`, category `Exit`), `early_exit` (boolean, default true, `Exit`), `zigzag_depth` (integer 2–100, default 12, `Entry`), `zigzag_deviation` (points, integer 0–10,000, default 5, `Entry`) and `zigzag_backstep` (integer 1–50, default 3, `Entry`). The ranges are **[P]**. (covers `B1.17`) *Changed after this spec was done, by B1-mz-e50-chain AC-1 (D-1), 2026-12-11: the schema adds `chain` (boolean, default false, `Entry`).*
 - **AC-30** IF a `margin_zone_e50` config does not list exactly the timeframes `M1` and `H4`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs timeframes M1 and H4` before any bridge request (D-10). (covers `B1.16`)
 - **AC-31** IF a `margin_zone_e50` config's instrument is not EURUSD, GBPUSD or XAUUSD, THEN `bt run` shall exit 1 with `margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD` before any bridge request (D-10). (covers `B1.16`)
 - **AC-32** IF a `margin_zone_e50` config does not list the datasets `cme_margins` and `trading_calendar`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs datasets cme_margins and trading_calendar` before any bridge request (D-10). (covers `B1.16`)
@@ -101,7 +102,7 @@
 
 ### Tests and deploy
 
-- **AC-40** The golden case of `margin_zone_e50` shall run real EURUSD M1 bars within the size limit of `B1-execution` AC-45, with `cme_margins` and `trading_calendar` rows, and give at least one trade. (covers `B1.33`)
+- **AC-40** The golden case of `margin_zone_e50` shall run real EURUSD M1 bars within the size limit of `B1-execution` AC-45, with `cme_margins` and `trading_calendar` rows, and give at least one trade. (covers `B1.33`) *Changed after this spec was done, by B1-mz-e50-chain AC-21 (D-1), 2026-12-11: the golden case runs with `chain: true` for type version 2.*
 - **AC-41** WHEN the strategy is given the zones and daily closes of source §10, it shall give E50 92.5, TP 90 and SL 104 for the short entry at 92, and E50 107.5, TP 110 and SL 96 for the long entry at 108. The closes 93 → 94 shall confirm the short's early exit, 93 → 92 shall clear its warning, and 93 → 92 → 94 → 95 shall confirm it only at 95. (covers `BTS-1.6`)
 - **AC-42** WHEN a run is cut at a step time t, its orders, signals and used chart-element values up to t shall equal those of the full run (`backtester/main-spec` 4.8.3). (covers `ARCH-7.5`)
 - **AC-43** WHEN `cme_margins` has been imported on the server and `./bt.sh server run strategies/margin_zone_e50/eurusd_c.json` runs, it shall exit 0 and store a run with at least one trade, whose record names the `cme_margins` and `trading_calendar` versions it read. (covers `B1.27`)
@@ -186,6 +187,8 @@
 - **D-8** Runs A–C are parameters of one type, version 1 (`take_profit`, `early_exit`), with nine configs (founder, 2026-12-10).
   - Why: variants of one method are configs, not types (`docs/strategies/README.md` 1.4).
   - Rejected: three types — the same logic three times.
+  - *Replaced in part by B1-mz-e50-chain D-1, 2026-12-11: the type is version 2, with run D as the parameter `chain`.*
+
 - **D-9** A run's diagnostics are its signals and chart elements; the trade table gets no type-specific columns (founder, 2026-12-10).
   - Why: minimal first, and every type shares one trade schema (`B1-execution` AC-39).
   - Rejected: source §11's full trade record now — kept in the Later list (3.9).
