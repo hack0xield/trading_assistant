@@ -104,6 +104,15 @@ def test_normal_check_and_verification_lines_pass(tmp_path: Path) -> None:
     assert backtick_findings(tmp_path, check, verification) == []
 
 
+def test_verification_lines_leave_the_stage_line_readable(tmp_path: Path) -> None:
+    folder = tmp_path / "specs" / "backtester" / "B0-sample"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC.replace("Stage: —", "Stage: `B0.1`"), encoding="utf-8")
+    (folder / "plan.md").write_text(PLAN.format(check=PYTEST, verification=PYTEST), encoding="utf-8")
+
+    assert "the 'Stage:' line names no stage item" not in cs.check_spec(folder)
+
+
 def test_a_manual_verification_line_passes(tmp_path: Path) -> None:
     found = backtick_findings(tmp_path, PYTEST, "the reader sees `--full` in the help")
 
