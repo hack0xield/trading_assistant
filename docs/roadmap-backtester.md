@@ -85,6 +85,10 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 
 - **B1.37** ZigZag spike, run while implementing B1.32: define the ZigZag that `margin_zone_e50` needs (its parameters, how the first direction is set, when a new swing starts, how the provisional candidate updates), check it against the founder's charts, and record the definition as a decision in the B1.32 spec. The result becomes the first common indicator (BTS-1.44).
 
+#### Resources
+
+- **B1.38** Run memory warning per deploy target: each target file sets the memory one run may use on its host; `bt run` estimates a run's peak memory from its M1 bars before it loads any and warns, without refusing, when the estimate is above the target's value. Job limits that refuse come with B4.9 (founder, 2026-12-10).
+
 **Done when:** the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on.
 
 ### Stage B2: Web UI: run viewer and data view
