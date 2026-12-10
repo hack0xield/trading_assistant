@@ -15,7 +15,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Investor password**: read-only MT5 access to a trader's account. Never used to place orders (BIZ-1.4).
 - **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
 - **Run account**: the simulated USD account of a historical run, with the balance and leverage from the run's config; it pays the run's costs and limits entries by margin. Not the demo account (`B1-costs-margin` D-5).
-- **Broker profile**: the settings of one broker, in `backtester/brokers/<id>.json`: its MT5 server, server time rule, symbol names and demo expiry rule. Each MT5 account (login, server) is stored with its profile, so `bt run` finds it without the terminal; a new account gets the profile whose MT5 server matches. Every run records it (B0-mt5-bridge D-3, B1-walking-skeleton D-3, B1.27).
+- **Broker profile**: the settings of one broker, in `backtester/brokers/<id>.json`: its MT5 server, server time rule, symbol names, demo expiry rule and daily close time. Each MT5 account (login, server) is stored with its profile, so `bt run` finds it without the terminal; a new account gets the profile whose MT5 server matches. Every run records it (B0-mt5-bridge D-3, B1-walking-skeleton D-3, B1.27, B1-mz-e50-core D-2).
 
 ## Strategies and runs
 
@@ -36,6 +36,10 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Dataset version**: one immutable import of a whole reference dataset, cited as `<name>@<n>`, numbered per dataset and, for a broker dataset, per broker profile. A run records the versions it read (B1.9, B1-reference-data D-3, D-11).
 - **As-of view**: the only way a strategy reads reference data: what a dataset says at the bar's known time, using only values available by then (B1.11, ARCH-7.5). The one exception: the instrument specs' earliest values also apply before their date (B1-reference-data D-6).
 - **Trading calendar**: per instrument and broker day, whether the market is open, closed or unknown, and its daily break; inferred from the broker's M1 bars. It tells a gap from a closure (BTS-1.41, B1-reference-data D-8).
+- **Daily close**: the close of the last M1 bar before the broker's daily rollover, set per broker profile (`daily_close`; 17:00 New York for `MetaQuotes-Demo`). It is known at the rollover, and invalid when the day is not open or its last bar is too far before the rollover (B1-mz-e50-core D-2, AC-8, AC-9).
+- **ZigZag candidate**: the newest point of the ZigZag (MT5's `Examples\ZigZag`, computed on the H4 bars closed so far). It can still move or vanish, and each change of its price or kind is a new candidate version (B1.37, B1-mz-e50-core D-1).
+- **Margin zone**: the price band of `margin_zone_e50` below a ZigZag candidate high or above a low: its near edge MZ0 at `dFMZ = MM / contract unit` from the candidate and its far edge MZ100 at `1.1 × dFMZ`, with MM the CME maintenance margin of the instrument's futures contract (B1-mz-e50-core D-3–D-5).
+- **E50**: the level halfway from the ZigZag candidate to the middle of its margin zone; two consecutive daily closes crossing it toward the zone give an entry (B1-mz-e50-core AC-13, AC-17).
 - **Validated**: a strategy with at least one completed historical run. Only validated strategies feed pattern alerts (BTS-1.18).
 - **Tier**: untested, rare or popular, by number of completed runs (BTS-1.19).
 - **Chart element**: something a strategy type draws on the run chart: an indicator, level, zone, marker or pending order (B1.34).
