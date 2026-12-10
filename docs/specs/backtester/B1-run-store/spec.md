@@ -1,6 +1,6 @@
 # B1: Run store: full metrics, complete run record and rerun, run index, tiers, backups
 
-- Status: draft
+- Status: approved
 - Stage: `B1.26`, `B1.27`, `B1.29`, `B1.30` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: — (settles `backtester/main-spec` D-6 and 4.3, and `B1-minimal-chart` D-1; see D-1, D-2)
 
