@@ -1,6 +1,6 @@
 # B1: Margin Zone E50 chain: a child zone after each take profit, limit retest, run D
 
-- Status: draft
+- Status: approved
 - Stage: `B1.32` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-mz-e50-core` D-8 in part: the type becomes version 2 with the parameter `chain` (D-1)
 
@@ -53,7 +53,7 @@
 
 - **AC-11** WHEN a child zone is created in mode `limit`, the strategy shall place at T a sell limit for a short or a buy limit for a long at its E50, with `tp` its MZ0, both rounded to the instrument's digits, and no `sl` or expiry (source §14.3). (covers `B1.20`, `B1.32`)
 - **AC-12** WHILE a child limit is pending, WHEN an M1 bar closed at a step reaches the child's MZ0 on the bid (a bid low at or below MZ0 for a short, a bid high at or above it for a long) and the order has not filled, the strategy shall cancel the order at that step and record the signal `chain target reached` at MZ0 rounded with the text `before fill`, and the chain ends (D-6). (covers `B1.32`, `BTS-1.6`)
-- **AC-13** IF the simulated broker rejects a child limit's fill (`invalid_stops` at a gap beyond MZ0, `insufficient_margin`), THEN the strategy shall end the chain with no trade (source §14.3). (covers `B1.32`)
+- **AC-13** IF the simulated broker rejects a child limit's fill for `insufficient_margin`, THEN the strategy shall end the chain with no trade (source §14.3). (covers `B1.32`)
 - **AC-14** WHEN a child limit fills inside an M1 bar that also reaches its take profit, the run shall keep the trade, fill no take profit in that bar and set the trade's `ambiguous` to true (`B1-execution` AC-30, AC-31; D-3). (covers `B1.24`, `B1.32`)
 
 ### Daily mode
@@ -88,7 +88,7 @@
 - 6.6 A new ZigZag candidate or zone version while a child is pending → the child and its limit stay (source §14.4.2).
 - 6.7 A child trade that exits early with a profit, or closes after `invalid trade geometry` → exit reason `signal`, so no child (AC-6).
 - 6.8 A child limit still pending at the end of the run → the simulated broker cancels it `end_of_run` (`B1-execution` AC-33); no trade.
-- 6.9 A bar that opens past E50 but short of MZ0 → the limit fills at the open, better than E50 (`B1-execution` AC-11).
+- 6.9 A bar that opens on the anchor's side of a child's E50 (above it for a short, below it for a long) → the limit fills at the open, better than E50 (`B1-execution` AC-11). A limit therefore always fills on the anchor's side of MZ0, so its take profit is always valid and the broker never rejects it `invalid_stops` (AC-13).
 - 6.10 A `false cross` on a child's E50 (away from the zone) → no signal, no entry.
 - 6.11 XAUUSD's daily margin changes → a chain keeps its inherited distances (AC-4); only regular zones read `cme_margins`.
 - 6.12 `chain: true` with `take_profit: mz100` → children follow the same `take_profit` and `early_exit` (AC-17); no config uses this combination.
