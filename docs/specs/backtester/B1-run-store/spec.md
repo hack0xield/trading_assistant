@@ -19,7 +19,7 @@
 - 2.2 A complete run record with the strategy name, the requester and a record hash, and `bt rerun <run_id>`, which makes a new run from a stored run's config, period, seed and data versions, with only the changes given (B1.27, BTS-1.40, D-3).
 - 2.3 The final storage layout: run folders as the source of truth plus a SQLite run index; `bt runs` finds runs by strategy, instrument, period and requester (D-1, BTS-1.9).
 - 2.4 Tiers per strategy from the index, shown by `bt tiers` (B1.29).
-- 2.5 A daily backup on the server's own disk, a tried restore, and disk and backup warnings in `status.sh` (B1.30, D-7).
+- 2.5 A daily backup on the server's own disk, a tried restore, and disk and backup warnings in `status.sh` (B1.30, D-7, D-10).
 
 ## 3. Non-goals
 
@@ -70,7 +70,7 @@
 - **AC-20** WHEN a rerun resolves a dataset the original run's record lists, it shall read the version the record gives. (covers `B1.27`, `BTS-1.40`)
 - **AC-21** WHEN `bt rerun` stores the new run, its `record.json` shall hold `rerun_of` with the original run's ID, and its summary shall print `rerun of: <run_id>`. (covers `BTS-1.40`)
 - **AC-22** IF the record's engine version, strategy type version, fill model version or `app_version` differs from the running code's, THEN `bt rerun` shall print `warning: <what> <stored>, now <current>` to stderr for each and go on. (covers `B1.27`, `BTS-1.40`)
-- **AC-23** WHEN `bt rerun` is given no `--set`, `--from`, `--to` or `--seed`, the code versions of AC-22 but `app_version` are unchanged, and every month and dataset version the original run read is read again per AC-19 and AC-20, the new run's trades, orders, signals, chart elements, equity curve, metrics, quality summary and `record_sha256` shall equal the original run's. (covers `B1.27`, `BTS-1.10`)
+- **AC-23** WHEN `bt rerun` is given no `--set`, `--from`, `--to` or `--seed`, the code versions of AC-22 but `app_version` are unchanged, the MT5 account (`MT5_LOGIN`, `MT5_SERVER`) is the one in the original's record, and every month and dataset version the original run read is read again per AC-19 and AC-20, the new run's trades, orders, signals, chart elements, equity curve, metrics, quality summary and `record_sha256` shall equal the original run's. (covers `B1.27`, `BTS-1.10`)
 - **AC-24** IF a stored month version or dataset version the record gives is missing or its hash differs, THEN `bt rerun` shall print `warning: <symbol> <month> v<n> missing` (or `dataset <name> v<n> missing`, or `… changed`) to stderr and read it as `bt run` does. (covers `B1.27`)
 - **AC-25** IF a `--set` argument is not `<field>=<value>` with `<field>` matching `^[a-z0-9_]+(\.[a-z0-9_]+)*$`, or names no field of the stored config, THEN `bt rerun` shall exit 2 with `--set must be <field>=<value>` or `--set <field>: no such field in the config of <run_id>`, and store nothing. (covers `BTS-1.40`)
 - **AC-26** IF the run ID is not a valid run ID or no such run folder exists, THEN `bt rerun` shall exit 2 with `no run <run_id>`. (covers `B1.27`)
@@ -138,6 +138,7 @@
 - 6.15 `--from` or `--to` widens the period → months outside the original's are read as `bt run` does; a pinned dataset that does not cover the new period gives the coverage warning of `B1-reference-data` AC-31.
 - 6.16 A rerun of a run stored before this spec → its record has no strategy name, and runs before `B1-market-data` or `B1-reference-data` have no month or dataset versions: the rerun stores an empty name and reads what is not pinned as `bt run` does.
 - 6.17 `--set params.x=12` where the stored config has no `x` → refused (AC-25); a parameter left at its default is in the stored config, since the record holds the config with defaults filled in (`B1-strategy-sdk`).
+- 6.18 The demo account changed since the original run (a demo account expires, `MT5_LOGIN` replaced) → the rerun runs on the new account like any other change: its record holds the new account, so its `record_sha256` differs and the tier counts it as another run (AC-13, AC-37); no warning, not an error (founder, 2026-12-10).
 
 ## 7. Non-functional requirements
 
@@ -172,6 +173,7 @@
 - **D-7** Backups stay on the server's own disk for now: a daily `restic` repository at `BACKUP_DIR` on the host, outside the Docker volumes (founder, 2026-12-09). Moving them off the server later changes only the repository setting in the target file (for example an S3-compatible bucket), not the backup job. Why: no outside account is needed yet; `restic` keeps daily snapshots cheap through deduplication. Rejected now: an off-server bucket (skill `deploy-ops` 5.4) — the founder deferred it; plain dated copies — 7 or more full copies of the price cache. This leaves the backup lost with the server's disk until the move.
 - **D-8** `ARCH-6.7` gains `./backup.sh <target>` and `./restore.sh <target> <snapshot|latest> <dir>` as companion commands. Why: a backup taken on demand and a tried restore need one command each, like the other ops scripts (ARCH-6.1, 6.7). Rejected: running `restic` by hand over SSH — no tried, repeatable restore.
 - **D-9** **[P]** In B1, runs are found with `bt runs` and tiers shown with `bt tiers`; the API adds run search and tiers in `B4.1`. Why: B1 has the CLI as its only full interface; the API shape is a B4 contract (ARCH-5.1). Rejected: API endpoints now — they would be versioned before `B4-api` designs them.
+- **D-10** The daily backup runs in a long-running `backup` compose service on the app image, with `restic` copied in from its official image pinned by digest. A Python loop in it starts the backup at 03:00 `Europe/Kyiv` (AC-41); the service is healthy while the loop runs. It runs as uid 10001, like the other app services, with the `db` volume mounted read-write (SQLite's backup API needs it), the run, dataset and price-cache volumes read-only, and `BACKUP_DIR` bind-mounted from the host. It is in a compose profile that is on only when the target file sets `BACKUP_DIR`; `RESTIC_PASSWORD` lives in the target file (7.4). ARCH-6.9 gains the service (founder, 2026-12-10). Why: the restart policy keeps it running after a reboot or a redeploy, `deploy.sh` ships its changes like any other service, and nothing is installed on the host. Rejected: a host systemd timer installed by `bootstrap.sh` (skill `deploy-ops` templates) — `restic` on the host, a job running as root, and changes only on a bootstrap rerun.
 
 ## 11. Open questions
 
