@@ -1,6 +1,6 @@
 # B1: Margin Zone E50 core: MT5 ZigZag, margin zones, E50 entry, exits, CME margins, runs A–C
 
-- Status: in progress
+- Status: done
 - Stage: `B1.37` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B0-mt5-bridge` D-4 in part: the broker profile gains `daily_close` (D-2)
 
@@ -53,7 +53,7 @@
 - **AC-7** The broker profile format shall accept an optional `daily_close` `{zone, time}` (an IANA zone and `HH:MM`), and `brokers/metaquotes-demo.json` shall set it to `America/New_York`, `17:00` (D-2). (covers `ARCH-3.10`)
 - **AC-8** The strategy shall take as the daily close of broker day D the close of the last M1 bar of D that opens before `T_roll(D)`. `T_roll(D)` is the instant of the profile's `daily_close` that falls in (D 00:00, D+1 00:00] server time. The close becomes known at the first step at or after `T_roll(D)`. (covers `ARCH-7.5`)
 - **AC-9** IF `trading_calendar` does not mark day D `open`, D has no M1 bar before `T_roll(D)`, or that bar opens more than 120 min **[P]** before `T_roll(D)`, THEN the strategy shall treat D's daily close as invalid. (covers `ARCH-7.5`)
-- **AC-10** The strategy shall treat two daily closes as consecutive only when both are valid and `trading_calendar` has no `open` day between their days. (covers `BTS-1.6`)
+- **AC-10** The strategy shall treat two daily closes as consecutive only when both are valid and no broker day between their days has an M1 bar in the run (D-11). (covers `BTS-1.6`)
 - **AC-11** WHEN a valid daily close becomes known, the strategy shall record the marker `Daily close` at its price, with the text `True` or `False` when it completes a crossing (AC-17) and no text otherwise. (covers `B1.34`, `BTS-1.32`)
 
 ### Margin zones
@@ -68,7 +68,7 @@
 
 - **AC-17** WHEN two consecutive valid daily closes, both known strictly after the newest zone version's known time, lie strictly on opposite sides of its E50, the strategy shall record the signal `true cross` at the second close's price when the move is toward the zone (down for a short zone, up for a long one), and `false cross` otherwise. (covers `BTS-1.6`)
 - **AC-18** WHEN a `true cross` is recorded while no position is open and no entry is pending, and its zone version has made no trade, the strategy shall place a market order in the zone's direction at that step, with take profit MZ0 rounded to the instrument's digits and no stop loss (D-7). (covers `BTS-1.6`)
-- **AC-19** IF either close of a `true cross` became known before the last exit of a position filled, THEN the strategy shall place no entry. (covers `BTS-1.6`)
+- **AC-19** IF either close of a `true cross` became known at or before the last exit of a position filled, THEN the strategy shall place no entry. (covers `BTS-1.6`)
 - **AC-20** IF an entry would fill at or beyond MZ0, THEN the run shall hold no position from it: the simulated broker rejects it with `invalid_stops` (`B1-execution` AC-27), in every variant (D-7). (covers `BTS-1.6`)
 - **AC-21** WHEN an entry fills at price E, the strategy shall set, at the next step, a stop loss of `2E − MZ100` and a take profit of MZ0 (`take_profit: mz0`) or MZ100 (`take_profit: mz100`), both rounded to the instrument's digits. The stop loss does not depend on `take_profit` (source §13.2). (covers `BTS-1.6`)
 - **AC-22** IF the simulated broker rejects the stops of AC-21, THEN the strategy shall close the position at market and record the signal `invalid trade geometry`. (covers `BTS-1.6`)
@@ -114,16 +114,18 @@
 - 6.3 The first 100 H4 bars of a run (about 17 trading days) → no candidate (AC-3). MT5's chart, computed on all its history, can differ on the first leg; the founder compares later months.
 - 6.4 A daily close exactly at E50 → no crossing with either neighbour (AC-17: strictly opposite sides).
 - 6.5 Two closes on opposite sides of E50 but on different zone versions → no crossing: the first is not known after the newest version (AC-17).
-- 6.6 A Friday close followed by a Monday close → consecutive, because weekends are `closed` (AC-10). A holiday is the same.
-- 6.7 A weekday with no M1 bars at all → `closed` in the inferred calendar, so the closes around it count as consecutive; the calendar cannot tell an outage from a holiday (guide 3.2). Accepted.
+- 6.6 A Friday close followed by a Monday close → consecutive, because the weekend has no M1 bars (AC-10). A holiday is the same.
+- 6.7 A weekday with no M1 bars at all → no close, so the closes around it count as consecutive; the inferred calendar marks it `closed` too and cannot tell an outage from a holiday (guide 3.2). Accepted.
 - 6.8 An entry rejected for `invalid_stops` (AC-20) or `insufficient_margin` → no trade; the zone version stays unused, and a later `true cross` on it may enter.
 - 6.9 A take profit or stop loss fills before the early exit's `close` → the `close` is rejected `no_position` (`B1-execution` AC-25), and the trade has one exit.
 - 6.10 An early exit confirmed at the run's last step → the engine closes the position `end_of_run`; the `early exit` signal shows it was confirmed.
 - 6.11 A new candidate or zone version while a trade has a warning → the warning and the trade's levels stay (AC-23).
-- 6.12 An H4 bar marked both high and low (an outside bar) → it starts no swing, as in MT5 (D-1).
+- 6.12 An H4 bar marked both high and low (an outside bar) → as the first extremum it becomes a low point; after the first point it neither starts a swing nor moves the candidate, as in MT5 (D-1).
 - 6.13 The DST fall-back in New York → `T_roll` is one instant each day; the 25-hour server day still has one daily close.
 - 6.14 A run starting before 2020-09-30 → `bt run` prints `B1-reference-data` AC-31's coverage warning, and candidates before the first margin value get no zone (AC-14).
 - 6.15 The fill's own M1 bar → the position has its take profit but no stop loss until the next step (D-7).
+- 6.16 An early exit filled at the step its confirming close became known → that close cannot start the next crossing (AC-19); two newer closes must.
+- 6.17 A day with M1 bars that `trading_calendar` does not mark `open` (`unknown` after the calendar's last day) → its close is invalid (AC-9), so the closes around it are not consecutive (AC-10).
 
 ## 7. Non-functional requirements
 
@@ -155,9 +157,9 @@
 
 - **D-1** The ZigZag is MT5's `Examples\ZigZag` with `depth`, `deviation` and `backstep` (defaults 12, 5, 3), reimplemented in Python and computed after each closed H4 bar (founder, 2026-12-10). This is the definition B1.37 asks for:
   - **Parameters:** the three above.
-  - **First direction:** the first marked extreme, as in MT5's "first extremum" mode, with nothing before 100 bars.
+  - **First direction:** the first marked extreme, as in MT5's "first extremum" mode, with nothing before 100 bars. A bar marked both ways (an outside bar) as the first extreme becomes a low.
   - **New swing:** an opposite marked extreme on a bar that is not marked both ways.
-  - **Candidate update:** a strictly more extreme mark of the same kind.
+  - **Candidate update:** a strictly more extreme mark of the same kind on a bar that is not marked both ways.
   - **Candidate:** the newest point (AC-4).
   - **Check:** a test against a full recalculation (AC-1). The founder then compares run C's `ZigZag` line with the terminal's ZigZag(12,5,3) on EURUSD H4 over months of their choice. The terminal holds the same broker data our H4 bars are built from, and they match its own bars (`backtester/INSIGHTS.md`, 2026-12-08).
   - Why: the founder's charts are MT5 charts. Taking the newest point as the candidate is the source's "provisional candidate" (source §4).
@@ -195,6 +197,9 @@
   - **Broker profile:** a type may set `needs_daily_close`; `bt run` checks it as soon as it has the run's broker profile, before any bridge request (AC-33).
   - Why: `T_roll` and broker days (AC-8) need the server time rule and the profile's `daily_close`, which the context did not offer. Checks the type declares run wherever a config is validated, so `bt run`, `bt rerun` and the config check of `./check.sh` (`B1-strategy-sdk` AC-7) all apply them.
   - Rejected: the whole broker profile as `ctx.profile` — it exposes symbol names and demo-expiry notes no strategy needs. Checks in `setup` — they run after bars are fetched, too late for AC-30–AC-33.
+- **D-11** **[P]** Two valid daily closes are consecutive when no broker day between them has an M1 bar in the run (AC-10). This is how the spec reads source §5's "consecutive by the instrument's calendar"; `trading_calendar` still decides whether a close is valid (AC-9).
+  - Why: `trading_calendar` is inferred from the same cached M1 bars, with `open` meaning at least one M1 bar (`B1-reference-data` AC-42), so both rules give the same days between. A day with no M1 bar brings no step, and the strategy reads the calendar only as of the step (`B1-strategy-sdk` AC-11), so the calendar rule would need a read of past days.
+  - Rejected: no `open` day between in `trading_calendar` — a new SDK read of past calendar days for no change in result.
 
 ## 11. Open questions
 
