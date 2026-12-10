@@ -302,6 +302,7 @@ def test_data_offers_no_command_that_changes_a_version() -> None:
         "snapshot-specs",
         "infer-calendar",
         "refetch",
+        "convert",  # B1-mz-e50-core AC-36: prints a CSV, stores nothing
     }
 
 

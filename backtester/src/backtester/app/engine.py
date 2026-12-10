@@ -23,7 +23,7 @@ from backtester.domain.execution.broker import (
 )
 from backtester.domain.execution.costs import AccountInfo, AccountSettings, CostSettings, Terms
 from backtester.domain.market.bars import ClosedBar
-from backtester.domain.market.broker import Bar, ServerTimeRule, from_ms, to_ms
+from backtester.domain.market.broker import Bar, DailyClose, ServerTimeRule, from_ms, to_ms
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import Step, lowest_first
@@ -122,7 +122,11 @@ class _Context:
         datasets: Mapping[str, AsOfDataset],
         elements: Sequence[ChartElement],
         step_times: set[datetime],
+        rule: ServerTimeRule | None = None,
+        daily_close: DailyClose | None = None,
     ) -> None:
+        self._rule = rule
+        self._daily_close = daily_close
         self._views = views
         self._broker = broker
         self._rng = rng
@@ -160,6 +164,14 @@ class _Context:
     @property
     def time(self) -> datetime | None:
         return self._time
+
+    @property
+    def server_time(self) -> ServerTimeRule | None:
+        return self._rule
+
+    @property
+    def daily_close(self) -> DailyClose | None:
+        return self._daily_close
 
     def bars(self, tf: Timeframe) -> Sequence[Bar]:
         self._now("bars")
@@ -348,6 +360,7 @@ def run_engine(
     terms_at: Callable[[datetime], Terms] | None = None,
     rule: ServerTimeRule | None = None,
     account: AccountSettings = AccountSettings(),  # noqa: B008  # frozen
+    daily_close: DailyClose | None = None,
 ) -> EngineResult:
     """The run's closed trades, element rows, order events and signals. Raises StrategyFailed.
 
@@ -375,6 +388,8 @@ def run_engine(
         datasets,
         elements,
         {s.time for s in steps},
+        rule,
+        daily_close,
     )
     try:
         strategy.setup(ctx)

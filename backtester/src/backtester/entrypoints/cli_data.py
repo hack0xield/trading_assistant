@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from backtester.adapters.mt5.client import BridgeClient, Mt5, clean
 from backtester.adapters.mt5.profiles import load_profiles
 from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
+from backtester.adapters.sources.cme_pdf import pdf_lines
 from backtester.adapters.storage.catalog import SqliteCatalog
 from backtester.adapters.storage.dataset_files import FileFormatError, read_records
 from backtester.adapters.storage.dataset_store import FileDatasetStore
@@ -41,6 +42,7 @@ from backtester.app.refetch import refetch
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs
 from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.market.timeframe import Timeframe, period_bounds
+from backtester.domain.refdata.cme_margins import margin_rows
 from backtester.domain.refdata.definition import (
     DatasetDefinition,
     DefinitionError,
@@ -129,6 +131,12 @@ def add_parser(groups: argparse._SubParsersAction) -> None:
         "snapshot-specs",
         help="store the terminal's instrument specs for the account's profile if they changed",
     )
+    convert = commands.add_parser(
+        "convert", help="turn a source file into a CSV that `bt data import` reads"
+    )
+    kinds = convert.add_subparsers(dest="kind", required=True)
+    cme = kinds.add_parser("cme-margins", help="CME margin PDFs into the cme_margins CSV")
+    cme.add_argument("pdfs", nargs="+", metavar="pdf", help="CME margin PDF files")
     refetch_cmd = commands.add_parser(
         "refetch",
         help="<symbol> --from <YYYY-MM> --to <YYYY-MM>: download ended M1 months again and "
@@ -155,7 +163,29 @@ class DataContext:
     cache_dir: Path
 
 
+def convert_cme_margins(args: argparse.Namespace, out: TextIO) -> int:
+    """`bt data convert cme-margins` (AC-36, AC-38): the CSV is printed only when every file
+    gave a row."""
+    rows: list[dict] = []
+    for path in args.pdfs:
+        try:
+            found = margin_rows(pdf_lines(path))
+        except Exception as e:  # pypdf raises many types on a bad file
+            raise DataError(f"{clean(path)}: cannot read: {clean(str(e))}") from e
+        if not found:
+            raise DataError(f"{clean(path)}: no CME margin rows found")
+        rows += found
+    rows = sorted({(r["product"], r["valid_from"], r["margin"]) for r in rows})
+    print("product,valid_from,margin", file=out)
+    for product, valid_from, margin in rows:
+        print(f"{product},{valid_from},{margin}", file=out)
+    out.flush()
+    return 0
+
+
 def run(args: argparse.Namespace, ctx: DataContext) -> int:
+    if args.command == "convert":
+        return convert_cme_margins(args, ctx.out)
     definitions = load_definitions(definitions_dir())
     store = FileDatasetStore(datasets_dir())
     if args.command == "import":

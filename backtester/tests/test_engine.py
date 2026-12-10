@@ -23,7 +23,7 @@ from backtester.domain.execution.costs import (
     Terms,
 )
 from backtester.domain.market.bars import BarBuilder, ClosedBar
-from backtester.domain.market.broker import Bar, ServerTimeRule, run_range
+from backtester.domain.market.broker import Bar, DailyClose, ServerTimeRule, run_range
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import lowest_first, steps
@@ -78,6 +78,7 @@ def engine(
     costs: CostSettings = FIXED_SPREAD,
     terms_at: Callable[[datetime], Terms] | None = None,
     account: AccountSettings = AccountSettings(),  # noqa: B008
+    daily_close: DailyClose | None = None,
 ) -> EngineResult:
     """`period_end` defaults to the end of the server day of the last M1 bar, as `--to` that day
     gives it (B1-execution plan 1.15)."""
@@ -104,6 +105,7 @@ def engine(
         terms_at=terms_at,
         rule=RULE,
         account=account,
+        daily_close=daily_close,
     )
 
 
@@ -381,6 +383,25 @@ def test_reading_the_next_bar_fails_the_run() -> None:
         run(Peeker(1))
     assert e.value.time_utc == t(1)
     assert "IndexError" in e.value.error
+
+
+def test_the_context_gives_the_server_time_rule_and_the_daily_close() -> None:
+    # B1-mz-e50-core D-10: also in setup
+    close = DailyClose(zone="America/New_York", time="17:00")
+    seen: list[tuple[object, object]] = []
+
+    class Reader(StepScript):
+        def setup(self, ctx: Context) -> None:
+            seen.append((ctx.server_time, ctx.daily_close))
+
+        def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+            seen.append((ctx.server_time, ctx.daily_close))
+
+    run_full(Reader(), daily_close=close)
+    assert seen[0] == (RULE, close) and seen[-1] == (RULE, close)
+    seen.clear()
+    run_full(Reader())
+    assert seen[0] == (RULE, None)
 
 
 def test_bars_hold_0_to_i_only() -> None:
@@ -780,6 +801,8 @@ def test_the_context_offers_exactly_its_members() -> None:
         "instrument",
         "timeframes",
         "time",
+        "server_time",  # B1-mz-e50-core D-10
+        "daily_close",
         "bars",
         "position",
         "account",

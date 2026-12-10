@@ -319,6 +319,18 @@ def test_account_is_checked_once_per_run(env: Env) -> None:
 # AC-5
 
 
+def test_type_needing_a_daily_close_stops_on_a_profile_without_one(env: Env) -> None:
+    # B1-mz-e50-core D-10, AC-33: before any symbol or bars request
+    config = {
+        "type": "needs_frames",
+        "timeframes": ["M1", "H4"],
+        "datasets": ["trading_calendar"],
+        "params": {},
+    }
+    assert error(env, config=config) == "broker profile metaquotes-demo has no daily_close"
+    assert env.built == []
+
+
 def test_symbol_not_in_the_profile(env: Env) -> None:
     assert error(env, symbol="GBPUSD") == "GBPUSD is not in broker profile metaquotes-demo"
     assert env.built == []

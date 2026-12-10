@@ -139,7 +139,14 @@ class Period(BaseModel):
         return date.fromisoformat(self.to)
 
 
+def _names(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _timeframe_rule(strategy: type[Strategy]) -> str:
+    if strategy.required_timeframes:
+        names = _names([str(tf) for tf in strategy.required_timeframes])
+        return f"{strategy.type_id} needs timeframes {names}"
     lo, hi = strategy.timeframe_count
     if lo == hi:
         return f"{strategy.type_id} takes exactly {lo} timeframe{'' if lo == 1 else 's'}"
@@ -195,7 +202,12 @@ def config_model(strategy: type[Strategy]) -> type[RunConfig]:
     """The config model of one strategy type (AC-1, AC-4; plan 1.5)."""
     lo, hi = strategy.timeframe_count
     rule = _timeframe_rule(strategy)
-    count = {"minItems": max(lo, 1), "maxItems": hi, "uniqueItems": True}
+    required = strategy.required_timeframes
+    if required:
+        lo = hi = len(required)
+    count: dict[str, Any] = {"minItems": max(lo, 1), "maxItems": hi, "uniqueItems": True}
+    if required:
+        count["items"] = {"enum": [str(tf) for tf in required]}
     one = {"minItems": 1, "maxItems": 1}
 
     class Config(RunConfig):
@@ -209,6 +221,8 @@ def config_model(strategy: type[Strategy]) -> type[RunConfig]:
         @field_validator("timeframes")
         @classmethod
         def _timeframes(cls, value: list[Timeframe]) -> list[Timeframe]:
+            if required and (len(value) != len(required) or set(value) != set(required)):
+                raise ValueError(rule)
             if not value:
                 raise ValueError("at least one timeframe is needed")
             for i, tf in enumerate(value):
@@ -275,6 +289,11 @@ def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedCon
         raise ConfigError("costs.min_spread_points", 'applies only when spread_points is "bar"')
     if config.period is not None and config.period.first > config.period.last:
         raise ConfigError("period", "from is after to")
+    problem = strategy.config_problem(
+        config.instruments, [dataset_ref(ref)[0] for ref in config.datasets]
+    )
+    if problem is not None:
+        raise ConfigError(*problem)
     return ParsedConfig(config, config.params, strategy)
 
 

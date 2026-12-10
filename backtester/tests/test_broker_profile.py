@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
-from backtester.domain.market.broker import BrokerProfile, ServerTimeRule
+from backtester.domain.market.broker import BrokerProfile, DailyClose, ServerTimeRule
 
 ATHENS = ServerTimeRule(zone="Europe/Athens", shift_hours=0)
 NY_PLUS_7 = ServerTimeRule(zone="America/New_York", shift_hours=7)
@@ -154,5 +154,40 @@ def test_metaquotes_demo_profile_loads() -> None:
 
     assert profile.id == "metaquotes-demo"
     assert profile.server_time == ATHENS
+    assert profile.daily_close == DailyClose(zone="America/New_York", time="17:00")
     assert profile.symbols == {"EURUSD": "EURUSD", "GBPUSD": "GBPUSD", "XAUUSD": "XAUUSD"}
     assert "provisional" not in profile.demo_expiry.source
+
+
+def test_profile_without_daily_close_loads(tmp_path: Path) -> None:
+    write(tmp_path, "a.json", profile_dict())
+
+    assert load_profiles(tmp_path)[0].daily_close is None
+
+
+def test_profile_reads_daily_close(tmp_path: Path) -> None:
+    write(
+        tmp_path, "a.json", profile_dict(daily_close={"zone": "America/New_York", "time": "17:00"})
+    )
+
+    assert load_profiles(tmp_path)[0].daily_close == DailyClose(
+        zone="America/New_York", time="17:00"
+    )
+
+
+@pytest.mark.parametrize(
+    ("daily_close", "field"),
+    [
+        ({"zone": "Europe/Atlantis", "time": "17:00"}, r"daily_close\.zone.*Europe/Atlantis"),
+        ({"zone": "America/New_York", "time": "25:00"}, r"daily_close\.time.*HH:MM"),
+        ({"zone": "America/New_York", "time": "5pm"}, r"daily_close\.time"),
+        ({"zone": "America/New_York", "time": "17:00", "extra": 1}, r"daily_close\.extra"),
+    ],
+)
+def test_load_profiles_refuses_a_bad_daily_close(
+    tmp_path: Path, daily_close: dict, field: str
+) -> None:
+    write(tmp_path, "bad.json", profile_dict(daily_close=daily_close))
+
+    with pytest.raises(ProfileError, match=rf"bad\.json.*{field}"):
+        load_profiles(tmp_path)

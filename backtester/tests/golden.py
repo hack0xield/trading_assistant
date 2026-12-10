@@ -1,9 +1,12 @@
 """Golden runs: `run_backtest` on a case folder's fixed data, with fakes at the ports and no bridge
 (B1-execution AC-49).
 
-A case folder holds `m1.parquet` (one UTC month of M1 bars, as the price cache stores it),
-`broker.json` (the broker profile ID and the rows of `instrument_specs` and `trading_calendar`
-the run reads, exported from a local `data/datasets`) and `config.json` (the strategy config).
+A case folder holds `m1.parquet` (M1 bars of the UTC months the run touches, as the price cache
+stores them), `broker.json` (the broker profile ID and the rows of the datasets the run reads, a
+broker dataset such as `instrument_specs` and `trading_calendar` exported from a local
+`data/datasets`, a `global` one such as `cme_margins` imported under scope `global`) and
+`config.json` (the strategy config). The run's days are the config's `period`, else `FROM_DAY` to
+`TO_DAY`.
 
 `uv run python tests/golden.py write <type>` writes the expected result of the type's current
 version (AC-46, AC-48).
@@ -26,9 +29,10 @@ from backtester.adapters.mt5.profiles import load_profile_files
 from backtester.adapters.storage.price_cache import SCHEMA
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.app.backtest import RunRequest, run_backtest
-from backtester.app.datasets import import_rows
+from backtester.app.datasets import GLOBAL, import_rows
 from backtester.app.engine import ENGINE_VERSION
-from backtester.domain.market.broker import Bar, BrokerProfile, from_ms, iso_utc
+from backtester.domain.market.broker import Bar, BrokerProfile, from_ms, iso_utc, run_range
+from backtester.domain.market.timeframe import Timeframe, touched_periods
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import check_rows
 from backtester.domain.strategy import registry
@@ -37,7 +41,7 @@ from backtester.domain.strategy.config import parse_config
 
 ROOT = Path(__file__).parent / "golden"
 PROJECT = Path(__file__).parents[1]
-SYMBOL, MONTH = "EURUSD", "2025-10"
+SYMBOL = "EURUSD"
 # Server days: 2025-10-02 00:00 EEST is 2025-10-01 21:00 UTC and 2025-10-31 00:00 EET is
 # 2025-10-30 22:00 UTC, so the run reads only the UTC month 2025-10.
 FROM_DAY, TO_DAY = date(2025, 10, 2), date(2025, 10, 30)
@@ -68,8 +72,9 @@ def _datasets(broker: dict, definitions: dict) -> FakeDatasetStore:
         d = definitions[name]
         rows = check_rows(list(d.columns), found["rows"], d, f"{name} in broker.json")
         imported = datetime.fromisoformat(found["imported_utc"])
+        scope = GLOBAL if d.scope == "global" else broker["profile"]
         outcome = import_rows(
-            d, rows, found["source"], found["source_sha256"], broker["profile"], imported, store
+            d, rows, found["source"], found["source_sha256"], scope, imported, store
         )
         assert outcome.info.number == found["version"]
     return store
@@ -97,15 +102,22 @@ def run_case(
     }
     profiles = load_profile_files(PROJECT / "brokers")
     profile = next(p.profile for p in profiles if p.profile.id == broker["profile"])
-    cache = FakeCache()
-    cache.months[(profile.id, SYMBOL, MONTH)] = [_bars(case_dir / "m1.parquet")]
     parsed = parse_config(data, types)
+    period = parsed.config.period
+    first, last = (FROM_DAY, TO_DAY) if period is None else (period.first, period.last)
+    cache = FakeCache()
+    bars = _bars(case_dir / "m1.parquet")
+    start, end = run_range(profile.server_time, first, last)
+    for month in touched_periods(Timeframe.M1, start, end):
+        found = [b for b in bars if b.time_utc.strftime("%Y-%m") == month]
+        if found:
+            cache.months[(profile.id, SYMBOL, month)] = [found]
     request = RunRequest(
         parsed.config,
         parsed.params,
         parsed.strategy,
-        FROM_DAY,
-        TO_DAY,
+        first,
+        last,
         SEED,
         LOGIN,
         profile.mt5_server,

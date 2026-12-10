@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field
 
@@ -176,8 +176,38 @@ class RecordsUndeclared(MultiFrame):
         ctx.record("nope", 1.0)
 
 
+class NeedsFrames(MultiFrame):
+    """Needs M1 and H4, EURUSD, and the dataset `trading_calendar`; needs a daily close; shows
+    what its context gives."""
+
+    type_id = "needs_frames"
+    required_timeframes = (Timeframe.M1, Timeframe.H4)
+    needs_daily_close = True
+
+    seen: ClassVar[list[tuple[object, object]]] = []
+
+    @classmethod
+    def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
+        if instruments != ["EURUSD"]:
+            return "instruments", "needs_frames supports EURUSD"
+        if "trading_calendar" not in datasets:
+            return "datasets", "needs_frames needs dataset trading_calendar"
+        return None
+
+    def setup(self, ctx: Context) -> None:
+        self.seen.append((ctx.server_time, ctx.daily_close))
+
+
 TEST_TYPES: dict[str, type[Strategy]] = {
     t.type_id: t
-    for t in (MultiFrame, TwoFrames, StepScript, DailyClose, LongNames, RecordsUndeclared)
+    for t in (
+        MultiFrame,
+        TwoFrames,
+        StepScript,
+        DailyClose,
+        LongNames,
+        RecordsUndeclared,
+        NeedsFrames,
+    )
 }
 TYPES: dict[str, type[Strategy]] = STRATEGY_TYPES | TEST_TYPES

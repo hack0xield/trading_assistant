@@ -48,7 +48,8 @@ def test_lists_every_type_sorted_by_id() -> None:
 
 
 def test_the_sample_type_with_its_version_and_description() -> None:
-    [entry] = client(STRATEGY_TYPES).get(PATH).json()["types"]
+    types = client(STRATEGY_TYPES).get(PATH).json()["types"]
+    entry = next(t for t in types if t["type"] == "sample_ma_cross")
     assert (entry["type"], entry["version"]) == ("sample_ma_cross", 1)
     assert entry["description"] == SampleMaCross.description != ""
     schema = entry["config_schema"]
@@ -267,7 +268,7 @@ def test_answers_the_same_with_the_bridge_up_and_down(
     a, b = up.get(PATH), down.get(PATH)
     assert (a.status_code, a.json()) == (b.status_code, b.json())
     assert a.status_code == 200
-    assert [t["type"] for t in a.json()["types"]] == ["sample_ma_cross"]
+    assert [t["type"] for t in a.json()["types"]] == ["margin_zone_e50", "sample_ma_cross"]
 
 
 def test_an_int_choice_given_as_4_0_is_stored_as_4() -> None:

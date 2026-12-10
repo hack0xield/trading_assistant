@@ -211,6 +211,68 @@ def test_timeframes_in_any_order() -> None:
     assert config.lowest is Timeframe.H4
 
 
+# B1-mz-e50-core D-10: required timeframes, the type's own config check
+
+NEEDS = VALID | {
+    "type": "needs_frames",
+    "timeframes": ["M1", "H4"],
+    "datasets": ["trading_calendar@2"],
+    "params": {},
+}
+
+
+@pytest.mark.parametrize("timeframes", [["M1", "H4"], ["H4", "M1"]])
+def test_required_timeframes_in_any_order(timeframes: list[str]) -> None:
+    config = parse(NEEDS | {"timeframes": timeframes}).config
+    assert set(config.timeframes) == {Timeframe.M1, Timeframe.H4}
+
+
+@pytest.mark.parametrize(
+    "timeframes",
+    [
+        ["M1"],
+        ["H4"],
+        ["M1", "H1"],
+        ["M1", "H4", "D1"],
+        ["M1", "M1"],
+        ["H4", "H4"],
+        ["M1", "H4", "H4"],
+        [],
+    ],
+)
+def test_other_timeframes_give_the_needs_message(timeframes: list[str]) -> None:
+    assert field_of(NEEDS | {"timeframes": timeframes}) == (
+        "timeframes",
+        "needs_frames needs timeframes M1 and H4",
+    )
+
+
+def test_required_timeframes_in_the_schema() -> None:
+    from backtester.domain.strategy.config import config_schema
+
+    prop = config_schema(TYPES["needs_frames"])["properties"]["timeframes"]
+    assert prop["items"]["enum"] == ["M1", "H4"]
+    assert prop["minItems"] == prop["maxItems"] == 2
+
+
+def test_config_problem_runs_after_the_generic_checks() -> None:
+    assert parse(NEEDS).strategy.type_id == "needs_frames"
+    assert field_of(NEEDS | {"instruments": ["GBPUSD"]}) == (
+        "instruments",
+        "needs_frames supports EURUSD",
+    )
+    assert field_of(NEEDS | {"datasets": []}) == (
+        "datasets",
+        "needs_frames needs dataset trading_calendar",
+    )
+    # A generic error comes first.
+    assert field_of(NEEDS | {"instruments": ["GBPUSD", "EURUSD"]})[0] == "instruments"
+
+
+def test_a_type_without_rules_has_no_problem() -> None:
+    assert parse(VALID).config.instruments == ["EURUSD"]
+
+
 # AC-45, D-14, spec 6.14
 
 

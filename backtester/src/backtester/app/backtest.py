@@ -315,6 +315,8 @@ def run_backtest(
     symbol, tf = config.symbol, config.lowest
     found = _profile(request, profiles, catalog, now)
     profile = found.profile
+    if request.strategy.needs_daily_close and profile.daily_close is None:
+        raise RunError(f"broker profile {profile.id} has no daily_close")
     if symbol not in profile.symbols:
         raise RunError(f"{symbol} is not in broker profile {profile.id}")
     pins = request.pins
@@ -439,6 +441,7 @@ def run_backtest(
         terms_at=lambda t: terms(specs.data.row((symbol,), t)),
         rule=profile.server_time,
         account=config.account_settings(),
+        daily_close=profile.daily_close,
     )
     del m1
     balance = config.account_settings().balance
