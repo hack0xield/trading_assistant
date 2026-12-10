@@ -1,6 +1,6 @@
 # B1: Run memory warning per deploy target
 
-- Status: in progress
+- Status: done
 - Stage: `B1.38` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: —
 
@@ -58,7 +58,7 @@
 ### Measurement
 
 - **AC-14** WHEN the constants of AC-6 are set, `backtester/INSIGHTS.md` shall hold one entry with the peak RSS of `bt run` on `local`, M1 cache warm, for `strategies/sample_ma_cross/eurusd_m1.json` and `strategies/sample_ma_cross/eurusd_h1.json`, each over 1, 2 and 4 years, and the `base` and both `per_bar` values fitted from them (D-2). (covers `B1.38`)
-- **AC-15** WHEN `strategies/sample_ma_cross/eurusd_m1.json` runs 2021-01-01–2025-12-31 on `server` with the M1 cache warm, its peak RSS shall be within 10 % of its AC-6 estimate, and the AC-14 entry shall hold both numbers. (covers `B1.38`, `ARCH-2.5`)
+- **AC-15** WHEN `strategies/sample_ma_cross/eurusd_m1.json` runs 2021-01-01–2025-12-31 on `server` with the M1 cache warm, its peak RSS shall be at most its AC-6 estimate and at least 85 % of it, and the AC-14 entry shall hold both numbers (D-5). (covers `B1.38`, `ARCH-2.5`)
 
 ### Deploy
 
@@ -72,7 +72,7 @@
 - 6.4 A run with the warning that finishes → stored and indexed like any run (AC-12).
 - 6.5 A run with the warning killed by the kernel → `bt` writes no run folder, since a run is written once it finishes (`backtester/main-spec` 4.3.3); `./bt.sh` prints AC-13.
 - 6.6 `RUN_MEMORY_MIB` exported in the caller's shell → compose takes it over the target file (`backtester/INSIGHTS.md` 2026-12-10); not guarded, as for the other keys.
-- 6.7 A strategy type with many chart elements on M1 → may exceed the estimate; AC-15's 10 % holds for `sample_ma_cross` only. The constants are measured again when a type's run on the server goes over its estimate by more than 10 % **[P]**.
+- 6.7 A strategy type with many chart elements on M1 → may exceed the estimate; AC-15's bounds hold for `sample_ma_cross` only. The constants are measured again when a type's run on the server peaks above its estimate **[P]** (D-5).
 - 6.8 A symbol whose calendar rows are all `unknown` → the short-history check lets the run through (`B1-market-data` AC-21), and its days before the version's first row count 1440 (AC-7).
 
 ## 7. Non-functional requirements
@@ -97,6 +97,8 @@
 - **D-2** The estimate is linear in the M1 bar count, with one `base` and two `per_bar` values: lowest timeframe M1, and any other (founder, 2026-12-10). Bars are counted from `trading_calendar`, an upper bound with no bridge request. Why: memory per M1 bar differs by a factor of about 25 between the two (1.3), and the calendar is read before the first bridge request already. Rejected: one `per_bar` — wrong for H1 configs; counting calendar days only — ignores breaks and closed days, off by about 30 % for FX.
 - **D-3** `RUN_MEMORY_MIB` on `server` is the host's total memory minus 1 GiB for `mt5` (750 MiB while it syncs), `api`, `refdata` and the OS, about 2300 MiB on the 3.3 GiB host, checked against AC-15; on `local` 8192 MiB of 31 GiB (founder, 2026-12-10). The founder adds the line to the real target files, which no session edits. Why: the budget is what the host has left for one run. Rejected: deriving it at run time from `/proc/meminfo` — the container sees the host, not what `mt5` will take while syncing.
 - **D-4** The warning is printed, never stored, and never changes the exit code (founder, 2026-12-10). Why: it describes the host, not the run's result; storing it would change records and golden results. Rejected: a field in `quality.json` — the same run on `local` and `server` would differ.
+
+- **D-5** AC-15 is one-sided: the server peak must not exceed the estimate and must reach at least 85 % of it (founder, 2026-12-10). Why: the warning fails only when the estimate is too low; a too-high estimate warns early, on the safe side. The floor keeps the estimate from drifting so high that it warns about runs that fit. Measured at 763e33c, `eurusd_m1.json` 2021–2025, warm cache, 8,877 trades on both targets: `server` (2 CPUs) 2,719.0 MiB, `local` 3,025.4 MiB, estimate 3,067 MiB (89 % and 99 %). Rejected: within 10 % both ways — fails on the server's lower peak (−11.3 %), which is harmless; separate constants per target — the estimate is an engine constant (D-1), and `local`'s higher peak already bounds `server`.
 
 ## 11. Open questions
 
