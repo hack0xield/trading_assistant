@@ -137,7 +137,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B4.14** Reference data read endpoints: datasets with their versions and ranges.
 - **B4.15** Versioned OpenAPI schema, with contract tests in both projects.
 - **B4.16** Backtest launcher in the UI: pick a strategy type, set its parameters by category with defaults, run, see the result in the viewer (BTS-1.23, BTS-1.24, BTS-1.38).
-- **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40).
+- **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40). *Changed 2026-12-10 (founder, `B1-run-store` D-3): `bt rerun` on the CLI comes in B1; B4.17 adds it to the UI and the API.*
 
 **Done when:** the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job.
 
