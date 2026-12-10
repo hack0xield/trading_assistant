@@ -44,7 +44,7 @@
 ### Estimate
 
 - **AC-6** The run memory estimate shall be `base + per_bar × n` MiB rounded up to a whole MiB, where `n` is the M1 bar count of AC-7, `base` is one engine constant and `per_bar` is one engine constant for configs whose lowest timeframe is M1 and another for all other configs, each set from AC-14 (D-2). (covers `B1.38`)
-- **AC-7** The run memory estimate shall count M1 bars from the `trading_calendar` version the run reads, over each broker day of the period it runs (after an accepted short history, `B1-market-data` AC-23): 1440 minus the minutes from `break_start` to `break_end` for an `open` day, 0 for a `closed` day, and 1440 for an `unknown` day or a day after the version's last day. (covers `B1.38`)
+- **AC-7** The run memory estimate shall count M1 bars from the `trading_calendar` version the run reads, over each broker day of the period it runs (after an accepted short history, `B1-market-data` AC-23): 0 for a day that starts after the run's `now`; otherwise 1440 minus the minutes from `break_start` to `break_end` for an `open` day, 0 for a `closed` day, and 1440 for an `unknown` day, a day with no row, or a day after the version's last day. (covers `B1.38`)
 
 ### Warning
 
@@ -66,13 +66,14 @@
 
 ## 6. Edge cases
 
-- 6.1 A period that has not started, or only closed days → estimate `base`, no warning unless `RUN_MEMORY_MIB` is below `base`.
-- 6.2 A period past the calendar's last day, or the current month → those days count 1440 (AC-7), so the estimate is an upper bound.
+- 6.1 A period that has not started, or only closed days → estimate `base` (AC-7), no warning unless `RUN_MEMORY_MIB` is below `base`.
+- 6.2 A period past the calendar's last day, or the current month → its days that have started count 1440, the rest 0 (AC-7), so the estimate is an upper bound.
 - 6.3 A short history refused (`B1-market-data` AC-22) → `bt run` exits before the check; no estimate is printed.
 - 6.4 A run with the warning that finishes → stored and indexed like any run (AC-12).
 - 6.5 A run with the warning killed by the kernel → `bt` writes no run folder, since a run is written once it finishes (`backtester/main-spec` 4.3.3); `./bt.sh` prints AC-13.
 - 6.6 `RUN_MEMORY_MIB` exported in the caller's shell → compose takes it over the target file (`backtester/INSIGHTS.md` 2026-12-10); not guarded, as for the other keys.
 - 6.7 A strategy type with many chart elements on M1 → may exceed the estimate; AC-15's 10 % holds for `sample_ma_cross` only. The constants are measured again when a type's run on the server goes over its estimate by more than 10 % **[P]**.
+- 6.8 A symbol whose calendar rows are all `unknown` → the short-history check lets the run through (`B1-market-data` AC-21), and its days before the version's first row count 1440 (AC-7).
 
 ## 7. Non-functional requirements
 
