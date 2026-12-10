@@ -9,6 +9,7 @@ Exit 0: nothing found. Exit 1: something found. Exit 2: wrong usage.
 """
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -36,6 +37,27 @@ STATUSES = ("draft", "approved", "in progress", "done")
 EARS_START = re.compile(r"^(?:(?:WHERE|WHILE|WHEN|IF)\b|The\b)")
 PROVENANCE = re.compile(r"\[(?:reused|deterministic|new|external): [^\]]+\]")
 FINDING = re.compile(r"^\[[ x!-]\] R\d+\.\d+ (spec|requirement|correctness|rule|test gap|scope): .+ — .+$")
+# Copied from verify-plan.py, so both read a plan's commands the same way; change both.
+CHECK = re.compile(r"^- Check: `([^`]+)`")
+VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
+LEADING_COMMAND = re.compile(r"^`([^`]+)`")
+BACKTICK = "holds a backtick; write it without one (docs/README.md 8.3)"
+
+
+def cut_off(text: str, match: re.Match | None) -> bool:
+    """True when the command verify-plan.py reads from text held a backtick and is cut off there.
+
+    text starts where the command does; match is CHECK on its line or LEADING_COMMAND on text.
+    A double-backtick span reads as no command. A single span stops at the first backtick: an
+    escaped one leaves a trailing backslash, a quoted one an open quote; either fails shlex.
+    """
+    if not match:
+        return text.startswith("``")
+    try:
+        shlex.split(match.group(1))
+    except ValueError:
+        return True
+    return False
 
 
 def cited(text: str) -> set[str]:
@@ -198,6 +220,15 @@ def check_spec(folder: Path) -> list[str]:
             number = block.split()[0]
             if any("check.sh" in check for check in re.findall(r"^- Check:(.*)$", block, re.MULTILINE)):
                 found.append(f"plan.md: step {number}: Check runs check.sh; a step Check runs only its own tests (docs/README.md 8.3)")
+            for line in re.findall(r"^- Check:.*$", block, re.MULTILINE):
+                if cut_off(line.removeprefix("- Check:").strip(), CHECK.match(line)):
+                    found.append(f"plan.md: step {number}: Check command {BACKTICK}")
+        for line in plan_parts.get("Verification", "").splitlines():
+            if not (match := VERIFICATION.match(line)):
+                continue
+            label, text = match.groups()
+            if cut_off(text, LEADING_COMMAND.match(text)):
+                found.append(f"plan.md: {label} Verification command {BACKTICK}")
         verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
         covers = set()
         for line in re.findall(r"^- Covers:(.*)$", plan_parts.get("Steps", ""), re.MULTILINE):

@@ -24,7 +24,6 @@ _None yet._
 
 - **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. Ref: `.claude/agents/reviewer.md`
 - **2026-12-04**: to measure a session's or subagent's token use, sum `message.usage` over the `assistant` lines of `~/.claude/projects/<project-dir>/<session>.jsonl`; subagents are in `<session>/subagents/*.jsonl` with the agent type in `*.meta.json`. Why: no built-in per-step report; the B0.8 implement session was `7597aea2`. Ref: `docs/specs/agent-workflow/flow-setup/plan.md` 3.3.2
-- **2026-12-10**: `verify-plan.py` takes a Check or Verification command from between backticks, so a command holding a backtick (`grep -F "without \`--full\`"`) is cut off and fails every round. A planner writes such greps without backticks. Ref: test-time-budgets R1.2
 - **2026-12-09**: `verify-plan.py` cannot tell that a Verification line names the wrong test file: B1-costs-margin pointed AC-4/7/8/11/14–16 at `test_broker.py` while the tests were in `test_costs.py`, and every line passed. A planner names the file that will hold the AC's test. Ref: `.claude/hooks/verify-plan.py`
 
 ## Recurring Errors & Fixes
