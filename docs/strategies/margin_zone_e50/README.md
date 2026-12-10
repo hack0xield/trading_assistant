@@ -55,3 +55,19 @@ Answer these when the spec is written or planned.
 
 - **6.1** Two specs for B1.32, so each fits one plan (`docs/README.md` 8.2): first runs A–C (zones, entry, TP/SL, two-close exit), then the chain, run D (rev 2 §14).
 - **6.2** Neither is started. Next: the `spec-creator` interview for the first one.
+
+## 7. Decisions taken
+
+What `B1-mz-e50-core` decided (founder, 2026-12-10). Where an item here differs from an earlier section or from the source, this one wins; the spec's decisions hold the reasons.
+
+- **7.1** Daily close (changes 1.3, 4.4): the close of the last M1 bar before 17:00 America/New_York, the broker's real rollover, set per broker profile as `daily_close`. It is not the D1 close or 00:00 Kyiv: in the US/EU DST gap weeks those fall an hour after the rollover. The trading calendar only says which days are open (`B1-mz-e50-core` D-2, AC-8–AC-10).
+- **7.2** A daily close is invalid when the day is not open in the trading calendar, or when its last M1 bar opens more than 120 min before the rollover. An invalid close forms no crossing and breaks the pair (AC-9).
+- **7.3** ZigZag (settles 4.1 and B1.37): MT5's own `Examples\ZigZag` on H4, with Depth 12, Deviation 5 points and Backstep 3 as parameters, computed on the bars closed so far. Its newest point is the provisional candidate. The founder checks it against the terminal's chart before the spec is done (D-1).
+- **7.4** Margin changes (replaces source rev 1 §4.4 in part): a zone keeps the margin valid when its candidate appeared; a margin change alone makes no new zone version. Why: from 2026-01-13 the GC margin changes every business day, and the source rule would leave XAUUSD with no entries (D-3).
+- **7.5** Contract and timing (answers 5.1): the margin is CME's front month, the row its file marks `-01`, and it applies from 17:00 America/Chicago on its business date. No futures contract calendar is needed (D-4).
+- **7.6** Zone distance (answers 5.2 for EURUSD, GBPUSD and XAUUSD): `dFMZ = MM / contract unit` (6E 125,000, 6B 62,500, GC 100 oz), with no NP. It equals the source formula with NP = 2 for EURUSD, is twice the literal NP = 2 value for GBPUSD, and is MM / 100 USD for XAUUSD. Other symbols, inversely quoted pairs and other metals are refused (D-5, AC-31).
+- **7.7** CME margins (settles 4.3): the founder downloads the PDFs by hand; `bt data convert cme-margins` turns them into a CSV of front-month rows that `bt data import cme_margins -` imports (D-6).
+- **7.8** Variants (confirms 3): runs A–C are parameters of one type (`take_profit` `mz0` or `mz100`, `early_exit`), with configs `<symbol>_<a|b|c>.json` for EURUSD, GBPUSD and XAUUSD. Run D stays with `B1-mz-e50-chain` (D-8).
+- **7.9** Execution (settles 4.5): a fixed volume of 1.0 lot. An entry beyond MZ0 is skipped in every variant. The stop `2E − MZ100` is set one M1 step after the fill, so the fill's own M1 bar has a take profit but no stop (D-7).
+- **7.10** Records: diagnostics are signals and chart elements; source §11's per-trade columns and §12's breakdowns are left for later (D-9).
+- **7.11** Specs (updates 6.2): `B1-mz-e50-core` (runs A–C) is drafted; `B1-mz-e50-chain` (run D) is not started.
