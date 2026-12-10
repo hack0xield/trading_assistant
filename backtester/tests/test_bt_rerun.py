@@ -5,7 +5,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from test_bt_run import ARGS, NOW, Paths, bt_run, offline, paths  # noqa: F401
+from test_bt_run import (  # noqa: F401
+    ARGS,
+    NOW,
+    Paths,
+    bt_run,
+    memory_line,
+    offline,
+    paths,
+)
 
 from backtester.domain.runs.record import record_sha256
 from backtester.entrypoints import cli
@@ -222,3 +230,17 @@ def test_6_20_a_floor_needs_the_bar_spread(
     )
     assert code == 0
     assert len(stored.run_folders()) == 2
+
+
+@pytest.mark.slow
+def test_ac11_a_rerun_warns_for_its_stored_period_and_for_overrides(
+    stored: Paths, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (original,) = stored.run_folders()
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1")
+    capsys.readouterr()
+    assert bt_rerun(original.name) == 0
+    assert memory_line(1) in capsys.readouterr().err.splitlines()  # 2025-01-02..20, 19 days
+    assert bt_rerun(original.name, "--from", "2025-01-03", "--to", "2025-01-12") == 0
+    err = capsys.readouterr().err.splitlines()
+    assert memory_line(1, n=10 * 1440) in err

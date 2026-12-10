@@ -192,6 +192,25 @@ def _web_base_url() -> str | None:
     return value.rstrip("/")
 
 
+def _escape(ch: str) -> str:
+    code = ord(ch)
+    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
+
+
+def _memory_limit() -> int | None:
+    """`RUN_MEMORY_MIB` as a whole number, or None with a notice when unset or empty
+    (B1-run-memory-warning AC-4, AC-5)."""
+    value = os.environ.get("RUN_MEMORY_MIB") or ""
+    if not value:
+        print("RUN_MEMORY_MIB not set; no memory check", file=sys.stderr, flush=True)
+        return None
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        # Every `C*` character, since `clean` drops them all and `1<U+200B>2` would show as `12`.
+        escaped = "".join(_escape(ch) if unicodedata.category(ch)[0] == "C" else ch for ch in value)
+        raise SettingsError(f"bad RUN_MEMORY_MIB: {escaped}")
+    return int(value)
+
+
 @contextmanager
 def _sigterm_exits() -> Iterator[None]:
     """SIGTERM ends the run like Ctrl-C, so a half-written run is removed (AC-38)."""
@@ -296,6 +315,7 @@ def _execute(
     request: RunRequest, now: Callable[[], datetime], out: TextIO, zone: ZoneInfo | None
 ) -> int:
     """The part `bt run` and `bt rerun` share: run, store, index and print."""
+    memory_limit = _memory_limit()
     base_url = _web_base_url()
 
     url, brokers = settings()
@@ -326,6 +346,7 @@ def _execute(
                 definitions=definitions,
                 datasets=FileDatasetStore(cli_data.datasets_dir()),
                 show_time=lambda t: format_time(t, zone),
+                memory_limit_mib=memory_limit,
             )
     except StrategyFailed as e:  # B1-strategy-sdk AC-12, AC-13
         if e.time_utc is None:

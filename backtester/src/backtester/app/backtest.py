@@ -52,6 +52,7 @@ from backtester.domain.metrics.metrics import Metrics, equity_curve, metrics
 from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
+from backtester.domain.runs.memory import estimate_mib, m1_bar_count, memory_warning
 from backtester.domain.runs.record import Pins, record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig, config_dict, dataset_ref
@@ -308,6 +309,7 @@ def run_backtest(
     definitions: Mapping[str, DatasetDefinition],
     datasets: DatasetStore,
     show_time: Callable[[datetime], str] = iso_utc,
+    memory_limit_mib: int | None = None,
 ) -> RunResult:
     config = request.config
     symbol, tf = config.symbol, config.lowest
@@ -331,6 +333,19 @@ def run_backtest(
     start, end = run_range(profile.server_time, request.from_day, request.to_day)
     for line in coverage_notes(listed, start, end, show_time):
         progress(line)
+    last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
+    if memory_limit_mib is not None:  # before anything that may reach the terminal (AC-10)
+        n = m1_bar_count(
+            calendar_rows,
+            profile.server_time,
+            request.from_day,
+            request.to_day,
+            last_day,
+            now,
+        )
+        warning = memory_warning(estimate_mib(n, tf), n, memory_limit_mib)
+        if warning is not None:
+            progress(warning)
 
     checked: list[Terminal] = []
 
@@ -354,7 +369,6 @@ def run_backtest(
     # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
     tfs = lowest_first(config.timeframes)
     builders = {t: BarBuilder(t, profile.server_time) for t in tfs}
-    last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
     quality = QualityCheck(profile.server_time, calendar_rows, last_day, start, end)
     m1 = M1Columns(profile.server_time)
     months: list[dict] = []

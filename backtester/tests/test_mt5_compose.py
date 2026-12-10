@@ -22,7 +22,7 @@ DUMMY = {
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
 
 
-HOST_VARS = ("IMAGE_TAG", "APP_TAG", "MT5_TAG", "API_PORT")
+HOST_VARS = ("IMAGE_TAG", "APP_TAG", "MT5_TAG", "API_PORT", "RUN_MEMORY_MIB")
 LIB_SETTINGS = ("DOCKER_CONTEXT", "SSH_TARGET", "WAIT_TIMEOUT", "API_PORT")
 
 
@@ -121,8 +121,18 @@ def test_app_runs_bt_on_demand(app: dict) -> None:
         "MT5_SERVER": DUMMY["MT5_SERVER"],
         # `bt run` prints the run link with it (B1-minimal-chart AC-7).
         "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
+        # Empty without a line in the target file (B1-run-memory-warning AC-2).
+        "RUN_MEMORY_MIB": "",
     }
     assert "env_file" not in app
+
+
+@pytest.mark.slow
+def test_run_memory_mib_reaches_app_from_the_target_file(tmp_path: Path) -> None:
+    result = compose_config(tmp_path, {**DUMMY, "RUN_MEMORY_MIB": "2300"}, "app")
+    assert result.returncode == 0, result.stderr
+    env = json.loads(result.stdout)["services"]["app"]["environment"]
+    assert env["RUN_MEMORY_MIB"] == "2300"  # B1-run-memory-warning AC-1
 
 
 @pytest.mark.slow
@@ -247,6 +257,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
         "BACKUP_DIR": "",  # B1-run-store D-10
         "RESTIC_PASSWORD": "",
+        "RUN_MEMORY_MIB": "8192",  # B1-run-memory-warning AC-3, D-3
     }
     assert example_values("server") == {
         "DOCKER_CONTEXT": "server",
@@ -259,7 +270,11 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "WEB_BASE_URL": "http://localhost:8000",
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
+        "RUN_MEMORY_MIB": "2300",
     }
+    assert int(example_values("local")["RUN_MEMORY_MIB"]) > int(
+        example_values("server")["RUN_MEMORY_MIB"]
+    )
 
 
 def test_ac19_example_files_cover_compose_and_script_variables() -> None:

@@ -21,6 +21,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Orders, M1 fill model, order and signal records, golden and property tests | [B1-execution](../docs/specs/backtester/B1-execution/spec.md) |
 | Spread, commission, slippage, swaps, margin | [B1-costs-margin](../docs/specs/backtester/B1-costs-margin/spec.md) |
 | Metrics, `record_sha256`, `bt rerun`, run index, `bt runs`, `bt tiers`, backups | [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md) |
+| Run memory estimate and warning, `RUN_MEMORY_MIB`, `bt.sh` exit 137 | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -78,6 +79,7 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `API_PORT`: host port of the API on `127.0.0.1`, default 8000. `WAIT_TIMEOUT`: seconds `deploy.sh` waits for healthy services, default 300.
 - `WEB_BASE_URL`: base of the run links `bt` prints, `http://localhost:8000` on both targets (on the server the link opens through the SSH tunnel). Required.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
+- `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it; empty or missing means no check.
 - `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
 
 Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.

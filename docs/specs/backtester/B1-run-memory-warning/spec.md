@@ -1,6 +1,6 @@
 # B1: Run memory warning per deploy target
 
-- Status: draft
+- Status: in progress
 - Stage: `B1.38` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: —
 

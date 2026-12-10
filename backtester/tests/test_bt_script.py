@@ -100,3 +100,20 @@ def test_localtime_outside_zoneinfo_is_unknown(project: Path, tmp_path: Path, mo
     result, calls = run_script(project, "bt.sh", "local", *ARGS)
     assert "local time zone unknown, showing UTC" in result.stderr
     assert not any(arg.startswith("BT_TIMEZONE=") for arg in calls[0])
+
+
+# B1-run-memory-warning AC-13
+
+
+def test_exit_137_names_the_kill(project: Path) -> None:
+    scenario = [{"match": ["run", "--rm", "app", "bt"], "exit": 137}]
+    result, _calls = run_script(project, "bt.sh", "local", *ARGS, scenario=scenario)
+    assert result.returncode == 137
+    assert result.stderr.splitlines()[-1] == "bt was killed (exit 137): out of memory?"
+
+
+def test_other_exit_codes_print_no_kill_line(project: Path) -> None:
+    scenario = [{"match": ["run", "--rm", "app", "bt"], "exit": 1}]
+    result, _calls = run_script(project, "bt.sh", "local", *ARGS, scenario=scenario)
+    assert result.returncode == 1
+    assert "killed" not in result.stderr
