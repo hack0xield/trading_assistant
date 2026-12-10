@@ -13,16 +13,16 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | 3 | Plan | skill [implementation-planner](../skills/implementation-planner/SKILL.md), session A or another | a requirements review and the founder's answers, the workflow (`single-agent`, or `multi-agent` when the founder accepts parallel steps), the `Chunks:` line, `plan.md`, an `approved` spec; `check-spec.py` passes |
 | — | Gate 1 | founder says implement | the plan and its **[P]** items are accepted |
 | 4 | Implement | skill [implement](../skills/implement/SKILL.md), new session B; each chunk of steps in a fresh [implementer](implementer.md) agent on Sonnet, escalated to Opus on fixed triggers (`docs/README.md` 8.11) | every plan step `[x]` |
-| 5 | Checks | `python3 .claude/hooks/verify-plan.py <spec folder>` (run by `implement`): `./check.sh`, then the plan's other commands, once each; pytest commands `check.sh` covers are only collected, and a trailing `&& ./check.sh` in an older plan's step Check is dropped | all pass |
-| 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement`) | nothing blocks; at most 2 rounds (`docs/README.md` 8.6) |
+| 5 | Checks | `python3 .claude/hooks/verify-plan.py <spec folder>` (run by `implement`): `./check.sh --full`, then the plan's other commands, once each; pytest commands `check.sh` covers are only collected, and a trailing `&& ./check.sh` in an older plan's step Check is dropped | all pass |
+| 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement`) | nothing blocks; at most 4 rounds (`docs/README.md` 8.6) |
 | 7 | `architecture.md` changes, result docs, `INSIGHTS.md`, plan deleted, spec `done` | `implement`, session B or a new one | the report |
 | — | Gate 2 | founder commits and merges | rejected findings (`[-]`) seen |
 | 8 | Stage end (below) | founder and main session, after a stage's last spec | stage `done` |
 
-- A code problem goes back to step 4. A spec problem, or a second round that still blocks, goes to the founder; `spec-creator` changes the spec in a session other than the implementer's, `implementation-planner` updates the plan (an `[x]` step the change makes wrong becomes an `R0` open finding), then step 4 continues.
+- A code problem goes back to step 4. A spec problem, or a fourth round that still blocks, goes to the founder; `spec-creator` changes the spec in a session other than the implementer's, `implementation-planner` updates the plan (an `[x]` step the change makes wrong becomes an `R0` open finding), then step 4 continues.
 - Progress is on disk: step markers and Open findings in `plan.md`, changes in the working tree. A new session can continue after any step.
 - **Stage end**: `python3 .claude/hooks/check-spec.py --stage <B1>` lists nothing, or the founder has accepted what it lists. The founder runs `./deploy.sh server`; the main session checks the stage's "Done when" on the server (`./status.sh server` and the checks it names), cleans up `INSIGHTS.md` with `engineering-insights`, and sets the stage to `done` in `docs/roadmap.md` §7 (`docs/README.md` 4.1).
-- **Reopen**: when a `done` spec turns out broken, the main session sets it back to `in progress`, writes a new `plan.md` with the problem in its Open findings (`docs/README.md` 8.8), sets the stage back to `in progress` if it was `done`, and the flow goes to step 4. The 2-round count starts again.
+- **Reopen**: when a `done` spec turns out broken, the main session sets it back to `in progress`, writes a new `plan.md` with the problem in its Open findings (`docs/README.md` 8.8), sets the stage back to `in progress` if it was `done`, and the flow goes to step 4. The 4-round count starts again.
 
 ## Who writes what
 
@@ -32,7 +32,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | `implementation-planner` | skill | `plan.md`, the spec's `Status:` (`approved`); never the spec's content |
 | `implement` | skill | code, tests, the spec's status, the plan's markers and Open findings, the stage's status, `architecture.md` changes the spec decided, result docs, `INSIGHTS.md`; deletes the plan. Its `implementer` agents write only their steps' files (`docs/README.md` 8.11) |
 | `session-review` | skill, fresh session after a run | a report in `docs/specs/agent-workflow/review-<spec>/` and a row in its `baselines.md`; proposals only |
-| `implementer` | agent, `sonnet` (`opus` on escalation by `implement`) | its steps' `Files` and mechanical fallout, for a chunk, a fix round or a wave step; checks in the foreground |
+| `implementer` | agent, `sonnet` (`opus` on escalation by `implement`) | its steps' `Files` and mechanical fallout, for a chunk, a fix round or a wave step |
 | `reviewer` | agent, `opus` | nothing; returns findings |
 | `check-spec.py`, `verify-plan.py`, `check.sh` | scripts | nothing tracked |
 

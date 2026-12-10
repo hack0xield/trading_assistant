@@ -1,12 +1,10 @@
 """`GET /api/v1/strategy-types` (B1-strategy-sdk AC-29–AC-31, AC-43, D-7)."""
 
 import socket
-from collections.abc import Iterator
 
-import httpx
 import jsonschema
 import pytest
-from api_server import running_api
+from api_server import api_client
 from conftest import RunningBridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -256,19 +254,17 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def down() -> Iterator[httpx.Client]:
-    with running_api(bridge_url=f"http://127.0.0.1:{free_port()}", version="abc1234") as url:
-        with httpx.Client(base_url=url, trust_env=False, timeout=30) as c:
-            yield c
+def down() -> TestClient:
+    return api_client(bridge_url=f"http://127.0.0.1:{free_port()}", version="abc1234")
 
 
+@pytest.mark.slow
 def test_answers_the_same_with_the_bridge_up_and_down(
-    down: httpx.Client, bridge: RunningBridge
+    down: TestClient, bridge: RunningBridge
 ) -> None:
     assert down.get("/api/v1/health").status_code == 503  # the bridge is down
-    with running_api(bridge_url=bridge.url, version="abc1234") as url:
-        with httpx.Client(base_url=url, trust_env=False, timeout=30) as up:
-            a, b = up.get(PATH), down.get(PATH)
+    up = api_client(bridge_url=bridge.url, version="abc1234")
+    a, b = up.get(PATH), down.get(PATH)
     assert (a.status_code, a.json()) == (b.status_code, b.json())
     assert a.status_code == 200
     assert [t["type"] for t in a.json()["types"]] == ["sample_ma_cross"]

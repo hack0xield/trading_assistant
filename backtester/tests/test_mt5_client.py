@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import RunningBridge
+from fakes import MemoryClient
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error
 from backtester.domain.market.broker import Bar, BrokerProfile, Tick
@@ -41,7 +42,8 @@ def rate(t: int, close: float = 1.15) -> dict:
 @pytest.fixture
 def mt5(bridge: RunningBridge) -> Mt5:
     bridge.fake.symbols["EURUSD.r"] = bridge.fake.symbols.pop("EURUSD")
-    return Mt5(BridgeClient(bridge.url), PROFILE)
+    # In process, no socket; the HTTP client itself is tested by the `slow` tests below.
+    return Mt5(MemoryClient(bridge.bridge), PROFILE)  # type: ignore[arg-type]
 
 
 # AC-12, AC-14, AC-15
@@ -138,6 +140,7 @@ def test_account(mt5: Mt5) -> None:
     assert mt5.account()["server"] == "MetaQuotes-Demo"
 
 
+@pytest.mark.slow
 def test_bridge_error_text_is_raised(bridge: RunningBridge) -> None:
     client = BridgeClient(bridge.url)
 
@@ -145,6 +148,7 @@ def test_bridge_error_text_is_raised(bridge: RunningBridge) -> None:
         client.call("nope")
 
 
+@pytest.mark.slow
 def test_bridge_error_text_is_one_clean_line(bridge: RunningBridge) -> None:
     client = BridgeClient(bridge.url)
 
@@ -157,6 +161,7 @@ def test_bridge_error_text_is_one_clean_line(bridge: RunningBridge) -> None:
 # AC-18
 
 
+@pytest.mark.slow
 def test_closed_port_is_unavailable() -> None:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -215,6 +220,7 @@ def silent_server() -> Iterator[str]:
     listener.close()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("op", ["bars", "account"])
 def test_no_answer_is_a_timeout(silent_server: str, op: str) -> None:
     client = BridgeClient(silent_server, read_timeouts={op: 0.2})

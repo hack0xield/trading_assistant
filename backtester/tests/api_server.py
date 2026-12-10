@@ -1,4 +1,5 @@
-"""The real FastAPI app under uvicorn in a thread, for API and MCP tests (B0-deploy-skeleton)."""
+"""The real FastAPI app under uvicorn in a thread (`running_api`), or in a `TestClient`
+(`api_client`), for API and MCP tests (B0-deploy-skeleton)."""
 
 import threading
 import time
@@ -7,13 +8,20 @@ from contextlib import contextmanager
 from typing import Any
 
 import uvicorn
+from fastapi.testclient import TestClient
+
+from backtester.entrypoints.api import create_app
+
+
+def api_client(**create_app_kwargs: Any) -> TestClient:
+    """`create_app(**create_app_kwargs)` behind FastAPI's `TestClient`: no socket, no lifespan, so
+    no MCP session manager. For endpoints that don't call the bridge, or reach one the test runs."""
+    return TestClient(create_app(**create_app_kwargs))
 
 
 @contextmanager
 def running_api(**create_app_kwargs: Any) -> Iterator[str]:
     """Serve `create_app(**create_app_kwargs)` on `127.0.0.1` at a free port; yield its URL."""
-    from backtester.entrypoints.api import create_app
-
     app = create_app(**create_app_kwargs)
     config = uvicorn.Config(
         app, host="127.0.0.1", port=0, log_config=None, access_log=False, lifespan="on"

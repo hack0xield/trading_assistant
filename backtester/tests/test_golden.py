@@ -19,6 +19,7 @@ from backtester.domain.strategy.sample_ma_cross import SampleMaCross
 CASE = golden.ROOT / "sample_ma_cross" / "case"
 
 
+@pytest.mark.slow
 def test_the_case_gives_trades_without_a_terminal(tmp_path: Path) -> None:
     # `run_case` passes a `terminal_for` that raises `TerminalBuilt`, so a run that finishes
     # never built a terminal.
@@ -49,6 +50,7 @@ def _first_m1_open_at_or_after(opens: list[str], time: str) -> str:
     return opens[bisect.bisect_left(opens, time)]
 
 
+@pytest.mark.slow
 def test_without_stops_the_results_equal_the_pre_change_code(tmp_path: Path) -> None:
     baseline = json.loads((CASE.parent / "pre_execution.json").read_text(encoding="utf-8"))
     config = json.loads((CASE / "config.json").read_text(encoding="utf-8"))
@@ -84,6 +86,7 @@ def test_without_stops_the_results_equal_the_pre_change_code(tmp_path: Path) -> 
 # B1-execution AC-45–AC-48, AC-50, D-10
 
 
+@pytest.mark.slow
 def test_every_registered_type_matches_its_golden_result() -> None:
     assert golden.problems(registry.REGISTERED, golden.ROOT) == []
 
@@ -171,6 +174,7 @@ def test_a_version_without_a_result_says_how_to_write_it(tmp_path: Path) -> None
     ]
 
 
+@pytest.mark.slow
 def test_a_written_result_has_no_problems(written: Path) -> None:
     assert sorted(p.name for p in result_folder(written).iterdir()) == [
         "metrics.json",
@@ -179,6 +183,7 @@ def test_a_written_result_has_no_problems(written: Path) -> None:
     assert golden.problems(TYPES, written) == []
 
 
+@pytest.mark.slow
 def test_writing_a_version_that_has_a_result_is_refused(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
     before = (result_folder(root) / "trades.json").read_bytes()
@@ -194,6 +199,7 @@ def test_writing_a_version_that_has_a_result_is_refused(written: Path, tmp_path:
 # B1-costs-margin AC-24, AC-25: one expected result per type version and engine version
 
 
+@pytest.mark.slow
 def test_a_result_of_another_engine_is_kept_and_never_compared(
     written: Path, tmp_path: Path
 ) -> None:
@@ -206,6 +212,7 @@ def test_a_result_of_another_engine_is_kept_and_never_compared(
     assert golden.problems(TYPES, root, engine="1") != []
 
 
+@pytest.mark.slow
 def test_a_new_engine_has_no_result_and_the_message_names_it(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
     assert golden.problems(TYPES, root, engine="9") == [
@@ -214,6 +221,7 @@ def test_a_new_engine_has_no_result_and_the_message_names_it(written: Path, tmp_
     ]
 
 
+@pytest.mark.slow
 def test_writing_on_a_new_engine_keeps_the_other_engines_result(
     written: Path, tmp_path: Path
 ) -> None:
@@ -235,6 +243,7 @@ def _edit(root: Path, name: str, change) -> None:  # noqa: ANN001
     path.write_text(json.dumps(data))
 
 
+@pytest.mark.slow
 def test_the_first_differing_trade_is_named(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
     got = json.loads((result_folder(root) / "trades.json").read_text())[1]["exit_price"]
@@ -250,6 +259,7 @@ def test_the_first_differing_trade_is_named(written: Path, tmp_path: Path) -> No
     ]
 
 
+@pytest.mark.slow
 def test_a_missing_trade_is_named_by_the_count(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
     n = len(json.loads((result_folder(root) / "trades.json").read_text()))
@@ -259,6 +269,7 @@ def test_a_missing_trade_is_named_by_the_count(written: Path, tmp_path: Path) ->
     ]
 
 
+@pytest.mark.slow
 def test_a_differing_metric_is_named(written: Path, tmp_path: Path) -> None:
     root = copy_root(written, tmp_path)
     got = json.loads((result_folder(root) / "metrics.json").read_text())["net_usd"]
@@ -268,6 +279,7 @@ def test_a_differing_metric_is_named(written: Path, tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.slow
 def test_the_write_command_refuses_an_existing_version_with_exit_1() -> None:
     # The script's own registry has sample_ma_cross v1, whose result is committed; checked first so
     # that this test can never write it.

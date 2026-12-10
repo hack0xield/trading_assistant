@@ -20,12 +20,13 @@ Pin versions in each project's `pyproject.toml`, not here.
 ## Commands
 There is no root workspace, so `cd backtester` or `cd agents` first.
 - Install: `uv sync` · test: `uv run pytest` · lint and format: `uv run ruff check --fix . && uv run ruff format .`, plus `uv run lint-imports` in `backtester`
+- Check: `./check.sh` is the fast gate, `./check.sh --full` the full tier; run single tests while iterating
 - Deploy and ops: `./deploy.sh <target>` · `./status.sh <target>` · `./logs.sh <target>` · `./stop.sh <target>` (`<target>` is `local` or `server`)
 - Backtest: `uv run bt run strategies/<type>/<name>.json --from YYYY-MM-DD --to YYYY-MM-DD`
 - If a script doesn't exist yet, build it as `docs/architecture.md` §6 describes. Don't invent another workflow.
 
 ## Rules
-- **Never commit, merge or push until the founder asks in the current message.** The main session creates feature branches itself; other git writes wait for the founder too. Subagents run read-only git only (`status`, `diff`, `log`, `show`, `blame`, `branch --show-current`). A hook in `.claude/settings.json` asks for approval before git writes.
+- **Never commit, merge or push until the founder asks in the current message.** The main session creates feature branches itself; other git writes wait for the founder too. Subagents run read-only git only (`status`, `diff`, `log`, `show`, `blame`, `branch --show-current`), plus the `git stash -q && <test>; git stash pop -q` command of `.claude/agents/implementer.md` Rule 8. A hook in `.claude/settings.json` asks for approval before git writes.
 - **Each feature gets its own git branch**, which the main session creates when work starts (a spec's `plan.md` names it in `Branch:`), unless the user says otherwise.
 - Write docs, specs, code and comments in English, even when the user writes in Russian.
 - Docs are short numbered items (3.1, 3.2…) grouped by topic, with no intros or version tables. Mark Claude's proposals **[P]**.

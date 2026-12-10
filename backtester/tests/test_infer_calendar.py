@@ -90,6 +90,7 @@ def by_day(env: Env, number: int) -> dict[date, dict]:
 # AC-41, AC-53
 
 
+@pytest.mark.slow
 def test_first_run_finds_the_first_bar_and_stores_every_day(env: Env) -> None:
     out = env.run()
     assert out is not None and not out.unchanged
@@ -118,6 +119,7 @@ def test_first_run_finds_the_first_bar_and_stores_every_day(env: Env) -> None:
     assert f"first XAUUSD M1 bar: {FIRST.isoformat()}" in env.progress
 
 
+@pytest.mark.slow
 def test_second_run_reads_only_the_cache_and_is_unchanged(env: Env) -> None:
     env.run()
     env.terminal.calls.clear()
@@ -127,6 +129,7 @@ def test_second_run_reads_only_the_cache_and_is_unchanged(env: Env) -> None:
     assert env.terminal.calls == [] and env.built == 0
 
 
+@pytest.mark.slow
 def test_a_new_ended_month_fetches_only_it(env: Env) -> None:
     env.run()
     env.terminal.calls.clear()
@@ -138,6 +141,7 @@ def test_a_new_ended_month_fetches_only_it(env: Env) -> None:
     assert max(by_day(env, 2)) == date(2025, 4, 30)
 
 
+@pytest.mark.slow
 def test_no_period_before_the_first_rows_period_is_requested(env: Env) -> None:
     env.run()
     # The cache loses everything; a later run refetches from the first row's period only.
@@ -149,6 +153,7 @@ def test_no_period_before_the_first_rows_period_is_requested(env: Env) -> None:
     ]
 
 
+@pytest.mark.slow
 def test_without_a_previous_version_the_search_reads_the_cache_first(env: Env) -> None:
     env.run()
     fresh = Env()
@@ -170,6 +175,7 @@ def test_a_symbol_without_bars_gives_no_rows(env: Env) -> None:
 # B1-market-data AC-16
 
 
+@pytest.mark.slow
 def test_reads_a_months_latest_version(env: Env) -> None:
     env.run()
     # v2 of 2025-02 holds no bar on Wednesday 2025-02-12, so that weekday reads as closed.

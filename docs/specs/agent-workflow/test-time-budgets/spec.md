@@ -1,6 +1,6 @@
 # Test time budgets and the B1-costs-margin tooling fixes
 
-- Status: approved
+- Status: done
 - Stage: — (repo tooling, no stage item; `docs/README.md` 6.4) — Done when: "`./check.sh` is a fast gate and `./check.sh --full` adds the `slow` tests, both within their budgets; every criterion of a `done` spec still has a test; the skills and agents follow the tiers; the accepted items of `review-b1-costs-margin` §10 are in place."
 - Supersedes: `B0-onion-layout D-3`
 

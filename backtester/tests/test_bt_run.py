@@ -95,9 +95,8 @@ class Paths:
         return sorted(p for p in self.runs.iterdir() if p.name != ".partial")
 
 
-@pytest.fixture
-def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
-    p = Paths(tmp_path)
+def prepare(p: Paths, monkeypatch: pytest.MonkeyPatch, bridge_url: str) -> None:
+    """The config, profile, definitions and environment of a run under `p.root`."""
     p.brokers.mkdir()
     (p.brokers / "metaquotes-demo.json").write_text(json.dumps(PROFILE))
     p.config.write_text(json.dumps(CONFIG))
@@ -105,12 +104,8 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     (p.definitions / "vix.json").write_text(json.dumps(VIX))
     shutil.copy(DATASETS / "instrument_specs.json", p.definitions)
     shutil.copy(DATASETS / "trading_calendar.json", p.definitions)
-    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
-    bridge.fake.rates["EURUSD"] = rates()
-    rows = calendar_rows(["EURUSD", "GBPUSD"], RULE, date(2022, 1, 1), date(2025, 12, 31))
-    store_calendar(FileDatasetStore(p.datasets), "metaquotes-demo", rows, NOW)
     for name, value in {
-        "MT5_BRIDGE_URL": bridge.url,
+        "MT5_BRIDGE_URL": bridge_url,
         "BT_BROKERS_DIR": str(p.brokers),
         "BT_CACHE_DIR": str(p.cache),
         "BT_DB_PATH": str(p.db),
@@ -124,6 +119,29 @@ def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("BT_TIMEZONE", raising=False)
+
+
+@pytest.fixture
+def paths(bridge: RunningBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, bridge.url)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
+    bridge.fake.rates["EURUSD"] = rates()
+    rows = calendar_rows(["EURUSD", "GBPUSD"], RULE, date(2022, 1, 1), date(2025, 12, 31))
+    store_calendar(FileDatasetStore(p.datasets), "metaquotes-demo", rows, NOW)
+    return p
+
+
+# Nothing listens here, so a run that calls the bridge fails with an error other than the expected.
+OFFLINE_URL = "http://127.0.0.1:9"
+
+
+@pytest.fixture
+def offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Paths:
+    """The same run setup with no bridge and no stored calendar: for the checks that must fail
+    before any bridge call."""
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, OFFLINE_URL)
     return p
 
 
@@ -140,6 +158,7 @@ def bt_run(*argv: str) -> int:
 # AC-1, AC-22, AC-34
 
 
+@pytest.mark.slow
 def test_first_run_fetches_stores_and_prints_the_summary(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -175,6 +194,7 @@ def test_first_run_fetches_stores_and_prints_the_summary(
 # AC-20, AC-31
 
 
+@pytest.mark.slow
 def test_second_run_makes_no_bridge_call_and_gives_identical_files(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -201,6 +221,7 @@ AC10_COLUMNS = ["direction", "entry_time", "entry_price", "exit_time", "exit_pri
                 "points", "usd", "exit_reason"]  # fmt: skip
 
 
+@pytest.mark.slow
 def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(
     paths: Paths, bridge: RunningBridge, tmp_path: Path
 ) -> None:
@@ -224,6 +245,7 @@ def test_ac10_sample_results_match_the_code_before_b1_strategy_sdk(
 # B1-strategy-sdk AC-5, AC-45, spec 6.4
 
 
+@pytest.mark.slow
 def test_the_period_comes_from_the_config(paths: Paths, capsys: pytest.CaptureFixture[str]) -> None:
     cfg = write_config(paths, CONFIG | {"period": {"from": "2025-01-02", "to": "2025-01-20"}})
     assert bt_run(cfg) == 0
@@ -231,6 +253,7 @@ def test_the_period_comes_from_the_config(paths: Paths, capsys: pytest.CaptureFi
     assert "period: 2025-01-02 00:00 server .. 2025-01-21 00:00 server" in out
 
 
+@pytest.mark.slow
 def test_one_bound_on_the_command_line_the_other_from_the_config(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -241,6 +264,7 @@ def test_one_bound_on_the_command_line_the_other_from_the_config(
     assert "period: 2025-01-01 00:00 server .. 2025-01-11 00:00 server" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
     cfg = write_config(
         paths, CONFIG | {"costs": {"spread_points": 10.0}, "params": {"fast": 2.0, "slow": 5}}
@@ -260,6 +284,7 @@ def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
     assert '"spread_points": 10\n' in text
 
 
+@pytest.mark.slow
 def test_runs_without_the_bridge_once_everything_is_stored(
     paths: Paths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -273,6 +298,7 @@ def test_runs_without_the_bridge_once_everything_is_stored(
 # AC-39, AC-40, AC-42
 
 
+@pytest.mark.slow
 def test_summary_lines_in_order_in_bt_timezone(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -314,6 +340,7 @@ def test_summary_lines_in_order_in_bt_timezone(
     assert re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", folder.name)
 
 
+@pytest.mark.slow
 def test_summary_without_bt_timezone_is_utc(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -323,6 +350,7 @@ def test_summary_without_bt_timezone_is_utc(
     assert lines[5] == "period: 2025-01-01 22:00 +00:00 .. 2025-01-20 22:00 +00:00"
 
 
+@pytest.mark.slow
 def test_no_trades_shows_a_dash_for_the_win_rate(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -335,6 +363,7 @@ def test_no_trades_shows_a_dash_for_the_win_rate(
 # B1-minimal-chart AC-7, AC-8: the run link
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("base", "link"),
     [
@@ -359,6 +388,7 @@ def test_link_line_drops_a_trailing_slash(
     assert "WEB_BASE_URL" not in captured.err
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("how", ["unset", "empty"])
 def test_no_base_url_says_so_on_stderr(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], how: str
@@ -427,26 +457,24 @@ PRE_BRIDGE = [
     ("data", "argv", "expected"), [c[1:] for c in PRE_BRIDGE], ids=[c[0] for c in PRE_BRIDGE]
 )
 def test_input_errors_exit_1_before_any_bridge_call(
-    paths: Paths,
-    bridge: RunningBridge,
+    offline: Paths,
     capsys: pytest.CaptureFixture[str],
     data: object,
     argv: list[str],
     expected: str,
 ) -> None:
-    cfg = write_config(paths, data) if data is not None else str(paths.config)
-    nope = str(paths.root / "missing.json")
+    # Nobody listens at the bridge URL: a call to it would give another error text.
+    cfg = write_config(offline, data) if data is not None else str(offline.config)
+    nope = str(offline.root / "missing.json")
     argv = [a.format(cfg=cfg, nope=nope) for a in argv]
-    before = bridge.fake.names()
 
     assert bt_run(*argv) == 1
 
     err = capsys.readouterr().err
     assert err.startswith(expected.format(cfg=cfg, nope=nope)), err
     assert err.count("\n") == 1
-    assert bridge.fake.names() == before
-    assert paths.run_folders() == []
-    assert not paths.db.exists()
+    assert offline.run_folders() == []
+    assert not offline.db.exists()
 
 
 @pytest.mark.parametrize(
@@ -471,8 +499,7 @@ def test_input_errors_exit_1_before_any_bridge_call(
     ],
 )
 def test_env_errors_exit_1_before_any_bridge_call(
-    paths: Paths,
-    bridge: RunningBridge,
+    offline: Paths,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     env: dict[str, str | None],
@@ -483,26 +510,46 @@ def test_env_errors_exit_1_before_any_bridge_call(
             monkeypatch.delenv(name)
         else:
             monkeypatch.setenv(name, value)
-    before = bridge.fake.names()
 
-    assert bt_run(str(paths.config), *ARGS) == 1
+    assert bt_run(str(offline.config), *ARGS) == 1
 
     assert capsys.readouterr().err == expected + "\n"
-    assert bridge.fake.names() == before
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 def test_zone_is_checked_before_the_config(
-    paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    offline: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("BT_TIMEZONE", "Mars/Olympus")
-    assert bt_run(str(paths.root / "missing.json"), *ARGS) == 1
+    assert bt_run(str(offline.root / "missing.json"), *ARGS) == 1
     assert capsys.readouterr().err.startswith("unknown time zone")
+
+
+@pytest.mark.slow
+def test_a_refused_run_makes_no_bridge_call(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real bridge sees nothing of a run refused on its input, environment or calendar."""
+    before = bridge.fake.names()
+    assert bt_run(write_config(paths, CONFIG | {"x": 1}), *ARGS) == 1
+    monkeypatch.delenv("MT5_LOGIN")
+    assert bt_run(str(paths.config), *ARGS) == 1
+    monkeypatch.setenv("MT5_LOGIN", "5012345")
+    shutil.rmtree(paths.datasets / "trading_calendar")
+    paths.config.write_text(json.dumps(CONFIG))
+    assert bt_run(str(paths.config), *ARGS) == 1
+    rows = calendar_rows(["GBPUSD"], RULE, date(2024, 12, 1), date(2025, 2, 28))
+    store_calendar(FileDatasetStore(paths.datasets), "metaquotes-demo", rows, NOW)
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert bridge.fake.names() == before
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
 
 
 # AC-7, AC-12, AC-13, AC-38: a failed run leaves no folder
 
 
+@pytest.mark.slow
 def test_no_bars_exits_1_and_leaves_no_folder(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -517,6 +564,7 @@ def test_no_bars_exits_1_and_leaves_no_folder(
     assert not (paths.runs / ".partial").exists() or not any((paths.runs / ".partial").iterdir())
 
 
+@pytest.mark.slow
 def test_terminal_on_another_account(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -530,13 +578,14 @@ def test_terminal_on_another_account(
 
 
 def test_no_profile_for_the_server(
-    paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    offline: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("MT5_SERVER", "Other-Server")
-    assert bt_run(str(paths.config), *ARGS) == 1
+    assert bt_run(str(offline.config), *ARGS) == 1
     assert capsys.readouterr().err == "no broker profile for server Other-Server\n"
 
 
+@pytest.mark.slow
 def test_unknown_broker_symbol_stores_nothing(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -560,6 +609,7 @@ def older_bridge(bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(bridge.bridge, "_op_symbols", older)
 
 
+@pytest.mark.slow
 def test_first_run_unexpected_answer_from_an_older_bridge(
     paths: Paths,
     bridge: RunningBridge,
@@ -574,6 +624,7 @@ def test_first_run_unexpected_answer_from_an_older_bridge(
     assert not (paths.datasets / "instrument_specs").exists()
 
 
+@pytest.mark.slow
 def test_first_run_snapshots_the_instrument_specs(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -597,6 +648,7 @@ def test_first_run_snapshots_the_instrument_specs(
     }
 
 
+@pytest.mark.slow
 def test_bad_bar_from_mt5(
     paths: Paths,
     bridge: RunningBridge,
@@ -615,6 +667,7 @@ def test_bad_bar_from_mt5(
     assert paths.run_folders() == []
 
 
+@pytest.mark.slow
 def test_bridge_down_when_a_period_is_needed(
     paths: Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -624,6 +677,7 @@ def test_bridge_down_when_a_period_is_needed(
     assert paths.run_folders() == []
 
 
+@pytest.mark.slow
 def test_sigterm_stops_the_run_and_leaves_no_folder(paths: Paths, bridge: RunningBridge) -> None:
     before = signal.getsignal(signal.SIGTERM)
     bridge.fake.delay = 1.0  # every terminal call takes 1 s
@@ -666,6 +720,7 @@ def import_vix(capsys: pytest.CaptureFixture[str]) -> None:
     capsys.readouterr()
 
 
+@pytest.mark.slow
 def test_a_listed_dataset_is_recorded_and_runs_repeat(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -685,25 +740,17 @@ def test_a_listed_dataset_is_recorded_and_runs_repeat(
     assert entry["rows_sha256"] == meta["rows_sha256"]
 
 
-def test_a_bad_definition_stops_bt_run(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (paths.definitions / "vix.json").write_text(json.dumps(VIX | {"scope": "user"}))
-    before = bridge.fake.names()
-    assert bt_run(str(paths.config), *ARGS) == 1
+def test_a_bad_definition_stops_bt_run(offline: Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    (offline.definitions / "vix.json").write_text(json.dumps(VIX | {"scope": "user"}))
+    assert bt_run(str(offline.config), *ARGS) == 1
     assert capsys.readouterr().err.startswith("bad dataset definition vix.json: scope")
-    assert bridge.fake.names() == before
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
-def test_a_dataset_listed_twice(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cfg = write_config(paths, CONFIG | {"datasets": ["vix", "vix@2"]})
-    before = bridge.fake.names()
+def test_a_dataset_listed_twice(offline: Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg = write_config(offline, CONFIG | {"datasets": ["vix", "vix@2"]})
     assert bt_run(cfg, *ARGS) == 1
     assert capsys.readouterr().err == f"{cfg}: datasets: vix is listed twice\n"
-    assert bridge.fake.names() == before
 
 
 @pytest.mark.parametrize(
@@ -714,17 +761,12 @@ def test_a_dataset_listed_twice(
     ],
 )
 def test_an_unavailable_dataset_stops_before_any_bars(
-    paths: Paths,
-    bridge: RunningBridge,
-    capsys: pytest.CaptureFixture[str],
-    datasets: list[str],
-    expected: str,
+    offline: Paths, capsys: pytest.CaptureFixture[str], datasets: list[str], expected: str
 ) -> None:
-    cfg = write_config(paths, CONFIG | {"datasets": datasets})
+    cfg = write_config(offline, CONFIG | {"datasets": datasets})
     assert bt_run(cfg, *ARGS) == 1
     assert capsys.readouterr().err == expected + "\n"
-    assert "bars" not in bridge_ops(bridge)
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 class NoParams(StrategyParams):
@@ -740,6 +782,7 @@ class ReadsVix(Strategy):
         ctx.dataset("vix").row()
 
 
+@pytest.mark.slow
 def test_reading_an_unlisted_dataset_fails_the_run(
     paths: Paths,
     bridge: RunningBridge,
@@ -764,6 +807,7 @@ def test_reading_an_unlisted_dataset_fails_the_run(
 # B1-market-data AC-7, AC-19, AC-43
 
 
+@pytest.mark.slow
 def test_a_symbol_is_plain_everywhere_but_at_the_bridge(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -782,31 +826,28 @@ def test_a_symbol_is_plain_everywhere_but_at_the_bridge(
 
 @pytest.mark.parametrize("listed", [[], ["trading_calendar"]])
 def test_no_calendar_version_exits_1_before_any_bridge_call(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str], listed: list
+    offline: Paths, capsys: pytest.CaptureFixture[str], listed: list
 ) -> None:
-    shutil.rmtree(paths.datasets / "trading_calendar")
-    cfg = write_config(paths, CONFIG | {"datasets": listed})
+    cfg = write_config(offline, CONFIG | {"datasets": listed})
     assert bt_run(cfg, *ARGS) == 1
     assert capsys.readouterr().err == (
         "dataset trading_calendar has no version for broker profile metaquotes-demo; "
         "run bt data infer-calendar\n"
     )
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 def test_no_calendar_row_for_the_symbol_exits_1_before_any_bridge_call(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+    offline: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rows = calendar_rows(["GBPUSD"], RULE, date(2022, 1, 1), date(2025, 12, 31))
-    store_calendar(FileDatasetStore(paths.datasets), "metaquotes-demo", rows, NOW)
-    assert bt_run(str(paths.config), *ARGS) == 1
+    rows = calendar_rows(["GBPUSD"], RULE, date(2024, 12, 1), date(2025, 2, 28))
+    store_calendar(FileDatasetStore(offline.datasets), "metaquotes-demo", rows, NOW)
+    assert bt_run(str(offline.config), *ARGS) == 1
     assert capsys.readouterr().err == (
         "dataset trading_calendar has no rows for EURUSD in broker profile metaquotes-demo; "
         "run bt data infer-calendar\n"
     )
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 # B1-market-data AC-22, AC-23, AC-31, AC-33, AC-35, AC-36
@@ -820,6 +861,7 @@ def history_from(paths: Paths, first: date, known_from: date) -> None:
     store_calendar(FileDatasetStore(paths.datasets), "metaquotes-demo", rows, NOW)
 
 
+@pytest.mark.slow
 def test_a_1995_h1_run_stops_on_short_history_with_exit_3(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -835,6 +877,7 @@ def test_a_1995_h1_run_stops_on_short_history_with_exit_3(
     assert paths.run_folders() == []
 
 
+@pytest.mark.slow
 def test_accepted_short_history_runs_from_the_history_start(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -856,6 +899,7 @@ def test_accepted_short_history_runs_from_the_history_start(
     }
 
 
+@pytest.mark.slow
 def test_a_hole_prints_one_quality_line_before_the_summary(
     paths: Paths,
     bridge: RunningBridge,
@@ -885,6 +929,7 @@ def test_a_hole_prints_one_quality_line_before_the_summary(
     assert quality["trading_calendar"] == {"profile": "metaquotes-demo", "version": 1}
 
 
+@pytest.mark.slow
 def test_two_runs_give_byte_identical_quality(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -922,6 +967,7 @@ class ReadsBarsInSetup(Strategy):
         pass
 
 
+@pytest.mark.slow
 def test_reading_bars_in_setup_fails_the_run(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -937,6 +983,7 @@ def test_reading_bars_in_setup_fails_the_run(
 # B1-strategy-sdk AC-26, AC-25
 
 
+@pytest.mark.slow
 def test_the_summary_names_every_timeframe_lowest_first(
     paths: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -953,6 +1000,7 @@ def test_the_summary_names_every_timeframe_lowest_first(
 # B1-costs-margin AC-12, AC-17: refused before any bars are requested; no run folder
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("values", "text"),
     [
@@ -977,6 +1025,7 @@ def test_unsupported_specs_exit_1_before_any_bars(
     assert not paths.cache.exists()
 
 
+@pytest.mark.slow
 def test_a_currency_name_is_printed_cleaned(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:

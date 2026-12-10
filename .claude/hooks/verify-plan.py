@@ -3,11 +3,13 @@
 
 python3 .claude/hooks/verify-plan.py docs/specs/<project>/<stage-id>-<slug>
 
-Runs `./check.sh` in the plan's project, then each step's `Check` and each Verification
+Runs `./check.sh --full` in the plan's project, then each step's `Check` and each Verification
 command, each once. A command is covered when it is `uv run [--frozen|--locked] pytest` with
 only `-q`, `-x`, `--tb=<style>`, `-k <expr>` and paths under `tests/`: it selects tests that
-check.sh's `pytest -q` already ran. If check.sh printed `ok   pytest`, a covered command runs
-only with `--collect-only`, to prove it still selects tests, and prints `(ran in check.sh)`.
+the full run's two pytest stages (fast and `slow`) already ran. If check.sh printed both
+`ok   pytest` and `ok   pytest-slow`, a covered command runs only with `--collect-only`, to
+prove it still selects tests, and prints `(ran in check.sh)`. Every `WARN` line check.sh
+printed shows indented under its line, pass or fail.
 A step Check ending in `&& ./check.sh` (older plans) keeps only the part before it, since
 check.sh has just run; a step Check that is only `./check.sh` folds into the check.sh line.
 A Verification line that does not start with a backticked command is listed as manual.
@@ -31,9 +33,21 @@ STEP = re.compile(r"^### (\d+(?:\.\d+)+) ")
 CHECK = re.compile(r"^- Check: `([^`]+)`")
 VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
 LEADING_COMMAND = re.compile(r"^`([^`]+)`")
-CHECK_SH_SUFFIX = re.compile(r"^(?:(.*?)\s*&&\s*)?\./check\.sh\s*$")
-CHECK_SH_PYTEST_OK = re.compile(r"^ok\s+pytest$", re.MULTILINE)
+CHECK_SH_SUFFIX = re.compile(r"^(?:(.*?)\s*&&\s*)?\./check\.sh(?:\s+--full)?\s*$")
+CHECK_SH = "./check.sh --full"
+FAST_STAGE_OK = re.compile(r"^ok\s+pytest\s", re.MULTILINE)
+SLOW_STAGE_OK = re.compile(r"^ok\s+pytest-slow\s", re.MULTILINE)
 COVERED_FLAGS = {"-q", "-x"}
+
+
+def full_passed(output: str) -> bool:
+    """True when check.sh's output shows both pytest stages passed."""
+    return bool(FAST_STAGE_OK.search(output) and SLOW_STAGE_OK.search(output))
+
+
+def warnings(output: str) -> list[str]:
+    """The `WARN ` lines of check.sh's output."""
+    return [line for line in output.splitlines() if line.startswith("WARN ")]
 
 
 def covered(command: str) -> list[str] | None:
@@ -76,7 +90,7 @@ def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
         elif section == "Steps" and (match := CHECK.match(line)):
             command = match.group(1).strip()
             if suffix := CHECK_SH_SUFFIX.match(command):
-                command = suffix.group(1) or "./check.sh"
+                command = suffix.group(1) or CHECK_SH
             commands.append((f"step {step}", command))
         elif section == "Verification" and (match := VERIFICATION.match(line)):
             label, text = match.groups()
@@ -123,7 +137,7 @@ def main() -> int:
         return 2
 
     commands, manual = collect(plan)
-    labels = {"./check.sh": ["check.sh"]}
+    labels = {CHECK_SH: ["check.sh"]}
     for label, command in commands:
         labels.setdefault(command, []).append(label)
 
@@ -133,11 +147,14 @@ def main() -> int:
         label = ",".join(names)
         collect_argv = covered(command) if pytest_ok else None
         ok, output = run(collect_argv or command, project)
-        if command == "./check.sh":
-            pytest_ok = bool(CHECK_SH_PYTEST_OK.search(output))
+        if command == CHECK_SH:
+            pytest_ok = full_passed(output)
         suffix = " (ran in check.sh)" if collect_argv and ok else ""
         skipped += bool(suffix)
         print(f"{'ok' if ok else 'FAIL':<6} {label:<9} {command}{suffix}")
+        if command == CHECK_SH:
+            for line in warnings(output):
+                print("    " + line)
         if not ok:
             failed += 1
             for line in output.rstrip().splitlines()[-TAIL:]:

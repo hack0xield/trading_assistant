@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from backtester.adapters.mt5.client import Mt5Error
+from backtester.adapters.mt5 import checks, depth
+from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
+from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
 from backtester.app.datasets import import_rows
 from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
 from backtester.domain.execution.broker import OrderEvent, Trade
@@ -18,6 +22,10 @@ from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
+from backtester.entrypoints import cli
+
+if TYPE_CHECKING:
+    from bridge import Bridge
 
 
 @dataclass
@@ -222,3 +230,52 @@ def calendar_rows(
 def store_calendar(store: DatasetStore, profile_id: str, rows: list[Row], now: datetime) -> int:
     """Stores the rows as the profile's next `trading_calendar` version and returns its number."""
     return import_rows(CALENDAR_D, rows, "test", "0" * 64, profile_id, now, store).info.number
+
+
+class MemoryClient:
+    """The `BridgeClient` calls answered by a `Bridge` in this process: the same answers as over
+    HTTP (JSON in and out, a `BridgeError` as `Mt5Error`) with no socket."""
+
+    address = "memory"
+
+    def __init__(self, bridge: Bridge) -> None:
+        self.bridge = bridge
+
+    def call(self, op: str, args: dict | None = None) -> object:
+        from bridge import BridgeError  # not on the path of `golden.py`, which imports this module
+
+        try:
+            result = self.bridge.handle(op, json.loads(json.dumps(args or {})))
+        except BridgeError as e:
+            raise Mt5Error(clean(e.text)) from e
+        return json.loads(json.dumps(result))
+
+
+def run_mt5(
+    bridge: Bridge,
+    argv: Sequence[str],
+    *,
+    now: Callable[[], datetime],
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
+) -> int:
+    """`bt mt5 <argv>` composed as `cli._mt5` and `cli.main` do, over a `MemoryClient`.
+    `BT_BROKERS_DIR` and `BT_TIMEZONE` are read from the environment like the command does."""
+    try:
+        _, brokers = cli.settings()
+        zone = cli.display_zone()
+        profiles = load_profiles(brokers)
+        client = MemoryClient(bridge)
+        profile = find_profile(profiles, str(client.call("account")["server"]))  # type: ignore[index]
+        mt5 = Mt5(client, profile)  # type: ignore[arg-type]
+        command = argv[0]
+        if command == "smoke":
+            symbol = argv[argv.index("--symbol") + 1] if "--symbol" in argv else "EURUSD"
+            return checks.smoke(mt5, symbol, now, sleep, monotonic, sys.stdout, zone)
+        if command == "depth":
+            return depth.depth(mt5, profile, now(), sys.stdout, zone)
+        return checks.info(mt5, profile, now, sleep, monotonic, sys.stdout, zone)
+    except (Mt5Error, ProfileError, cli.SettingsError) as e:
+        for line in str(e).splitlines() or [""]:
+            print(clean(line), file=sys.stderr)
+        return 1

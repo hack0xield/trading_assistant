@@ -82,6 +82,7 @@ def refdata(services: dict) -> dict:
     return services["refdata"]
 
 
+@pytest.mark.slow
 def test_health_check_runs_mt5_check(mt5: dict) -> None:
     health = mt5["healthcheck"]
     assert health["test"] == ["CMD", "mt5-check"]
@@ -89,6 +90,7 @@ def test_health_check_runs_mt5_check(mt5: dict) -> None:
     assert (health["start_period"], health["start_interval"]) == ("3m0s", "5s")
 
 
+@pytest.mark.slow
 def test_port_only_debug_vnc_on_localhost(mt5: dict) -> None:
     assert [(p["host_ip"], p["published"], p["target"]) for p in mt5["ports"]] == [
         ("127.0.0.1", "5900", 5900)
@@ -96,6 +98,7 @@ def test_port_only_debug_vnc_on_localhost(mt5: dict) -> None:
     assert "network_mode" not in mt5
 
 
+@pytest.mark.slow
 def test_bridge_port_on_the_compose_network_only(services: dict) -> None:
     assert services["mt5"]["expose"] == ["8100"]
     for service in services.values():
@@ -103,6 +106,7 @@ def test_bridge_port_on_the_compose_network_only(services: dict) -> None:
         assert all(p.get("published") != "8100" for p in service.get("ports", []))
 
 
+@pytest.mark.slow
 def test_app_runs_bt_on_demand(app: dict) -> None:
     assert app["profiles"] == ["cli"]
     assert app["image"] == "backtester-app:current"
@@ -121,6 +125,7 @@ def test_app_runs_bt_on_demand(app: dict) -> None:
     assert "env_file" not in app
 
 
+@pytest.mark.slow
 def test_ac48_app_mounts_the_price_cache_db_and_runs_volumes(app: dict) -> None:
     assert app["volumes"] == [
         {"type": "volume", "source": "price-cache", "target": "/app/data/price-cache"},
@@ -131,6 +136,7 @@ def test_ac48_app_mounts_the_price_cache_db_and_runs_volumes(app: dict) -> None:
     ]
 
 
+@pytest.mark.slow
 def test_ac48_volumes_are_named_and_declared(tmp_path: Path) -> None:
     result = compose_config(tmp_path, DUMMY)
     volumes = json.loads(result.stdout)["volumes"]
@@ -138,11 +144,13 @@ def test_ac48_volumes_are_named_and_declared(tmp_path: Path) -> None:
         assert volumes[name]["name"] == f"backtester_{name}"
 
 
+@pytest.mark.slow
 def test_ac48_app_never_gets_the_password(app: dict) -> None:
     assert "MT5_PASSWORD" not in app["environment"]
     assert DUMMY["MT5_PASSWORD"] not in json.dumps(app)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER"])
 def test_ac48_app_refused_without_login_or_server(tmp_path: Path, var: str) -> None:
     values = {k: v for k, v in DUMMY.items() if k != var}
@@ -151,6 +159,7 @@ def test_ac48_app_refused_without_login_or_server(tmp_path: Path, var: str) -> N
     assert f"{var} is missing or empty" in result.stderr
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("services", [(), ("app",), ("api",)], ids=["all", "app", "api"])
 @pytest.mark.parametrize("how", ["missing", "empty"])
 def test_ac10_target_without_web_base_url_refused(
@@ -165,24 +174,28 @@ def test_ac10_target_without_web_base_url_refused(
     assert "WEB_BASE_URL is missing or empty" in result.stderr
 
 
+@pytest.mark.slow
 def test_app_waits_for_a_healthy_mt5(app: dict) -> None:
     mt5 = app["depends_on"]["mt5"]
     assert mt5["condition"] == "service_healthy"
     assert mt5["restart"] is True
 
 
+@pytest.mark.slow
 def test_single_container(mt5: dict) -> None:
     assert mt5["container_name"] == "backtester-mt5"
     assert "replicas" not in mt5.get("deploy", {})
     assert "scale" not in mt5
 
 
+@pytest.mark.slow
 def test_credentials_only_through_environment(mt5: dict) -> None:
     assert "env_file" not in mt5
     assert {k: mt5["environment"][k] for k in MT5_VARS} == {k: DUMMY[k] for k in MT5_VARS}
     assert "WEB_BASE_URL" not in mt5["environment"]
 
 
+@pytest.mark.slow
 def test_reliability_and_observability_settings(mt5: dict) -> None:
     assert mt5["restart"] == "unless-stopped"
     assert mt5["init"] is True
@@ -190,6 +203,7 @@ def test_reliability_and_observability_settings(mt5: dict) -> None:
     assert mt5["environment"]["TZ"] == "UTC"
 
 
+@pytest.mark.slow
 def test_volume_holds_terminal_folder_and_config_on_tmpfs(mt5: dict) -> None:
     assert mt5["volumes"] == [
         {
@@ -201,6 +215,7 @@ def test_volume_holds_terminal_folder_and_config_on_tmpfs(mt5: dict) -> None:
     assert mt5["tmpfs"] == ["/run/mt5:uid=10001,gid=10001,mode=0700"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("services", [(), ("api",)], ids=["all", "api-alone"])
 @pytest.mark.parametrize("var", MT5_VARS)
 @pytest.mark.parametrize("how", ["missing", "empty"])
@@ -252,6 +267,7 @@ def test_ac19_example_files_cover_compose_and_script_variables() -> None:
     assert needed | {"SSH_TARGET"} <= set(example_values("server"))
 
 
+@pytest.mark.slow
 def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> None:
     assert services["mt5"]["image"] == "backtester-mt5:current"
     assert services["mt5"]["build"]["tags"] == ["backtester-mt5:dev"]
@@ -261,6 +277,7 @@ def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> 
         assert services[name]["build"]["args"] == {"APP_VERSION": "dev"}
 
 
+@pytest.mark.slow
 def test_deploy_tags_reach_the_build(tmp_path: Path) -> None:
     env_file = tmp_path / "target.env"
     env_file.write_text("".join(f"{k}={v}\n" for k, v in DUMMY.items()))
@@ -281,6 +298,7 @@ def test_deploy_tags_reach_the_build(tmp_path: Path) -> None:
     assert services["api"]["build"]["args"] == {"APP_VERSION": "abc1234"}
 
 
+@pytest.mark.slow
 def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
     assert "profiles" not in api
     assert api["restart"] == "unless-stopped"
@@ -300,6 +318,7 @@ def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
     ]
 
 
+@pytest.mark.slow
 def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app: dict) -> None:
     """B1-minimal-chart AC-19: the app service's `runs` mount is where `bt run` writes."""
     assert api["volumes"] == [
@@ -309,17 +328,20 @@ def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app:
     assert app_runs["target"] == api["volumes"][0]["target"]
 
 
+@pytest.mark.slow
 def test_api_gets_no_mt5_credentials(api: dict) -> None:
     assert api["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
     assert "env_file" not in api
 
 
+@pytest.mark.slow
 def test_api_waits_for_a_healthy_mt5(api: dict) -> None:
     mt5 = api["depends_on"]["mt5"]
     assert mt5["condition"] == "service_healthy"
     assert mt5["restart"] is True
 
 
+@pytest.mark.slow
 def test_ac22_api_health_check_passes_only_on_a_200_health_endpoint(api: dict) -> None:
     health = api["healthcheck"]
     test = health["test"]
@@ -331,6 +353,7 @@ def test_ac22_api_health_check_passes_only_on_a_200_health_endpoint(api: dict) -
     assert (health["start_period"], health["start_interval"]) == ("30s", "2s")
 
 
+@pytest.mark.slow
 def test_ac22_health_check_command_exit_codes() -> None:
     """The health check's Python line exits 0 on 200 and non-zero on 503 or no answer."""
     import http.server
@@ -361,6 +384,7 @@ def test_ac22_health_check_command_exit_codes() -> None:
     assert subprocess.run(["python3", "-c", line], capture_output=True).returncode != 0
 
 
+@pytest.mark.slow
 def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(services: dict) -> None:
     published = {
         name: [(p["host_ip"], p["published"], p["target"]) for p in s.get("ports", [])]
@@ -374,6 +398,7 @@ def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(service
     }
 
 
+@pytest.mark.slow
 def test_ac23_api_port_comes_from_the_target_file(tmp_path: Path) -> None:
     result = compose_config(tmp_path, {**DUMMY, "API_PORT": "8123"})
     assert result.returncode == 0, result.stderr
@@ -386,6 +411,7 @@ def test_ac23_api_port_comes_from_the_target_file(tmp_path: Path) -> None:
 # B1-reference-data AC-38, AC-44, AC-52, D-7, plan 1.13
 
 
+@pytest.mark.slow
 def test_refdata_is_a_long_running_service(refdata: dict) -> None:
     assert refdata["command"] == ["python", "-m", "backtester.entrypoints.refdata"]
     assert refdata["restart"] == "unless-stopped"
@@ -394,6 +420,7 @@ def test_refdata_is_a_long_running_service(refdata: dict) -> None:
     assert "profiles" not in refdata
 
 
+@pytest.mark.slow
 def test_refdata_gets_only_its_own_variables(refdata: dict) -> None:
     assert refdata["environment"] == {
         "TZ": "UTC",
@@ -405,6 +432,7 @@ def test_refdata_gets_only_its_own_variables(refdata: dict) -> None:
     assert DUMMY["MT5_PASSWORD"] not in json.dumps(refdata)
 
 
+@pytest.mark.slow
 def test_refdata_mounts_the_datasets_price_cache_and_db_volumes(refdata: dict) -> None:
     # B1-market-data D-10: the calendar rebuild reads and fills the M1 cache, at the path of
     # BT_CACHE_DIR's default.
@@ -416,6 +444,7 @@ def test_refdata_mounts_the_datasets_price_cache_and_db_volumes(refdata: dict) -
     assert "BT_CACHE_DIR" not in refdata["environment"]
 
 
+@pytest.mark.slow
 def test_refdata_waits_for_and_restarts_with_a_healthy_mt5(refdata: dict) -> None:
     assert refdata["depends_on"]["mt5"] == {
         "condition": "service_healthy",
@@ -424,6 +453,7 @@ def test_refdata_waits_for_and_restarts_with_a_healthy_mt5(refdata: dict) -> Non
     }
 
 
+@pytest.mark.slow
 def test_refdata_health_check_reads_the_last_snapshot(refdata: dict) -> None:
     health = refdata["healthcheck"]
     assert health["test"] == ["CMD", "python", "-m", "backtester.entrypoints.refdata", "--health"]
@@ -431,6 +461,7 @@ def test_refdata_health_check_reads_the_last_snapshot(refdata: dict) -> None:
     assert health["retries"] == 3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER"])
 def test_refdata_refused_without_login_or_server(tmp_path: Path, var: str) -> None:
     values = {k: v for k, v in DUMMY.items() if k != var}

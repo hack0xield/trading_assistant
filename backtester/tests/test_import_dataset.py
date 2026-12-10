@@ -95,6 +95,7 @@ def test_broker_scope_counts_per_profile() -> None:
 # AC-48
 
 
+@pytest.mark.slow
 def test_versions_are_read_with_their_stored_definition(tmp_path: Path) -> None:
     file = tmp_path / "definitions" / "vix.json"
     file.parent.mkdir()

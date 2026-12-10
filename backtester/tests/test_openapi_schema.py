@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from backtester.entrypoints.openapi import schema_text
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -19,6 +21,7 @@ def test_web_openapi_json_matches_the_app() -> None:
     )
 
 
+@pytest.mark.slow
 def test_module_prints_the_schema() -> None:
     out = subprocess.run(
         [sys.executable, "-m", "backtester.entrypoints.openapi"],

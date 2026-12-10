@@ -73,6 +73,7 @@ def contains(seq: list[str], sub: list[str]) -> bool:
 # AC-37
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "authorized_keys",
     [None, "", "\n\n", "# ssh-ed25519 AAAAC3Nza commented out\n"],
@@ -92,6 +93,7 @@ def test_ac37_refuses_without_an_ssh_key(
     assert all(call[0] == "ssh" for call in calls), calls
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "key",
     [
@@ -119,6 +121,7 @@ def test_ac37_with_a_key_runs_the_remote_part_with_sudo(
     assert copies, calls
 
 
+@pytest.mark.slow
 def test_bootstrap_needs_the_target_file(project: Path, tmp_path: Path) -> None:
     home = fake_home(tmp_path, KEY)
     result, calls = run_script(project, "deploy/bootstrap.sh", "staging", home=home)
@@ -130,6 +133,7 @@ def test_bootstrap_needs_the_target_file(project: Path, tmp_path: Path) -> None:
 # AC-18
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("authorized_keys", ["", KEY], ids=["refused", "ran"])
 def test_ac18_bootstrap_prints_no_password(
     project: Path, tmp_path: Path, authorized_keys: str
@@ -144,6 +148,7 @@ def test_ac18_bootstrap_prints_no_password(
 # server, plan Verification).
 
 
+@pytest.mark.slow
 def test_bootstrap_script_parses() -> None:
     result = subprocess.run(["bash", "-n", str(SCRIPT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

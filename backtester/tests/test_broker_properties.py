@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -556,6 +557,7 @@ def check_cut_run(full: Run, seed: int, day: datetime) -> None:
     assert trades(cut.result) == trades(full.result)
 
 
+@pytest.mark.slow
 @settings(max_examples=200, derandomize=True, deadline=None, database=None)
 @given(
     price_seed=st.integers(0, 2**32 - 1),

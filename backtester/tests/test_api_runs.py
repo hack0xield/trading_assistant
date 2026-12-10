@@ -10,7 +10,6 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +18,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from api_server import running_api
+from api_server import api_client, running_api
 from conftest import RunningBridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -224,32 +223,31 @@ def runs(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def api(runs: Path) -> Iterator[httpx.Client]:
-    """The real app under uvicorn; nobody listens at its bridge URL."""
+def api(runs: Path) -> TestClient:
+    """The real app in a `TestClient`; nobody listens at its bridge URL, and only the
+    bridge-down test calls it."""
     bridge_url = f"http://127.0.0.1:{free_port()}"
     kwargs = {"bridge_url": bridge_url, "brokers_dir": BROKERS, "version": "abc1234"}
-    with running_api(**kwargs, runs_dir=runs) as url:
-        with httpx.Client(base_url=url, trust_env=False, timeout=30) as client:
-            yield client
+    return api_client(**kwargs, runs_dir=runs)
 
 
 # AC-12
 
 
-def test_ac12_run_gives_record_metrics_and_chart_flag(api: httpx.Client) -> None:
+def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}")
     assert r.status_code == 200
     assert r.json() == {"record": record(FULL), "metrics": METRICS, "chart": True}
 
 
-def test_ac12_run_stored_before_charts_has_chart_false(api: httpx.Client) -> None:
+def test_ac12_run_stored_before_charts_has_chart_false(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{NO_CHART}")
     assert r.status_code == 200
     assert r.json()["chart"] is False
     assert r.json()["record"] == record(NO_CHART)
 
 
-def test_ac12_null_win_rate_stays_null(runs: Path, api: httpx.Client) -> None:
+def test_ac12_null_win_rate_stays_null(runs: Path, api: TestClient) -> None:
     metrics = METRICS | {"trades": 0, "wins": 0, "win_rate": None}
     (runs / NO_TRADES / "metrics.json").write_text(json.dumps(metrics))
     assert api.get(f"/api/v1/runs/{NO_TRADES}").json()["metrics"] == metrics
@@ -258,7 +256,7 @@ def test_ac12_null_win_rate_stays_null(runs: Path, api: httpx.Client) -> None:
 # AC-13
 
 
-def test_ac13_trades_in_file_order_with_iso_utc_times(api: httpx.Client) -> None:
+def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}/trades")
     assert r.status_code == 200
     assert r.json() == {
@@ -289,7 +287,7 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: httpx.Client) -> None
     }
 
 
-def test_ac13_no_trades_gives_an_empty_list(api: httpx.Client) -> None:
+def test_ac13_no_trades_gives_an_empty_list(api: TestClient) -> None:
     assert api.get(f"/api/v1/runs/{NO_TRADES}/trades").json() == {"trades": []}
 
 
@@ -297,7 +295,7 @@ def test_ac13_no_trades_gives_an_empty_list(api: httpx.Client) -> None:
 
 
 def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
-    runs: Path, api: httpx.Client
+    runs: Path, api: TestClient
 ) -> None:
     trades = [replace(t, commission=-3.5, swap=-0.7) for t in TRADES]
     metrics = METRICS | {"commission_usd": -7.0, "swap_usd": -1.4}
@@ -313,7 +311,7 @@ def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
 # AC-14
 
 
-def test_ac14_chart_as_columns_with_unix_seconds(api: httpx.Client) -> None:
+def test_ac14_chart_as_columns_with_unix_seconds(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}/chart")
     assert r.status_code == 200
     assert r.json() == {
@@ -340,7 +338,7 @@ def test_ac14_chart_as_columns_with_unix_seconds(api: httpx.Client) -> None:
     assert r.content == old.encode()
 
 
-def test_ac14_run_without_elements_file_gets_an_empty_list(api: httpx.Client) -> None:
+def test_ac14_run_without_elements_file_gets_an_empty_list(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{NO_ELEMENTS}/chart")
     assert r.status_code == 200
     assert r.json()["elements"] == []
@@ -367,6 +365,7 @@ def big_runs(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
+@pytest.mark.slow
 def test_ac14_chart_at_the_cap_is_served(big_runs: Path) -> None:
     client = TestClient(app_for(RunReader(big_runs)))
     r = client.get("/api/v1/runs/01JFZ00000000000000000CAP0/chart")
@@ -382,6 +381,7 @@ def test_ac14_chart_at_the_cap_is_served(big_runs: Path) -> None:
 # AC-15
 
 
+@pytest.mark.slow
 def test_ac15_chart_above_the_cap_is_refused(big_runs: Path) -> None:
     client = TestClient(app_for(RunReader(big_runs)))
     r = client.get("/api/v1/runs/01JFZ00000000000000000CAP1/chart")
@@ -394,13 +394,13 @@ def test_ac15_chart_above_the_cap_is_refused(big_runs: Path) -> None:
 # AC-16
 
 
-def test_ac16_run_without_bars_has_no_chart(api: httpx.Client) -> None:
+def test_ac16_run_without_bars_has_no_chart(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{NO_CHART}/chart")
     assert r.status_code == 404
     assert r.json() == {"detail": f"no chart data for run {NO_CHART}"}
 
 
-def test_ac16_trades_still_served_for_a_run_without_bars(api: httpx.Client) -> None:
+def test_ac16_trades_still_served_for_a_run_without_bars(api: TestClient) -> None:
     assert len(api.get(f"/api/v1/runs/{NO_CHART}/trades").json()["trades"]) == 2
 
 
@@ -411,7 +411,7 @@ ENDPOINTS = ["", "/trades", "/chart"]
 
 
 @pytest.mark.parametrize("suffix", ENDPOINTS)
-def test_ac17_unknown_run_is_404(api: httpx.Client, suffix: str) -> None:
+def test_ac17_unknown_run_is_404(api: TestClient, suffix: str) -> None:
     r = api.get(f"/api/v1/runs/{MISSING}{suffix}")
     assert r.status_code == 404
     assert r.json() == {"detail": f"run not found: {MISSING}"}
@@ -419,7 +419,7 @@ def test_ac17_unknown_run_is_404(api: httpx.Client, suffix: str) -> None:
 
 @pytest.mark.parametrize("suffix", ENDPOINTS)
 def test_ac17_lower_case_id_is_404_even_when_its_folder_exists(
-    runs: Path, api: httpx.Client, suffix: str
+    runs: Path, api: TestClient, suffix: str
 ) -> None:
     lower = FULL.lower()
     (runs / lower).mkdir()
@@ -430,7 +430,7 @@ def test_ac17_lower_case_id_is_404_even_when_its_folder_exists(
     assert r.json() == {"detail": f"run not found: {lower}"}
 
 
-def test_ac17_staging_folder_is_not_a_run(runs: Path, api: httpx.Client) -> None:
+def test_ac17_staging_folder_is_not_a_run(runs: Path, api: TestClient) -> None:
     (runs / ".partial" / MISSING).mkdir(parents=True)
     assert api.get("/api/v1/runs/.partial").status_code == 404
     assert api.get(f"/api/v1/runs/{MISSING}").status_code == 404
@@ -493,6 +493,7 @@ def test_is_run_id() -> None:
 # AC-18
 
 
+@pytest.mark.slow
 def test_ac18_answers_are_the_same_with_the_bridge_up(runs: Path, bridge: RunningBridge) -> None:
     down = TestClient(app_for(RunReader(runs)))
     kwargs = {"bridge_url": bridge.url, "brokers_dir": BROKERS, "version": "abc1234"}
@@ -504,8 +505,9 @@ def test_ac18_answers_are_the_same_with_the_bridge_up(runs: Path, bridge: Runnin
                 assert (a.status_code, a.json()) == (b.status_code, b.json()), suffix
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("suffix", ENDPOINTS)
-def test_ac18_bridge_down_still_serves_runs(api: httpx.Client, suffix: str) -> None:
+def test_ac18_bridge_down_still_serves_runs(api: TestClient, suffix: str) -> None:
     assert api.get("/api/v1/health").status_code == 503  # the bridge is down
     assert api.get(f"/api/v1/runs/{FULL}{suffix}").status_code == 200
 
@@ -513,7 +515,7 @@ def test_ac18_bridge_down_still_serves_runs(api: httpx.Client, suffix: str) -> N
 # 7.1: gzip
 
 
-def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, api: httpx.Client) -> None:
+def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, api: TestClient) -> None:
     big_run(runs, MISSING, 500)  # above GZipMiddleware's 1,024-byte minimum
     path = f"/api/v1/runs/{MISSING}/chart"
     with api.stream("GET", path, headers={"Accept-Encoding": "gzip"}) as r:
@@ -529,18 +531,14 @@ def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, api: httpx.Clie
 
 @pytest.mark.parametrize("suffix", ENDPOINTS)
 def test_one_request_log_line_per_run_endpoint(
-    api: httpx.Client, capfd: pytest.CaptureFixture[str], suffix: str
+    api: TestClient, capfd: pytest.CaptureFixture[str], suffix: str
 ) -> None:
     capfd.readouterr()
     path = f"/api/v1/runs/{FULL}{suffix}"
     api.get(path)
     api.get(f"/api/v1/runs/{MISSING}{suffix}")
-    lines: list[dict] = []
-    end = time.monotonic() + 5
-    while len(lines) < 2 and time.monotonic() < end:
-        out = capfd.readouterr().out.splitlines()
-        lines += [json.loads(x) for x in out if x.startswith("{") and "/api/v1/runs/" in x]
-        time.sleep(0.02)
+    out = capfd.readouterr().out.splitlines()
+    lines = [json.loads(x) for x in out if x.startswith("{") and "/api/v1/runs/" in x]
     assert [(e["method"], e["path"], e["status"]) for e in lines] == [
         ("GET", path, 200),
         ("GET", f"/api/v1/runs/{MISSING}{suffix}", 404),
@@ -557,6 +555,7 @@ def vm_hwm_kib(pid: int) -> int:
     raise AssertionError("no VmHWM")
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
 def test_api_serves_a_chart_at_the_cap_within_300_mib(big_runs: Path, tmp_path: Path) -> None:
     port = free_port()
@@ -595,7 +594,7 @@ def test_api_serves_a_chart_at_the_cap_within_300_mib(big_runs: Path, tmp_path: 
 # B1-strategy-sdk AC-41, AC-42, plan 1.9–1.11: runs stored on several timeframes
 
 
-def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: httpx.Client) -> None:
+def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{TWO_FRAMES}/chart")
     assert r.status_code == 200
     assert r.json() == {
@@ -615,13 +614,13 @@ def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: httpx.Client) -> N
     }
 
 
-def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: httpx.Client) -> None:
+def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{TWO_FRAMES}")
     assert r.status_code == 200
     assert r.json() == {"record": two_frames_record(), "metrics": METRICS, "chart": True}
 
 
-def test_an_old_run_record_has_no_new_keys(api: httpx.Client) -> None:
+def test_an_old_run_record_has_no_new_keys(api: TestClient) -> None:
     body = api.get(f"/api/v1/runs/{FULL}").json()["record"]
     assert "timeframes" not in body and "chart_elements" not in body
     assert body["strategy"]["version"] == "1"
@@ -652,7 +651,7 @@ def test_m1_elements_shift_by_one_minute(tmp_path: Path) -> None:
 # B1-execution AC-41, plan 1.11, 6.14: the trades endpoint keeps its shape for old and new runs
 
 
-def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: httpx.Client) -> None:
+def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: TestClient) -> None:
     assert not (runs / FULL / "orders.parquet").exists()
     assert not (runs / FULL / "signals.parquet").exists()
     assert pq.read_table(runs / FULL / "trades.parquet").schema.names == OLD_TRADES
@@ -660,14 +659,14 @@ def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: ht
     assert api.get(f"/api/v1/runs/{FULL}/chart").status_code == 200
 
 
-def test_a_new_run_gives_trades_in_the_shape_of_an_old_one(api: httpx.Client) -> None:
+def test_a_new_run_gives_trades_in_the_shape_of_an_old_one(api: TestClient) -> None:
     new = api.get(f"/api/v1/runs/{EXECUTION}/trades")
     assert new.status_code == 200
     # The same trades as FULL's, one of them with an initial stop and flagged ambiguous.
     assert new.json() == api.get(f"/api/v1/runs/{FULL}/trades").json()
 
 
-def test_a_new_run_opens_as_before(api: httpx.Client) -> None:
+def test_a_new_run_opens_as_before(api: TestClient) -> None:
     # Spec 3.4: no endpoint changes, so the record keeps its shape without `fill_model`.
     r = api.get(f"/api/v1/runs/{EXECUTION}")
     assert r.status_code == 200
