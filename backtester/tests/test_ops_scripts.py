@@ -187,6 +187,7 @@ RUNS = [
 RUN_IDS = ["status", "logs-api", "logs-all", "stop"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target", ["local", "server"])
 @pytest.mark.parametrize(("name", "args", "scenario"), RUNS, ids=RUN_IDS)
 def test_ac17_every_docker_command_printed_to_stderr_first(
@@ -202,6 +203,7 @@ def test_ac17_every_docker_command_printed_to_stderr_first(
         assert call[call.index("--context") + 1] == CONTEXTS[target]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target", ["local", "server"])
 @pytest.mark.parametrize(("name", "args", "scenario"), RUNS, ids=RUN_IDS)
 def test_ac18_password_in_no_output(
@@ -212,6 +214,7 @@ def test_ac18_password_in_no_output(
     assert not any(PASSWORD in arg for call in calls for arg in call)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("name", "args", "scenario"), RUNS, ids=RUN_IDS)
 def test_ac18_compose_config_never_called(
     project: Path, name: str, args: tuple, scenario: list[dict]
@@ -220,6 +223,7 @@ def test_ac18_compose_config_never_called(
     assert not any("config" in call for call in docker_calls(calls))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["status.sh", "logs.sh", "stop.sh"])
 def test_scripts_need_a_target(project: Path, name: str) -> None:
     result, calls = run_script(project, name)
@@ -227,6 +231,7 @@ def test_scripts_need_a_target(project: Path, name: str) -> None:
     assert calls == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["status.sh", "logs.sh", "stop.sh"])
 def test_missing_target_file_runs_no_docker(project: Path, name: str) -> None:
     result, calls = run_script(project, name, "staging")
@@ -238,6 +243,7 @@ def test_missing_target_file_runs_no_docker(project: Path, name: str) -> None:
 # status.sh (AC-13, AC-14)
 
 
+@pytest.mark.slow
 def test_ac13_status_prints_tags_states_health_and_start_times(project: Path) -> None:
     result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     out = lines(result.stdout)
@@ -248,6 +254,7 @@ def test_ac13_status_prints_tags_states_health_and_start_times(project: Path) ->
     assert f"health: {HEALTH_OK}" in out
 
 
+@pytest.mark.slow
 def test_status_start_times_follow_the_callers_zone(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,6 +265,7 @@ def test_status_start_times_follow_the_callers_zone(
     assert "api running healthy started 2026-07-07 13:02:11 +03:00" in out
 
 
+@pytest.mark.slow
 def test_ac13_status_prints_disk_use_of_project_volumes_and_root(project: Path) -> None:
     result, calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     disk = [line for line in lines(result.stdout) if line.startswith("disk:")]
@@ -273,6 +281,7 @@ def test_ac13_status_prints_disk_use_of_project_volumes_and_root(project: Path) 
     assert any(re.search(r"^/:[^:]+:ro$", arg) or "readonly" in arg for arg in df), df
 
 
+@pytest.mark.slow
 def test_ac13_status_prints_health_body_on_503(project: Path) -> None:
     scenario = status_scenario(api=("running", "unhealthy"), body=HEALTH_DEGRADED, body_exit=1)
     result, _calls = run_script(project, "status.sh", "local", scenario=scenario)
@@ -280,11 +289,13 @@ def test_ac13_status_prints_health_body_on_503(project: Path) -> None:
     assert "api running unhealthy started 2026-07-07 06:02:11 -04:00" in lines(result.stdout)
 
 
+@pytest.mark.slow
 def test_ac14_status_exits_0_when_mt5_and_api_are_healthy(project: Path) -> None:
     result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("refdata", [("running", "unhealthy"), ("running", "starting"), (None, "")])
 def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple) -> None:
     """B1-reference-data AC-52, plan 1.18."""
@@ -293,6 +304,7 @@ def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple)
     assert result.returncode == 1, result.stdout + result.stderr
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("mt5", "api"),
     [
@@ -327,6 +339,7 @@ def test_ac14_status_exits_1_unless_every_service_is_healthy(
 # logs.sh (AC-15)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("args", "tail"),
     [
@@ -352,6 +365,7 @@ def test_ac15_logs_follows_the_last_200_lines(project: Path, args: tuple, tail: 
 FORBIDDEN = {"down", "rm", "volume", "prune", "-v", "--volumes", "kill"}
 
 
+@pytest.mark.slow
 def test_ac16_stop_stops_compose_then_labelled_containers(project: Path) -> None:
     scenario = labelled("cid-run-1\ncid-run-2\n")
     result, calls = run_script(project, "stop.sh", "local", scenario=scenario)
@@ -367,6 +381,7 @@ def test_ac16_stop_stops_compose_then_labelled_containers(project: Path) -> None
     assert all(docker.index(c) > first_compose_stop for c in stops)
 
 
+@pytest.mark.slow
 def test_ac16_stop_with_no_other_container_running(project: Path) -> None:
     result, calls = run_script(project, "stop.sh", "local", scenario=[])
     assert result.returncode == 0, result.stderr
@@ -374,6 +389,7 @@ def test_ac16_stop_with_no_other_container_running(project: Path) -> None:
     assert not [c for c in docker_calls(calls) if "compose" not in c and "stop" in c]
 
 
+@pytest.mark.slow
 def test_ac16_stop_removes_nothing(project: Path) -> None:
     scenario = labelled("cid-run\n")
     _result, calls = run_script(project, "stop.sh", "local", scenario=scenario)

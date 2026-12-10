@@ -2,6 +2,7 @@
 AC-48). In January server time is UTC+2; 2025-01-13 is a Monday."""
 
 from datetime import date, datetime, timedelta
+from functools import cache
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -44,10 +45,14 @@ def calendar(open_days: list[date] = WEEK, **status: str) -> list[dict]:
 
 def bars(start: datetime, end: datetime, *holes: tuple[datetime, datetime]) -> list[Bar]:
     """Flat M1 bars every server minute in `[start, end)`, but the holes (server times)."""
+    # One server-to-UTC conversion when the offset holds over the range (no DST change in it).
+    fixed = RULE.to_utc(end) - RULE.to_utc(start) == end - start
+    first = RULE.to_utc(start)
     out, t = [], start
     while t < end:
         if not any(a <= t < b for a, b in holes):
-            out.append(Bar(RULE.to_utc(t), 1.1, 1.1, 1.1, 1.1, 1, 0))
+            utc = first + (t - start) if fixed else RULE.to_utc(t)
+            out.append(Bar(utc, 1.1, 1.1, 1.1, 1.1, 1, 0))
         t += timedelta(minutes=1)
     return out
 
@@ -68,7 +73,14 @@ def check(
     return q.result(None)
 
 
+@cache
+def _whole_week() -> tuple[Bar, ...]:
+    return tuple(bars(server(MON, 0), server(SAT, 0)))
+
+
 def week(*holes: tuple[datetime, datetime]) -> list[Bar]:
+    if not holes:
+        return list(_whole_week())  # a list per call: tests replace single bars
     return bars(server(MON, 0), server(SAT, 0), *holes)
 
 
@@ -80,20 +92,22 @@ def gaps(result: dict) -> list[tuple[str, str, int]]:
 
 
 def test_a_45_minute_hole_on_an_open_day_is_a_gap() -> None:
-    found = check(week((server(WED, 10), server(WED, 10, 45))))
+    m1 = bars(server(WED, 0), server(THU, 0), (server(WED, 10), server(WED, 10, 45)))
+    found = check(m1, first=WED, last=WED)
     assert gaps(found) == [("2025-01-15T08:00:00Z", "2025-01-15T08:45:00Z", 45)]
 
 
 @pytest.mark.parametrize(("minutes", "is_gap"), [(29, False), (30, True)])
 def test_a_gap_is_30_minutes_or_more(minutes: int, is_gap: bool) -> None:
-    found = check(week((server(WED, 10), server(WED, 10, minutes))))
-    assert bool(found["gaps"]) is is_gap
+    m1 = bars(server(WED, 0), server(THU, 0), (server(WED, 10), server(WED, 10, minutes)))
+    assert bool(check(m1, first=WED, last=WED)["gaps"]) is is_gap
 
 
 def test_a_hole_inside_the_break_is_no_gap() -> None:
     rows = calendar()
     rows[3] = row(WED, "open", (server(WED, 23), server(THU, 1)))  # XAUUSD-like
-    assert check(week((server(WED, 23), server(THU, 1))), rows)["gaps"] == []
+    m1 = bars(server(WED, 0), server(FRI, 0), (server(WED, 23), server(THU, 1)))
+    assert check(m1, rows, first=WED, last=THU)["gaps"] == []
 
 
 def test_minutes_inside_the_break_do_not_count() -> None:

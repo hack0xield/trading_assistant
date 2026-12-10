@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from scripts import PASSWORD, git, project_copy, run_script
 
+pytestmark = pytest.mark.slow
+
 CONTEXTS = {"local": "default", "server": "server"}
 
 

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 from conftest import RunningBridge
-from fake_mt5 import ACCOUNT_MARGIN_MODE_RETAIL_NETTING, FakeMt5
+from fake_mt5 import ACCOUNT_MARGIN_MODE_RETAIL_NETTING
+from fakes import run_mt5
 
 from backtester.entrypoints import cli
 
@@ -23,7 +24,9 @@ PROFILE = {
 class Clock:
     """Fake wall clock, monotonic clock and sleep. Ticks advance while `ticking`."""
 
-    def __init__(self, fake: FakeMt5) -> None:
+    def __init__(self, running: RunningBridge) -> None:
+        fake = running.fake
+        self.bridge = running.bridge
         self.fake = fake
         self.utc = NOW
         self.mono = 0.0
@@ -60,11 +63,22 @@ def env(bridge: RunningBridge, brokers: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.fixture
+def memory_env(brokers: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BT_BROKERS_DIR", str(brokers))
+
+
+@pytest.fixture
 def clock(bridge: RunningBridge) -> Clock:
-    return Clock(bridge.fake)
+    return Clock(bridge)
 
 
 def run(clock: Clock, *argv: str) -> int:
+    """`bt mt5 <argv>` over the bridge in this process, with no socket."""
+    return run_mt5(clock.bridge, argv, now=clock.now, sleep=clock.sleep, monotonic=clock.monotonic)
+
+
+def run_cli(clock: Clock, *argv: str) -> int:
+    """`bt mt5 <argv>` through `cli.main` and the HTTP bridge (the `env` fixture)."""
     return cli.main(["mt5", *argv], now=clock.now, sleep=clock.sleep, monotonic=clock.monotonic)
 
 
@@ -83,6 +97,7 @@ def bar(server_seconds: int, close: float = 1.15) -> dict:
 # AC-20, AC-21, AC-22, AC-26, AC-31
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("env")
 def test_smoke_runs_every_step(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
@@ -94,7 +109,7 @@ def test_smoke_runs_every_step(
     other = {"ticket": 7, "symbol": "EURUSD", "type": 1, "volume": 0.5, "magic": 3, "comment": "x"}
     fake.positions = [dict(other)]
 
-    code = run(clock, "smoke")
+    code = run_cli(clock, "smoke")
 
     out = capsys.readouterr().out
     assert code == 0, out
@@ -116,7 +131,7 @@ def test_smoke_runs_every_step(
     assert set(clock.sleeps) == {5}
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_maps_the_symbol_to_its_broker_name(
     bridge: RunningBridge, clock: Clock, brokers: Path
 ) -> None:
@@ -133,7 +148,7 @@ def test_smoke_maps_the_symbol_to_its_broker_name(
 # AC-32
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_with_no_bars_and_no_ticks(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -149,7 +164,7 @@ def test_smoke_with_no_bars_and_no_ticks(
 # AC-23, AC-31
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_market_closed(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -164,7 +179,7 @@ def test_smoke_market_closed(
     assert clock.sleeps == [5] * 24  # 120 s, read every 5 s
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_market_open_when_the_tick_changes_late(
     bridge: RunningBridge, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,7 +200,7 @@ def test_market_open_when_the_tick_changes_late(
 # AC-33
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_refuses_on_netting_with_a_position(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -203,7 +218,7 @@ def test_smoke_refuses_on_netting_with_a_position(
     assert fake.count("order_send") == 0
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_trades_on_netting_without_a_position(bridge: RunningBridge, clock: Clock) -> None:
     bridge.fake.margin_mode = ACCOUNT_MARGIN_MODE_RETAIL_NETTING
     bridge.fake.positions = [
@@ -216,7 +231,7 @@ def test_smoke_trades_on_netting_without_a_position(bridge: RunningBridge, clock
 # AC-24
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_order_rejected(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -231,7 +246,7 @@ def test_smoke_order_rejected(
 # AC-25
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_close_fails_three_times(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -248,7 +263,7 @@ def test_smoke_close_fails_three_times(
     assert clock.sleeps[-2:] == [2, 2]
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_close_works_on_the_third_try(bridge: RunningBridge, clock: Clock) -> None:
     bridge.fake.close_failures = 2
 
@@ -259,6 +274,7 @@ def test_smoke_close_works_on_the_third_try(bridge: RunningBridge, clock: Clock)
 # AC-16, spec 6.9
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("env")
 def test_no_profile_for_the_server(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
@@ -266,7 +282,7 @@ def test_no_profile_for_the_server(
     bridge.fake.server = "Other-Server"
 
     for command in ("smoke", "info"):
-        assert run(clock, command) == 1
+        assert run_cli(clock, command) == 1
         assert capsys.readouterr().err.strip() == "no broker profile for server Other-Server"
     called = set(bridge.fake.names())
     assert called <= {"initialize", "terminal_info", "account_info"}
@@ -275,13 +291,14 @@ def test_no_profile_for_the_server(
 # AC-17
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("env")
 def test_broken_profile(clock: Clock, brokers: Path, capsys: pytest.CaptureFixture[str]) -> None:
     broken = {k: v for k, v in PROFILE.items() if k != "symbols"} | {"mt5_server": "Other"}
     (brokers / "broken.json").write_text(json.dumps(broken))
 
     for command in ("smoke", "info"):
-        assert run(clock, command) == 1
+        assert run_cli(clock, command) == 1
         err = capsys.readouterr().err
         assert "broken.json" in err
         assert "symbols" in err
@@ -290,6 +307,7 @@ def test_broken_profile(clock: Clock, brokers: Path, capsys: pytest.CaptureFixtu
 # AC-18
 
 
+@pytest.mark.slow
 def test_bridge_unavailable(
     clock: Clock, brokers: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -301,7 +319,7 @@ def test_bridge_unavailable(
     monkeypatch.setenv("MT5_BRIDGE_URL", f"http://127.0.0.1:{port}")
     monkeypatch.setenv("BT_BROKERS_DIR", str(brokers))
 
-    assert run(clock, "info") == 1
+    assert run_cli(clock, "info") == 1
     assert capsys.readouterr().err.strip() == f"MT5 bridge unavailable at 127.0.0.1:{port}"
 
 
@@ -315,9 +333,10 @@ def test_default_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 # AC-27, AC-28
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("env")
 def test_info(bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]) -> None:
-    code = run(clock, "info")
+    code = run_cli(clock, "info")
 
     out = capsys.readouterr().out
     assert code == 0, out
@@ -335,7 +354,7 @@ def test_info(bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture
     assert bridge.fake.count("order_send") == 0
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_info_unknown_symbol(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -347,7 +366,7 @@ def test_info_unknown_symbol(
     assert "XAUUSD -> XAUUSD: unknown" in capsys.readouterr().out
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_info_time_rule_mismatch(
     bridge: RunningBridge, clock: Clock, brokers: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -361,7 +380,7 @@ def test_info_time_rule_mismatch(
     assert out.splitlines()[-1] == "server time rule mismatch: measured +03:00, profile +02:00"
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_info_measures_the_offset_rounded_to_30_min(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -372,7 +391,7 @@ def test_info_measures_the_offset_rounded_to_30_min(
     assert "+03:00" in capsys.readouterr().out
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_info_skips_the_time_check_while_closed(
     bridge: RunningBridge, clock: Clock, brokers: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -396,7 +415,7 @@ def test_help_lists_the_mt5_commands(capsys: pytest.CaptureFixture[str]) -> None
     assert "info" in out
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_open_error_names_the_smoke_positions(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str], monkeypatch
 ) -> None:
@@ -419,7 +438,7 @@ def test_smoke_open_error_names_the_smoke_positions(
     assert out[-1] == f"open bt-smoke positions (magic 990001): {ticket}"
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_close_answer_lost_then_position_gone(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str], monkeypatch
 ) -> None:
@@ -447,7 +466,7 @@ def test_smoke_close_answer_lost_then_position_gone(
 # AC-20, AC-22: MT5 only usually gives a position the ticket of the order that opened it.
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_closes_its_own_position_when_its_ticket_differs_from_the_order(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -470,7 +489,7 @@ def test_smoke_closes_its_own_position_when_its_ticket_differs_from_the_order(
     assert f"closed: ticket={closed['position']} " in out
 
 
-@pytest.mark.usefixtures("env")
+@pytest.mark.usefixtures("memory_env")
 def test_smoke_leaves_others_open_when_it_cannot_find_its_position(
     bridge: RunningBridge, clock: Clock, capsys: pytest.CaptureFixture[str], monkeypatch
 ) -> None:

@@ -44,6 +44,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-09**: A new `sample_ma_cross` param with a default changes the stored `record.json` params and the type schema, breaking `test_run_config`, `test_bt_run`, `test_run_backtest` and `test_api_strategy_types`: a plan adding a param lists them in `Files`. Ref: B1-execution step 2.6
 - **2026-12-09**: The golden test fails on any new `trades.parquet` column or `metrics.json` key, not only on a changed result: `_difference` compares every column and key. A plan puts such an output change and the new golden write in one chunk. Ref: `tests/golden.py` `_difference`
 - **2026-12-09**: The `end_of_run` fill carries the open time of the lowest timeframe's last bar, though steps run at close times: replays of `orders` events must move `end_of_run` fills last, and broker work done "at step time" must skip `steps[-1]`, or the end-of-run trade gets charges dated after its exit (a swap did, B1-costs-margin R2.1). Ref: `Broker.finish`, `app/engine.py` `charge_swaps`
+- **2026-12-10**: Check bridge and `bt mt5` logic without a socket through `fakes.MemoryClient` or `fakes.run_mt5` on `bridge.bridge` (the `bridge` fixture starts HTTP only when `.url` is read); keep real-HTTP tests `slow`. `fakes.py` imports `bridge` lazily: `golden.py` imports it in a subprocess without `mt5bridge` on the path. Ref: `tests/fakes.py`, `tests/conftest.py`
 
 ## Tool & Library Notes
 
@@ -72,6 +73,11 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-08**: `openapi-fetch` `createClient` keeps the `fetch` it saw at creation, so `vi.stubGlobal('fetch', …)` in a test is ignored; the client passes `fetch: (r) => globalThis.fetch(r)`. `openapi-typescript` 7.13 needs TypeScript 5 (pinned 5.9.3). Ref: `web/src/api/client.ts`
 - **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches: 533 s and peak RSS 256 MiB on `local`, 3,589 s on `server` (about 6× slower per fetch); a cached rerun takes 140 s on `local`. Ref: B1-reference-data AC-53
 - **2026-12-09**: `MetaQuotes-Demo` cached M1 bar spreads are often 0 or flat (server, first month of a year): XAUUSD 2005-01 and 2010-01 all 0, EURUSD 2023-01 65 % 0; EURUSD 2005-01 flat 30, GBPUSD 40; 2020+ medians 3–13 points. Never trust a bar spread without a floor. Ref: B1-costs-margin D-1
+
+- **2026-12-09**: The dev host's locale uses a decimal comma: bash `time` prints `2m55,249s`, and `awk` misreads pytest's `0.35s` and prints `9,0`. A script that parses or prints durations (`check.sh` tiers) sets `LC_ALL=C`. Ref: test-time-budgets AC-4–AC-7
+- **2026-12-10**: In a `set -o pipefail` script, `sort … | head -10` exits 141 (SIGPIPE) once sort's output passes the 64 KB pipe buffer, so it passed on small samples and failed only on the real suite. Use `sed -n 1,10p`. Ref: `check.sh` budget warning
+- **2026-12-10**: Random 0.3–3 s phases on tests that write SQLite or files (`test_catalog`, `test_api_runs` setup) were disk fsync stalls on the dev host, not slow tests (0.02 s alone). Don't mark them `slow`; `tests/conftest.py` puts pytest's basetemp in `/dev/shm`. Ref: `tests/conftest.py` `pytest_configure`
+- **2026-12-10**: When a test is sped up by thinning its data (one bar a day instead of one an hour), keep a bar on every boundary its assertions name, or the assertion passes whatever the code does: the month-cache test did, until `MONTH_STARTS` added a 00:00 bar per month. Ref: `tests/test_run_backtest.py` `DAILY`, test-time-budgets R2.1
 
 ## Recurring Errors & Fixes
 

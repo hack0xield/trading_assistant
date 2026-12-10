@@ -10,7 +10,7 @@ Spec folder: `$ARGUMENTS`, e.g. `docs/specs/backtester/B1-execution`.
 
 ## When and where
 
-1. Run it in a new session after the implement session has given its Finish report; before or after the founder's merge both work. If this session ran the implement skill, stop and ask for a new session. Why:
+1. Run it in a new session after the implement session has given its Finish report; before or after the founder's merge both work. If this session ran the implement skill, stop and ask for a new session. Before measuring it, end the implement session (`/clear` or exit): its cost state is written only then, and without it the Total line has no cost. Why:
    - The transcripts are complete only once the run has ended (Finish, commit).
    - Inside the implement session, every review turn re-sends its large context: the B1-execution main session averaged 121k tokens per turn.
    - The session that did the work would be judging its own work.

@@ -4,14 +4,13 @@ import json
 import re
 import socket
 import time
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 import pytest
-from api_server import running_api
+from api_server import api_client
 from conftest import RunningBridge
+from fastapi.testclient import TestClient
 
 PROJECT = Path(__file__).resolve().parent.parent
 BROKERS = PROJECT / "brokers"
@@ -44,20 +43,24 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def api(bridge: RunningBridge) -> Iterator[httpx.Client]:
+def api(bridge: RunningBridge) -> TestClient:
+    """The app in a `TestClient` against the real bridge over HTTP (opens a socket: `slow`)."""
     kwargs = {"bridge_url": bridge.url, "brokers_dir": BROKERS, "version": VERSION}
-    with running_api(**kwargs, now=lambda: NOW) as url:
-        with httpx.Client(base_url=url, trust_env=False, timeout=30) as client:
-            yield client
+    return api_client(**kwargs, now=lambda: NOW)
 
 
 @pytest.fixture
-def api_no_bridge() -> Iterator[httpx.Client]:
+def api_no_bridge() -> TestClient:
     bridge_url = f"http://127.0.0.1:{free_port()}"  # nobody listens there
     kwargs = {"bridge_url": bridge_url, "brokers_dir": BROKERS, "version": VERSION}
-    with running_api(**kwargs, now=lambda: NOW) as url:
-        with httpx.Client(base_url=url, trust_env=False, timeout=30) as client:
-            yield client
+    return api_client(**kwargs, now=lambda: NOW)
+
+
+@pytest.fixture
+def api_offline() -> TestClient:
+    """For answers that never reach the bridge: a request that did would fail with 503."""
+    kwargs = {"bridge_url": "http://127.0.0.1:9", "brokers_dir": BROKERS, "version": VERSION}
+    return api_client(**kwargs, now=lambda: NOW)
 
 
 def degraded(reason: str) -> dict:
@@ -67,7 +70,8 @@ def degraded(reason: str) -> dict:
 # AC-20
 
 
-def test_ac20_health_ok_with_demo_account(api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_ac20_health_ok_with_demo_account(api: TestClient) -> None:
     r = api.get("/api/v1/health")
     assert r.status_code == 200
     assert r.json() == {
@@ -77,38 +81,40 @@ def test_ac20_health_ok_with_demo_account(api: httpx.Client) -> None:
     }
 
 
+@pytest.mark.slow
 def test_ac20_version_and_bridge_url_from_the_environment(
     bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("APP_VERSION", "f00dbad")
     monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     monkeypatch.setenv("BT_BROKERS_DIR", str(BROKERS))
-    with running_api() as url:
-        r = httpx.get(f"{url}/api/v1/health", trust_env=False, timeout=30)
+    r = api_client().get("/api/v1/health")
     assert r.status_code == 200
     assert r.json()["version"] == "f00dbad"
 
 
+@pytest.mark.slow
 def test_ac20_version_defaults_to_dev(
     bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("APP_VERSION", raising=False)
-    with running_api(bridge_url=bridge.url, brokers_dir=BROKERS) as url:
-        r = httpx.get(f"{url}/api/v1/health", trust_env=False, timeout=30)
+    r = api_client(bridge_url=bridge.url, brokers_dir=BROKERS).get("/api/v1/health")
     assert r.json()["version"] == "dev"
 
 
 # AC-21
 
 
-def test_ac21_bridge_not_listening(api_no_bridge: httpx.Client) -> None:
+@pytest.mark.slow
+def test_ac21_bridge_not_listening(api_no_bridge: TestClient) -> None:
     r = api_no_bridge.get("/api/v1/health")
     assert r.status_code == 503
     assert r.json() == degraded("bridge unavailable")
 
 
 @pytest.mark.parametrize("field", ["connected", "alive"])
-def test_ac21_terminal_not_connected(bridge: RunningBridge, api: httpx.Client, field: str) -> None:
+@pytest.mark.slow
+def test_ac21_terminal_not_connected(bridge: RunningBridge, api: TestClient, field: str) -> None:
     setattr(bridge.fake, field, False)
     r = api.get("/api/v1/health")
     assert r.status_code == 503
@@ -116,14 +122,16 @@ def test_ac21_terminal_not_connected(bridge: RunningBridge, api: httpx.Client, f
 
 
 @pytest.mark.parametrize("trade_mode", [1, 2])  # contest, real
-def test_ac21_not_a_demo_account(bridge: RunningBridge, api: httpx.Client, trade_mode: int) -> None:
+@pytest.mark.slow
+def test_ac21_not_a_demo_account(bridge: RunningBridge, api: TestClient, trade_mode: int) -> None:
     bridge.fake.trade_mode = trade_mode
     r = api.get("/api/v1/health")
     assert r.status_code == 503
     assert r.json() == degraded("not a demo account")
 
 
-def test_ac21_bridge_slower_than_5_s(bridge: RunningBridge, api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_ac21_bridge_slower_than_5_s(bridge: RunningBridge, api: TestClient) -> None:
     bridge.fake.delay = 6
     start = time.monotonic()
     r = api.get("/api/v1/health")
@@ -133,8 +141,9 @@ def test_ac21_bridge_slower_than_5_s(bridge: RunningBridge, api: httpx.Client) -
     assert 4.5 <= elapsed < 10
 
 
+@pytest.mark.slow
 def test_ac21_health_recovers_when_the_terminal_reconnects(
-    bridge: RunningBridge, api: httpx.Client
+    bridge: RunningBridge, api: TestClient
 ) -> None:
     bridge.fake.connected = False
     assert api.get("/api/v1/health").status_code == 503
@@ -165,9 +174,8 @@ def log_lines(capfd: pytest.CaptureFixture[str], path: str, want: int) -> list[d
         time.sleep(0.05)
 
 
-def test_ac24_one_json_line_per_request(
-    api: httpx.Client, capfd: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.slow
+def test_ac24_one_json_line_per_request(api: TestClient, capfd: pytest.CaptureFixture[str]) -> None:
     capfd.readouterr()
     assert api.get("/api/v1/health").status_code == 200
     [entry] = log_lines(capfd, "/api/v1/health", 1)
@@ -181,18 +189,19 @@ def test_ac24_one_json_line_per_request(
 
 
 def test_ac24_path_has_no_query_and_status_is_logged(
-    api: httpx.Client, capfd: pytest.CaptureFixture[str]
+    api_offline: TestClient, capfd: pytest.CaptureFixture[str]
 ) -> None:
     capfd.readouterr()
-    assert api.get("/api/v1/mt5/price", params={"symbol": "XXXUSD"}).status_code == 422
+    assert api_offline.get("/api/v1/mt5/price", params={"symbol": "XXXUSD"}).status_code == 422
     [entry] = log_lines(capfd, "/api/v1/mt5/price", 1)
     assert entry["path"] == "/api/v1/mt5/price"
     assert entry["status"] == 422
     assert entry["method"] == "GET"
 
 
+@pytest.mark.slow
 def test_ac24_lines_for_failed_requests_too(
-    api_no_bridge: httpx.Client, capfd: pytest.CaptureFixture[str]
+    api_no_bridge: TestClient, capfd: pytest.CaptureFixture[str]
 ) -> None:
     capfd.readouterr()
     assert api_no_bridge.get("/api/v1/health").status_code == 503
@@ -207,8 +216,9 @@ def test_ac24_lines_for_failed_requests_too(
     ("path", "params"),
     [("/api/v1/mt5/price", {"symbol": "EURUSD"}), ("/api/v1/mt5/account", {})],
 )
+@pytest.mark.slow
 def test_ac31_spike_endpoints_when_bridge_unavailable(
-    api_no_bridge: httpx.Client, path: str, params: dict
+    api_no_bridge: TestClient, path: str, params: dict
 ) -> None:
     r = api_no_bridge.get(path, params=params)
     assert r.status_code == 503
@@ -218,7 +228,8 @@ def test_ac31_spike_endpoints_when_bridge_unavailable(
 # The spike endpoints (plan 2.2; the MCP tools on top of them are 2.3).
 
 
-def test_price_is_the_newest_m1_bar_in_utc(bridge: RunningBridge, api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_price_is_the_newest_m1_bar_in_utc(bridge: RunningBridge, api: TestClient) -> None:
     # Server time 2026-12-04 23:59 (Europe/Athens, EET, UTC+2) is 21:59 UTC.
     bridge.fake.rates["EURUSD"] = [
         rate(server_seconds(2026, 12, 4, 23, 58), close=1.16001),
@@ -236,14 +247,16 @@ def test_price_is_the_newest_m1_bar_in_utc(bridge: RunningBridge, api: httpx.Cli
     assert call.args[3].timestamp() == server_seconds(2026, 12, 7, 12)
 
 
-def test_price_ignores_bars_older_than_7_days(bridge: RunningBridge, api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_price_ignores_bars_older_than_7_days(bridge: RunningBridge, api: TestClient) -> None:
     bridge.fake.rates["EURUSD"] = [rate(server_seconds(2026, 11, 27, 23, 59), close=1.1)]
     r = api.get("/api/v1/mt5/price", params={"symbol": "EURUSD"})
     assert r.status_code == 404
     assert r.json() == {"detail": "no bars in the last 7 days for EURUSD"}
 
 
-def test_price_no_bars_gives_404(bridge: RunningBridge, api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_price_no_bars_gives_404(bridge: RunningBridge, api: TestClient) -> None:
     # Spec 6.10: the terminal lists EURUSD but has no M1 bar of it in the last 7 days.
     assert "EURUSD" in bridge.fake.symbols and not bridge.fake.rates.get("EURUSD")
     r = api.get("/api/v1/mt5/price", params={"symbol": "EURUSD"})
@@ -252,8 +265,9 @@ def test_price_no_bars_gives_404(bridge: RunningBridge, api: httpx.Client) -> No
     assert bridge.fake.count("copy_rates_range") == 1
 
 
+@pytest.mark.slow
 def test_price_profile_symbol_the_terminal_lacks_gives_503(
-    bridge: RunningBridge, api: httpx.Client
+    bridge: RunningBridge, api: TestClient
 ) -> None:
     # GBPUSD is a plain symbol of the profile, but this terminal doesn't list it: the bridge
     # answers `unknown symbol: GBPUSD`, an Mt5Error other than Mt5Unavailable (plan 2.2).
@@ -264,8 +278,9 @@ def test_price_profile_symbol_the_terminal_lacks_gives_503(
 
 
 @pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.slow
 def test_price_unknown_symbol_gives_422_and_no_bridge_call(
-    bridge: RunningBridge, api: httpx.Client, cached: bool
+    bridge: RunningBridge, api: TestClient, cached: bool
 ) -> None:
     if cached:
         assert api.get("/api/v1/health").status_code == 200
@@ -276,7 +291,8 @@ def test_price_unknown_symbol_gives_422_and_no_bridge_call(
     assert len(bridge.fake.calls) == before
 
 
-def test_price_broker_name_is_not_a_plain_symbol(bridge: RunningBridge, api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_price_broker_name_is_not_a_plain_symbol(bridge: RunningBridge, api: TestClient) -> None:
     before = len(bridge.fake.calls)
     r = api.get("/api/v1/mt5/price", params={"symbol": "eurusd"})
     assert r.status_code == 422
@@ -284,21 +300,23 @@ def test_price_broker_name_is_not_a_plain_symbol(bridge: RunningBridge, api: htt
     assert len(bridge.fake.calls) == before
 
 
-def test_price_unknown_symbol_is_cleaned(api: httpx.Client) -> None:
-    r = api.get("/api/v1/mt5/price", params={"symbol": "XAU\nGBP\x1b[2J"})
+def test_price_unknown_symbol_is_cleaned(api_offline: TestClient) -> None:
+    r = api_offline.get("/api/v1/mt5/price", params={"symbol": "XAU\nGBP\x1b[2J"})
     assert r.status_code == 422
     assert r.json() == {"detail": "unknown symbol: XAU GBP[2J"}
 
 
+@pytest.mark.slow
 def test_price_without_cached_profile_reads_the_account_once(
-    bridge: RunningBridge, api: httpx.Client
+    bridge: RunningBridge, api: TestClient
 ) -> None:
     bridge.fake.rates["EURUSD"] = [rate(server_seconds(2026, 12, 4, 23, 59), close=1.2)]
     assert api.get("/api/v1/mt5/price", params={"symbol": "EURUSD"}).status_code == 200
     assert bridge.fake.count("account_info") == 1
 
 
-def test_account_fields_and_mode_names(api: httpx.Client) -> None:
+@pytest.mark.slow
+def test_account_fields_and_mode_names(api: TestClient) -> None:
     r = api.get("/api/v1/mt5/account")
     assert r.status_code == 200
     assert r.json() == {
@@ -315,9 +333,10 @@ def test_account_fields_and_mode_names(api: httpx.Client) -> None:
     ("trade_mode", "margin_mode", "names"),
     [(1, 0, ("contest", "netting")), (2, 1, ("real", "exchange"))],
 )
+@pytest.mark.slow
 def test_account_other_mode_names(
     bridge: RunningBridge,
-    api: httpx.Client,
+    api: TestClient,
     trade_mode: int,
     margin_mode: int,
     names: tuple[str, str],
@@ -327,9 +346,8 @@ def test_account_other_mode_names(
     assert (body["trade_mode"], body["margin_mode"]) == names
 
 
-def test_other_bridge_error_gives_503_with_its_text(
-    bridge: RunningBridge, api: httpx.Client
-) -> None:
+@pytest.mark.slow
+def test_other_bridge_error_gives_503_with_its_text(bridge: RunningBridge, api: TestClient) -> None:
     bridge.fake.connected = False
     r = api.get("/api/v1/mt5/account")
     assert r.status_code == 503

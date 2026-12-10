@@ -5,6 +5,10 @@ description: Implement comprehensive testing strategies with pytest, fixtures, m
 
 # Python Testing Patterns
 
+## This repo
+
+Rules in `onion-architecture` Testing win over the generic advice below: mark a test `slow` by its definition there; no test phase over 0.2 s unmarked; `./check.sh` is the fast tier and `./check.sh --full` adds `slow`.
+
 Comprehensive guide to implementing robust testing strategies in Python using pytest, fixtures, mocking, parameterization, and test-driven development practices.
 
 ## When to Use This Skill

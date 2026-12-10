@@ -52,7 +52,7 @@ Go through the six categories. Skip a question the sources already answer and ci
 
 ### Acceptance criteria in EARS
 
-Each criterion is one testable statement in one of five patterns (EARS, Mavin et al., Rolls-Royce 2009). Keywords in capitals, the obligation always `shall`, and the subject is a concrete part of the system (`bt run`, the backtester API, the run viewer), not "the system" when a narrower name exists.
+Each criterion is one testable statement in one of five patterns (EARS, Mavin et al., Rolls-Royce 2009). Keywords in capitals, the obligation always `shall`, and the subject is the part of the system that decides the behaviour (the engine, the run store), the CLI or API only when it is the behaviour, not "the system" when a narrower name exists.
 
 | Pattern | Form |
 |---|---|

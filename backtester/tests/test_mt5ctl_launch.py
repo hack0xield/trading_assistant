@@ -36,6 +36,7 @@ def answers(*values: bool) -> Callable[[], bool]:
     return lambda: next(it, values[-1])
 
 
+@pytest.mark.slow
 def test_launch_writes_private_config_and_returns_terminal_exit_code(tmp_path: Path) -> None:
     config, report = tmp_path / "startup.ini", tmp_path / "report.json"
     code = launch(CREDS, config, fake_cmd(config, report, 7), answers(False, True), poll=0.5)
@@ -47,6 +48,7 @@ def test_launch_writes_private_config_and_returns_terminal_exit_code(tmp_path: P
     assert not config.exists()
 
 
+@pytest.mark.slow
 def test_launch_deletes_config_after_timeout_when_never_logged_in(tmp_path: Path) -> None:
     config, report = tmp_path / "startup.ini", tmp_path / "report.json"
     cmd = fake_cmd(config, report, 3)
@@ -55,6 +57,7 @@ def test_launch_deletes_config_after_timeout_when_never_logged_in(tmp_path: Path
     assert json.loads(report.read_text())["deleted"] is True
 
 
+@pytest.mark.slow
 def test_launch_keeps_password_off_the_terminal_command_line(tmp_path: Path) -> None:
     config, report = tmp_path / "startup.ini", tmp_path / "report.json"
     launch(CREDS, config, fake_cmd(config, report, 0), answers(True), poll=0.5)
@@ -63,6 +66,7 @@ def test_launch_keeps_password_off_the_terminal_command_line(tmp_path: Path) -> 
     assert not any(CREDS.password in arg for arg in TERMINAL_CMD)
 
 
+@pytest.mark.slow
 def test_launch_deletes_config_when_terminal_exits_early(tmp_path: Path) -> None:
     config = tmp_path / "startup.ini"
     code = launch(CREDS, config, [sys.executable, "-c", "raise SystemExit(5)"], answers(False))
@@ -82,6 +86,7 @@ time.sleep(30)
 """
 
 
+@pytest.mark.slow
 def test_launch_waits_for_terminal_to_stop_when_interrupted(tmp_path: Path) -> None:
     config, done = tmp_path / "startup.ini", tmp_path / "saved"
     cmd = [sys.executable, "-c", SLOW_STOP_TERMINAL, str(done)]
@@ -241,6 +246,7 @@ def test_ac33_close_cmd_asks_the_terminal_without_force() -> None:
     assert mt5ctl.STOP_TIMEOUT == 45
 
 
+@pytest.mark.slow
 def test_ac33_terminal_closed_by_close_cmd_is_not_terminated(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -263,6 +269,7 @@ def test_ac33_terminal_closed_by_close_cmd_is_not_terminated(
     assert text.index("mt5ctl: closing terminal") < EXITED.search(text).start()
 
 
+@pytest.mark.slow
 def test_ac33_terminal_that_ignores_close_cmd_is_terminated_after_stop_timeout(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -283,6 +290,7 @@ def test_ac33_terminal_that_ignores_close_cmd_is_terminated_after_stop_timeout(
     assert EXITED.search(text), text
 
 
+@pytest.mark.slow
 def test_ac33_terminal_that_ignores_sigterm_is_killed(tmp_path: Path) -> None:
     config, ready = tmp_path / "startup.ini", tmp_path / "ready"
     cmd = [sys.executable, "-c", STUBBORN_TERMINAL, str(ready)]

@@ -12,6 +12,8 @@ from backtester.adapters.mt5.terminal import SPEC_KEYS, BadBar, Mt5Terminal
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.timeframe import Timeframe
 
+pytestmark = pytest.mark.slow
+
 PROFILE = BrokerProfile.model_validate(
     {
         "id": "test",

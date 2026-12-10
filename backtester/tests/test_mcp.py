@@ -1,7 +1,9 @@
 """The MCP endpoint at `/mcp`: `get_price` and `account_info` (B0-deploy-skeleton plan 2.3).
 
 The SDK's Streamable HTTP client talks to the real app under uvicorn (`running_api`), whose tools
-call its own REST API, which calls the real bridge around a `FakeMt5`.
+call its own REST API, which calls the real bridge around a `FakeMt5` (these tests are `slow`).
+What the tools declare and refuse is also checked in process, on the `MCPServer` itself, with no
+socket.
 """
 
 import json
@@ -19,6 +21,8 @@ import pytest
 import uvicorn
 from conftest import RunningBridge
 from mcp import Client
+
+from backtester.entrypoints.mcp_server import build_mcp
 
 BROKERS = Path(__file__).resolve().parent.parent / "brokers"
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)  # a Monday, EET (UTC+2) on the server
@@ -85,9 +89,9 @@ def api_url_no_bridge() -> Iterator[str]:
     yield from serve(f"http://127.0.0.1:{free_port()}")  # nobody listens there
 
 
-def with_client(url: str, work: Callable[[Client], Awaitable[Any]]) -> Any:
+def with_client(url: str | Any, work: Callable[[Client], Awaitable[Any]]) -> Any:
     async def main() -> Any:
-        async with Client(f"{url}/mcp") as client:
+        async with Client(url if not isinstance(url, str) else f"{url}/mcp") as client:
             return await work(client)
 
     return anyio.run(main)
@@ -102,8 +106,8 @@ def text(result: Any) -> str:
     return block.text
 
 
-def test_ac25_lists_exactly_the_two_tools(api_url: str) -> None:
-    result = with_client(api_url, lambda c: c.list_tools())
+def test_ac25_lists_exactly_the_two_tools() -> None:
+    result = with_client(build_mcp("http://127.0.0.1:9"), lambda c: c.list_tools())
     tools = {t.name: t for t in result.tools}
     assert sorted(tools) == ["account_info", "get_price"]
     for tool in tools.values():
@@ -115,6 +119,19 @@ def test_ac25_lists_exactly_the_two_tools(api_url: str) -> None:
     assert tools["account_info"].input_schema.get("properties", {}) == {}
 
 
+def test_ac25_extra_arguments_are_refused_before_any_request() -> None:
+    # Its REST URL has nobody behind it: a tool that ran would say "backtester API unavailable".
+    mcp = build_mcp("http://127.0.0.1:9")
+    for name, arguments in [
+        ("get_price", {"symbol": "EURUSD", "timeframe": "H1"}),
+        ("account_info", {"login": 1}),
+    ]:
+        result = with_client(mcp, lambda c, n=name, a=arguments: c.call_tool(n, a))
+        assert result.is_error
+        assert "unavailable" not in text(result)
+
+
+@pytest.mark.slow
 def test_ac25_extra_arguments_are_refused(bridge: RunningBridge, api_url: str) -> None:
     result = call(api_url, "get_price", {"symbol": "EURUSD", "timeframe": "H1"})
     assert result.is_error
@@ -123,6 +140,7 @@ def test_ac25_extra_arguments_are_refused(bridge: RunningBridge, api_url: str) -
     assert not [c for c in bridge.fake.calls if c.name in ("copy_rates_range", "account_info")]
 
 
+@pytest.mark.slow
 def test_ac26_get_price_returns_the_newest_m1_bar(bridge: RunningBridge, api_url: str) -> None:
     bridge.fake.rates["EURUSD"] = [
         rate(server_seconds(2026, 12, 4, 23, 58), close=1.16001),
@@ -135,6 +153,7 @@ def test_ac26_get_price_returns_the_newest_m1_bar(bridge: RunningBridge, api_url
     assert result.structured_content == expected
 
 
+@pytest.mark.slow
 def test_ac27_unknown_symbol_is_a_tool_error_with_no_bridge_call(
     bridge: RunningBridge, api_url: str
 ) -> None:
@@ -145,6 +164,7 @@ def test_ac27_unknown_symbol_is_a_tool_error_with_no_bridge_call(
     assert len(bridge.fake.calls) == before
 
 
+@pytest.mark.slow
 def test_ac28_account_info_fields_and_mode_names(api_url: str) -> None:
     result = call(api_url, "account_info")
     assert not result.is_error, text(result)
@@ -172,6 +192,7 @@ def price_log_lines(capfd: pytest.CaptureFixture[str], path: str) -> list[dict]:
     return found
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("tool", "arguments", "path"),
     [
@@ -202,6 +223,7 @@ def test_ac30_tools_never_call_the_bridge_client() -> None:
     assert "BridgeClient" not in source
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("tool", "arguments"), [("get_price", {"symbol": "EURUSD"}), ("account_info", {})]
 )
@@ -213,6 +235,7 @@ def test_ac31_bridge_unavailable_is_a_tool_error(
     assert text(result) == "MT5 bridge unavailable"
 
 
+@pytest.mark.slow
 def test_mcp_url_is_exactly_slash_mcp(api_url: str) -> None:
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
     headers = {"Accept": "application/json, text/event-stream"}

@@ -9,6 +9,7 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -82,7 +83,7 @@ def utc(*args: int) -> datetime:
     return datetime(*args, tzinfo=UTC)
 
 
-def hourly(first: datetime, last: datetime) -> list[Bar]:
+def hourly(first: datetime, last: datetime, step_hours: int = 1) -> list[Bar]:
     """H1 bars from `first` to `last` inclusive, with closes that cross often; none in the hour
     that repeats in server time when summer time ends, as on the broker's Sunday (spec 6.3)."""
     out, t, i = [], first, 0
@@ -91,12 +92,21 @@ def hourly(first: datetime, last: datetime) -> list[Bar]:
         c = round(1.1 + 0.001 * ((i * 7) % 13), 5)
         if rule.to_server(t) != rule.to_server(t - timedelta(hours=1)):
             out.append(Bar(t, c, c + 0.0005, c - 0.0005, c, 10, 1))
-        t += timedelta(hours=1)
+        t += timedelta(hours=step_hours)
         i += 1
     return out
 
 
-SERIES = hourly(utc(2024, 12, 30), utc(2026, 1, 2))
+YEAR = hourly(utc(2024, 12, 30), utc(2026, 1, 2))  # a whole year: DST and whole-year tests only
+MONTH_STARTS = [utc(2025 + n // 12, n % 12 + 1, 1) for n in range(13)]  # 2025-01 .. 2026-01
+# One bar a day, plus one on each month's first instant (00:00 UTC): month tests, so a boundary
+# assertion fails if a month takes the next month's first bar (the bridge includes the range's end).
+DAILY = sorted(
+    hourly(utc(2024, 12, 30, 23), utc(2026, 1, 2, 23), 24)
+    + [b for first in MONTH_STARTS for b in hourly(first, first)],
+    key=lambda b: b.time_utc,
+)
+SERIES = hourly(utc(2024, 12, 30), utc(2025, 1, 12))  # the shortest series most criteria need
 CALENDAR_FIRST, CALENDAR_LAST = date(2022, 1, 1), date(2026, 11, 30)
 
 
@@ -105,11 +115,23 @@ def calendar(profile_id: str = "metaquotes-demo", symbols: tuple[str, ...] = ("E
     return calendar_rows(list(symbols), rule, CALENDAR_FIRST, CALENDAR_LAST)
 
 
-def stored_calendar() -> FakeDatasetStore:
+@cache
+def _calendar_template() -> FakeDatasetStore:
     store = FakeDatasetStore()
     for pid in ("metaquotes-demo", "other-broker"):
         store_calendar(store, pid, calendar(pid), NOW)
     return store
+
+
+def stored_calendar() -> FakeDatasetStore:
+    """A store of the calendars. The version lists are copied, the rows shared: the store never
+    changes a stored row, it copies on read and on add."""
+    return FakeDatasetStore(
+        {key: list(found) for key, found in _calendar_template().stored.items()}
+    )
+
+
+_calendar_template()  # built at import, so the first test does not pay for it
 
 
 @dataclass
@@ -147,7 +169,7 @@ class Env:
         self,
         symbol: str = "EURUSD",
         from_day: date = date(2025, 1, 1),
-        to_day: date = date(2025, 12, 31),
+        to_day: date = date(2025, 1, 10),
         *,
         seed: int = 0,
         login: int = LOGIN,
@@ -199,6 +221,22 @@ def env() -> Env:
     return Env()
 
 
+def months_env() -> Env:
+    """An env whose terminal serves one M1 bar a day, so a run over months stays small."""
+    env = Env()
+    env.terminal.series[("EURUSD", M1)] = DAILY
+    return env
+
+
+def year_env() -> Env:
+    env = Env()
+    env.terminal.series[("EURUSD", M1)] = YEAR
+    return env
+
+
+YEAR_END = date(2025, 12, 31)
+
+
 def error(env: Env, **kwargs: object) -> str:
     with pytest.raises(RunError) as e:
         env.run(**kwargs)
@@ -208,8 +246,10 @@ def error(env: Env, **kwargs: object) -> str:
 # AC-1, AC-42: bars from <from> 00:00 to <to>+1 day 00:00 server time
 
 
-def test_runs_on_the_bars_of_the_broker_days(env: Env) -> None:
-    result = env.run()
+@pytest.mark.slow
+def test_runs_on_the_bars_of_the_broker_days() -> None:
+    env = year_env()
+    result = env.run(to_day=YEAR_END)
     # 2025-01-01 00:00 EET = 2024-12-31 22:00 UTC; 2026-01-01 00:00 EET = 2025-12-31 22:00 UTC.
     assert (result.start_utc, result.end_utc) == (utc(2024, 12, 31, 22), utc(2025, 12, 31, 22))
     assert result.first_bar_utc == utc(2024, 12, 31, 22)
@@ -312,8 +352,9 @@ def month_requests(env: Env) -> list[tuple[datetime, datetime]]:
     return [(c[3], c[4]) for c in env.terminal.calls if c[0] == "bars"]
 
 
-def test_ended_months_are_fetched_once_and_cached(env: Env) -> None:
-    env.run()
+def test_ended_months_are_fetched_once_and_cached() -> None:
+    env = months_env()
+    env.run(to_day=YEAR_END)
     # The run starts 2024-12-31 22:00 UTC, so it touches 2024-12 too (plan 1.4).
     requests = month_requests(env)
     assert len(requests) == 13
@@ -330,8 +371,8 @@ def test_ended_months_are_fetched_once_and_cached(env: Env) -> None:
     [dec] = env.cache.months[("metaquotes-demo", "EURUSD", "2025-12")]
     assert dec[-1].time_utc == utc(2025, 12, 31, 23)
     assert env.progress[:2] == [
-        f"fetched EURUSD M1 2024-12: {2 * 24} bars",
-        f"fetched EURUSD M1 2025-01: {31 * 24} bars",
+        "fetched EURUSD M1 2024-12: 2 bars",
+        "fetched EURUSD M1 2025-01: 32 bars",  # 31 days at 23:00 and the 00:00 bar of the 1st,
     ]
 
 
@@ -361,10 +402,11 @@ def test_fully_stored_run_makes_no_terminal_request(env: Env) -> None:
 
 def test_new_account_on_a_stored_profile_reuses_the_cache(env: Env) -> None:
     # 6.8: the cache is kept per profile.
-    env.run()
+    two_days = {"to_day": date(2025, 1, 2)}
+    env.run(**two_days)
     env.terminal.login = 777
     before = env.terminal.ops().count("bars")
-    env.run(login=777, run_id="01JFZ0000000000000000000CD")
+    env.run(**two_days, login=777, run_id="01JFZ0000000000000000000CD")
     assert env.terminal.ops().count("bars") == before
     assert env.catalog.account_profile(777, SERVER) == "metaquotes-demo"
 
@@ -372,10 +414,11 @@ def test_new_account_on_a_stored_profile_reuses_the_cache(env: Env) -> None:
 # AC-18, 6.1
 
 
-def test_unfinished_month_is_fetched_every_run_and_not_stored(env: Env) -> None:
+def test_unfinished_month_is_fetched_every_run_and_not_stored() -> None:
+    env = months_env()
     now = utc(2025, 6, 1, 12)
-    env.run(now=now)
-    env.run(now=now, run_id="01JFZ0000000000000000000CD")
+    env.run(to_day=YEAR_END, now=now)
+    env.run(to_day=YEAR_END, now=now, run_id="01JFZ0000000000000000000CD")
     months = [f"{c[3]:%Y-%m}" for c in env.terminal.calls if c[0] == "bars"]
     assert months == ["2024-12", "2025-01", "2025-02", "2025-03", "2025-04", "2025-05"] + [
         "2025-06",
@@ -384,19 +427,21 @@ def test_unfinished_month_is_fetched_every_run_and_not_stored(env: Env) -> None:
     assert ("metaquotes-demo", "EURUSD", "2025-06") not in env.cache.months
 
 
-def test_month_ends_one_minute_after_its_end(env: Env) -> None:
+def test_month_ends_one_minute_after_its_end() -> None:
     # 2025-12's last M1 bar opens 2025-12-31 23:59 and is complete at 2026-01-01 00:00.
-    env.run(now=utc(2026, 1, 1, 0, 0, 59))
+    env = months_env()
+    december = {"from_day": date(2025, 12, 1), "to_day": YEAR_END}
+    env.run(**december, now=utc(2026, 1, 1, 0, 0, 59))
     assert ("metaquotes-demo", "EURUSD", "2025-12") not in env.cache.months
-    env.run(now=utc(2026, 1, 1, 0, 1), run_id="01JFZ0000000000000000000CD")
+    env.run(**december, now=utc(2026, 1, 1, 0, 1), run_id="01JFZ0000000000000000000CD")
     assert ("metaquotes-demo", "EURUSD", "2025-12") in env.cache.months
 
 
 def test_months_not_started_are_not_requested(env: Env) -> None:
-    env.terminal.series[("EURUSD", M1)] = hourly(utc(2026, 10, 1), utc(2026, 12, 7))
-    result = env.run(from_day=date(2026, 11, 1), to_day=date(2027, 3, 1), now=utc(2026, 12, 7))
+    env.terminal.series[("EURUSD", M1)] = hourly(utc(2026, 11, 30, 22), utc(2026, 12, 7))
+    result = env.run(from_day=date(2026, 12, 1), to_day=date(2027, 3, 1), now=utc(2026, 12, 7))
     months = [f"{c[3]:%Y-%m}" for c in env.terminal.calls if c[0] == "bars"]
-    assert months == ["2026-10", "2026-11", "2026-12"]  # 2027 starts after now
+    assert months == ["2026-11", "2026-12"]  # 2027 starts after now
     # The run ends at the newest closed bar: the 00:00 bar closes at 01:00, after now, so it is
     # still forming (B1-strategy-sdk AC-17).
     assert result.last_bar_utc == utc(2026, 12, 6, 23)
@@ -681,7 +726,7 @@ def test_seed_drives_the_rng_and_is_recorded(env: Env) -> None:
 def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
     result = env.run()
     record = env.runs.runs[RUN_ID].record
-    bars = [b for b in SERIES if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 12, 31, 22)]
+    bars = [b for b in SERIES if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 1, 10, 22)]
     config = {
         "type": "sample_ma_cross",
         "instruments": ["EURUSD"],
@@ -708,16 +753,16 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         "timeframe": "H1",
         "period": {
             "from": "2025-01-01",
-            "to": "2025-12-31",
+            "to": "2025-01-10",
             "start_utc": "2024-12-31T22:00:00Z",
-            "end_utc": "2025-12-31T22:00:00Z",
+            "end_utc": "2025-01-10T22:00:00Z",
         },
         "config": config,
         "seed": 0,
         "bars": {
             "count": result.bar_count,
             "first_utc": "2024-12-31T22:00:00Z",
-            "last_utc": "2025-12-31T21:00:00Z",
+            "last_utc": "2025-01-10T21:00:00Z",
             "sha256": bars_sha256(bars),
         },
     }
@@ -1359,7 +1404,7 @@ def test_an_h1_run_makes_the_terminal_calls_of_an_m1_run() -> None:
 def test_progress_names_each_server_month_of_the_run() -> None:
     # B1-execution AC-56: 2025-01-01 00:00 server is 2024-12-31 22:00Z, so the 2024-12 UTC month
     # holds only January bars; nothing of 2024-12 server time is in the run.
-    env = Env()
+    env = months_env()
     env.run(from_day=date(2025, 1, 1), to_day=date(2025, 3, 31))
     assert [line for line in env.progress if line.startswith("processed ")] == [
         "processed 2025-01",
@@ -1376,6 +1421,7 @@ def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:
     # Now is 2025-06-04 09:30Z (12:30 server): the 09:00Z H1 bar closes at 10:00Z, the day's
     # D1 bar at 21:00Z, both after now.
     now = utc(2025, 6, 4, 9, 30)
+    env.terminal.series[("EURUSD", M1)] = hourly(utc(2025, 5, 30), utc(2025, 6, 5))
     env.run(from_day=date(2025, 6, 2), to_day=date(2025, 6, 4), now=now, config=multi(["H1", "D1"]))
     stored = env.runs.runs[RUN_ID]
     assert stored.by_tf[H1][-1].time_utc == utc(2025, 6, 4, 8)
@@ -1498,10 +1544,13 @@ def test_an_unsupported_specs_row_refuses_the_run(env: Env, values: dict, text: 
     refused(env, text)
 
 
-def test_a_row_valid_in_the_period_refuses_but_one_after_it_does_not(env: Env) -> None:
+def test_a_row_valid_in_the_period_refuses_but_one_after_it_does_not() -> None:
+    env = months_env()
     rows = [specs_row(utc(2024, 1, 1)), specs_row(utc(2025, 6, 1), swap_mode=3)]
     import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, env.datasets)
-    refused(env, "EURUSD: swap mode 3 is not supported yet")
+    assert error(env, to_day=YEAR_END) == "EURUSD: swap mode 3 is not supported yet"
+    assert "bars" not in env.terminal.ops()
+    assert env.runs.runs == {} and env.cache.months == {}
     # a period that ends before the unsupported row's validity starts runs
     env.run(from_day=date(2025, 1, 1), to_day=date(2025, 5, 31))
     assert env.runs.runs
@@ -1526,7 +1575,7 @@ def with_spreads(env: Env, zero_every: int) -> int:
     """M1 series where every `zero_every`-th bar has spread 0, else 1; the count of zeros."""
     bars = [replace(b, spread=0 if i % zero_every == 0 else 1) for i, b in enumerate(SERIES)]
     env.terminal.series[("EURUSD", M1)] = bars
-    inside = [b for b in bars if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 12, 31, 22)]
+    inside = [b for b in bars if utc(2024, 12, 31, 22) <= b.time_utc < utc(2025, 1, 10, 22)]
     return sum(1 for b in inside if b.spread == 0), len(inside)
 
 
@@ -1559,9 +1608,9 @@ def test_the_cost_settings_of_the_config_reach_the_run(env: Env) -> None:
     # The sample series has M1 spread 1, so the bar spread equals a fixed 1 and differs from 10;
     # a floor of 10 on the bar spread equals a fixed 10.
     def trades(costs: dict) -> list:
-        run = Env()
-        run.run(config={"costs": costs})
-        return run.runs.runs[RUN_ID].trades
+        run_id = f"01JFZ00000000000000000{len(env.runs.runs):04d}"
+        env.run(to_day=date(2025, 1, 3), run_id=run_id, config={"costs": costs})
+        return env.runs.runs[run_id].trades
 
     fixed_1, fixed_10 = trades({"spread_points": 1}), trades({"spread_points": 10})
     assert fixed_1 != fixed_10

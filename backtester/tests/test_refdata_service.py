@@ -8,14 +8,18 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import fields
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from conftest import RunningBridge
-from fakes import calendar_rows, store_calendar
+from fakes import MemoryClient, calendar_rows, store_calendar
 
+from backtester.adapters.mt5.client import Mt5
+from backtester.adapters.mt5.terminal import Mt5Terminal
 from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.app.specs import check_account
 from backtester.domain.market.broker import ServerTimeRule
 from backtester.entrypoints import refdata
 
@@ -52,6 +56,18 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     rows = calendar_rows(["EURUSD"], RULE, date(2026, 11, 1), date(2026, 11, 30))
     store_calendar(FileDatasetStore(tmp_path / "datasets"), "metaquotes-demo", rows, NOW)
     return values
+
+
+def on_memory(service: refdata.Service, bridge: RunningBridge) -> refdata.Service:
+    """`service` with its terminals on the bridge in this process, so no socket is opened."""
+
+    class OnMemory(refdata.Service):
+        def terminal(self) -> Mt5Terminal:
+            terminal = Mt5Terminal(Mt5(MemoryClient(bridge.bridge), self.profile))  # type: ignore[arg-type]
+            check_account(terminal, self.login, self.server)
+            return terminal
+
+    return OnMemory(**{f.name: getattr(service, f.name) for f in fields(service)})
 
 
 def lines(capsys: pytest.CaptureFixture[str]) -> list[dict]:
@@ -101,6 +117,7 @@ def test_a_database_it_cannot_open_exits_1(env: dict, monkeypatch, tmp_path: Pat
 # AC-38, AC-39, AC-52
 
 
+@pytest.mark.slow
 def test_a_snapshot_at_start_then_daily(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
@@ -120,10 +137,9 @@ def test_a_snapshot_at_start_then_daily(
 def test_a_failed_snapshot_is_logged_and_retried_every_15_min(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     del bridge.fake.symbols["EURUSD"]
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 3, clock.wait)
     found = lines(capsys)
     assert [(x["time"], x["outcome"]) for x in found] == [
@@ -149,10 +165,9 @@ def test_unexpected_answer_from_an_older_bridge_is_retried(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
     """AC-39, AC-54, 6.16: the service logs and retries; it does not crash."""
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     older_bridge(bridge, monkeypatch)
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 3, clock.wait)
     found = lines(capsys)
     assert [(x["time"], x["outcome"], x["error"]) for x in found] == [
@@ -162,6 +177,7 @@ def test_unexpected_answer_from_an_older_bridge_is_retried(
     assert service.catalog.last_snapshot("metaquotes-demo") is None
 
 
+@pytest.mark.slow
 def test_bridge_down_is_a_failed_attempt_not_an_exit(env: dict, capsys) -> None:
     clock = Clock(NOW)
     service = refdata.setup(clock.now())
@@ -173,20 +189,17 @@ def test_bridge_down_is_a_failed_attempt_not_an_exit(env: dict, capsys) -> None:
 def test_a_success_today_waits_for_00_30(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     clock = Clock(NOW)
     refdata.setup(clock.now()).catalog.snapshot_succeeded(
         "metaquotes-demo", NOW - timedelta(hours=1)
     )
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 1, clock.wait)
     [line] = lines(capsys)
     assert line["time"] == "2026-12-09T00:30:00Z"
 
 
-def test_health_needs_a_snapshot_within_25_hours(
-    env: dict, bridge: RunningBridge, monkeypatch, capsys
-) -> None:
+def test_health_needs_a_snapshot_within_25_hours(env: dict) -> None:
     assert refdata.main(["--health"], now=lambda: NOW) == 1
     refdata.setup(NOW).catalog.snapshot_succeeded("metaquotes-demo", NOW)
     assert refdata.main(["--health"], now=lambda: NOW + timedelta(hours=25)) == 0
@@ -206,6 +219,7 @@ def test_health_with_unusable_settings(env: dict, monkeypatch) -> None:
 # plan 1.13: SIGTERM
 
 
+@pytest.mark.slow
 def test_sigterm_stops_the_service(env: dict) -> None:
     proc = subprocess.Popen(
         [sys.executable, "-m", "backtester.entrypoints.refdata"],
@@ -255,6 +269,7 @@ def events(found: list[dict], event: str) -> list[dict]:
     return [x for x in found if x["event"] == event]
 
 
+@pytest.mark.slow
 def test_a_lagging_calendar_is_rebuilt_after_the_snapshot(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
@@ -288,9 +303,8 @@ def test_a_lagging_calendar_is_rebuilt_after_the_snapshot(
 def test_a_covered_calendar_is_not_rebuilt(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
     assert events(lines(capsys), "calendar") == []
     assert "bars" not in bridge_ops(bridge)
@@ -300,11 +314,10 @@ def test_a_failed_snapshot_makes_no_rebuild(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
     # Spec 6.21.
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     lagging(env)
     del bridge.fake.symbols["EURUSD"]
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 2, clock.wait)
     found = lines(capsys)
     assert events(found, "calendar") == []
@@ -315,12 +328,11 @@ def test_a_failed_snapshot_makes_no_rebuild(
 def test_a_failed_rebuild_is_retried_every_15_min_that_utc_day(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     lagging(env)
     bridge.fake.empty_before_history = True  # no rates: the rebuild finds no bars
     start = datetime(2026, 12, 8, 23, 20, tzinfo=UTC)
     clock = Clock(start)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     refdata.serve(service, clock.now, refdata.threading.Event(), 4, clock.wait)
     found = lines(capsys)
     assert [(x["time"], x["event"], x["outcome"]) for x in found] == [
@@ -339,6 +351,7 @@ def test_a_failed_rebuild_is_retried_every_15_min_that_utc_day(
     assert refdata.main(["--health"], now=clock.now) == 0
 
 
+@pytest.mark.slow
 def test_a_rebuild_on_another_account_fails_and_stores_nothing(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
@@ -370,11 +383,10 @@ def test_a_slow_failed_rebuild_waits_15_min_after_it_ends(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
     # AC-46: the retry counts from the end of the failed rebuild, which can take an hour.
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     lagging(env)
     bridge.fake.empty_before_history = True
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     real = service.rebuild
     started: list[datetime] = []
 
@@ -391,11 +403,10 @@ def test_a_slow_failed_rebuild_waits_15_min_after_it_ends(
 def test_a_failed_rebuild_ending_after_midnight_is_not_retried_that_night(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     lagging(env)
     bridge.fake.empty_before_history = True
     clock = Clock(datetime(2026, 12, 8, 23, 50, tzinfo=UTC))
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     real = service.rebuild
     started: list[datetime] = []
 
@@ -423,11 +434,10 @@ def test_after_a_rebuild_that_ends_after_midnight_a_failed_snapshot_makes_no_reb
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
     # Spec 6.21, AC-45: a rebuild runs only after that UTC day's snapshot succeeded.
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     lagging(env)
     bridge.fake.empty_before_history = True
     clock = Clock(datetime(2026, 12, 8, 23, 50, tzinfo=UTC))
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
     real = service.rebuild
 
     def slow_then_snapshots_fail(now: datetime) -> bool:
@@ -448,6 +458,7 @@ def test_after_a_rebuild_that_ends_after_midnight_a_failed_snapshot_makes_no_reb
     ]
 
 
+@pytest.mark.slow
 def test_a_corrupt_cached_month_fails_the_rebuild_without_stopping_the_service(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
@@ -468,9 +479,8 @@ def test_a_corrupt_cached_month_fails_the_rebuild_without_stopping_the_service(
 def test_an_unreadable_calendar_store_is_a_failed_rebuild_not_an_exit(
     env: dict, bridge: RunningBridge, monkeypatch, capsys
 ) -> None:
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     clock = Clock(NOW)
-    service = refdata.setup(clock.now())
+    service = on_memory(refdata.setup(clock.now()), bridge)
 
     real = service.store.versions
 

@@ -29,6 +29,11 @@ EDIT_TOOLS = {"Edit", "Write", "NotebookEdit"}
 GIT_WRITE = re.compile(
     r"\bgit\s+(?:-C\s+\S+\s+)?(add|rm|mv|commit|restore|reset|checkout|switch|stash|merge|push|rebase|cherry-pick|tag|branch\s+-[dDmM])(?=\s|$|;|&|\|)"
 )
+HEREDOC = re.compile(r"(?<!<)<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?")
+QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+REDIRECT = re.compile(r"(?<![-=<>])\d?>[>|]?\s*(?!&\d?-?(?:\s|$)|/dev/null(?=[\s;&|<>()]|$))[^\s;&|<>()]")
+TEE = re.compile(r"(?:^|[\s|;&(])tee\s+(?:-\S+\s+)*(?!/dev/null(?=[\s;&|<>()]|$))[^\s|;&-]")
+SED_INPLACE = re.compile(r"\bsed\b[^|;&\n]*\s(?:-[a-zA-Z]*i\S*|--in-place\S*)(?:\s|$)")
 CATEGORIES = [
     ("verify-plan", re.compile(r"python3?\s+\S*verify-plan\.py")),
     ("check.sh", re.compile(r"(^|[\s;&|(])(\./|bash\s+\S*)check\.sh")),
@@ -36,6 +41,38 @@ CATEGORIES = [
     ("lint", re.compile(r"\b(ruff|biome|lint-imports)\b")),
     ("git", re.compile(r"\bgit\b")),
 ]
+
+
+def unquoted(row):
+    """`row` with quoted text blanked, except a quoted heredoc delimiter (`<<'EOF'`)."""
+
+    def blank(m):
+        return m.group(0) if re.search(r"<<-?\s*$", row[: m.start()]) else '""'
+
+    return QUOTED.sub(blank, row)
+
+
+def without_heredoc_bodies(cmd):
+    """`cmd` without the lines a heredoc holds, so a `>` in a script body is no redirect. The
+    line that opens the heredoc stays: `cat <<EOF > out.txt` writes `out.txt`."""
+    kept, ends = [], []
+    for row in cmd.split("\n"):
+        if ends:
+            if row.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        kept.append(row)
+        ends = HEREDOC.findall(unquoted(row))
+    return "\n".join(kept)
+
+
+def writes_file(cmd):
+    """True when a shell command writes a file: `>`/`>>` to a path, `tee`, `sed -i`.
+
+    A heredoc into a file is a redirect. `>/dev/null`, `2>&1` and quoted text don't count.
+    """
+    bare = QUOTED.sub('""', without_heredoc_bodies(cmd))
+    return bool(REDIRECT.search(bare) or TEE.search(bare) or SED_INPLACE.search(bare))
 
 
 def ts(s):
@@ -118,7 +155,7 @@ def measure(name, kind, records, start, end, rates, details, seen):
     """
     usages, models, ctx = {}, Counter(), []
     tools, cmd_n, cmd_min, cmd_fail = Counter(), Counter(), defaultdict(float), Counter()
-    pending, times, first_edit_turn, last_text = {}, [], None, ""
+    pending, times, first_edit_turn, last_text, handback = {}, [], None, "", None
     background, git_writes, approvals = 0, [], []
     for d in records:
         t = d.get("timestamp")
@@ -132,21 +169,23 @@ def measure(name, kind, records, start, end, rates, details, seen):
                 seen.add(mid)
                 u = msg["usage"]
                 usages[mid] = (u, msg.get("model"))
-                ctx.append(
-                    (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
-                )
+                ctx.append((u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0))
             if text_of(d).strip():
                 last_text = text_of(d)
             for c in content_list(d):
                 if c.get("type") != "tool_use":
                     continue
                 tools[c["name"]] += 1
+                if c["name"] == "SubagentHandback":
+                    handback = (c.get("input") or {}).get("message") or ""
                 if c["name"] == "Monitor":
                     background += 1
                 if c["name"] in EDIT_TOOLS and first_edit_turn is None:
                     first_edit_turn = len(usages)
                 if c["name"] == "Bash":
                     cmd = c["input"].get("command", "")
+                    if first_edit_turn is None and writes_file(cmd):
+                        first_edit_turn = len(usages)
                     cat = next((k for k, p in CATEGORIES if p.search(cmd)), "other")
                     cmd_n[cat] += 1
                     if c["input"].get("run_in_background"):
@@ -172,14 +211,20 @@ def measure(name, kind, records, start, end, rates, details, seen):
     cost = 0.0
     for u, model in usages.values():
         models[model] += 1
-        for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"):
+        for k in (
+            "input_tokens",
+            "cache_creation_input_tokens",
+            "cache_read_input_tokens",
+            "output_tokens",
+        ):
             agg[k] += u.get(k) or 0
         cost += weight(u) * rates.get(model, 0)
     for when, cmd in git_writes:
         details["git"].append(f"- {name} ({kind}) {kyiv(when)}: `{cmd[:200]}`")
     for cmd in approvals:
         details["approvals"].append(f"- {name}: `{cmd}`")
-    details["reports"].append(f"### {name} ({kind})\n\n{last_text.strip()[:4000]}\n")
+    report = handback if handback is not None else last_text
+    details["reports"].append(f"### {name} ({kind})\n\n{report.strip()[:4000]}\n")
     turns = len(usages)
     return {
         "name": name,
@@ -264,7 +309,7 @@ def main():
 
     details = defaultdict(list)
     seen, seen_agents = set(), set()
-    rows, prompt_gaps, compactions, spans = [], [], 0, []
+    rows, prompt_gaps, compactions, spans, skipped = [], [], 0, [], []
     for path in sessions:
         records = load(path)
         win = window(records, branch, folder.name)
@@ -296,7 +341,11 @@ def main():
                 continue
             seen_agents.add(meta.stem)
             m = json.loads(meta.read_text())
-            sub = load(meta.with_name(meta.name.replace(".meta.json", ".jsonl")))
+            transcript = meta.with_name(meta.name.replace(".meta.json", ".jsonl"))
+            if not transcript.exists():
+                skipped.append(f"skipped {m.get('description') or meta.name.removesuffix('.meta.json')}: no transcript")
+                continue
+            sub = load(transcript)
             t0 = next((ts(d["timestamp"]) for d in sub if d.get("timestamp")), None)
             if not t0 or not (start <= t0 <= end):
                 continue
@@ -322,15 +371,17 @@ def main():
     K = lambda n: f"{n / 1e3:.0f} k"
     usd = lambda c: "n/a" if c is None else f"${c:.2f}"
     print(f"# Metrics: {folder.name} on `{branch}`\n")
-    print(
-        f"- Window: {kyiv(start)} → {kyiv(end)}, {wall} min wall; founder prompts: {len(prompt_gaps)}, {wait} min since the turn before each"
-    )
+    print(f"- Window: {kyiv(start)} → {kyiv(end)}, {wall} min wall; founder prompts: {len(prompt_gaps)}, {wait} min since the turn before each")
     print(f"- Sessions: {', '.join(s for _, _, s in spans)} in `{pdir}`")
     print(f"- Criteria: {criteria} · compactions: {compactions} · git diff: {git_stats(repo, branch) or 'n/a'}")
     print(
         f"- Total: {total['turns']} turns, {M(total['cache_read'])} cache read, {M(total['cache_write'])} cache write, "
-        f"{K(total['output'])} output, cost {usd(cost)}" + (f", {usd(cost / criteria)} per criterion" if cost and criteria else "")
+        f"{K(total['output'])} output, cost "
+        + ("no cost-state: end the session first" if cost is None else usd(cost))
+        + (f", {usd(cost / criteria)} per criterion" if cost and criteria else "")
     )
+    for line in skipped:
+        print(line)
     print("\n## Agents\n")
     print(
         "| Agent | Type | Model | Turns (max) | Min | Cache read | Cache write | Output | Ctx mean / max | First ctx | Turns before first edit | Cost |"

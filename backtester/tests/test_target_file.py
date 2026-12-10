@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from scripts import PASSWORD, project_copy, run_script
 
+pytestmark = pytest.mark.slow
+
 PROJECT = Path(__file__).resolve().parent.parent
 
 

@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from scripts import project_copy, run_script
 
+pytestmark = pytest.mark.slow
+
 ARGS = ("run", "strategies/sample_ma_cross/eurusd_h1.json", "--from", "2025-01-01")
 
 

@@ -21,20 +21,34 @@ class Clock:
 
 
 class Server:
+    """The `Bridge` driven in this process through `Bridge.handle`: the status and body the HTTP
+    handler would send, with no socket. `url` starts the HTTP server, for the few tests of the
+    request body and of the server itself (they are `slow`)."""
+
     def __init__(self, fake: FakeMt5, clock: Clock, out: io.StringIO) -> None:
         self.fake, self.clock, self.out = fake, clock, out
         self.bridge = bridge.Bridge(fake, clock=clock, out=out)
-        self.httpd = bridge.make_server(self.bridge, "127.0.0.1", 0)
-        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self._httpd: bridge.ThreadingHTTPServer | None = None
+
+    @property
+    def url(self) -> str:
+        if self._httpd is None:
+            self._httpd = bridge.make_server(self.bridge, "127.0.0.1", 0)
+            thread = threading.Thread(target=self._httpd.serve_forever, args=(0.02,), daemon=True)
+            thread.start()
+        return f"http://127.0.0.1:{self._httpd.server_address[1]}"
+
+    def close(self) -> None:
+        if self._httpd is not None:
+            self._httpd.shutdown()
+            self._httpd.server_close()
 
     def call(self, op: str, args: dict | None = None) -> tuple[int, dict]:
-        body = json.dumps(args or {}).encode()
-        req = urllib.request.Request(f"{self.url}/{op}", data=body, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return resp.status, json.loads(resp.read())
-        except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read())
+            result = self.bridge.handle(op, json.loads(json.dumps(args or {})))
+        except bridge.BridgeError as e:
+            return e.status, {"error": e.text}
+        return 200, {"result": result}
 
     def log(self) -> list[dict]:
         return [json.loads(line) for line in self.out.getvalue().splitlines()]
@@ -49,11 +63,8 @@ def fake() -> FakeMt5:
 def server(fake: FakeMt5) -> Iterator[Server]:
     s = Server(fake, Clock(), io.StringIO())
     assert s.bridge.watch() is False  # initialize() succeeds
-    thread = threading.Thread(target=s.httpd.serve_forever, args=(0.02,), daemon=True)
-    thread.start()
     yield s
-    s.httpd.shutdown()
-    s.httpd.server_close()
+    s.close()
 
 
 def rate(t: int) -> dict:
@@ -132,6 +143,7 @@ def test_not_connected_for_every_operation_but_health(
 # AC-4
 
 
+@pytest.mark.slow
 def test_calls_never_overlap(server: Server, fake: FakeMt5) -> None:
     fake.delay = 0.005
     fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(10)]
@@ -260,6 +272,7 @@ def test_too_many_bars(server: Server, fake: FakeMt5) -> None:
     assert (status, body) == (422, {"error": "too many rows: 100001 > 100000, split the range"})
 
 
+@pytest.mark.slow
 def test_bars_at_the_limit(server: Server, fake: FakeMt5) -> None:
     fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(100_000)]
 
@@ -271,6 +284,7 @@ def test_bars_at_the_limit(server: Server, fake: FakeMt5) -> None:
     assert len(body["result"]) == 100_000
 
 
+@pytest.mark.slow
 def test_too_many_ticks(server: Server, fake: FakeMt5) -> None:
     fake.ticks["EURUSD"] = [{"time_msc": T0 * 1000, "bid": 1.1, "ask": 1.2}] * 1_000_001
 
@@ -392,6 +406,7 @@ def test_bad_arguments_rejected_before_any_terminal_call(
     assert len(fake.calls) == calls_before
 
 
+@pytest.mark.slow
 def test_body_must_be_a_json_object(server: Server) -> None:
     req = urllib.request.Request(f"{server.url}/health", data=b"[1]", method="POST")
     with pytest.raises(urllib.error.HTTPError) as e:
@@ -624,6 +639,7 @@ def test_rows_outside_the_range_are_dropped(server: Server, fake: FakeMt5, op: s
         assert body["result"] == [[(T0 + 60) * 1000 + 999, 1.1, 1.2]]
 
 
+@pytest.mark.slow
 def test_unknown_operation_with_a_bad_body(server: Server) -> None:
     req = urllib.request.Request(f"{server.url}/order_send", data=b"[1]", method="POST")
     with pytest.raises(urllib.error.HTTPError) as e:
@@ -633,6 +649,7 @@ def test_unknown_operation_with_a_bad_body(server: Server) -> None:
     assert json.loads(e.value.read()) == {"error": "unknown operation: order_send"}
 
 
+@pytest.mark.slow
 def test_bad_body_is_logged(server: Server) -> None:
     req = urllib.request.Request(f"{server.url}/health", data=b"not json", method="POST")
     with pytest.raises(urllib.error.HTTPError):

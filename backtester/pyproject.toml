@@ -55,7 +55,10 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "-m", "not mt5"]
 pythonpath = ["mt5bridge"]
-markers = ["mt5: needs the MT5 container"]
+markers = [
+    "mt5: needs the MT5 container",
+    "slow: starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink",
+]
 
 [tool.importlinter]
 root_package = "backtester"

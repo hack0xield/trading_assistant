@@ -15,7 +15,7 @@
 | `specs/<project>/main-spec.md` | How one project (`backtester`, `agents`) is built: concepts, module map, decisions and the building blocks that become its feature specs. Permanent | `D-1` |
 | `specs/<project>/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (§7). Permanent | `AC-1`, `D-1` |
 | `specs/<project>/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (§8). Temporary: deleted when the spec is `done` | — |
-| `specs/agent-workflow/<slug>/plan.md` | Plan for one piece of repo tooling work (6.4). No `spec.md`. Temporary | — |
+| `specs/agent-workflow/<slug>/` | One piece of repo tooling work (6.4): a temporary `plan.md`, and a permanent `spec.md` when the founder asks for one | `AC-1`, `D-1` |
 | `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `strategies/<type>/` | The founder's strategy descriptions, one folder per strategy type: `README.md` and the verbatim `source/` files (read-only). Conventions: [strategies/README.md](strategies/README.md) | — |
 | `guides/<slug>.md` | How-to guides, one task each. Result doc (3.5) | — |
@@ -58,7 +58,7 @@
 - **6.1** Founder brief → product items (`BIZ`, `BTS`) → stage item with "Done when" → interview and `spec.md` → spec check → founder says commit, spec committed → founder says plan it → `plan.md` → founder says implement → implementation → checks → review → result docs, `architecture.md`, plan deleted → founder merges → deploy → stage status `done`. Who does each step: `.claude/agents/README.md`.
 - **6.2** A spike is a short experiment that answers one question before building (B0, A0). See 5.6.
 - **6.3** Engineering findings go in `INSIGHTS.md`, not in specs. Rules and pruning: the `engineering-insights` skill.
-- **6.4** Repo tooling (`.claude/`, scripts for agents) needs no spec and no stage row. Larger tooling work may keep a temporary `specs/agent-workflow/<slug>/plan.md`, one folder per piece of work, with no `spec.md`; it is deleted when done (5.5).
+- **6.4** Repo tooling (`.claude/`, scripts for agents) needs no stage row. Larger tooling work may keep a temporary `specs/agent-workflow/<slug>/plan.md`, one folder per piece of work; it is deleted when done (5.5). When the founder asks for a spec, the folder also gets a `spec.md` with `Stage: —`, written and planned by the usual flow (6.1).
 
 ## 7. Feature specs (`spec.md`)
 
@@ -81,7 +81,7 @@
 - **8.3** Each `Check` runs behaviour (tests, the CLI, a script) and passes or fails. Use `grep -F` for literal text. A step's `Check` runs only that step's own tests and lint, never `./check.sh`, which each chunk's `implementer` runs once at the end of its chunk (8.11) and `verify-plan.py` once; `check-spec.py` checks it. Why: about 28 full-suite runs took 65 of the 142 min of the B1-execution session (2026-12-09). No Check that a later step in the same plan will break. `implementation-planner` repeats these rules in its conflict check. Every acceptance criterion has a Verification line.
 - **8.4** Fixes found in review change code, not the plan's steps; they pass through Open findings (8.7).
 - **8.5** Result docs and `INSIGHTS.md` are not plan steps; `implement` updates them once nothing blocks (3.5, 3.6).
-- **8.6** After 2 review rounds that still find blocking issues, stop and ask the founder.
+- **8.6** After 4 rounds of review that still find blocking issues, stop and ask the founder.
 - **8.7** Open findings (the plan's last section) is the to-do list for sending work back. Items are `- [ ] R<round>.<n> <kind>: <what is not met> — <location>`, with the reviewer's kinds (`spec`, `requirement`, `correctness`, `rule`, `test gap`, `scope`); a rejected item ends `— rejected: <reason>`. Markers: `[ ]` to fix, `[x]` fixed, `[!]` blocked, `[-]` rejected. `check-spec.py` checks the format; the skills that write items repeat it. `implement` appends the reviewer's blocking findings each round and fixes the `[ ]` items first. It may reject a finding about the code with `[-]` and a written reason, but not a missing or unmet requirement. The main session adds items as round 0 (`R0.<n>`) for a non-blocking finding the founder wants fixed. Rejected findings go into the final report before the plan is deleted.
 - **8.8** Reopen: when a `done` spec turns out broken, the main session sets it back to `in progress` and writes a new `plan.md` from the template, with the problem as `R0.<n>` in Open findings.
 - **8.9** The plan's `Workflow:` line is `single-agent` (steps run one after another, in chunks (8.11), test first) or `multi-agent` (steps that meet only at an interface run at the same time: for each wave, one test-writer subagent writes the wave's tests from the criteria on their `Covers:` lines, then one implementer subagent per step makes them pass without changing them; the other steps run in chunks (8.11)). `implementation-planner` picks `single-agent` without asking, unless the spec has parts worth building at the same time; only then the founder chooses. Every criterion is on some step's `Covers:` line.

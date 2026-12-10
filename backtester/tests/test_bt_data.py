@@ -241,11 +241,13 @@ class Zeros(io.RawIOBase):
         return b"0" * n
 
 
+@pytest.mark.slow
 def test_too_large_from_stdin(paths: Paths, capsys) -> None:
     code, _, err = bt(capsys, "import", "vix", "-", stdin=Zeros(200_000_001))
     assert (code, err) == (1, "file too large: 200.1 MB > 200 MB\n")
 
 
+@pytest.mark.slow
 def test_too_large_file(paths: Paths, capsys) -> None:
     path = paths.root / "big.csv"
     with open(path, "wb") as f:
@@ -458,6 +460,7 @@ def ops(bridge: RunningBridge) -> list[str]:
     return [json.loads(line)["op"] for line in lines if '"op"' in line]
 
 
+@pytest.mark.slow
 def test_snapshot_specs_stores_a_version(paths: Paths, specs: RunningBridge, capsys) -> None:
     code, out, err = bt(capsys, "snapshot-specs")
     assert (code, err) == (0, "")
@@ -476,6 +479,7 @@ def test_snapshot_specs_stores_a_version(paths: Paths, specs: RunningBridge, cap
     assert out.startswith("imported instrument_specs v2 for metaquotes-demo: 2 rows")
 
 
+@pytest.mark.slow
 def test_snapshot_specs_on_another_account(
     paths: Paths, specs: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -489,6 +493,7 @@ def test_snapshot_specs_on_another_account(
     assert paths.versions() == []
 
 
+@pytest.mark.slow
 def test_snapshot_specs_with_an_unknown_symbol(paths: Paths, specs: RunningBridge, capsys) -> None:
     del specs.fake.symbols["EURUSD"]
     code, _, err = bt(capsys, "snapshot-specs")
@@ -508,6 +513,7 @@ def older_bridge(bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(bridge.bridge, "_op_symbols", older)
 
 
+@pytest.mark.slow
 def test_snapshot_specs_unexpected_answer_from_an_older_bridge(
     paths: Paths, specs: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -534,6 +540,7 @@ def m1_rates(first: datetime, last: datetime) -> list[dict]:
     return out
 
 
+@pytest.mark.slow
 def test_infer_calendar_from_m1_bars(
     paths: Paths, specs: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -581,6 +588,7 @@ def month_file(paths: Paths, name: str) -> Path:
     return paths.root / "cache" / "metaquotes-demo" / "EURUSD" / "M1" / name
 
 
+@pytest.mark.slow
 def test_refetch_stores_new_and_changed_months_and_keeps_unchanged(
     paths: Paths, refetching: RunningBridge, capsys
 ) -> None:
@@ -600,6 +608,7 @@ def test_refetch_stores_new_and_changed_months_and_keeps_unchanged(
     assert month_file(paths, "2025-11.v2.parquet").is_file()
 
 
+@pytest.mark.slow
 def test_refetch_prints_one_line_per_month_oldest_first(
     paths: Paths, refetching: RunningBridge, capsys
 ) -> None:
@@ -613,6 +622,7 @@ def test_refetch_prints_one_line_per_month_oldest_first(
     assert ops(refetching) == ["account", "bars", "bars", "bars"]
 
 
+@pytest.mark.slow
 def test_refetch_up_to_a_far_month_takes_the_ended_months(
     paths: Paths, refetching: RunningBridge, capsys
 ) -> None:
@@ -621,6 +631,7 @@ def test_refetch_up_to_a_far_month_takes_the_ended_months(
     assert ops(refetching) == ["account", "bars"]
 
 
+@pytest.mark.slow
 def test_refetch_skips_a_month_that_has_not_ended(
     paths: Paths, refetching: RunningBridge, capsys
 ) -> None:
@@ -628,6 +639,15 @@ def test_refetch_skips_a_month_that_has_not_ended(
     code, out, _ = bt(capsys, "refetch", "EURUSD", "--from", "2026-11", "--to", "2026-12")
     assert (code, out) == (0, "empty answer for EURUSD M1 2026-11; nothing stored\n")
     assert ops(refetching) == ["account", "bars"]
+
+
+@pytest.fixture
+def offline(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> Paths:
+    """No bridge: nobody listens at its URL, so a command that calls it fails with other text."""
+    shutil.copy(DATASETS / "instrument_specs.json", paths.definitions)
+    monkeypatch.setenv("MT5_BRIDGE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("BT_CACHE_DIR", str(paths.root / "cache"))
+    return paths
 
 
 @pytest.mark.parametrize(
@@ -644,21 +664,18 @@ def test_refetch_skips_a_month_that_has_not_ended(
     ],
 )
 def test_refetch_bad_months_make_no_bridge_request(
-    paths: Paths, refetching: RunningBridge, capsys, first: str, last: str, text: str
+    offline: Paths, capsys, first: str, last: str, text: str
 ) -> None:
     code, out, err = bt(capsys, "refetch", "EURUSD", "--from", first, "--to", last)
     assert (code, out, err) == (1, "", text + "\n")
-    assert ops(refetching) == []
 
 
-def test_refetch_an_unknown_symbol_makes_no_bridge_request(
-    paths: Paths, refetching: RunningBridge, capsys
-) -> None:
+def test_refetch_an_unknown_symbol_makes_no_bridge_request(offline: Paths, capsys) -> None:
     code, out, err = bt(capsys, "refetch", "GBPUSD", "--from", "2025-11", "--to", "2025-11")
     assert (code, out, err) == (1, "", "GBPUSD is not in broker profile metaquotes-demo\n")
-    assert ops(refetching) == []
 
 
+@pytest.mark.slow
 def test_refetch_on_another_account_requests_no_bars(
     paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -672,6 +689,7 @@ def test_refetch_on_another_account_requests_no_bars(
     assert not (paths.root / "cache").exists()
 
 
+@pytest.mark.slow
 def test_refetch_a_bad_bar_stores_nothing_for_that_month(
     paths: Paths, refetching: RunningBridge, capsys
 ) -> None:
@@ -685,6 +703,7 @@ def test_refetch_a_bad_bar_stores_nothing_for_that_month(
     assert not month_file(paths, "2025-11.parquet").exists()
 
 
+@pytest.mark.slow
 def test_refetch_keeps_earlier_months_when_the_bridge_goes_down(
     paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -707,6 +726,7 @@ def test_refetch_keeps_earlier_months_when_the_bridge_goes_down(
     assert month_file(paths, "2025-11.parquet").is_file()
 
 
+@pytest.mark.slow
 def test_refetch_keeps_earlier_months_when_the_bridge_is_unreachable(
     paths: Paths, refetching: RunningBridge, capsys, monkeypatch: pytest.MonkeyPatch
 ) -> None:

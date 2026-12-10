@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import RunningBridge
+from fakes import run_mt5
 
 from backtester.domain.market.broker import format_time
 from backtester.entrypoints import cli
@@ -67,22 +68,19 @@ def test_display_zone_reads_the_name(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("value", ["Mars/Olympus", "../etc/passwd", "Etc/GMT+15"])
 def test_unknown_zone_exits_1_before_any_bridge_call(
     value: str,
-    bridge: RunningBridge,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "metaquotes-demo.json").write_text(json.dumps(PROFILE))
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
+    monkeypatch.setenv("MT5_BRIDGE_URL", "http://127.0.0.1:9")  # nobody listens: a call fails
     monkeypatch.setenv("BT_BROKERS_DIR", str(tmp_path))
     monkeypatch.setenv("BT_TIMEZONE", value)
-    before = bridge.fake.names()
 
     code = cli.main(["mt5", "info"], now=lambda: SUMMER)
 
     assert code == 1
     assert capsys.readouterr().err == f"unknown time zone in BT_TIMEZONE: {value}\n"
-    assert bridge.fake.names() == before
 
 
 def test_info_shows_its_time_in_bt_timezone(
@@ -92,7 +90,6 @@ def test_info_shows_its_time_in_bt_timezone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "metaquotes-demo.json").write_text(json.dumps(PROFILE))
-    monkeypatch.setenv("MT5_BRIDGE_URL", bridge.url)
     monkeypatch.setenv("BT_BROKERS_DIR", str(tmp_path))
     monkeypatch.setenv("BT_TIMEZONE", "America/New_York")
 
@@ -101,6 +98,6 @@ def test_info_shows_its_time_in_bt_timezone(
     def sleep(seconds: float) -> None:
         mono[0] += seconds
 
-    cli.main(["mt5", "info"], now=lambda: SUMMER, sleep=sleep, monotonic=lambda: mono[0])
+    run_mt5(bridge.bridge, ["info"], now=lambda: SUMMER, sleep=sleep, monotonic=lambda: mono[0])
 
     assert "profile=metaquotes-demo (2026-07-01 05:00:30 -04:00)" in capsys.readouterr().out
