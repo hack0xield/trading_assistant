@@ -1,6 +1,6 @@
 # B1: Margin Zone E50 core: MT5 ZigZag, margin zones, E50 entry, exits, CME margins, runs A–C
 
-- Status: draft
+- Status: approved
 - Stage: `B1.37` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B0-mt5-bridge` D-4 in part: the broker profile gains `daily_close` (D-2)
 
