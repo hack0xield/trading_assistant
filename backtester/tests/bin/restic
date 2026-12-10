@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""A fake `restic` for backup job tests (B1-run-store plan 1.12).
+
+Appends its argv, program name first, as a JSON line to `$FAKE_RESTIC_DIR/calls.jsonl` and answers
+from `$FAKE_RESTIC_DIR/scenario.json`: a list of `{"match": [words…], "stdout": str, "stderr": str,
+"exit": int}`. An entry matches when its words appear in argv in that order, not always next to
+each other; the first match wins. Without a match: exit 0 and no output.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def matches(words: list[str], argv: list[str]) -> bool:
+    it = iter(argv)
+    return all(any(arg == word for arg in it) for word in words)
+
+
+def main() -> int:
+    base = Path(os.environ["FAKE_RESTIC_DIR"])
+    argv = ["restic", *sys.argv[1:]]
+    with (base / "calls.jsonl").open("a") as f:
+        f.write(json.dumps(argv) + "\n")
+    scenario_file = base / "scenario.json"
+    scenario = json.loads(scenario_file.read_text()) if scenario_file.exists() else []
+    for entry in scenario:
+        if matches(entry["match"], argv[1:]):
+            sys.stdout.write(entry.get("stdout", ""))
+            sys.stderr.write(entry.get("stderr", ""))
+            return int(entry.get("exit", 0))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

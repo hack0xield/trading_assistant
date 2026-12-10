@@ -1,5 +1,6 @@
-"""SQLite: MT5 accounts with their broker profiles (D-3), and the last instrument specs snapshot
-per broker profile (B1-reference-data plan 1.13).
+"""SQLite: MT5 accounts with their broker profiles (D-3), the last instrument specs snapshot
+per broker profile (B1-reference-data plan 1.13), and the derived `runs` index (B1-run-store
+AC-28; `run_index.py`).
 
 WAL mode, a 5 s busy timeout, and `INSERT OR IGNORE`, so two runs at once keep the first row
 (6.6, `backtester/main-spec` 4.2.3).
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -27,6 +28,24 @@ CREATE TABLE IF NOT EXISTS specs_snapshots (
     profile_id TEXT PRIMARY KEY,
     last_success_utc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    created_utc TEXT NOT NULL,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    first_day TEXT NOT NULL,
+    last_day TEXT NOT NULL,
+    requester TEXT NOT NULL,
+    record_sha256 TEXT NOT NULL,
+    trades INTEGER NOT NULL,
+    net_usd REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_type_name ON runs (type, name);
+CREATE INDEX IF NOT EXISTS runs_symbol ON runs (symbol);
+CREATE INDEX IF NOT EXISTS runs_requester ON runs (requester);
+CREATE INDEX IF NOT EXISTS runs_created ON runs (created_utc);
 """
 
 

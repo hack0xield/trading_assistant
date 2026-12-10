@@ -57,9 +57,20 @@ def ended_month(
     cache: PriceCache,
     terminal: Callable[[], Terminal],
     progress: Callable[[str], None],
+    pin: tuple[int, str] | None = None,
 ) -> MonthRead:
-    """An ended month's M1 bars: its latest version (AC-16), or fetched and stored as v1 unless
-    empty (AC-9). `terminal` is called only when the month has no version."""
+    """An ended month's M1 bars: the pinned version when it is stored with the pinned hash
+    (B1-run-store AC-19, AC-24), else its latest version (AC-16), or fetched and stored as v1
+    unless empty (AC-9). `terminal` is called only when the month has no version."""
+    if pin is not None:
+        number, digest = pin
+        stored = cache.version(profile_id, symbol, month, number)
+        if stored is None:
+            progress(f"warning: {symbol} {month} v{number} missing")
+        elif bars_sha256(stored.bars) != digest:
+            progress(f"warning: {symbol} {month} v{number} changed")
+        else:
+            return MonthRead(month, number, stored.bars, True)
     found = cache.latest(profile_id, symbol, month)
     if found is not None:
         return MonthRead(month, found.version, found.bars, True)

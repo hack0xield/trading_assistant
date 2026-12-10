@@ -12,7 +12,6 @@ from backtester.domain.refdata.asof import AsOfDataset
 from backtester.domain.refdata.calendar import CalendarAsOf, calendar_last_day
 from backtester.domain.refdata.definition import DatasetDefinition, definition_sha256
 from backtester.domain.refdata.rows import Row, canonical, rows_sha256
-from backtester.domain.strategy.config import dataset_ref
 
 GLOBAL = "global"
 CALENDAR = "trading_calendar"
@@ -155,17 +154,6 @@ def resolve(
         last_day = calendar_last_day(info.last_utc, rule)
         return ResolvedDataset(info, CalendarAsOf(info.definition, rows, last_day, rule))
     return ResolvedDataset(info, AsOfDataset(info.definition, rows))
-
-
-def resolve_datasets(
-    refs: list[str],
-    definitions: Mapping[str, DatasetDefinition],
-    store: DatasetStore,
-    profile_id: str,
-    rule: ServerTimeRule,
-) -> list[ResolvedDataset]:
-    """Every dataset a config lists, in its order (AC-21, AC-22)."""
-    return [resolve(*dataset_ref(ref), definitions, store, profile_id, rule) for ref in refs]
 
 
 def coverage_notes(

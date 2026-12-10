@@ -31,6 +31,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-08**: The chart endpoint for 200,000 bars peaked at 285 MiB (budget 300, spec 7.2) as a `JSONResponse` of Python lists; JSON built one Parquet column at a time with `json.dumps` and sent as bytes peaks at 226 MiB. Keep it that way until range loading (B2.4). Ref: `RunReader.chart_json`, `test_api_runs.py`
 - **2026-12-09**: Filling an inside-bar stop loss at its level is wrong: an entry filled at the M1 open on the ask can get a stop the bid open already passed (by the spread), so the fill must be the worse of level and open (AC-13). Hand tests missed it; the hypothesis property test found it. Ref: `Broker._exits`, `tests/test_broker.py`
 
+- **2026-12-10**: A host probe through `docker run -v /:/host:ro backtester-app:current` runs as uid 10001, so a path under a 0700 parent looks absent (`[ -e ]` false) and a full folder passed `restore.sh`'s AC-46 check; probe with `--user 0`. Ref: `restore.sh`, `tests/test_backup_local.py`
+
 ## Codebase Patterns
 
 - **2026-12-06**: `mt5` container tests may delete the `backtester_mt5-terminal` volume, with `deploy/targets/local.env` only, to prove a fresh start; any other target file is refused. Why: founder's exception to `deploy-ops` 5.2 for AC-1. Ref: `docs/specs/backtester/B0-mt5-terminal/spec.md` AC-1
@@ -74,9 +76,9 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-08**: The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches: 533 s and peak RSS 256 MiB on `local`, 3,589 s on `server` (about 6× slower per fetch); a cached rerun takes 140 s on `local`. Ref: B1-reference-data AC-53
 - **2026-12-09**: `MetaQuotes-Demo` cached M1 bar spreads are often 0 or flat (server, first month of a year): XAUUSD 2005-01 and 2010-01 all 0, EURUSD 2023-01 65 % 0; EURUSD 2005-01 flat 30, GBPUSD 40; 2020+ medians 3–13 points. Never trust a bar spread without a floor. Ref: B1-costs-margin D-1
 
-- **2026-12-09**: The dev host's locale uses a decimal comma: bash `time` prints `2m55,249s`, and `awk` misreads pytest's `0.35s` and prints `9,0`. A script that parses or prints durations (`check.sh` tiers) sets `LC_ALL=C`. Ref: test-time-budgets AC-4–AC-7
 - **2026-12-10**: In a `set -o pipefail` script, `sort … | head -10` exits 141 (SIGPIPE) once sort's output passes the 64 KB pipe buffer, so it passed on small samples and failed only on the real suite. Use `sed -n 1,10p`. Ref: `check.sh` budget warning
 - **2026-12-10**: Random 0.3–3 s phases on tests that write SQLite or files (`test_catalog`, `test_api_runs` setup) were disk fsync stalls on the dev host, not slow tests (0.02 s alone). Don't mark them `slow`; `tests/conftest.py` puts pytest's basetemp in `/dev/shm`. Ref: `tests/conftest.py` `pytest_configure`
+- **2026-12-10**: Compose interpolation takes a variable from the caller's shell over `--env-file`, so a `RESTIC_PASSWORD` or `BACKUP_DIR` exported in the shell silently overrides the target file in `dc`; the ops scripts don't guard it. Ref: `deploy/lib.sh` `dc`
 - **2026-12-10**: When a test is sped up by thinning its data (one bar a day instead of one an hour), keep a bar on every boundary its assertions name, or the assertion passes whatever the code does: the month-cache test did, until `MONTH_STARTS` added a 00:00 bar per month. Ref: `tests/test_run_backtest.py` `DAILY`, test-time-budgets R2.1
 
 ## Recurring Errors & Fixes

@@ -1,6 +1,6 @@
 # B1: Run store: full metrics, complete run record and rerun, run index, tiers, backups
 
-- Status: approved
+- Status: done
 - Stage: `B1.26`, `B1.27`, `B1.29`, `B1.30` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: — (settles `backtester/main-spec` D-6 and 4.3, and `B1-minimal-chart` D-1; see D-1, D-2)
 
@@ -75,6 +75,8 @@
 - **AC-25** IF a `--set` argument is not `<field>=<value>` with `<field>` matching `^[a-z0-9_]+(\.[a-z0-9_]+)*$`, or names no field of the stored config, THEN `bt rerun` shall exit 2 with `--set must be <field>=<value>` or `--set <field>: no such field in the config of <run_id>`, and store nothing. (covers `BTS-1.40`)
 - **AC-26** IF the run ID is not a valid run ID or no such run folder exists, THEN `bt rerun` shall exit 2 with `no run <run_id>`. (covers `B1.27`)
 - **AC-27** IF the config after the changes does not pass its strategy type's schema, or names a type that no longer exists, THEN `bt rerun` shall exit 1 with `run <run_id> config: ` and the error `bt run` gives for that config, and store nothing. (covers `B1.27`, `BTS-1.40`)
+- **AC-56** WHEN `bt run` stores a run, the run record's `config` shall pass the validation `bt run` applies to a config file, and the config that validation gives shall be stored as the same `config` (D-11). (covers `B1.27`, `BTS-1.10`)
+- **AC-57** WHEN a config sets `costs.min_spread_points` to 0 while `costs.spread_points` is an integer, `bt run` and `bt rerun` shall accept it and run as they do with no floor given (D-11). (covers `B1.27`)
 
 ### Run index and finding runs (BTS-1.9)
 
@@ -139,6 +141,8 @@
 - 6.16 A rerun of a run stored before this spec → its record has no strategy name, and runs before `B1-market-data` or `B1-reference-data` have no month or dataset versions: the rerun stores an empty name and reads what is not pinned as `bt run` does.
 - 6.17 `--set params.x=12` where the stored config has no `x` → refused (AC-25); a parameter left at its default is in the stored config, since the record holds the config with defaults filled in (`B1-strategy-sdk`).
 - 6.18 The demo account changed since the original run (a demo account expires, `MT5_LOGIN` replaced) → the rerun runs on the new account like any other change: its record holds the new account, so its `record_sha256` differs and the tier counts it as another run (AC-13, AC-37); no warning, not an error (founder, 2026-12-10).
+- 6.19 A rerun of a fixed-spread run stored before D-11 → its record holds `min_spread_points: 0`, which is accepted (AC-57); the rerun runs and its config hash equals the original's.
+- 6.20 `--set costs.min_spread_points=2` on a fixed-spread run → refused per `B1-costs-margin` AC-3 through AC-27; `--set costs.spread_points="bar"` with it in the same rerun → accepted.
 
 ## 7. Non-functional requirements
 
@@ -174,6 +178,7 @@
 - **D-8** `ARCH-6.7` gains `./backup.sh <target>` and `./restore.sh <target> <snapshot|latest> <dir>` as companion commands. Why: a backup taken on demand and a tried restore need one command each, like the other ops scripts (ARCH-6.1, 6.7). Rejected: running `restic` by hand over SSH — no tried, repeatable restore.
 - **D-9** **[P]** In B1, runs are found with `bt runs` and tiers shown with `bt tiers`; the API adds run search and tiers in `B4.1`. Why: B1 has the CLI as its only full interface; the API shape is a B4 contract (ARCH-5.1). Rejected: API endpoints now — they would be versioned before `B4-api` designs them.
 - **D-10** The daily backup runs in a long-running `backup` compose service on the app image, with `restic` copied in from its official image pinned by digest. A Python loop in it starts the backup at 03:00 `Europe/Kyiv` (AC-41); the service is healthy while the loop runs. It runs as uid 10001, like the other app services, with the `db` volume mounted read-write (SQLite's backup API needs it), the run, dataset and price-cache volumes read-only, and `BACKUP_DIR` bind-mounted from the host. It is in a compose profile that is on only when the target file sets `BACKUP_DIR`; `RESTIC_PASSWORD` lives in the target file (7.4). ARCH-6.9 gains the service (founder, 2026-12-10). Why: the restart policy keeps it running after a reboot or a redeploy, `deploy.sh` ships its changes like any other service, and nothing is installed on the host. Rejected: a host systemd timer installed by `bootstrap.sh` (skill `deploy-ops` templates) — `restic` on the host, a job running as root, and changes only on a bootstrap rerun.
+- **D-11** A config with an integer `costs.spread_points` is refused only when `costs.min_spread_points` is above 0, not whenever the floor is given; this changes `B1-costs-margin` AC-3 (founder, 2026-12-10). Why: the record holds the config with defaults filled in (6.17), so every fixed-spread run stores `min_spread_points: 0`, and a rerun must accept the config its own record holds (AC-56); a floor of 0 has no effect, and records already stored rerun unchanged. Rejected: leaving the floor out of the stored config when the spread is fixed — the record would no longer hold every default, and records already stored would still fail; a looser validation for reruns only — two ways to validate one config.
 
 ## 11. Open questions
 

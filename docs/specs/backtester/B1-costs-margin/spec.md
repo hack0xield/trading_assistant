@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.21`, `B1.22` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-execution` D-10 in part: golden results are kept per type version and engine version (D-9)
+- Changed later: B1-run-store (2026-12-10, after this spec was done): AC-3
 
 ## 1. Problem and motivation
 
@@ -42,7 +43,7 @@
 - **AC-1** The `bt run` config's `costs` object shall accept `spread_points` (an integer of at least 0, or `"bar"`) and the optional `min_spread_points` (an integer of at least 0, default 0), `commission_per_lot` (a finite number of at least 0, USD per lot per side, default 0) and `slippage_points` (an integer of at least 0, default 0) (D-1–D-3). (covers `B1.21`, `B1.16`)
 - **AC-2** The `bt run` config shall accept an optional `account` object with `balance` (a finite number above 0, USD, default 100,000) and `leverage` (an integer from 1 to 1,000 **[P]**, default 100) (D-5). (covers `B1.22`, `B1.16`)
 - **AC-30** The JSON Schema of each type's config (`B1-strategy-sdk` AC-29) shall give every `costs` and `account` field a description, its default and its allowed range, so the launcher of `B4.16` can show them like the strategy's parameters (D-11). (covers `B1.17`, `B1.21`, `B1.22`, `BTS-1.38`)
-- **AC-3** IF a config sets `costs.min_spread_points` while `costs.spread_points` is an integer, THEN `bt run` shall exit 1 with `<config file>: costs.min_spread_points: applies only when spread_points is "bar"` and make no bridge request. (covers `B1.21`)
+- **AC-3** IF a config sets `costs.min_spread_points` while `costs.spread_points` is an integer, THEN `bt run` shall exit 1 with `<config file>: costs.min_spread_points: applies only when spread_points is "bar"` and make no bridge request. (covers `B1.21`) *Changed after this spec was done, by B1-run-store AC-57 (D-11), 2026-12-10: only a floor above 0 is refused; a floor of 0 with an integer spread is accepted.*
 
 ### Spread
 

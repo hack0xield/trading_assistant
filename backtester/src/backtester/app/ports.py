@@ -13,6 +13,7 @@ from typing import Protocol
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.elements import ElementRow
@@ -52,6 +53,11 @@ class PriceCache(Protocol):
         """The month's latest M1 version, or None when it has none (AC-16)."""
         ...
 
+    def version(self, profile_id: str, symbol: str, month: str, version: int) -> StoredMonth | None:
+        """The month's stored version `version`, or None when it is not stored (B1-run-store
+        AC-19)."""
+        ...
+
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         """Stores `bars` (not empty) as the month's next M1 version and returns its number; a
         version stored at the same time by another writer keeps its own number (AC-15)."""
@@ -82,11 +88,13 @@ class RunStore(Protocol):
         quality: dict,
         orders: list[OrderEvent],
         signals: list[Signal],
+        equity: Sequence[EquityPoint] = (),
     ) -> str:
         """Writes the run with the bars it ran on, per timeframe lowest first (B1-minimal-chart
         AC-1; B1-strategy-sdk AC-25), its element rows (B1-strategy-sdk AC-38), its data
         quality summary (B1-market-data AC-25, AC-30), and its order events and signals
-        (B1-execution AC-34, AC-38), and returns its folder."""
+        (B1-execution AC-34, AC-38), and its equity curve (B1-run-store AC-9), and returns its
+        folder."""
         ...
 
 

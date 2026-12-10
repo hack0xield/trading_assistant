@@ -18,6 +18,7 @@ from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, ServerTimeRule
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.strategy.elements import ElementRow
@@ -73,6 +74,12 @@ class FakeCache:
         versions = self.months.get((profile_id, symbol, month))
         return StoredMonth(len(versions), list(versions[-1])) if versions else None
 
+    def version(self, profile_id: str, symbol: str, month: str, version: int) -> StoredMonth | None:
+        versions = self.months.get((profile_id, symbol, month)) or []
+        if not 1 <= version <= len(versions):
+            return None
+        return StoredMonth(version, list(versions[version - 1]))
+
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         assert bars, "the cache refuses an empty month"
         versions = self.months.setdefault((profile_id, symbol, month), [])
@@ -114,6 +121,7 @@ class StoredRun:
     by_tf: dict[Timeframe, list[Bar]]  # every timeframe's, in the order given
     orders: list[OrderEvent]
     signals: list[Signal]
+    equity: list[EquityPoint]
 
 
 @dataclass
@@ -131,6 +139,7 @@ class FakeRunStore:
         quality: dict,
         orders: list[OrderEvent],
         signals: list[Signal],
+        equity: Sequence[EquityPoint] = (),
     ) -> str:
         assert run_id not in self.runs
         by_tf = {tf: list(b) for tf, b in bars.items()}
@@ -145,6 +154,7 @@ class FakeRunStore:
             by_tf,
             list(orders),
             list(signals),
+            list(equity),
         )
         return f"runs/{run_id}"
 

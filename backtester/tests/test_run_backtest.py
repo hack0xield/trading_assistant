@@ -44,6 +44,7 @@ from backtester.domain.market.broker import Bar, BrokerProfile, bars_sha256
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition, parse_definition
 from backtester.domain.refdata.rows import rows_sha256
+from backtester.domain.runs.record import record_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.config import parse_config
@@ -739,7 +740,8 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
     expected = {
         "run_id": RUN_ID,
         "created_utc": "2026-12-07T10:00:00Z",
-        "strategy": {"type": "sample_ma_cross", "version": 1},
+        "strategy": {"type": "sample_ma_cross", "version": 1, "name": ""},  # B1-run-store AC-12
+        "requester": "admin",  # B1-run-store AC-14
         "engine_version": ENGINE_VERSION,
         "app_version": "1a2b3c4",
         "account": {"login": LOGIN, "server": SERVER},
@@ -785,6 +787,7 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         },
         "account": {"balance": 100_000.0, "leverage": 100},
     }
+    assert record.pop("record_sha256") == record_sha256(record)  # B1-run-store AC-13
     sha = record.pop("config_sha256")
     record.pop("datasets")  # B1-reference-data AC-29, tested below
     record.pop("data_snapshot")  # B1-market-data AC-17, tested below
@@ -1413,8 +1416,8 @@ def test_progress_names_each_server_month_of_the_run() -> None:
     ]
 
 
-def test_the_engine_version_is_3() -> None:
-    assert ENGINE_VERSION == "3"  # B1-costs-margin AC-23
+def test_the_engine_version_is_4() -> None:
+    assert ENGINE_VERSION == "4"  # B1-run-store plan 1.3: the metrics change alters the golden
 
 
 def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:

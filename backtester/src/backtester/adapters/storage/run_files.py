@@ -1,7 +1,8 @@
 """Run folders: `<root>/<run_id>/` with `record.json`, `metrics.json`, `trades.parquet` (AC-34),
 `bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), `quality.json`
 (B1-market-data AC-25, AC-30, plan 1.9), and `orders.parquet` and `signals.parquet`
-(B1-execution AC-34, AC-38).
+(B1-execution AC-34, AC-38). `equity.parquet` holds the balance after each trade (B1-run-store
+AC-9); runs stored before have none.
 
 `bars.parquet` holds every bar the strategy received, with a `timeframe` column, sorted by
 timeframe from lowest, then time (B1-strategy-sdk AC-25, D-12). `elements.parquet` holds one
@@ -30,9 +31,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, from_ms, to_ms
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
@@ -142,6 +145,18 @@ def trades_table(trades: list[Trade]) -> pa.Table:
     )
 
 
+def equity_table(equity: Sequence[EquityPoint]) -> pa.Table:
+    """`time` (UTC ms), `balance` and `drawdown_usd`, in the order given (B1-run-store AC-9)."""
+    return pa.table(
+        [
+            pa.array([to_ms(p.time_utc) for p in equity], TIME),
+            pa.array([p.balance for p in equity], pa.float64()),
+            pa.array([p.drawdown_usd for p in equity], pa.float64()),
+        ],
+        names=["time", "balance", "drawdown_usd"],
+    )
+
+
 def _ms(t: datetime | None) -> int | None:
     return None if t is None else to_ms(t)
 
@@ -237,6 +252,7 @@ class RunFiles:
         quality: dict,
         orders: list[OrderEvent],
         signals: list[Signal],
+        equity: Sequence[EquityPoint] = (),
     ) -> str:
         final = self.root / run_id
         if final.exists():
@@ -253,6 +269,7 @@ class RunFiles:
             pq.write_table(elements_table(elements), staging / "elements.parquet")
             pq.write_table(orders_table(orders), staging / "orders.parquet")
             pq.write_table(signals_table(signals), staging / "signals.parquet")
+            pq.write_table(equity_table(equity), staging / "equity.parquet")
             if final.exists():
                 raise RunExists(f"run folder {final} already exists")
             os.rename(staging, final)
@@ -271,6 +288,12 @@ class RunReader:
 
     def _folder(self, run_id: str) -> Path:
         return self.root / run_id
+
+    def ids(self) -> list[str]:
+        """The names of the run folders, which pass `is_run_id`; never `.partial` (AC-34)."""
+        if not self.root.is_dir():
+            return []
+        return sorted(p.name for p in self.root.iterdir() if is_run_id(p.name) and p.is_dir())
 
     def exists(self, run_id: str) -> bool:
         return self._folder(run_id).is_dir()

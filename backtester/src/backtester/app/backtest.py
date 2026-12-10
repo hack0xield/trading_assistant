@@ -14,21 +14,19 @@ engine fills orders on their M1 bars, kept as columns, so a run needs no other b
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 from backtester.app.datasets import (
     CALENDAR,
+    GLOBAL,
     DatasetUnavailable,
     ProfileNotFound,
     ResolvedDataset,
     account_profile,
     coverage_notes,
     resolve,
-    resolve_datasets,
 )
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed, run_engine
 from backtester.app.market_data import current_month, ended_month, is_ended
@@ -50,12 +48,13 @@ from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.quality import QualityCheck
 from backtester.domain.market.steps import lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe, period_bounds, touched_periods
-from backtester.domain.metrics.metrics import Metrics, metrics
+from backtester.domain.metrics.metrics import Metrics, equity_curve, metrics
 from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
+from backtester.domain.runs.record import Pins, record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
-from backtester.domain.strategy.config import RunConfig, config_dict
+from backtester.domain.strategy.config import RunConfig, config_dict, dataset_ref
 from backtester.domain.strategy.elements import ChartElement, declared_problems
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal
@@ -95,6 +94,10 @@ class RunRequest:
     login: int
     server: str
     accept_short_history: bool = False  # B1-market-data AC-23
+    name: str = ""  # the config file's name without `.json` (B1-run-store AC-12)
+    requester: str = "admin"  # AC-14
+    rerun_of: str | None = None
+    pins: Pins | None = None  # versions to read again (AC-19, AC-20)
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,46 @@ def _profile(
     return next(p for p in profiles if p.profile.id == profile.id)
 
 
+def _dataset_pin(
+    name: str,
+    pins: Pins | None,
+    definitions: Mapping[str, DatasetDefinition],
+    profile: BrokerProfile,
+) -> tuple[int, str] | None:
+    """The version and rows hash the record gives for the dataset, when its scope is the one the
+    run reads (B1-run-store AC-20, 6.14)."""
+    d = definitions.get(name)
+    if pins is None or d is None or name not in pins.datasets:
+        return None
+    scope = GLOBAL if d.scope == "global" else profile.id
+    found_scope, number, digest = pins.datasets[name]
+    return (number, digest) if found_scope == scope else None
+
+
+def _read_dataset(
+    name: str,
+    pin: int | None,
+    recorded: tuple[int, str] | None,
+    definitions: Mapping[str, DatasetDefinition],
+    store: DatasetStore,
+    profile: BrokerProfile,
+    progress: Callable[[str], None],
+) -> ResolvedDataset:
+    """`resolve`, reading the recorded version when the config pins none and it is stored with
+    the recorded hash; else the latest, with AC-24's warning."""
+    if pin is None and recorded is not None:
+        scope = GLOBAL if definitions[name].scope == "global" else profile.id
+        number, digest = recorded
+        found = next((v for v in store.versions(name, scope) if v.number == number), None)
+        if found is None:
+            progress(f"warning: dataset {name} v{number} missing")
+        elif found.rows_sha256 != digest:
+            progress(f"warning: dataset {name} v{number} changed")
+        else:
+            pin = number
+    return resolve(name, pin, definitions, store, profile.id, profile.server_time)
+
+
 def _has_row(specs: ResolvedDataset, symbol: str) -> bool:
     """Whether the version has any row for the symbol; a read at the end of time finds its
     latest one and never sets `earliest_used`."""
@@ -172,6 +215,7 @@ def _specs(
     store: DatasetStore,
     terminal: Callable[[], Terminal],
     now: datetime,
+    read: Callable[[str], ResolvedDataset],
 ) -> ResolvedDataset:
     """The `instrument_specs` version the run reads: the listed one, else the latest, taking a
     snapshot first when the profile has no row for the symbol (AC-29, AC-36)."""
@@ -184,7 +228,7 @@ def _specs(
     if d is None:
         raise RunError(f"unknown dataset: {SPECS}")
     try:
-        found = resolve(SPECS, None, definitions, store, profile.id, profile.server_time)
+        found = read(SPECS)
     except DatasetUnavailable:
         found = None
     if found is None or not _has_row(found, symbol):
@@ -199,13 +243,14 @@ def _calendar(
     profile: BrokerProfile,
     definitions: Mapping[str, DatasetDefinition],
     store: DatasetStore,
+    read: Callable[[str], ResolvedDataset],
 ) -> tuple[ResolvedDataset, list[Row]]:
     """The `trading_calendar` version the run reads, the listed one, else the latest, and its rows
     for the symbol; needed even when the config does not list it (B1-market-data AC-19, AC-43)."""
     found = next((r for r in listed if r.info.name == CALENDAR), None)
     if found is None:
         try:
-            found = resolve(CALENDAR, None, definitions, store, profile.id, profile.server_time)
+            found = read(CALENDAR)
         except DatasetUnavailable as e:
             raise RunError(str(e)) from e
     rows = [r for r in store.rows(found.info) if r["symbol"] == symbol]
@@ -247,11 +292,6 @@ def _history(
     return accepted, entry
 
 
-def _sha256_json(obj: object) -> str:
-    text = json.dumps(obj, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
 def run_backtest(
     request: RunRequest,
     *,
@@ -275,13 +315,17 @@ def run_backtest(
     profile = found.profile
     if symbol not in profile.symbols:
         raise RunError(f"{symbol} is not in broker profile {profile.id}")
+    pins = request.pins
+
+    def read(name: str, pin: int | None = None) -> ResolvedDataset:
+        recorded = _dataset_pin(name, pins, definitions, profile)
+        return _read_dataset(name, pin, recorded, definitions, datasets, profile, progress)
+
     try:
-        listed = resolve_datasets(
-            config.datasets, definitions, datasets, profile.id, profile.server_time
-        )
+        listed = [read(*dataset_ref(ref)) for ref in config.datasets]
     except DatasetUnavailable as e:
         raise RunError(str(e)) from e
-    calendar, calendar_rows = _calendar(listed, symbol, profile, definitions, datasets)
+    calendar, calendar_rows = _calendar(listed, symbol, profile, definitions, datasets, read)
     asked = request
     request, short = _history(request, calendar_rows, profile, progress)
     start, end = run_range(profile.server_time, request.from_day, request.to_day)
@@ -301,7 +345,7 @@ def run_backtest(
             checked.append(candidate)
         return checked[0]
 
-    specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now)
+    specs = _specs(listed, symbol, profile, definitions, datasets, terminal, now, read)
     own = [r for r in datasets.rows(specs.info) if r["symbol"] == symbol]
     refused = unsupported(symbol, own, start, end)  # before any bars are requested
     if refused is not None:
@@ -318,11 +362,14 @@ def run_backtest(
         if period_bounds(M1, month)[0] > now:  # not started (6.1)
             continue
         if is_ended(M1, month, now):
-            read = ended_month(profile.id, symbol, month, cache, terminal, progress)
+            month_pin = None
+            if pins is not None and (pins.profile_id, pins.symbol) == (profile.id, symbol):
+                month_pin = pins.months.get(month)  # 6.14
+            got = ended_month(profile.id, symbol, month, cache, terminal, progress, month_pin)
         else:  # fetched on every run, never stored
-            read = current_month(symbol, month, terminal(), progress)
-        months.append(read.entry())
-        inside = [b for b in read.bars if start <= b.time_utc < end]
+            got = current_month(symbol, month, terminal(), progress)
+        months.append(got.entry())
+        inside = [b for b in got.bars if start <= b.time_utc < end]
         for builder in builders.values():
             builder.add(inside)
         quality.add(inside)
@@ -380,16 +427,24 @@ def run_backtest(
         account=config.account_settings(),
     )
     del m1
-    result = metrics(engine.trades, config.account_settings().balance)
+    balance = config.account_settings().balance
+    result = metrics(
+        engine.trades,
+        balance,
+        instrument.point,
+        lambda t: profile.server_time.to_server(t).date(),
+    )
+    equity = equity_curve(engine.trades, start, balance)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
     record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
     record["fill_model"] = dict(FILL_MODEL)
     record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
-    record["data_snapshot"] = {"id": _sha256_json(months), "months": months}  # AC-17
+    record["data_snapshot"] = {"id": sha256_json(months), "months": months}  # AC-17
     used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
     record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
+    record["record_sha256"] = record_sha256(record)  # AC-13
     folder = runs.write(
         run_id,
         record,
@@ -400,6 +455,7 @@ def run_backtest(
         checked_quality,
         engine.orders,
         engine.signals,
+        equity,
     )
     return RunResult(
         run_id=run_id,
@@ -449,10 +505,15 @@ def _record(
     """Every version the run ran on (AC-35)."""
     config = config_dict(request.config)
     start, end = period
-    return {
+    record: dict = {
         "run_id": run_id,
         "created_utc": iso_utc(now),
-        "strategy": {"type": strategy_type.type_id, "version": strategy_type.version},
+        "strategy": {
+            "type": strategy_type.type_id,
+            "version": strategy_type.version,
+            "name": request.name,
+        },
+        "requester": request.requester,
         "engine_version": ENGINE_VERSION,
         "app_version": app_version,
         "account": {"login": request.login, "server": request.server},
@@ -471,10 +532,13 @@ def _record(
             "end_utc": iso_utc(end),
         },
         "config": config,
-        "config_sha256": _sha256_json(config),
+        "config_sha256": sha256_json(config),
         "seed": request.seed,
         "bars": _bars_info(bars),
     }
+    if request.rerun_of is not None:
+        record["rerun_of"] = request.rerun_of
+    return record
 
 
 def _bars_info(bars: list[Bar]) -> dict:

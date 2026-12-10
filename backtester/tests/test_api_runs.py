@@ -674,3 +674,21 @@ def test_a_new_run_opens_as_before(api: TestClient) -> None:
     assert api.get(f"/api/v1/runs/{EXECUTION}/chart").json() == (
         api.get(f"/api/v1/runs/{TWO_FRAMES}/chart").json()
     )
+
+
+# B1-run-store AC-40: the new record and metrics keys do not reach the API
+
+
+def test_a_run_with_new_keys_answers_with_the_old_field_set(runs: Path, api: TestClient) -> None:
+    new = "01JFZ0000000000000000000RS"
+    rec = record(new)
+    rec["strategy"]["name"] = "my_strategy"
+    rec |= {"requester": "ann", "rerun_of": FULL, "record_sha256": "e" * 64}
+    metrics = METRICS | {"losses": 1, "gross_profit_usd": 150.0, "worst_day": None}
+    RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
+    body = api.get(f"/api/v1/runs/{new}").json()
+    old = api.get(f"/api/v1/runs/{FULL}").json()
+    assert body["record"].keys() == old["record"].keys()
+    assert body["record"]["strategy"].keys() == old["record"]["strategy"].keys()
+    assert body["metrics"].keys() == old["metrics"].keys()
+    assert body.keys() == old.keys()

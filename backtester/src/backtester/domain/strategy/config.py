@@ -271,7 +271,7 @@ def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedCon
         if name in seen:
             raise ConfigError("datasets", f"{name} is listed twice")  # B1-reference-data AC-50
         seen.add(name)
-    if "min_spread_points" in config.costs.model_fields_set and config.costs.spread_points != "bar":
+    if config.costs.min_spread_points > 0 and config.costs.spread_points != "bar":
         raise ConfigError("costs.min_spread_points", 'applies only when spread_points is "bar"')
     if config.period is not None and config.period.first > config.period.last:
         raise ConfigError("period", "from is after to")

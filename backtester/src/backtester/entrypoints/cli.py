@@ -8,6 +8,7 @@ import os
 import random
 import re
 import signal
+import sqlite3
 import sys
 import time
 import unicodedata
@@ -30,16 +31,27 @@ from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
 from backtester.adapters.storage.catalog import SqliteCatalog
 from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.price_cache import ParquetPriceCache
-from backtester.adapters.storage.run_files import RunFiles
-from backtester.adapters.storage.ulid import new_run_id
-from backtester.app.backtest import RunError, RunRequest, RunResult, ShortHistory, run_backtest
-from backtester.app.engine import StrategyFailed
+from backtester.adapters.storage.run_files import RunFiles, RunReader
+from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.adapters.storage.ulid import is_run_id, new_run_id
+from backtester.app.backtest import (
+    FILL_MODEL,
+    RunError,
+    RunRequest,
+    RunResult,
+    ShortHistory,
+    run_backtest,
+)
+from backtester.app.engine import ENGINE_VERSION, StrategyFailed
 from backtester.domain.market.broker import BrokerProfile, format_time
 from backtester.domain.market.quality import quality_line
+from backtester.domain.runs.index import NotIndexable, index_row
+from backtester.domain.runs.record import SetError, apply_sets, pins_from_record, version_changes
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import ConfigError, ParsedConfig, UnknownType, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
-from backtester.entrypoints import cli_data
+from backtester.entrypoints import cli_data, cli_runs
+from backtester.entrypoints.cli_runs import UsageError
 
 SIGTERM_EXIT = 143
 SHORT_HISTORY_EXIT = 3
@@ -95,6 +107,27 @@ def _parser() -> argparse.ArgumentParser:
         help="run from the symbol's history start when --from is before it, instead of "
         "stopping with exit code 3",
     )
+    run.add_argument(
+        "--requester",
+        default="admin",
+        help="who asked for the run, [a-z0-9_-]{1,64} (default admin)",
+    )
+    rerun = groups.add_parser("rerun", help="run a stored run's config again and store the result")
+    rerun.add_argument("run_id", help="the run to repeat")
+    rerun.add_argument(
+        "--set",
+        dest="sets",
+        action="append",
+        default=[],
+        metavar="FIELD=VALUE",
+        help="change a field of the stored config, a.b.c=<JSON or text>; repeatable",
+    )
+    rerun.add_argument("--from", dest="from_day", help="first broker day (default: the run's)")
+    rerun.add_argument("--to", dest="to_day", help="last broker day (default: the run's)")
+    rerun.add_argument("--seed", type=int, help="seed of the strategy's rng (default: the run's)")
+    rerun.add_argument("--accept-short-history", action="store_true", help="as for bt run")
+    rerun.add_argument("--requester", default="admin", help="who asked, [a-z0-9_-]{1,64}")
+    cli_runs.add_parser(groups)
     mt5 = groups.add_parser("mt5", help="check the MT5 terminal, bridge and broker")
     commands = mt5.add_subparsers(dest="command", required=True)
     smoke = commands.add_parser(
@@ -113,6 +146,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_REQUESTER = re.compile(r"^[a-z0-9_-]{1,64}$")
 
 
 def _day(value: str) -> date:
@@ -172,28 +206,42 @@ def _sigterm_exits() -> Iterator[None]:
         signal.signal(signal.SIGTERM, old)
 
 
-def _summary(result: RunResult, zone: ZoneInfo | None) -> list[str]:
+def _summary(result: RunResult, zone: ZoneInfo | None, rerun_of: str | None = None) -> list[str]:
     """The run summary in the order of AC-39; times by plan 1.6."""
 
     def local(t: datetime) -> str:
         return format_time(t, zone, seconds=False)
 
     m, c = result.metrics, result.counts
-    win_rate = "-" if m.win_rate is None else f"{m.win_rate * 100:.1f} %"
+
+    def num(value: float | None, digits: int = 2) -> str:
+        return "-" if value is None else f"{value:.{digits}f}"
+
+    win_rate = "-" if m.win_rate is None else f"{m.win_rate * 100:.2f} %"
+    worst = "-" if m.worst_day is None else f"{m.worst_day['day']} {m.worst_day['usd']:.2f} USD"
     after = result.to_day + timedelta(days=1)
+    again = [] if rerun_of is None else [f"rerun of: {rerun_of}"]
     return [
         f"times: {zone.key if zone else 'UTC'}",
         f"run: {result.run_id}",
+        *again,
         f"strategy: {result.strategy_type} {result.strategy_version}",
         f"symbol: {result.symbol} {' '.join(result.timeframes)}",  # B1-strategy-sdk AC-26
         f"period: {result.from_day.isoformat()} 00:00 server .. {after.isoformat()} 00:00 server",
         f"period: {local(result.start_utc)} .. {local(result.end_utc)}",
         f"bars: {result.bar_count}, first {local(result.first_bar_utc)}, "
         f"last {local(result.last_bar_utc)}",
-        f"trades: {m.trades}, wins {m.wins}, win rate {win_rate}",
-        f"net: {m.net_points:.1f} points, {m.net_usd:.2f} USD",
+        f"trades: {m.trades}, wins {m.wins}, losses {m.losses}, win rate {win_rate}",
+        f"net: {m.net_points:.1f} points, {m.net_usd:.2f} USD; "
+        f"gross profit {m.gross_profit_usd:.2f} USD, gross loss {m.gross_loss_usd:.2f} USD",
+        f"profit factor: {num(m.profit_factor)}; expectancy: {num(m.expectancy_usd)} USD, "
+        f"{num(m.expectancy_points, 1)} points per trade",
+        f"average R: {num(m.avg_r)} over {m.r_trades} trades",
         f"balance: {m.starting_balance:.2f} -> {m.final_balance:.2f} USD",
-        f"max drawdown: {m.max_drawdown_points:.1f} points, {m.max_drawdown_usd:.2f} USD",
+        f"max drawdown: {m.max_drawdown_points:.1f} points, {m.max_drawdown_usd:.2f} USD, "
+        f"{m.max_drawdown_pct:.2f} %",
+        f"max consecutive losses: {m.max_consecutive_losses}",
+        f"worst day: {worst}",
         f"orders: {c.placed} placed, {c.filled} filled, {c.cancelled} cancelled, "
         f"{c.expired} expired, {c.rejected} rejected; signals: {c.signals}; "
         f"ambiguous trades: {c.ambiguous}",  # B1-execution AC-57
@@ -218,6 +266,8 @@ def _run(
     types: Mapping[str, type[Strategy]],
 ) -> int:
     """`bt run`: every check that needs no bridge first (AC-3, AC-4, AC-6, AC-9, AC-41)."""
+    if not _REQUESTER.fullmatch(args.requester):
+        raise UsageError("--requester must match [a-z0-9_-]{1,64}")
     zone = display_zone()
     parsed = _read_config(args.config, types)
     period = parsed.config.period
@@ -226,6 +276,26 @@ def _run(
     if first > last:
         raise SettingsError("--from is after --to")
     login, server = _account()
+    request = RunRequest(
+        parsed.config,
+        parsed.params,
+        parsed.strategy,
+        first,
+        last,
+        args.seed,
+        login,
+        server,
+        args.accept_short_history,
+        name=Path(args.config).name.removesuffix(".json"),
+        requester=args.requester,
+    )
+    return _execute(request, now, out, zone)
+
+
+def _execute(
+    request: RunRequest, now: Callable[[], datetime], out: TextIO, zone: ZoneInfo | None
+) -> int:
+    """The part `bt run` and `bt rerun` share: run, store, index and print."""
     base_url = _web_base_url()
 
     url, brokers = settings()
@@ -239,17 +309,6 @@ def _run(
     def progress(line: str) -> None:
         print(clean(line), file=sys.stderr, flush=True)
 
-    request = RunRequest(
-        parsed.config,
-        parsed.params,
-        parsed.strategy,
-        first,
-        last,
-        args.seed,
-        login,
-        server,
-        args.accept_short_history,
-    )
     try:
         with _sigterm_exits():
             result = run_backtest(
@@ -278,16 +337,105 @@ def _run(
         raise RunError(f"bad bar from MT5: {e.symbol} {e.tf} {when}") from e
     finally:
         catalog.close()
+    _add_to_index(result.run_id)
     line = quality_line(result.quality, lambda t: format_time(t, zone, seconds=False))
     if line is not None:  # B1-market-data AC-31
         print(line, file=sys.stderr, flush=True)
-    for line in _summary(result, zone):
+    for line in _summary(result, zone, request.rerun_of):
         print(line, file=out, flush=True)
     if base_url is None:
         print("WEB_BASE_URL not set; no run link", file=sys.stderr, flush=True)
     else:
         print(f"link: {base_url}/runs/{result.run_id}", file=out, flush=True)
     return 0
+
+
+def _add_to_index(run_id: str) -> None:
+    """The run's `runs` row; a failure leaves the folder and says how to repair (AC-28, AC-29)."""
+    reader = RunReader(_env_path("BT_RUNS_DIR", "runs"))
+    try:
+        row = index_row(run_id, reader.record(run_id), reader.metrics(run_id))
+        index = SqliteRunIndex(_db_path())
+        try:
+            index.add(row)
+        finally:
+            index.close()
+    except (sqlite3.Error, OSError, ValueError, NotIndexable):
+        print("run stored but not indexed; run bt runs reindex", file=sys.stderr, flush=True)
+
+
+def _rerun(
+    args: argparse.Namespace,
+    now: Callable[[], datetime],
+    out: TextIO,
+    types: Mapping[str, type[Strategy]],
+) -> int:
+    """`bt rerun`: the stored run's config, period, seed and name, with the changes named, on
+    the versions it read where they are still stored (B1-run-store AC-16–AC-27, D-3)."""
+    if not _REQUESTER.fullmatch(args.requester):
+        raise UsageError("--requester must match [a-z0-9_-]{1,64}")
+    run_id = args.run_id
+    reader = RunReader(_env_path("BT_RUNS_DIR", "runs"))
+    if not is_run_id(run_id) or not reader.exists(run_id):
+        raise UsageError(f"no run {clean(run_id)}")
+    try:
+        record = reader.record(run_id)
+        config = record["config"]
+        period = record["period"]
+        stored_from, stored_to = period["from"], period["to"]
+        seed = record["seed"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise SettingsError(f"run {run_id}: record.json is not usable: {clean(str(e))}") from e
+    if type(seed) is not int:  # 6.11: a hand-edited record fails in one line
+        raise SettingsError(f"run {run_id}: record.json is not usable: seed is not an integer")
+    try:
+        config = apply_sets(config, args.sets, run_id)
+    except SetError as e:
+        raise UsageError(str(e)) from e
+    zone = display_zone()
+    try:
+        parsed = parse_config(config, types)
+    except ConfigError as e:
+        raise SettingsError(f"run {run_id} config: {e.field}: {e.message}") from e
+    except UnknownType as e:
+        raise SettingsError(f"run {run_id} config: {e}") from e
+    try:
+        first = (
+            _day(args.from_day) if args.from_day is not None else date.fromisoformat(stored_from)
+        )
+        last = _day(args.to_day) if args.to_day is not None else date.fromisoformat(stored_to)
+    except (ValueError, TypeError) as e:
+        raise SettingsError(
+            f"run {run_id}: record.json is not usable: period: {clean(str(e))}"
+        ) from e
+    if first > last:
+        raise SettingsError("--from is after --to")
+    login, server = _account()
+    current = {
+        "engine_version": ENGINE_VERSION,
+        "strategy_version": parsed.strategy.version,
+        "fill_model_version": FILL_MODEL["version"],
+        "app_version": os.environ.get("APP_VERSION") or "dev",
+    }
+    for line in version_changes(record, current):
+        print(clean(line), file=sys.stderr, flush=True)
+    strategy = record.get("strategy")
+    request = RunRequest(
+        parsed.config,
+        parsed.params,
+        parsed.strategy,
+        first,
+        last,
+        seed if args.seed is None else args.seed,
+        login,
+        server,
+        args.accept_short_history,
+        name=(strategy.get("name") or "") if isinstance(strategy, dict) else "",
+        requester=args.requester,
+        rerun_of=run_id,
+        pins=pins_from_record(record),
+    )
+    return _execute(request, now, out, zone)
 
 
 # bt mt5
@@ -329,6 +477,18 @@ def main(
     try:
         if args.group == "run":
             return _run(args, now, out, types)
+        if args.group == "rerun":
+            return _rerun(args, now, out, types)
+        if args.group in ("runs", "tiers"):
+            ctx = cli_runs.RunsContext(
+                out=out,
+                zone=display_zone(),
+                db_path=_db_path(),
+                runs_dir=_env_path("BT_RUNS_DIR", "runs"),
+                strategies_dir=Path("strategies"),
+                base_url=_web_base_url() if args.group == "runs" else None,
+            )
+            return cli_runs.run(args, ctx)
         if args.group == "data":
             url, brokers = settings()
             ctx = cli_data.DataContext(
@@ -346,6 +506,9 @@ def main(
     except ShortHistory as e:  # B1-market-data AC-22, plan 1.7
         print(clean(str(e)), file=sys.stderr)
         return SHORT_HISTORY_EXIT
+    except UsageError as e:
+        print(clean(str(e)), file=sys.stderr)
+        return 2
     except (Mt5Error, ProfileError, SettingsError, RunError, cli_data.DataError) as e:
         for line in str(e).splitlines() or [""]:
             print(clean(line), file=sys.stderr)
