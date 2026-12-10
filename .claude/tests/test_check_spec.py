@@ -1,0 +1,110 @@
+"""Tests of `.claude/hooks/check-spec.py`: plan commands holding a backtick (docs/README.md 8.3)."""
+
+import importlib.util
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parents[1] / "hooks"
+
+
+def load(name: str, file: str):
+    spec = importlib.util.spec_from_file_location(name, HOOKS / file)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cs = load("check_spec", "check-spec.py")
+vp = load("verify_plan", "verify-plan.py")
+
+SPEC = """# Spec
+
+- Status: approved
+- Stage: —
+
+## 1. Problem
+
+## 2. Acceptance criteria
+
+- **AC-1** The script shall pass.
+- **AC-2** The script shall fail.
+"""
+
+PLAN = """# Plan
+
+- Spec: [spec.md](spec.md) · Project: backtester · Workflow: single-agent · Chunks: main
+
+## 1. Constraints
+
+## 2. Steps
+
+### 2.1 [ ] One
+- Covers: AC-1, AC-2
+- Check: {check}
+
+## 3. Verification
+
+- AC-1 — {verification}
+- AC-2 — the reader sees the output is short
+
+## 4. Open findings
+
+_None._
+"""
+
+PYTEST = "`uv run pytest -q tests/test_a.py`"
+STEP = (
+    "plan.md: step 2.1: Check command holds a backtick; write it without one (docs/README.md 8.3)"
+)
+AC_22 = '`grep -F "without \\`--full\\`" ../.claude/agents/implementer.md`'
+
+
+def backtick_findings(tmp_path: Path, check: str, verification: str) -> list[str]:
+    folder = tmp_path / "specs" / "agent-workflow" / "sample"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC, encoding="utf-8")
+    plan = PLAN.format(check=check, verification=verification)
+    (folder / "plan.md").write_text(plan, encoding="utf-8")
+    return [line for line in cs.check_spec(folder) if "backtick" in line]
+
+
+def test_the_regexes_match_verify_plan() -> None:
+    for name in ("CHECK", "VERIFICATION", "LEADING_COMMAND"):
+        assert getattr(cs, name).pattern == getattr(vp, name).pattern
+
+
+def test_the_test_time_budgets_ac_22_line_is_refused(tmp_path: Path) -> None:
+    found = backtick_findings(tmp_path, PYTEST, AC_22)
+
+    assert found == [STEP.replace("step 2.1: Check", "AC-1 Verification")]
+
+
+def test_an_escaped_backtick_check_is_refused(tmp_path: Path) -> None:
+    found = backtick_findings(tmp_path, "`printf a\\`b`", PYTEST)
+
+    assert found == [STEP]
+
+
+def test_an_unbalanced_quote_check_is_refused(tmp_path: Path) -> None:
+    found = backtick_findings(tmp_path, "`grep 'a`b' file.md`", PYTEST)
+
+    assert found == [STEP]
+
+
+def test_a_double_backtick_span_is_refused(tmp_path: Path) -> None:
+    found = backtick_findings(tmp_path, "``grep -F `x` file.md``", "``grep -F `x` file.md``")
+
+    assert len(found) == 2
+
+
+def test_normal_check_and_verification_lines_pass(tmp_path: Path) -> None:
+    check = "`uv run pytest -q -x --tb=short tests/test_a.py && uv run ruff check src/a.py`"
+    verification = '`grep -F "don\'t" ../docs/README.md` shows the rule'
+
+    assert backtick_findings(tmp_path, check, verification) == []
+
+
+def test_a_manual_verification_line_passes(tmp_path: Path) -> None:
+    found = backtick_findings(tmp_path, PYTEST, "the reader sees `--full` in the help")
+
+    assert found == []

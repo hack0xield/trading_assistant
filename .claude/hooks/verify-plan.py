@@ -30,6 +30,8 @@ TAIL = 30
 PROJECT = re.compile(r"Project: `?([A-Za-z][\w-]*)")
 SECTION = re.compile(r"^## \d+\. (.+)$")
 STEP = re.compile(r"^### (\d+(?:\.\d+)+) ")
+# check-spec.py copies CHECK, VERIFICATION and LEADING_COMMAND to refuse commands they cut
+# off; change both.
 CHECK = re.compile(r"^- Check: `([^`]+)`")
 VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
 LEADING_COMMAND = re.compile(r"^`([^`]+)`")
