@@ -5,6 +5,7 @@
 - Supersedes: `B1-minimal-chart` D-2 (D-11)
 - Changed later: B1-execution (2026-12-09, after this spec was done): AC-11, AC-19, D-4
 - Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.7, AC-1, AC-11
+- Changed later: B1-mz-e50-core (2026-12-10, after this spec was done): AC-11
 
 ## 1. Problem and motivation
 
@@ -57,7 +58,7 @@
 
 - **AC-9** The engine shall call a strategy's `setup(ctx)` once before the first step and its `on_step(ctx, closed)` once per step (AC-15), and call no other strategy method (D-2). (covers `B1.13`, `BTS-1.6`)
 - **AC-10** WHEN `bt run` runs `strategies/sample_ma_cross/eurusd_h1.json` on the same cached bars, dataset versions, period and seed as the code before this spec, its `trades.parquet` and `metrics.json` shall be byte-identical to the ones that code wrote. (covers `B1.13`, `BTS-1.6`)
-- **AC-11** The strategy context shall offer exactly these members: the run's parameters, its instrument, its timeframes, the step time, the closed bars of a timeframe (AC-16), the open position, market buy, sell and close (AC-19), `dataset(<name>)` (`B1-reference-data` AC-49), the seeded random number generator (`B1-walking-skeleton` AC-32), `record` (AC-34) and `revise` (AC-36); none of them names or depends on the run kind (D-2). (covers `B1.13`, `BTS-1.6`) *Changed after this spec was done, by B1-execution AC-1, AC-2 (D-3), 2026-12-09: the context also offers limit and stop orders, `close` with a volume, `cancel`, `change`, `set_stops`, `orders`, `trades` and `signal`, and `position` holds the position's details.* *Changed after this spec was done, by B1-costs-margin AC-18 (D-10), 2026-12-09: the context also offers `account`.*
+- **AC-11** The strategy context shall offer exactly these members: the run's parameters, its instrument, its timeframes, the step time, the closed bars of a timeframe (AC-16), the open position, market buy, sell and close (AC-19), `dataset(<name>)` (`B1-reference-data` AC-49), the seeded random number generator (`B1-walking-skeleton` AC-32), `record` (AC-34) and `revise` (AC-36); none of them names or depends on the run kind (D-2). (covers `B1.13`, `BTS-1.6`) *Changed after this spec was done, by B1-execution AC-1, AC-2 (D-3), 2026-12-09: the context also offers limit and stop orders, `close` with a volume, `cancel`, `change`, `set_stops`, `orders`, `trades` and `signal`, and `position` holds the position's details.* *Changed after this spec was done, by B1-costs-margin AC-18 (D-10), 2026-12-09: the context also offers `account`.* *Changed after this spec was done, by B1-mz-e50-core D-10, 2026-12-10: the context also offers `server_time` and `daily_close`.*
 - **AC-12** IF the strategy reads bars, the open position or a dataset, places an order, or records or revises an element during `setup`, THEN `bt run` shall exit 1 with `strategy <type> failed in setup: <error>` and write no run folder. (covers `B1.13`)
 - **AC-13** IF the strategy raises an error in `on_step`, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8, the bar time being the step time. (covers `B1.13`)
 

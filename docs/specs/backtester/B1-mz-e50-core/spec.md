@@ -67,7 +67,7 @@
 ### Crossings and entry
 
 - **AC-17** WHEN two consecutive valid daily closes, both known strictly after the newest zone version's known time, lie strictly on opposite sides of its E50, the strategy shall record the signal `true cross` at the second close's price when the move is toward the zone (down for a short zone, up for a long one), and `false cross` otherwise. (covers `BTS-1.6`)
-- **AC-18** WHEN a `true cross` is recorded while no position is open and no entry is pending, and its zone version has made no trade, the strategy shall place a market order in the zone's direction at that step, with take profit MZ0 and no stop loss (D-7). (covers `BTS-1.6`)
+- **AC-18** WHEN a `true cross` is recorded while no position is open and no entry is pending, and its zone version has made no trade, the strategy shall place a market order in the zone's direction at that step, with take profit MZ0 rounded to the instrument's digits and no stop loss (D-7). (covers `BTS-1.6`)
 - **AC-19** IF either close of a `true cross` became known before the last exit of a position filled, THEN the strategy shall place no entry. (covers `BTS-1.6`)
 - **AC-20** IF an entry would fill at or beyond MZ0, THEN the run shall hold no position from it: the simulated broker rejects it with `invalid_stops` (`B1-execution` AC-27), in every variant (D-7). (covers `BTS-1.6`)
 - **AC-21** WHEN an entry fills at price E, the strategy shall set, at the next step, a stop loss of `2E − MZ100` and a take profit of MZ0 (`take_profit: mz0`) or MZ100 (`take_profit: mz100`), both rounded to the instrument's digits. The stop loss does not depend on `take_profit` (source §13.2). (covers `BTS-1.6`)
@@ -85,11 +85,11 @@
 ### Parameters and configs
 
 - **AC-29** The parameter schema of `margin_zone_e50` shall have `take_profit` (`mz0` or `mz100`, default `mz0`, category `Exit`), `early_exit` (boolean, default true, `Exit`), `zigzag_depth` (integer 2–100, default 12, `Entry`), `zigzag_deviation` (points, integer 0–10,000, default 5, `Entry`) and `zigzag_backstep` (integer 1–50, default 3, `Entry`). The ranges are **[P]**. (covers `B1.17`)
-- **AC-30** IF a `margin_zone_e50` config does not list exactly the timeframes `M1` and `H4`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs timeframes M1 and H4` before any bridge request. (covers `B1.16`)
-- **AC-31** IF a `margin_zone_e50` config's instrument is not EURUSD, GBPUSD or XAUUSD, THEN `bt run` shall exit 1 with `margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD` before any bridge request. (covers `B1.16`)
-- **AC-32** IF a `margin_zone_e50` config does not list the datasets `cme_margins` and `trading_calendar`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs datasets cme_margins and trading_calendar` before any bridge request. (covers `B1.16`)
-- **AC-33** IF the run's broker profile has no `daily_close`, THEN `bt run` of a `margin_zone_e50` config shall exit 1 with `broker profile <id> has no daily_close` before any bridge request. (covers `ARCH-3.10`)
-- **AC-34** The repo shall hold the nine configs `strategies/margin_zone_e50/<symbol>_<a|b|c>.json` for `eurusd`, `gbpusd` and `xauusd`: `a` with `take_profit: mz100` and `early_exit: false`, `b` with `mz0` and `false`, `c` with `mz0` and `true`. All nine have `risk.volume` 1.0, the period 2020-10-01 to 2026-09-30 and both datasets. The three configs of one symbol share one `costs` block: the bar spread with a floor at that symbol's median M1 spread for 2025, measured on the server **[P]**. (covers `B1.16`)
+- **AC-30** IF a `margin_zone_e50` config does not list exactly the timeframes `M1` and `H4`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs timeframes M1 and H4` before any bridge request (D-10). (covers `B1.16`)
+- **AC-31** IF a `margin_zone_e50` config's instrument is not EURUSD, GBPUSD or XAUUSD, THEN `bt run` shall exit 1 with `margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD` before any bridge request (D-10). (covers `B1.16`)
+- **AC-32** IF a `margin_zone_e50` config does not list the datasets `cme_margins` and `trading_calendar`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs datasets cme_margins and trading_calendar` before any bridge request (D-10). (covers `B1.16`)
+- **AC-33** IF the run's broker profile has no `daily_close`, THEN `bt run` of a `margin_zone_e50` config shall exit 1 with `broker profile <id> has no daily_close` before any bridge request (D-10). (covers `ARCH-3.10`)
+- **AC-34** The repo shall hold the nine configs `strategies/margin_zone_e50/<symbol>_<a|b|c>.json` for `eurusd`, `gbpusd` and `xauusd`: `a` with `take_profit: mz100` and `early_exit: false`, `b` with `mz0` and `false`, `c` with `mz0` and `true`. All nine have `risk.volume` 1.0, the period 2020-10-01 to 2026-09-30 and both datasets. The three configs of one symbol share one `costs` block: the bar spread with a floor at that symbol's median M1 spread for 2025, measured on the local price cache, which holds the same `MetaQuotes-Demo` M1 bars as the server's. (covers `B1.16`)
 
 ### CME margins
 
@@ -174,9 +174,10 @@
 - **D-5** `dFMZ = MM / contract unit`, with no NP parameter (founder, 2026-12-10). This answers strategy README 5.2 for the three symbols. For 6E it equals the source formula with NP = 2, because NP turns 6E's 0.00005 tick into 0.0001 steps. For GBPUSD it is twice the literal NP = 2 value, and for XAUUSD it is MM / 100 USD.
   - Why: it is the price move at which one contract loses its maintenance margin, which means the same for every contract.
   - Rejected: NP = 2 for every symbol — it halves the GBPUSD distance.
-- **D-6** `cme_margins` is a `global` dataset holding the front month only. It is filled by `bt data convert cme-margins`, whose CSV goes through `bt data import` (founder, 2026-12-10). This replaces guide 4.7's "keep every contract month"; `implement` updates guide 4.7 and 5.4.
+- **D-6** `cme_margins` is a `global` dataset holding the front month only. It is filled by `bt data convert cme-margins`, which extracts the PDFs' text with `pypdf`, and its CSV goes through `bt data import` (founder, 2026-12-10). This replaces guide 4.7's "keep every contract month" and 4.3's `pdftotext -layout`; `implement` updates guide 4.3, 4.7 and 5.4.
   - Why: the founder downloads the PDFs by hand on their own machine (CME refuses automated fetches), and the existing import validates and versions the data.
-  - Rejected: `bt data import` reading PDFs — a PDF parser in the generic import for one dataset. Every contract month — nothing reads them.
+  - Why `pypdf`: pure Python, so the converter runs the same on any host and in the image. On the three files downloaded 2026-12-06 it gives 1,562 `-01` rows each, about 5.5 s per file.
+  - Rejected: `bt data import` reading PDFs — a PDF parser in the generic import for one dataset. Every contract month — nothing reads them. A `pdftotext -layout` subprocess — poppler would be needed on every host and in the image.
 - **D-7** An entry is a market order whose take profit MZ0 makes the broker refuse a fill at or beyond MZ0, in every variant (source §5 `entry_beyond_target`). At the next M1 step the strategy sets the stop loss `2E − MZ100` and the variant's take profit. The type therefore steps on M1 as well as H4 (founder, 2026-12-10).
   - Why: the stop needs the actual fill price (source §6), and this needs no engine change.
   - Rejected: an engine stop relative to the fill price — an engine feature for one formula. A stop from the daily close price — not the source's formula.
@@ -186,6 +187,14 @@
 - **D-9** A run's diagnostics are its signals and chart elements; the trade table gets no type-specific columns (founder, 2026-12-10).
   - Why: minimal first, and every type shares one trade schema (`B1-execution` AC-39).
   - Rejected: source §11's full trade record now — kept in the Later list (3.9).
+
+- **D-10** The strategy reads the broker's rollover through its context, and a type declares its own config rules (founder, 2026-12-10):
+  - **Context:** read-only `server_time` (the broker profile's server time rule) and `daily_close` (the profile's `daily_close`, or none), available in `setup` too. This extends `B1-strategy-sdk` AC-11.
+  - **Timeframes:** a type may set `required_timeframes`; it then accepts exactly those timeframes, any other list gives its message (AC-30), and the config's JSON Schema lists them.
+  - **Instruments and datasets:** a type may define `config_problem`, a check of the config's instruments and datasets that config validation runs after the generic checks; its message is printed as `<config file>: <field>: <message>` (AC-31, AC-32).
+  - **Broker profile:** a type may set `needs_daily_close`; `bt run` checks it as soon as it has the run's broker profile, before any bridge request (AC-33).
+  - Why: `T_roll` and broker days (AC-8) need the server time rule and the profile's `daily_close`, which the context did not offer. Checks the type declares run wherever a config is validated, so `bt run`, `bt rerun` and the config check of `./check.sh` (`B1-strategy-sdk` AC-7) all apply them.
+  - Rejected: the whole broker profile as `ctx.profile` — it exposes symbol names and demo-expiry notes no strategy needs. Checks in `setup` — they run after bars are fetched, too late for AC-30–AC-33.
 
 ## 11. Open questions
 
