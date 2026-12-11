@@ -1,6 +1,6 @@
 # B2: Run viewer: strategy and run lists, full chart with range loading, legend, languages, public read-only links
 
-- Status: done
+- Status: in progress
 - Stage: `B2.1`, `B2.2`, `B2.4`, `B2.6`, `B2.12` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: `B1-minimal-chart` D-6 (D-1)
 
@@ -12,6 +12,9 @@
 - 1.4 `GET /api/v1/runs/{id}/trades` answers 500 for any run with a `stop_loss` or `take_profit` exit: its response model still allows only `signal` and `end_of_run` (found 2026-12-11). Every run of a strategy with stops fails to open.
 - 1.5 The server is reached only through the SSH tunnel (ARCH-6.10). Links don't open on a phone or for anyone the assistant sends them to (BTS-1.43, ARCH-5.4); `main-spec` 6.7 leaves the choice to this spec.
 - 1.6 The interface is English only; traders read Russian (BTS-1.45).
+- 1.7 Found after the first release (founder, 2026-12-11): a zoom step, by wheel or by − and +, sometimes jumps the view to an unexpected time or to a far closer zoom, down to inside one bar; after a few zooms the element marks vanish and never come back; ticking a legend row shifts the view a little.
+- 1.8 The marker tooltip shows only the strategy's text. `margin_zone_e50` records its Daily close ● with no text except `True` or `False` on a cross, so the tooltip reads empty and never says what the dot is.
+- 1.9 Only the run ID cell of a History row opens the run. The legend has Show all but no Hide all. Nothing shows the zoom level. A price-axis drag turns auto-scale off with no visible way back (only a double-click on the axis), no limit, and can drag the picture out of sight.
 
 ## 2. Goals
 
@@ -21,6 +24,8 @@
 - 2.4 English and Russian, light and dark, switched in the top bar (B2.12).
 - 2.5 Run links that open read-only from anywhere over HTTPS, while writes and MCP stay behind the tunnel (D-2).
 - 2.6 Fix the trades endpoint (1.4).
+- 2.7 A view that stays where the admin put it: through range loads, timeframe changes, wheel zoom and legend toggles, with every element still drawn (1.7).
+- 2.8 Visible zoom and price-scale state with one-click resets, a tooltip that names each marker, a clickable History row and Hide all (1.8, 1.9).
 
 ## 3. Non-goals
 
@@ -29,13 +34,15 @@
 - 3.3 Rerun, Save as config…, New backtest…, Start live… and the Launch page — B4 (B4.16, B4.17) and B3.
 - 3.4 Live now, the Kind and Status columns and run states other than completed — only completed historical runs are stored (`B1-run-store` 3.5); they come with B3 and B4.
 - 3.5 `BIZ-7.4` — unguessable links matter for pages with a trader's own data, which `agents` serves (A stages). Runs are visible to everyone (BTS-1.22) and listed on the public Runs page, so a run link needs only its run ID (AC-26).
-- 3.6 Later: the Symbol, Kind, Requester and Period filters on the Runs page; `?t=` to open a run at a time; highlighting an element on legend hover; a manual chart timeframe switch; saving legend choices; the drawer behind the viewer's left rail (`DESIGN.md` Known Gaps).
+- 3.6 Later: the Symbol, Kind, Requester and Period filters on the Runs page; `?t=` to open a run at a time; highlighting an element on legend hover; a manual chart timeframe switch; saving legend choices; the drawer behind the viewer's left rail (`DESIGN.md` Known Gaps); saving the zoom or a manual price scale across reloads.
+- 3.7 Clearer marker texts for `margin_zone_e50` (its `True` and `False`) — the strategy's own data, changed by its spec (`B1-mz-e50-core`), not by the viewer.
 
 ## 4. User stories
 
 - 4.1 As the admin, I open `https://<server-ip>.sslip.io/` on my phone, pick `margin_zone_e50`, then `eurusd_c` (rare · 4), then its newest run, and see its zones, E50 levels, ZigZag with the dashed final ZigZag where the candidate moved, and the limit orders it placed.
 - 4.2 As the admin, I open a 5-year M1 run, press Whole run and see D1 candles; I zoom into one week and the chart turns to M5, then M1, without a reload.
 - 4.3 As a trader, I open the run link the assistant sent with `?lang=ru` and read the interface in Russian.
+- 4.4 As the admin, I stretch the price axis to read a narrow zone, see `Price 3.2×`, and press Auto to get the whole picture back.
 
 ## 5. Acceptance criteria
 
@@ -81,7 +88,7 @@
 
 - **AC-22** WHEN `/` opens, the web UI shall open `/strategies`. (covers `B2.1`, `BTS-1.31`)
 - **AC-23** WHEN `/strategies`, `/strategies/<type>` or `/strategies/<type>/<name>` opens, the Runs page shall list on the left each type of AC-1 with `v<version> · <runs> runs` and its strategies with a tier badge `untested`, `rare · <n>` or `popular · <n>`, mark the one the path names, and filter the list by a text box on type and strategy names. (covers `B2.2`, `BTS-1.31`, `BTS-1.21`)
-- **AC-24** WHEN the Runs page opens, it shall show a History table of the runs of AC-2 for the type and strategy the path names (all runs for `/strategies`), with the columns Created, Strategy, Symbol · TF, Period, Requester, Trades, Net, USD and Run, 50 per page, newest first, and each run ID linking to `/runs/<run_id>`. (covers `B2.2`, `BTS-1.31`)
+- **AC-24** WHEN the Runs page opens, it shall show a History table of the runs of AC-2 for the type and strategy the path names (all runs for `/strategies`), with the columns Created, Strategy, Symbol · TF, Period, Requester, Trades, Net, USD and Run, 50 per page, newest first, each row opening `/runs/<run_id>` (AC-73). (covers `B2.2`, `BTS-1.31`)
 - **AC-25** IF the History table has no runs, THEN the Runs page shall show `No runs yet` and `bt run prints a link to each new run.` in its place. (covers `B2.2`)
 
 ### Run viewer
@@ -102,8 +109,8 @@
 - **AC-30** WHEN the chart has loaded, it shall draw candles (up hollow, down filled), each trade's entry (▲ `buy` below the bar for a long, ▼ `short` above it for a short) and its exit (● `exit` at the exit price, joined to the entry by a thin solid line), on the chart bar holding each time. (covers `B2.2`, `BTS-1.32`)
 - **AC-31** WHEN a trade has an initial stop loss or take profit, the chart shall draw it as a dashed line in `loss` or `profit` from the trade's entry to its exit. (covers `B2.2`, `BTS-1.32`)
 - **AC-32** WHEN a limit or stop order is placed, the chart shall draw its price as a dashed line in `buy` or `short` by side, from `placed` to its `filled`, `cancelled`, `expired` or `rejected` event (a new segment from each `changed` price), labelled `BUY LMT`, `BUY STP`, `SELL LMT` or `SELL STP` and the price in the instrument's digits. (covers `B2.2`, `BTS-1.32`)
-- **AC-33** WHEN the chart has loaded, it shall draw each element's used values by kind with colour `element <n>` by declaration order, wrapping after 5: `line` solid 1.5 px, `level` solid 1 px in steps, `zone` a fill at 12 % with a 1 px edge, `marker` ● at its value with its text on hover (`DESIGN.md` Chart). (covers `B2.2`, `B1.34`, `BTS-1.32`)
-- **AC-34** WHERE an element has `final` values, the chart shall draw them in the element's colour by kind: `line` and `level` dashed 1 px with a removed final value as a break in that line, `zone` a dashed 1 px edge with no fill and a removed final value as a gap, and `marker` a hollow 1 px ring with no text on hover and a removed final value as nothing. (covers `B2.2`, `B1.35`, `BTS-1.33`)
+- **AC-33** WHEN the chart has loaded, it shall draw each element's used values by kind with colour `element <n>` by declaration order, wrapping after 5: `line` solid 1.5 px, `level` solid 1 px in steps, `zone` a fill at 12 % with a 1 px edge, `marker` ● at its value with the tooltip of AC-90 (`DESIGN.md` Chart). (covers `B2.2`, `B1.34`, `BTS-1.32`)
+- **AC-34** WHERE an element has `final` values, the chart shall draw them in the element's colour by kind: `line` and `level` dashed 1 px with a removed final value as a break in that line, `zone` a dashed 1 px edge with no fill and a removed final value as a gap, and `marker` a hollow 1 px ring with the tooltip of AC-90 and a removed final value as nothing. (covers `B2.2`, `B1.35`, `BTS-1.33`)
 - **AC-35** WHEN the run's equity has loaded, the run viewer shall show the panes `Equity, USD` (a step line of `balance`) and `Drawdown, USD` (an area of `−drawdown_usd` in `loss`) below the price chart, on its time axis, each point on the chart bar holding its time. (covers `B2.2`, `BTS-1.8`)
 - **AC-36** IF a run has no equity curve, THEN the run viewer shall show `No equity curve stored for this run.` in place of the panes. (covers `B2.2`)
 
@@ -141,6 +148,31 @@
 - **AC-51** WHEN `./deploy.sh server` has exited 0, the server's 5-year `strategies/sample_ma_cross/eurusd_m1.json` run (`B1-execution` AC-58) shall show its first chart within 3 s of opening its link, and a pan or zoom shall show the new range within 1 s **[P]**. (covers `B2.4`, `ARCH-2.5`)
 - **AC-52** WHEN `./deploy.sh server` has exited 0, `POST https://<PUBLIC_HOST>/api/v1/runs` shall answer 405 and `GET https://<PUBLIC_HOST>/api/v1/health` and `/mcp` 404, from outside the server. (covers `B2.1`, `ARCH-5.2`)
 
+### Fixes and controls (reopened 2026-12-11)
+
+- **AC-73** WHEN the admin clicks anywhere in a History row, the Runs page shall open `/runs/<run_id>` in the same tab, and in a new tab for a Ctrl-click, a Cmd-click or a middle click. (covers `B2.2`, `BTS-1.31`)
+- **AC-74** WHILE the pointer is over a History row, the Runs page shall show that row with a pointer cursor and the `surface-2` background. (covers `B2.2`)
+- **AC-75** WHEN a History row has keyboard focus, reached with Tab, and the admin presses Enter, the Runs page shall open its run. (covers `B2.2`)
+- **AC-76** WHEN the admin presses Hide all, the legend shall uncheck every row, trades, elements and panes included, so the chart shows only candles. (covers `B2.6`, `BTS-1.34`)
+- **AC-77** WHILE every legend row is checked, the legend shall disable Show all. (covers `B2.6`)
+- **AC-78** WHILE no legend row is checked, the legend shall disable Hide all. (covers `B2.6`)
+- **AC-79** The price auto-scale shall fit the visible candles and the values in the visible range of every element, shown or hidden in the legend (D-6). (covers `B2.2`, `B2.6`)
+- **AC-80** WHEN a legend row is checked or unchecked, the chart shall keep its visible time range, each end within one chart bar, and its price scale. (covers `B2.6`, `BTS-1.34`)
+- **AC-81** The chart header shall show `Zoom <f>×`, where `<f>` is the whole period's length divided by the visible span, with one decimal below 10 and as a whole number with a thousands separator from 10 up (D-7). (covers `B2.4`)
+- **AC-82** WHEN the visible span changes by a wheel, a pinch, an axis drag or a header button, the chart header shall show the new zoom factor without waiting for a range to load. (covers `B2.4`)
+- **AC-83** WHILE the price scale is in auto-scale, the chart header shall show `Price auto` and a disabled Auto button. (covers `B2.2`)
+- **AC-84** WHILE the price scale is manual, the chart header shall show `Price <f>×`, where `<f>` is the auto-scale price range of the visible range divided by the visible price range, formatted as in AC-81, and an enabled Auto button. (covers `B2.2`)
+- **AC-85** WHEN the admin presses Auto, Whole run, ‹ or ›, or double-clicks the price axis, the chart shall turn price auto-scale back on (D-6). (covers `B2.2`, `B2.4`)
+- **AC-86** WHEN − or + is pressed while the price scale is manual, the chart shall keep the manual price scale. (covers `B2.4`)
+- **AC-87** IF a drag on the price axis would make the factor of AC-84 lower than 0.25 or higher than 10, THEN the chart shall hold the factor at that limit (D-6). (covers `B2.2`)
+- **AC-88** IF a vertical drag of the chart with a manual price scale would leave no part of the range from the visible bars' lowest low to their highest high inside the price pane, THEN the chart shall stop the drag at the last position where part of that range is inside (D-6). (covers `B2.2`)
+- **AC-89** WHEN the run viewer opens or reloads, the chart shall show the whole period with the price scale in auto-scale. (covers `B2.2`, `B2.4`)
+- **AC-90** WHILE the crosshair is on a chart bar holding a ● or ring of a shown `marker` element, the chart shall show a tooltip with one line per ● or ring: `<element name> · <value in the instrument's digits>` for a used value or `<element name> (final) · <value>` for a final one, followed by ` · <text>` when its text is not empty. (covers `B2.2`, `B1.34`, `BTS-1.33`)
+- **AC-91** IF the crosshair's chart bar holds no ● or ring of a shown `marker` element, THEN the chart shall show no tooltip. (covers `B2.2`)
+- **AC-92** WHEN the chart loads a new range or changes its chart timeframe (AC-28), it shall keep the visible time range the admin set, each end within one bar of the new chart timeframe. (covers `B2.4`)
+- **AC-93** WHEN the admin zooms with the mouse wheel or a pinch, the chart shall keep the time under the pointer or the pinch centre at the same horizontal position, within one bar of the chart timeframe after the zoom. (covers `B2.4`)
+- **AC-94** WHEN the chart shows a range reached by any sequence of pans and zooms, it shall draw the same candles, trades, orders, elements and markers for it as when the run opens and the view is set to that range. (covers `B2.2`, `B2.4`, `BTS-1.32`)
+
 ## 6. Edge cases
 
 - 6.1 A run stored but not indexed (`B1-run-store` AC-29) → not listed; its link opens it (AC-26).
@@ -161,13 +193,19 @@
 - 6.16 A loaded range with no bars → a pan or zoom inside it loads nothing (no `[0, 0]` request); ‹, ›, −, + and Whole run still move the view and load its range.
 - 6.17 A trade whose entry or exit is outside the loaded bars → its entry-to-exit line (keeping its slope) and its stop loss and take profit lines are clipped at the first or last loaded bar; a trade wholly outside them draws nothing.
 - 6.18 A run's broker profile is not loaded → its chart opens at the lowest timeframe and a range that needs a higher one gets the error strip `Could not load chart: 503` (AC-72, AC-41).
+- 6.19 A marker with an empty or null text → its tooltip line has the name and value only (AC-90).
+- 6.20 Whole run → `Zoom 1.0×`; the view is never wider than the whole period (AC-65, AC-67), so the factor never drops below 1.
+- 6.21 A manual price scale over a range with no bars → AC-88 has no range to keep and the drag is free; Auto, Whole run, ‹ or › bring the picture back (AC-85).
+- 6.22 Hide all, then Show all → the panes come back with their data, with no request (AC-38).
+- 6.23 An element far from the candles → auto-scale still includes it when it is hidden, so the candles stay squeezed until the admin stretches the price axis (D-6).
+- 6.24 Several markers on one chart bar, used and final → one tooltip line each, in declaration order, used before final (AC-90).
 
 ## 7. Non-functional requirements
 
 - 7.1 Performance: AC-15, AC-51, AC-59. The run list and strategies endpoints answer within 1 s with 10,000 indexed runs **[P]** (`B1-run-store` 7.1).
 - 7.2 Security: the public entry is read-only by method and by an allowlist of paths (AC-46, AC-47, AC-57), so an endpoint a later spec adds stays private until that spec opens it; FastAPI's `/docs` and `/openapi.json` are public, and a write tried from `/docs` gets the proxy's 405 (AC-46, AC-47); `api` mounts `runs` read-only and opens the run index read-only (AC-4, D-4); run IDs and query values are checked before any filesystem or SQL use (9.1).
 - 7.3 Load on the terminal: none added. Public paths reach no endpoint that calls the bridge (AC-57).
-- 7.4 Accessibility: every colour on the chart and legend pairs with a shape or word (`DESIGN.md`); legend checkboxes and chart buttons work from the keyboard with the 2 px focus outline.
+- 7.4 Accessibility: every colour on the chart and legend pairs with a shape or word (`DESIGN.md`); legend checkboxes, chart buttons, Auto and History rows work from the keyboard with the 2 px focus outline; the zoom and price factors are text, not colour.
 - 7.5 Observability: every new endpoint gets the request log line of `B0-deploy-skeleton` AC-24; the proxy logs each request as JSON.
 - 7.6 Design: screens match the Runs and RunViewer artboards (`backtester/web/design/screens/`) for what this spec covers, checked with screenshots (skill `ui-design`).
 
@@ -196,6 +234,8 @@
 
 - **D-4** `api` mounts the `db` volume read-write and opens the run index only as a read-only SQLite connection (`file:<path>?mode=ro`), so any write fails in SQLite itself (founder, 2026-12-11). Why: the index is in WAL mode, and SQLite refuses `mode=ro` on a database in a read-only folder (`attempt to write a readonly database`, reproduced 2026-12-11), as the `backup` service already found; read-only data stays enforced, by the connection instead of the mount. Rejected: a read-only mount with `immutable=1` — it skips locking and the WAL, so `api` would miss or misread rows while `bt run` or `refdata` writes; leaving WAL mode — `bt run` and `refdata` write at the same time and need it.
 - **D-5** **[P]** The orders endpoint answers columns, encoded one column at a time with times as integer Unix seconds as the chart's (`B1-minimal-chart` D-3), and takes an optional repeatable `type` filter; the chart asks only for `limit` and `stop` (founder, 2026-12-11). Why: the 5-year `sample_ma_cross/eurusd_m1` run stores 166,874 order rows and none of them `limit` or `stop`; as one object per row that is 40 MB of JSON and a 326 MiB peak before validation (measured 2026-12-11), over the 300 MiB `api` budget and the 3 s of AC-51, all for rows the chart doesn't draw. Rejected: pending-order lines inside the chart's range answer — mixes two resources, and the Orders tab (`B2-run-panels`) still needs the raw rows; paging only — the chart would loop over pages and the whole list stays costly; a larger budget — longer or busier runs break it again.
+- **D-6** Price auto-scale fits the candles and every element in the visible range, shown or hidden, so a legend toggle never moves the view. A price-axis drag makes the scale manual, held between 0.25× and 10× of the auto range and never dragged off the visible candles; Auto, Whole run, ‹, › and a double-click on the axis turn auto-scale back on, while − and + keep the manual scale (founder, 2026-12-11). Why: the founder reported toggles shifting the view and a lost picture with only a hidden double-click to recover; ‹ and › jump to a trade that a stale manual scale would often miss. Rejected: refitting to the shown items, as TradingView does — every toggle shifts the vertical zoom; turning auto-scale on by itself once the candles leave the pane — drops the admin's stretch without asking; no manual price scale at all — narrow zones can't be read.
+- **D-7** The zoom factor is the whole period's length over the visible span, so Whole run is 1× (founder, 2026-12-11). Why: one number that reads the same on any run and matches Whole run as the widest view (AC-65). Rejected: the visible span as a duration — not asked for; a factor relative to the previous view — meaningless after a pan.
 
 ## 11. Open questions
 
