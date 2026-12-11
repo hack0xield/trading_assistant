@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.26`, `B1.27`, `B1.29`, `B1.30` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: — (settles `backtester/main-spec` D-6 and 4.3, and `B1-minimal-chart` D-1; see D-1, D-2)
+- Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-40
 
 ## 1. Problem and motivation
 
@@ -98,7 +99,7 @@
 
 ### API
 
-- **AC-40** WHEN an API endpoint names a run stored before or after this spec, the API shall answer with the fields it answered with before this spec. (covers `ARCH-5.4`)
+- **AC-40** WHEN an API endpoint names a run stored before or after this spec, the API shall answer with the fields it answered with before this spec. (covers `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-5, AC-6, 2026-12-11: the trades answer adds `initial_sl` and `initial_tp`, and the run answer's record adds `strategy.name` and `requester`; no field is removed.*
 
 ### Backups and disk (B1.30)
 

@@ -4,6 +4,7 @@
 - Stage: `B2.7`, `B2.11` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats; the data view shows coverage and gaps."
 - Supersedes: —
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): AC-2, AC-4, D-2
+- Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-11, AC-13, AC-14, AC-15, AC-30, AC-31, AC-32, AC-33, D-5, D-6
 
 ## 1. Problem and motivation
 
@@ -52,14 +53,14 @@
 - **AC-8** WHERE `WEB_BASE_URL` is not set, WHEN a run finishes, `bt run` shall print `WEB_BASE_URL not set; no run link` to stderr instead of the link line. (covers `B2.7`)
 - **AC-9** IF `WEB_BASE_URL` does not start with `http://` or `https://`, or holds whitespace or a control character, THEN `bt run` shall exit 1 with `bad WEB_BASE_URL: <value>` before any bridge request. (covers `B2.7`)
 - **AC-10** IF the target file has no `WEB_BASE_URL`, THEN `./bt.sh <target> run …` shall exit non-zero and print `WEB_BASE_URL is missing or empty`. (covers `B2.7`, `ARCH-6.2`)
-- **AC-11** The files `deploy/targets/local.env.example` and `server.env.example` shall set `WEB_BASE_URL=http://localhost:8000`. (covers `B2.7`, `ARCH-6.2`)
+- **AC-11** The files `deploy/targets/local.env.example` and `server.env.example` shall set `WEB_BASE_URL=http://localhost:8000`. (covers `B2.7`, `ARCH-6.2`) *Changed after this spec was done, by B2-run-viewer AC-49 (D-2), 2026-12-11: `server.env.example` sets `PUBLIC_HOST` and `WEB_BASE_URL=https://<PUBLIC_HOST>`.*
 
 ### Read endpoints
 
 - **AC-12** WHEN `GET /api/v1/runs/{run_id}` names a stored run, the API shall answer 200 with `{"record": …, "metrics": …, "chart": <bool>}`: the run's `record.json` and `metrics.json` as stored, and whether its folder holds `bars.parquet`. (covers `B2.11`, `ARCH-4.7`)
-- **AC-13** WHEN `GET /api/v1/runs/{run_id}/trades` names a stored run, the API shall answer 200 with `{"trades": [...]}`. There is one object per row of `trades.parquet`, in file order, with the keys of `B1-walking-skeleton` AC-36 and its times as `YYYY-MM-DDTHH:MM:SSZ`. (covers `B2.11`, `ARCH-4.7`)
-- **AC-14** WHEN `GET /api/v1/runs/{run_id}/chart` names a stored run with `bars.parquet` and at most 200,000 bars **[P]**, the API shall answer 200 with `{"bars": {"time": [...], "open": [...], "high": [...], "low": [...], "close": [...]}, "elements": [{"name": …, "time": [...], "value": [...]}]}`. Times are integer Unix seconds (UTC), elements are sorted by name, and a run without `elements.parquet` gets an empty list (D-3, D-6). (covers `B2.11`, `ARCH-4.7`)
-- **AC-15** IF a run has more than 200,000 bars, THEN `GET /api/v1/runs/{run_id}/chart` shall answer 422 with `run has <n> bars; charts above 200,000 bars come with range loading` (D-6). (covers `B2.11`)
+- **AC-13** WHEN `GET /api/v1/runs/{run_id}/trades` names a stored run, the API shall answer 200 with `{"trades": [...]}`. There is one object per row of `trades.parquet`, in file order, with the keys of `B1-walking-skeleton` AC-36 and its times as `YYYY-MM-DDTHH:MM:SSZ`. (covers `B2.11`, `ARCH-4.7`) *Changed after this spec was done, by B2-run-viewer AC-5, 2026-12-11: every stored exit reason is answered, and each trade adds `initial_sl` and `initial_tp`.*
+- **AC-14** WHEN `GET /api/v1/runs/{run_id}/chart` names a stored run with `bars.parquet` and at most 200,000 bars **[P]**, the API shall answer 200 with `{"bars": {"time": [...], "open": [...], "high": [...], "low": [...], "close": [...]}, "elements": [{"name": …, "time": [...], "value": [...]}]}`. Times are integer Unix seconds (UTC), elements are sorted by name, and a run without `elements.parquet` gets an empty list (D-3, D-6). (covers `B2.11`, `ARCH-4.7`) *Changed after this spec was done, by B2-run-viewer AC-9–AC-14 (D-1), 2026-12-11: the chart endpoint takes `from` and `to`, picks the chart timeframe, answers at most 20,000 bars and every element kind with used and final values.*
+- **AC-15** IF a run has more than 200,000 bars, THEN `GET /api/v1/runs/{run_id}/chart` shall answer 422 with `run has <n> bars; charts above 200,000 bars come with range loading` (D-6). (covers `B2.11`) *Changed after this spec was done, by B2-run-viewer AC-13 (D-1), 2026-12-11: there is no bar cap; only a range too long even for D1 answers 422.*
 - **AC-16** IF a stored run has no `bars.parquet`, THEN `GET /api/v1/runs/{run_id}/chart` shall answer 404 with `no chart data for run <run_id>`. (covers `B2.11`)
 - **AC-17** IF `{run_id}` is not 26 characters of Crockford base32 in upper case, or no folder `runs/<run_id>/` exists, THEN each endpoint of AC-12–AC-14 shall answer 404 with `run not found: <run_id>`, and a malformed ID shall reach no filesystem call. (covers `B2.11`)
 - **AC-18** WHILE the bridge or the terminal is down, the endpoints of AC-12–AC-14 shall answer as they do when it is up. (covers `ARCH-3.6`)
@@ -80,10 +81,10 @@
 - **AC-27** IF the run endpoint answers `"chart": false`, THEN the run viewer shall show the header and `This run was stored before charts; run it again to chart it.` in place of the chart. (covers `ARCH-5.4`)
 - **AC-28** IF the run has no trades, THEN the run viewer shall draw the chart with no markers and show `No trades in this run.` (covers `ARCH-5.4`)
 - **AC-29** IF the chart endpoint answers 422, THEN the run viewer shall show the header and the answer's text in place of the chart. (covers `ARCH-5.4`)
-- **AC-30** IF the run endpoint answers 404, THEN the run viewer shall show `Run <run_id> not found.` (covers `ARCH-5.4`)
-- **AC-31** IF an endpoint gives no answer or answers 5xx, THEN the run viewer shall show `Could not load run <run_id>: <HTTP status or "no answer">` with a Retry button that repeats the failed requests **[P]**. (covers `ARCH-5.4`)
-- **AC-32** WHILE the run or its chart data is loading, the run viewer shall show `Loading run <run_id>…` **[P]**. (covers `ARCH-5.4`)
-- **AC-33** WHEN `/` opens, the web UI shall show `Open a run from its link; bt run prints it.`, and on any other path that matches no route it shall show `Page not found.` (covers `B2.11`)
+- **AC-30** IF the run endpoint answers 404, THEN the run viewer shall show `Run <run_id> not found.` (covers `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-42, AC-43, 2026-12-11: a malformed or unknown run ID opens the Not found page.*
+- **AC-31** IF an endpoint gives no answer or answers 5xx, THEN the run viewer shall show `Could not load run <run_id>: <HTTP status or "no answer">` with a Retry button that repeats the failed requests **[P]**. (covers `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-41, 2026-12-11: the error strip reads `Could not load <what>: …` and keeps the page layout.*
+- **AC-32** WHILE the run or its chart data is loading, the run viewer shall show `Loading run <run_id>…` **[P]**. (covers `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-40, 2026-12-11: skeletons replace the loading text.*
+- **AC-33** WHEN `/` opens, the web UI shall show `Open a run from its link; bt run prints it.`, and on any other path that matches no route it shall show `Page not found.` (covers `B2.11`) *Changed after this spec was done, by B2-run-viewer AC-22, 2026-12-11: `/` opens the Runs page.*
 
 ### Deploy
 
@@ -132,8 +133,8 @@
 - **D-2** **[P]** A strategy records lines with one context call, `record(name, value)`, stored in `elements.parquet`; `B1-strategy-sdk` replaces it with chart elements the type declares, with used and final values (B1.34, B1.35). Why: the UI never computes values (`backtester/main-spec` 2.9), and a recorded line tests the path from strategy to chart before the full element model exists. Rejected: no lines yet — the design would start without any element; the UI computing the averages — breaks 2.9. *Replaced by B1-strategy-sdk D-11, 2026-12-08.*
 - **D-3** **[P]** The chart endpoint sends its series as columns, with times as integer Unix seconds; every other API time is an ISO 8601 UTC string. Why: columns with integers are several times smaller than one object per bar for 200,000 bars, and Lightweight Charts takes UTC seconds (skill `react-spa` rule 8). Rejected: one object per bar with ISO times — about three times larger.
 - **D-4** **[P]** The endpoints of AC-12–AC-14 are the start of the B4 API (B2.11); `B4-api` may reshape them until the versioned contract of B4.15. Why: the UI needs them now, and the contract is frozen only once `agents` depends on it. Rejected: a private UI-only API — breaks ARCH-4.7.
-- **D-5** **[P]** The run link's base comes from `WEB_BASE_URL` in the target file, `http://localhost:8000` on both targets for now, with the server reached through the SSH tunnel (`B0-deploy-skeleton` D-3). `B2-run-viewer` decides Tailscale or public access and then changes only this value. Why: one admin on a desktop needs nothing more yet, and a later domain needs no code change. Rejected: building the base from `API_PORT` — wrong behind a tunnel or a domain; deciding public access now — no user needs it before phone links.
-- **D-6** **[P]** The chart endpoint refuses runs over 200,000 bars until range loading (B2.4). Why: a whole-run answer above that strains the `api` memory budget and the browser. Rejected: no cap — one long M1 run can stop `api`.
+- **D-5** **[P]** The run link's base comes from `WEB_BASE_URL` in the target file, `http://localhost:8000` on both targets for now, with the server reached through the SSH tunnel (`B0-deploy-skeleton` D-3). `B2-run-viewer` decides Tailscale or public access and then changes only this value. Why: one admin on a desktop needs nothing more yet, and a later domain needs no code change. Rejected: building the base from `API_PORT` — wrong behind a tunnel or a domain; deciding public access now — no user needs it before phone links. *Changed after this spec was done, by B2-run-viewer D-2, 2026-12-11: the server's run links use `https://<PUBLIC_HOST>` through a public read-only proxy; the tunnel stays for writes and MCP.*
+- **D-6** **[P]** The chart endpoint refuses runs over 200,000 bars until range loading (B2.4). Why: a whole-run answer above that strains the `api` memory budget and the browser. Rejected: no cap — one long M1 run can stop `api`. *Replaced by B2-run-viewer D-1, 2026-12-11.*
 
 ## 11. Open questions
 

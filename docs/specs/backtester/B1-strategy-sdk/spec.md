@@ -7,6 +7,7 @@
 - Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.7, AC-1, AC-11
 - Changed later: B1-mz-e50-core (2026-12-10, after this spec was done): AC-11
 - Changed later: B1-shared-parts (2026-12-11, after this spec was done): 3.2, AC-1, AC-11, D-5
+- Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-41
 
 ## 1. Problem and motivation
 
@@ -102,7 +103,7 @@
 
 ### Chart endpoint
 
-- **AC-41** WHEN `GET /api/v1/runs/{run_id}/chart` names a run stored by this spec, the API shall answer in the shape of `B1-minimal-chart` AC-14 with the bars of the run's lowest timeframe and, as `elements`, the `used` values of its `line` and `level` elements, each at its step time minus the lowest timeframe's length **[P]**. (covers `B1.34`, `ARCH-5.4`)
+- **AC-41** WHEN `GET /api/v1/runs/{run_id}/chart` names a run stored by this spec, the API shall answer in the shape of `B1-minimal-chart` AC-14 with the bars of the run's lowest timeframe and, as `elements`, the `used` values of its `line` and `level` elements, each at its step time minus the lowest timeframe's length **[P]**. (covers `B1.34`, `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-9–AC-11 (D-1), 2026-12-11: the chart endpoint answers a range at a picked timeframe and every element kind with its used and final values.*
 - **AC-42** WHEN `GET /api/v1/runs/{run_id}/chart` names a run stored before this spec, the API shall answer as `B1-minimal-chart` AC-14 says. (covers `ARCH-5.4`)
 - **AC-43** WHILE the bridge or the terminal is down, `GET /api/v1/strategy-types` shall answer as it does when it is up. (covers `B1.17`, `ARCH-3.6`)
 
