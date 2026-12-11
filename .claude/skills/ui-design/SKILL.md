@@ -36,6 +36,7 @@ Claude Design is a Design artifact type in Claude; standalone claude.ai/design c
 4. Foundations first (colour roles with measured contrast, type, spacing, the chart element styles from rule 4, component states). Then the screens: run viewer on desktop, on a phone (390 px) and live; control panel; data view. Mock runs look real, e.g. EURUSD M5 with a few dozen trades.
 5. The founder reviews and comments in Claude. Read the comments with `read_comments`, answer, revise. Approval is the founder saying so.
 6. On approval, write `DESIGN.md` (format below) with the artifact link. Then apply it to the theme with the `shadcn` skill's design-system flow (`design-system.md` Steps 3–4) in `backtester/web`, never in a newly scaffolded app. Pick a compact shadcn style (`mira` or `nova`) and say why.
+7. After every approved change, refresh the repo copy of the canvas and its pictures with the `design-sync` skill.
 
 ## `DESIGN.md` format
 
@@ -43,6 +44,6 @@ YAML frontmatter with `colors`, `typography`, `rounded`, `spacing` and `componen
 
 ## Building a screen
 
-1. Read `DESIGN.md` and open the artifact's screen. Use shadcn components and semantic tokens only. The chart takes its colours from the same CSS variables, read with `getComputedStyle` when it is created and when the theme changes.
+1. Read `DESIGN.md` and look at the screen's pictures in `backtester/web/design/screens/` (`<artboard>.png`; `design/canvas/canvas.json` titles each artboard); exact markup and values are in `design/canvas/<artboard>.dc.html`. Use shadcn components and semantic tokens only. The chart takes its colours from the same CSS variables, read with `getComputedStyle` when it is created and when the theme changes.
 2. When the design doesn't cover a need, use the closest existing pattern, add the need to Known Gaps and tell the founder. Don't invent tokens.
-3. Check with Playwright screenshots at 1440×900 and 390×844, in light and dark, against the artifact. Fix the differences, then run the `web-design-guidelines` review on the changed files before the step reports.
+3. Check with Playwright screenshots at 1440×900 and 390×844, in light and dark, against those pictures. Fix the differences, then run the `web-design-guidelines` review on the changed files before the step reports.

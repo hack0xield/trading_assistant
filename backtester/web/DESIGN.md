@@ -1,0 +1,215 @@
+---
+colors:
+  light:
+    background: "#f7f8fa"
+    surface: "#ffffff"
+    surface-2: "#f1f3f5"
+    border: "#e3e6ea"
+    border-strong: "#cfd4da"
+    foreground: "#16181d"
+    muted-foreground: "#5f6672"
+    primary: "#16181d"
+    primary-foreground: "#ffffff"
+    warning: "#8a6100"
+    warning-bg: "#fff6dc"
+    error: "#b42318"
+    error-bg: "#fdecea"
+    buy: "#2563eb"
+    short: "#e8590c"
+    profit: "#0b7285"
+    loss: "#c92a2a"
+    exit: "#57606a"
+    element-1: "#7048e8"
+    element-2: "#9c6d00"
+    element-3: "#c2255c"
+    element-4: "#2f9e44"
+    element-5: "#8d5a3b"
+    candle: "#7d8590"
+    grid: "#eef0f2"
+  dark:
+    background: "#0b0c0e"
+    surface: "#111316"
+    surface-2: "#181b1f"
+    border: "#24282e"
+    border-strong: "#333941"
+    foreground: "#e6e8eb"
+    muted-foreground: "#9aa1ab"
+    primary: "#e6e8eb"
+    primary-foreground: "#111316"
+    warning: "#e0b341"
+    warning-bg: "#2a2310"
+    error: "#f97066"
+    error-bg: "#2c1513"
+    buy: "#5b8def"
+    short: "#f2884b"
+    profit: "#3bc9db"
+    loss: "#ff6b6b"
+    exit: "#9aa3ad"
+    element-1: "#9b87f5"
+    element-2: "#d4a72c"
+    element-3: "#f783ac"
+    element-4: "#69db7c"
+    element-5: "#c8956c"
+    candle: "#6b737d"
+    grid: "#1b1e23"
+typography:
+  family: { sans: "Geist", mono: "Geist Mono" }
+  numbers: tabular-nums
+  page-title: { size: 20px, weight: 600 }
+  title: { size: 16px, weight: 600 }
+  stat: { size: 14px, weight: 500 }
+  body: { size: 13px, weight: 400, line-height: 1.4 }
+  label: { size: 12px, weight: 500 }
+  caption: { size: 11px, weight: 400 }
+  mono: { size: 12px, weight: 400 }
+  phone: { body: 15px, input: 16px }
+rounded:
+  default: 4px
+  badge: 4px
+  pill: none
+spacing:
+  grid: [4, 8, 12, 16, 24, 32]
+  control-desktop: 32px
+  control-phone: 44px
+  table-row: 28px
+components:
+  button-primary: { fill: primary, text: primary-foreground, height: 32px, radius: 4px }
+  button-outline: { fill: surface, text: foreground, border: border-strong, height: 32px }
+  button-ghost: { fill: transparent, text: foreground }
+  input: { fill: surface, border: border-strong, height: 32px, error-border: error }
+  tab: { text: muted-foreground, active-text: foreground, active-underline: "2px primary" }
+  badge-tier: { untested: outline muted, rare: outline, popular: filled foreground }
+  strip-warning: { fill: warning-bg, text: warning }
+  strip-error: { fill: error-bg, text: error }
+  dialog: { fill: surface, border: border-strong, shadow: "0 12px 32px rgba(0,0,0,.24)" }
+  focus: { outline: "2px primary", offset: 2px }
+---
+
+# Backtester web UI design
+
+## Overview
+
+- **Source**: the Design canvas "Backtester web UI design", https://claude.ai/artifact/KQe3UogwWk9uvPmKE91s91. Four rounds, all approved 2026-12-11; the agreed decisions are its Foundations artboard, sections 8–11. Open an artboard there when building its screen. A copy is in the repo: `design/canvas/` (the artboards' `.dc.html` sources and `canvas.json`) and `design/screens/<artboard>.png`, one picture per artboard, kept in sync by the `design-sync` skill.
+- **Users**: the admin (the founder) on desktop, using Runs, Launch, Data and the run viewer; traders on phones, opening run links from chat, using the run viewer only (BTS-1.43).
+- **Main job**: judge a run quickly: what the strategy did, where and why it entered and exited, how it performed.
+- **Character**: a precise analysis instrument. The data carries the page. Chrome is neutral grey; the only action colour is ink (`primary`); colour is kept for what the strategy did. No gradients, glass or identical card grids.
+- **Screens**: Runs (`/strategies/:type`), run viewer (`/runs/:id`: completed, live, running, failed, reused, not found), Launch (control panel), Data. Top nav: Runs · Launch · Data, language switch and theme toggle at the right.
+- **Language**: English and Russian, switched in the top nav (BTS-1.45); English is the source text. Only interface words change: number and time formats, names and API texts stay the same. Russian runs about 20–30% longer, so labels and buttons must not clip. Times in the browser's zone, named once per view.
+- **Theme**: follows the device, with a toggle. Light and dark come from one token set.
+
+## Colors
+
+Contrast is against `surface` (`#ffffff` light, `#111316` dark). Text needs 4.5:1, lines and markers 3:1.
+
+| Role | Used for | Light | Dark |
+| --- | --- | --- | --- |
+| background | App background behind panels | `#f7f8fa` | `#0b0c0e` |
+| surface | Chart background, panels, tables, inputs | `#ffffff` | `#111316` |
+| surface-2 | Hover rows, selected rows, skeletons | `#f1f3f5` | `#181b1f` |
+| border · strong | Dividers, table lines · inputs, outline buttons | `#e3e6ea` · `#cfd4da` | `#24282e` · `#333941` |
+| foreground | Body text, numbers | `#16181d` 17.8:1 | `#e6e8eb` 15.2:1 |
+| muted-foreground | Labels, axes, captions | `#5f6672` 5.8:1 | `#9aa1ab` 7.1:1 |
+| primary | Primary buttons, focus, selected tab and segment | `#16181d` | `#e6e8eb` |
+| ▲ buy | Long entries, buy orders | `#2563eb` 5.2:1 | `#5b8def` 5.8:1 |
+| ▼ short | Short entries, sell orders; graphics only | `#e8590c` 3.6:1 | `#f2884b` 7.4:1 |
+| + profit | Positive P&L, take-profit lines | `#0b7285` 5.6:1 | `#3bc9db` 9.4:1 |
+| − loss | Negative P&L, stop-loss lines, drawdown | `#c92a2a` 5.5:1 | `#ff6b6b` 6.7:1 |
+| ● exit | Exit markers, entry→exit connector | `#57606a` 6.4:1 | `#9aa3ad` 7.3:1 |
+| element 1–5 | Chart elements in the type's declaration order; a 6th starts again at 1 | `#7048e8` `#9c6d00` `#c2255c` `#2f9e44` `#8d5a3b` | `#9b87f5` `#d4a72c` `#f783ac` `#69db7c` `#c8956c` |
+| candle | Candles: up hollow, down filled | `#7d8590` 3.7:1 | `#6b737d` 3.9:1 |
+| grid | Chart grid lines | `#eef0f2` | `#1b1e23` |
+| warning | Data gaps, partial data, disconnected, stalled | `#8a6100` on `#fff6dc` 5.1:1 | `#e0b341` on `#2a2310` 7.9:1 |
+| error | Failed loads, failed runs, invalid fields | `#b42318` on `#fdecea` 5.8:1 | `#f97066` on `#2c1513` 6.2:1 |
+
+- Profit is teal, not green, so profit and loss stay apart for red-green colour blindness (simulated ΔE profit↔loss 67/43 light, 58/39 dark; buy↔short 143/125 light, 111/97 dark).
+- Short is for graphics only (3.6:1 in light); in text it is the ▼ glyph plus the word.
+- Warning and error are chrome colours and never appear on the chart.
+
+## Typography
+
+- Geist for everything, Geist Mono for IDs, hashes, versions and file paths. Tabular figures on every number.
+- Scale (size / weight): 20/600 page title and the Net P&L value · 16/600 run title, section heading, dialog title · 14/500 stat values, tab labels · 13/400 base: body, table cells, controls · 12/500 labels, table headers (with units) · 11/400 chart axes, captions · Mono 12.
+- Phone: base 15, inputs 16 (no zoom on focus), headings 18.
+
+## Layout
+
+- **Desktop** (1440 reference): top nav 44 px. Pages with a list on the left (Runs, Launch) use a 240–280 px left panel and a fluid main area; side panels stack below the main area at narrow widths, never sticky.
+- **Run viewer, desktop**: 48 px left rail (opens the strategy tree); breadcrumb, title row with tier badge, status and actions (Rerun, Save as config…, Stop… for live); a meta line; warning strip if any; one row of key stats (Net P&L first, 20 px, then points, trades, win rate, avg R, profit factor, expectancy, max drawdown, losses in a row, worst day); then the chart (largest element) with the legend beside it (220–280 px); then tabs Trades · Orders · Signals · Log · Run details. Live runs add two panes, Run P&L since start and Demo account equity (muted line); backtests keep one Equity pane.
+- **Run viewer, phone (390)**: one column; 48 px top bar; title, tier, status, Stop… for live; headline Net P&L; chart edge to edge with prev/next trade and a Legend button that opens a bottom sheet; stats in a 2-column grid; tables as two-line rows; 44 px targets.
+- **Runs**: strategy types and their configs on the left with tier badges; the right shows Live now (pinned) above History, filtered by the selection.
+- **Launch**: left tree of types (defaults) and configs; main form with Backtest / Live / Signal; a summary panel on the right (run summary, errors, primary action, price-data or demo-account check). Field row: key and description (300 px) · control (230 px) · default and range, with the edited mark and Reset. Under `period.from` and `period.to` a line converts the broker day to the browser's zone as it is typed, both with their UTC offset (main-spec 4.7.5).
+- **Data**: max width 1360. Price data table (one row per symbol), the selected symbol's month grid with gaps, outliers and closed weekdays, then reference datasets and the selected dataset's versions.
+- **Running backtest, failed run**: max width 1120; status strip or progress, then "What was requested" and timing side by side, stacking on phones.
+
+## Chart
+
+Drawn with Lightweight Charts; colours read from the CSS variables with `getComputedStyle` at creation and on theme change. Markers are limited to ▲ ▼ ● ■. Zones and time-bounded order lines are small series primitives. Solid is what happened; dashed is what was pending, and final values that differed from the used ones (BTS-1.33).
+
+| Element kind | Colour token | Line style | Shape |
+| --- | --- | --- | --- |
+| Buy entry | buy | — | ▲ below the bar |
+| Short entry | short | — | ▼ above the bar |
+| Exit | exit | Thin solid connector from its entry | ● at the exit price |
+| Limit / stop order | buy or short, by side | Dashed, from placed to filled, cancelled or expired; label `BUY LMT`, `SELL STP` + price | — |
+| Initial SL / TP | loss / profit | Dashed, from entry to exit | — |
+| Indicator, used value | element n | Solid 1.5 px | — |
+| Indicator, final value where it differed | element n | Dashed 1 px | — |
+| Level | element n | Solid 1 px, steps when it changes | — |
+| Zone | element n | Fill at 12 % with a 1 px edge | — |
+| Marker | element n | — | ● at its price, text on hover |
+| Candles | candle | Up hollow, down filled, 1 px wick | — |
+| Equity · drawdown panes | foreground · loss | Line · area at 20 % with a 1 px line | — |
+| Demo account equity (live) | muted-foreground | Line | — |
+
+## States
+
+Every data view designs these; mock numbers appear only in mockups.
+
+- **Loading**: skeletons in the real layout's shape (`surface-2`); no spinners on the page.
+- **Empty**: a title, one line saying why and what to do, and an action when there is one (e.g. "No trades in this run … Open signals ›").
+- **Error**: an error strip with the reason and the HTTP status, and Retry.
+- **Partial**: a warning strip (gaps, warnings, short history) linking to the Log tab; the page still shows everything it has.
+- **Live**: `● Live · updated HH:MM:SS`; reconnecting (the page lost the server), terminal off (the run lost MT5), stopped.
+- **Running backtest**: `◌ Queued · Nth in line`, `◌ Loading price data`, `◌ Running · 46%`; stages ✓ ◌ ○; progress from months simulated; last progress time; stalled warning. Turns into the results with no reload.
+- **Not found**: a run link with an unknown or cut-off ID opens its own page: the ID, why it did not open, and a way on (Open Runs on desktop; ask the assistant again on phones). A load error is different: the viewer keeps its layout with an error strip and Retry.
+- **Reused run** (B4.8): when Run in Launch matches an existing run, the viewer opens that run with a neutral note (`surface-2`, border, no glyph): "Same inputs as the run of <time>; opened it instead of running again." Dismissable.
+- **Failed / cancelled**: what was requested, how far it got, the error and technical details; Rerun. No chart, stats or tables. Cancelled uses a neutral `■ Cancelled` and no red strip.
+- **Status glyphs**: ✓ Completed · ◌ Running/Queued · ● Live · ■ Stopped/Cancelled · ⚠ Disconnected/Stalled · ✕ Failed. Never colour alone.
+- **Action errors** stay in the dialog or panel that started the action, with the reason; no toasts.
+
+## Components
+
+- **Buttons**: 32 px (44 on phones), radius 4. Primary = ink fill, one per view. Outline = surface with strong border, for Rerun, Save as config…, Stop…, Cancel…, Details. Ghost for Cancel in dialogs and Reset. Destructive actions are outline buttons with a confirmation, never red.
+- **Segmented control**: bordered group, pressed segment filled with `primary` (Backtest / Live / Signal, risk mode, spread mode).
+- **Inputs**: 32 px, strong border, numbers right-aligned with the unit after (`pts`, `bars`, `lots`, `USD`, `%`); invalid = error border, message under the field, row tinted `error-bg`.
+- **Field row (Launch)**: label = the config key (e.g. `zigzag_depth`), the schema description under it, the control, then "Default 12 · 2 to 100"; an `edited` outline badge and "Reset to …" when the value differs from what the page started from.
+- **Tabs**: text tabs with a 2 px `primary` underline on the active one and a count in muted text.
+- **Tier badge**: `untested` outline muted, `rare · N` outline, `popular · N` filled foreground. Always shown with the strategy and in the stats.
+- **Tables**: 28 px rows, 1 px lines, headers 12/500 muted with units in the header, numbers right-aligned; hover `surface-2`; paging in a footer bar; wide tables scroll in their box.
+- **Strips**: warning and error strips, radius 4, glyph first, link to details at the right.
+- **Dialogs**: 420–460 px, surface, strong border, the only shadow (`0 12px 32px rgba(0,0,0,.24)`); confirmations for Stop, Cancel, live/signal start, Save as config.
+- **Log tab** (BTS-1.46): beside Run details on desktop and phone. A level filter (segmented: All · ⚠ Warnings · ✕ Errors, with counts) and a note; then a table: time, level (Info muted, ⚠ Warning in `warning`, ✕ Error in `error`), source, message, related trade, order or signal. Clicking a row moves the chart to its time. Backtest: bar time, oldest first; the tab label shows its count and `⚠ n`. Live: clock time, newest first, rows appear on their own (rejected and requoted orders, terminal lost and reconnected, restarts with catch-up, start and stop); the tab label shows `✕ n`. On phones, two-line rows: glyph and message, then time and source. Empty: "Nothing logged: the run met no warnings or errors."
+- **Legend**: checkbox rows 28 px with a line/shape sample; hover highlights the element on the chart; hidden elements muted.
+- **Data month grid**: 28×20 cells; cached `surface-2` with border, cached with gaps `warning-bg` + count, not cached dashed border, current month dashed ink `·`, before history blank; a legend under it.
+- **Focus**: 2 px `primary` outline, 2 px offset.
+
+## Do's and Don'ts
+
+- Do make the chart the largest element of the run viewer.
+- Do keep data colours (buy, short, profit, loss, exit, elements, candle) for data only. Don't use them on buttons, links, tabs or chrome.
+- Do pair every colour with a shape, sign or word: ▲/▼ for direction, +/− for P&L.
+- Do format numbers by rule: prices in the instrument's digits; P&L with sign, currency in the header; points signed whole; R with two decimals and `R`; rates one decimal `%`; volume two decimals in lots; times `YYYY-MM-DD HH:MM`.
+- Do show only API values in built screens; never estimate or invent a number.
+- Do show the strategy tier wherever stats are shown.
+- Don't use shadows except on menus, sheets and dialogs; depth comes from borders.
+- Don't use pills, gradients, glass, left-border cards or emoji.
+- Don't use toasts for action results; show them where the action started.
+- Don't make a destructive button red.
+
+## Known Gaps
+
+- Drift check (B3.10); signal-run tables; the drawer behind the viewer's left rail (it opens the same strategy tree as Runs).
+- A live run that ends in error (`backtester/main-spec` 3.5.2) reuses the failed-run strip on the live viewer.
+- The service-wide errors and warnings log (B5.10).
+- Launch: a config JSON preview; Data: which configs use a dataset; Data on phones (desktop-first).
+- Per-element chart colours stay a Later item (`B1-strategy-sdk` 3.7); colours follow declaration order.

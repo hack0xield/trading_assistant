@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data · price and reference data</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.dv code,.dv .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.dv .t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px;font-variant-numeric:tabular-nums}
+.dv .t th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:0 10px;height:28px;border-bottom:1px solid var(--border2);white-space:nowrap}
+.dv .t td{padding:0 10px;height:28px;border-bottom:1px solid var(--border);white-space:nowrap}
+.dv .t tbody tr:last-child td{border-bottom:0}
+.dv .t tbody th{font-size:13px;color:var(--fg);font-weight:500;border-bottom:1px solid var(--border);height:28px}
+.dv .t tbody tr:last-child th{border-bottom:0}
+.dv .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.dv .ib:hover{background:var(--surface2)}
+.dv .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.dv .sm{height:24px;padding:0 8px;font-size:12px}
+.dv .cell{height:20px;border-radius:2px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;font-variant-numeric:tabular-nums}
+.dv .sk{background:var(--surface2);border-radius:2px}
+</style>
+</helmet>
+<div class="dv" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;display:flex;flex-direction:column">
+
+<nav aria-label="Main" style="height:44px;flex:none;display:flex;align-items:center;gap:24px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<div style="display:flex;gap:20px;height:100%">
+<a href="Runs.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Runs</a>
+<a href="Launch.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Launch</a>
+<a href="#" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Data</a>
+</div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+
+<main style="flex:1;width:100%;max-width:1360px;box-sizing:border-box;margin:0 auto;padding:16px 24px 40px;display:flex;flex-direction:column;gap:24px">
+
+<header style="display:flex;flex-direction:column;gap:4px">
+<h1 style="margin:0;font-size:16px;font-weight:600">Data</h1>
+<div style="font-size:12px;color:var(--muted)">Broker profile <span translate="no">metaquotes-demo</span> · view only · times in Europe/Kyiv</div>
+</header>
+
+<sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
+<div aria-busy="true" style="display:flex;flex-direction:column;gap:12px">
+<div class="sk" style="height:14px;width:160px"></div>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:10px"><div class="sk" style="height:12px"></div><div class="sk" style="height:12px;width:92%"></div><div class="sk" style="height:12px;width:88%"></div><div class="sk" style="height:12px;width:60%"></div></div>
+<div class="sk" style="height:220px"></div>
+<div class="sk" style="height:14px;width:200px"></div>
+<div class="sk" style="height:110px"></div>
+</div>
+</sc-if>
+
+<sc-if value="{{isError}}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start">
+<div role="alert" style="background:var(--err-bg);color:var(--err);border-radius:4px;padding:8px 10px">Could not load the data list: the API answered 502. The cache and datasets are not affected.</div>
+<button class="btn">Retry</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isReady}}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="pd-h" style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+<h2 id="pd-h" style="margin:0;font-size:13px;font-weight:600">Price data <span style="font-weight:400;color:var(--muted)">4 profile symbols</span></h2>
+<span style="font-size:12px;color:var(--muted)">Only M1 is cached; every timeframe is built from it, so one row covers all timeframes of an instrument. Weekends, holidays and daily breaks are not gaps.</span>
+</div>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:10%">Symbol</th><th scope="col" style="width:10%">Cached from</th><th scope="col" style="width:9%">Cached to</th><th scope="col" style="width:7%;text-align:right">Months</th><th scope="col" style="width:11%">History from</th><th scope="col" style="width:7%;text-align:right">Gaps</th><th scope="col" style="width:10%;text-align:right">Longest gap</th><th scope="col" style="width:11%;text-align:right">Closed weekdays</th><th scope="col" style="width:9%;text-align:right">Outlier bars</th><th scope="col" style="width:9%">Calendar</th><th scope="col" style="width:7%;text-align:right"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Details</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="{{rowSel.EURUSD}}">EURUSD</th><td style="{{rowSel.EURUSD}}">2015-01</td><td style="{{rowSel.EURUSD}}">2026-11</td><td style="text-align:right;{{rowSel.EURUSD}}">143</td><td style="{{rowSel.EURUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.EURUSD}}"><span style="color:var(--warn)">⚠ </span>12</td><td style="text-align:right;{{rowSel.EURUSD}}">2 h 05 m</td><td style="text-align:right;{{rowSel.EURUSD}}">41</td><td style="text-align:right;{{rowSel.EURUSD}}">2</td><td style="{{rowSel.EURUSD}}">v7</td><td style="text-align:right;{{rowSel.EURUSD}}"><button class="btn sm" aria-pressed="{{pressed.EURUSD}}" onClick="{{pick.EURUSD}}">Details</button></td></tr>
+<tr><th scope="row" style="{{rowSel.GBPUSD}}">GBPUSD</th><td style="{{rowSel.GBPUSD}}">2020-10</td><td style="{{rowSel.GBPUSD}}">2026-11</td><td style="text-align:right;{{rowSel.GBPUSD}}">74</td><td style="{{rowSel.GBPUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.GBPUSD}}"><span style="color:var(--warn)">⚠ </span>4</td><td style="text-align:right;{{rowSel.GBPUSD}}">48 m</td><td style="text-align:right;{{rowSel.GBPUSD}}">25</td><td style="text-align:right;{{rowSel.GBPUSD}}">0</td><td style="{{rowSel.GBPUSD}}">v7</td><td style="text-align:right;{{rowSel.GBPUSD}}"><button class="btn sm" aria-pressed="{{pressed.GBPUSD}}" onClick="{{pick.GBPUSD}}">Details</button></td></tr>
+<tr><th scope="row" style="{{rowSel.XAUUSD}}">XAUUSD</th><td style="{{rowSel.XAUUSD}}">2020-10</td><td style="{{rowSel.XAUUSD}}">2026-11</td><td style="text-align:right;{{rowSel.XAUUSD}}">74</td><td style="{{rowSel.XAUUSD}}">2017-06-12</td><td style="text-align:right;{{rowSel.XAUUSD}}"><span style="color:var(--warn)">⚠ </span>31</td><td style="text-align:right;{{rowSel.XAUUSD}}">1 h 10 m</td><td style="text-align:right;{{rowSel.XAUUSD}}">27</td><td style="text-align:right;{{rowSel.XAUUSD}}">5</td><td style="{{rowSel.XAUUSD}}">v7</td><td style="text-align:right;{{rowSel.XAUUSD}}"><button class="btn sm" aria-pressed="{{pressed.XAUUSD}}" onClick="{{pick.XAUUSD}}">Details</button></td></tr>
+<tr><th scope="row" style="{{rowSel.USDJPY}}">USDJPY</th><td style="color:var(--muted);{{rowSel.USDJPY}}">not cached</td><td style="color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;{{rowSel.USDJPY}}">0</td><td style="{{rowSel.USDJPY}}">2015-01-02</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="{{rowSel.USDJPY}}">v7</td><td style="text-align:right;{{rowSel.USDJPY}}"><button class="btn sm" aria-pressed="{{pressed.USDJPY}}" onClick="{{pick.USDJPY}}">Details</button></td></tr>
+</tbody>
+</table>
+</div>
+<span style="font-size:11px;color:var(--muted)">Gaps: 30 min or more with no M1 bar on a day the calendar marks open, outside its daily break. Closed weekdays are holidays, counted apart and never gaps. Checked against trading_calendar v7, which covers to 2026-11-30.</span>
+</section>
+
+<section aria-labelledby="sym-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+<h2 id="sym-h" style="margin:0;font-size:13px;font-weight:600">{{sym.name}} · M1 by month</h2>
+<span style="font-size:12px;color:var(--muted)">{{sym.meta}}</span>
+</div>
+
+<sc-if value="{{sym.notCached}}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:4px">
+<span style="font-weight:500">No USDJPY bars cached yet</span>
+<span style="color:var(--muted)">The broker has M1 from 2015-01-02. The first run on USDJPY fetches the months it needs from MT5 and stores them here.</span>
+</div>
+</sc-if>
+
+<div style="display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:6px;flex:none">
+<div role="img" aria-label="{{sym.gridLabel}}" style="display:grid;grid-template-columns:40px repeat(12,28px);gap:3px;font-size:11px;color:var(--muted)">
+<span></span><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span>
+<sc-for list="{{sym.years}}" as="y" hint-placeholder-count="12">
+<span style="font-variant-numeric:tabular-nums;line-height:20px">{{y.year}}</span>
+<sc-for list="{{y.cells}}" as="c" hint-placeholder-count="12"><span class="cell" title="{{c.title}}" style="{{c.style}}">{{c.text}}</span></sc-for>
+</sc-for>
+</div>
+<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding-top:4px">
+<span style="display:inline-flex;align-items:center;gap:6px"><span class="cell" style="width:16px;height:12px;background:var(--surface2);border:1px solid var(--border2)"></span>Cached, no gaps</span>
+<span style="display:inline-flex;align-items:center;gap:6px"><span class="cell" style="width:16px;height:12px;background:var(--warn-bg);border:1px solid var(--warn);color:var(--warn)">2</span>Cached, gaps</span>
+<span style="display:inline-flex;align-items:center;gap:6px"><span class="cell" style="width:16px;height:12px;border:1px dashed var(--border2)"></span>At the broker, not cached</span>
+<span style="display:inline-flex;align-items:center;gap:6px"><span class="cell" style="width:16px;height:12px;border:1px dashed var(--fg);color:var(--fg)">·</span>Current month, never stored</span>
+<span style="display:inline-flex;align-items:center;gap:6px"><span class="cell" style="width:16px;height:12px"></span>Before history</span>
+</div>
+</div>
+
+<div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<h3 style="margin:0;font-size:12px;font-weight:600">Gaps <span style="font-weight:400;color:var(--muted)">{{sym.gapNote}}</span></h3>
+<sc-if value="{{sym.hasGaps}}" hint-placeholder-val="{{ true }}">
+<div style="border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:38%">Start</th><th scope="col" style="width:38%">End</th><th scope="col" style="width:24%;text-align:right">Length</th></tr></thead>
+<tbody>
+<sc-for list="{{sym.gaps}}" as="g" hint-placeholder-count="6"><tr><td>{{g.start}}</td><td>{{g.end}}</td><td style="text-align:right">{{g.len}}</td></tr></sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+<sc-if value="{{sym.noGaps}}" hint-placeholder-val="{{ false }}"><span style="color:var(--muted)">{{sym.noGapsText}}</span></sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<h3 style="margin:0;font-size:12px;font-weight:600">Outlier bars <span style="font-weight:400;color:var(--muted)">kept as the broker sent them</span></h3>
+<sc-if value="{{sym.hasOutliers}}" hint-placeholder-val="{{ true }}">
+<div style="border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:38%">Bar</th><th scope="col" style="width:62%">Reason</th></tr></thead>
+<tbody>
+<sc-for list="{{sym.outliers}}" as="o" hint-placeholder-count="2"><tr><td>{{o.time}}</td><td>{{o.reason}}</td></tr></sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+<sc-if value="{{sym.noOutliers}}" hint-placeholder-val="{{ false }}"><span style="color:var(--muted)">None.</span></sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<h3 style="margin:0;font-size:12px;font-weight:600">Closed weekdays</h3>
+<span style="color:var(--muted)">{{sym.closed}}</span>
+</div>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="rd-h" style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+<h2 id="rd-h" style="margin:0;font-size:13px;font-weight:600">Reference datasets <span style="font-weight:400;color:var(--muted)">3</span></h2>
+<span style="font-size:12px;color:var(--muted)">Each import is a new version; versions never change. A run records the version it read; a config may pin one.</span>
+</div>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:14%">Dataset</th><th scope="col" style="width:11%">Kind</th><th scope="col" style="width:12%">Scope</th><th scope="col" style="width:6%">Latest</th><th scope="col" style="width:8%;text-align:right">Rows</th><th scope="col" style="width:9%">From</th><th scope="col" style="width:9%">To</th><th scope="col" style="width:12%">Imported</th><th scope="col" style="width:12%">Source</th><th scope="col" style="width:7%;text-align:right"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Versions</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" translate="no" style="{{dsSel.cme_margins}}">cme_margins</th><td style="{{dsSel.cme_margins}}">effective-dated</td><td style="{{dsSel.cme_margins}}">global</td><td style="{{dsSel.cme_margins}}">v4</td><td style="text-align:right;{{dsSel.cme_margins}}">1,284</td><td style="{{dsSel.cme_margins}}">2010-01-04</td><td style="{{dsSel.cme_margins}}">2026-12-01</td><td style="{{dsSel.cme_margins}}">2026-12-02 14:10</td><td style="{{dsSel.cme_margins}}">stdin</td><td style="text-align:right;{{dsSel.cme_margins}}"><button class="btn sm" aria-pressed="{{dsPressed.cme_margins}}" onClick="{{dsPick.cme_margins}}">Versions</button></td></tr>
+<tr><th scope="row" translate="no" style="{{dsSel.instrument_specs}}">instrument_specs</th><td style="{{dsSel.instrument_specs}}">effective-dated</td><td style="{{dsSel.instrument_specs}}" translate="no">metaquotes-demo</td><td style="{{dsSel.instrument_specs}}">v3</td><td style="text-align:right;{{dsSel.instrument_specs}}">12</td><td style="{{dsSel.instrument_specs}}">2026-11-12</td><td style="{{dsSel.instrument_specs}}">2026-12-05</td><td style="{{dsSel.instrument_specs}}">2026-12-05 09:00</td><td style="{{dsSel.instrument_specs}}">snapshot-specs</td><td style="text-align:right;{{dsSel.instrument_specs}}"><button class="btn sm" aria-pressed="{{dsPressed.instrument_specs}}" onClick="{{dsPick.instrument_specs}}">Versions</button></td></tr>
+<tr><th scope="row" translate="no" style="{{dsSel.trading_calendar}}">trading_calendar</th><td style="{{dsSel.trading_calendar}}">effective-dated</td><td style="{{dsSel.trading_calendar}}" translate="no">metaquotes-demo</td><td style="{{dsSel.trading_calendar}}">v7</td><td style="text-align:right;{{dsSel.trading_calendar}}">11,862</td><td style="{{dsSel.trading_calendar}}">2015-01-02</td><td style="{{dsSel.trading_calendar}}">2026-11-30</td><td style="{{dsSel.trading_calendar}}">2026-12-01 03:00</td><td style="{{dsSel.trading_calendar}}">infer-calendar</td><td style="text-align:right;{{dsSel.trading_calendar}}"><button class="btn sm" aria-pressed="{{dsPressed.trading_calendar}}" onClick="{{dsPick.trading_calendar}}">Versions</button></td></tr>
+</tbody>
+</table>
+</div>
+
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h3 style="margin:0;font-size:12px;font-weight:600" translate="no">{{ds.name}} · versions, newest first</h3><span style="font-size:12px;color:var(--muted)">{{ds.desc}}</span></div>
+<div style="border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:8%">Version</th><th scope="col" style="width:10%;text-align:right">Rows</th><th scope="col" style="width:12%">From</th><th scope="col" style="width:12%">To</th><th scope="col" style="width:16%">Imported</th><th scope="col" style="width:18%">Source</th><th scope="col" style="width:24%">Rows SHA-256</th></tr></thead>
+<tbody>
+<sc-for list="{{ds.versions}}" as="v" hint-placeholder-count="4"><tr><td style="{{v.style}}">{{v.v}}</td><td style="text-align:right">{{v.rows}}</td><td>{{v.from}}</td><td>{{v.to}}</td><td>{{v.at}}</td><td>{{v.src}}</td><td class="mono">{{v.sha}}</td></tr></sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<p style="margin:0;font-size:12px;color:var(--muted);max-width:900px">View only. Data changes from the CLI: <code>bt data import</code>, <code>bt data snapshot-specs</code>, <code>bt data infer-calendar</code> and <code>bt data refetch</code>.</p>
+</sc-if>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:8px;align-items:flex-start">
+<span style="font-weight:500">No price data cached yet</span>
+<span style="color:var(--muted)">Runs fetch the M1 months they need from MT5 and store them here. Reference datasets: none imported; start with <code>bt data snapshot-specs</code> and <code>bt data infer-calendar</code>.</span>
+<a href="Launch.dc.html" class="btn" style="display:inline-flex;align-items:center;text-decoration:none">New backtest…</a>
+</div>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"view":{"editor":"enum","options":["ready","loading","error","empty"],"default":"ready"},"$preview":{"width":1440,"height":1400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const view = this.props.view || 'ready';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513';
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const xauGaps = {};
+    for (let i = 0; i < 74; i += 3) { const y = 2020 + Math.floor((9 + i) / 12), m = (9 + i) % 12; xauGaps[y + '-' + m] = 1; }
+    xauGaps['2022-2'] = (xauGaps['2022-2'] || 0) + 3; xauGaps['2024-6'] = (xauGaps['2024-6'] || 0) + 3;
+    const SYMS = {
+      EURUSD: {
+        history: [2015, 0], cached: [2015, 0], gapCount: 12,
+        monthGaps: { '2015-7': 1, '2016-5': 1, '2018-2': 2, '2020-2': 1, '2022-2': 3, '2023-10': 1, '2024-6': 2, '2025-3': 1 },
+        meta: '143 months cached · 2015-01-02 to 2026-11-30 · 2026-12 is fetched per run',
+        gaps: [['2022-03-08 10:15', '2022-03-08 12:20', '2 h 05 m'], ['2020-03-16 15:40', '2020-03-16 16:55', '1 h 15 m'], ['2024-07-19 09:02', '2024-07-19 09:58', '56 m'], ['2018-03-02 22:10', '2018-03-02 22:52', '42 m'], ['2022-03-09 11:30', '2022-03-09 12:08', '38 m'], ['2015-08-24 08:00', '2015-08-24 08:34', '34 m']],
+        outliers: [['2016-06-24 02:13', 'range: 31 times the day’s median high − low'], ['2019-01-03 01:38', 'range: 27 times the day’s median high − low']],
+        closed: '41 in 2015-01 to 2026-11, all public holidays, e.g. 2025-12-25 and 2026-01-01. Not gaps.',
+      },
+      GBPUSD: {
+        history: [2015, 0], cached: [2020, 9], gapCount: 4,
+        monthGaps: { '2021-1': 1, '2022-2': 2, '2024-6': 1 },
+        meta: '74 months cached · 2020-10-01 to 2026-11-30 · 2015-01 to 2020-09 at the broker, not cached',
+        gaps: [['2022-03-08 10:15', '2022-03-08 11:03', '48 m'], ['2024-07-19 09:04', '2024-07-19 09:47', '43 m'], ['2022-03-09 11:31', '2022-03-09 12:05', '34 m'], ['2021-02-15 16:00', '2021-02-15 16:31', '31 m']],
+        outliers: [],
+        closed: '25 in 2020-10 to 2026-11, all public holidays. Not gaps.',
+      },
+      XAUUSD: {
+        history: [2017, 5], cached: [2020, 9], gapCount: 31, monthGaps: xauGaps,
+        meta: '74 months cached · 2020-10-01 to 2026-11-30 · broker history starts 2017-06-12',
+        gaps: [['2024-07-19 09:01', '2024-07-19 10:11', '1 h 10 m'], ['2022-03-08 10:12', '2022-03-08 11:07', '55 m'], ['2022-03-07 17:40', '2022-03-07 18:31', '51 m'], ['2024-07-22 01:05', '2024-07-22 01:49', '44 m'], ['2021-07-01 03:20', '2021-07-01 03:58', '38 m'], ['2023-04-03 01:02', '2023-04-03 01:35', '33 m']],
+        outliers: [['2020-11-09 20:01', 'range: 26 times the day’s median high − low'], ['2022-03-08 15:30', 'range: 29 times the day’s median high − low'], ['2021-08-09 03:43', 'invalid: low above close']],
+        closed: '27 in 2020-10 to 2026-11, all public holidays. Not gaps.',
+      },
+      USDJPY: {
+        history: [2015, 0], cached: null, gapCount: 0, monthGaps: {}, meta: 'Nothing cached · broker history starts 2015-01-02',
+        gaps: [], outliers: [], closed: 'Not checked until bars are cached.',
+      },
+    };
+    const symName = st.sym || 'EURUSD';
+    const S = SYMS[symName];
+    const NOW = [2026, 11];
+    const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    const years = [];
+    for (let y = 2015; y <= 2026; y++) {
+      const cells = MON.map((mn, m) => {
+        const ym = [y, m];
+        const key = y + '-' + m;
+        const label = mn + ' ' + y;
+        if (y === NOW[0] && m === NOW[1]) return { text: '·', style: 'border:1px dashed var(--fg);color:var(--fg)', title: label + ': current month, fetched per run, never stored' };
+        if (before(ym, S.history)) return { text: '', style: '', title: label + ': before broker history' };
+        if (!S.cached || before(ym, S.cached)) return { text: '', style: 'border:1px dashed var(--border2)', title: label + ': at the broker, not cached' };
+        const g = S.monthGaps[key];
+        if (g) return { text: String(g), style: 'background:var(--warn-bg);border:1px solid var(--warn);color:var(--warn)', title: label + ': cached, ' + g + (g === 1 ? ' gap' : ' gaps') };
+        return { text: '', style: 'background:var(--surface2);border:1px solid var(--border2)', title: label + ': cached, no gaps' };
+      });
+      years.push({ year: y, cells });
+    }
+    const selStyle = 'background:var(--surface2)';
+    const rowSel = {}, pressed = {}, pick = {};
+    Object.keys(SYMS).forEach((k) => { rowSel[k] = k === symName ? selStyle : ''; pressed[k] = k === symName; pick[k] = () => this.setState({ sym: k }); });
+
+    const DS = {
+      cme_margins: { desc: 'CME maintenance margin per contract in USD, front month of EC (6E), BP (6B) and GC', versions: [['v4', '1,284', '2010-01-04', '2026-12-01', '2026-12-02 14:10', 'stdin', '9f3c1e0a…41d2'], ['v3', '1,262', '2010-01-04', '2026-11-03', '2026-11-04 10:22', 'stdin', '1b7e88c4…0a9f'], ['v2', '1,240', '2010-01-04', '2026-10-01', '2026-10-02 18:05', 'margins_2026-10.csv', 'c40d2b91…77e3'], ['v1', '1,218', '2010-01-04', '2026-09-01', '2026-09-03 12:40', 'margins_2026-09.csv', '5a2f9d13…e6b0']] },
+      instrument_specs: { desc: 'MT5 symbol properties of each profile symbol, snapshotted from the terminal', versions: [['v3', '12', '2026-11-12', '2026-12-05', '2026-12-05 09:00', 'snapshot-specs', '0e81c7aa…3f54'], ['v2', '8', '2026-11-12', '2026-11-26', '2026-11-26 09:00', 'snapshot-specs', 'b3d4f012…9c18'], ['v1', '4', '2026-11-12', '2026-11-12', '2026-11-12 16:31', 'snapshot-specs', '72aa90e5…d401']] },
+      trading_calendar: { desc: 'Open, closed or unknown per symbol and broker day, with the daily break, inferred from cached M1 bars', versions: [['v7', '11,862', '2015-01-02', '2026-11-30', '2026-12-01 03:00', 'infer-calendar', 'e5b1f3c9…18a7'], ['v6', '11,840', '2015-01-02', '2026-10-31', '2026-11-01 03:00', 'infer-calendar', '44c0de27…b2e1'], ['v5', '6,712', '2015-01-02', '2026-09-30', '2026-10-01 03:00', 'infer-calendar', '8d19a6f0…5c3e']] },
+    };
+    const dsName = st.ds || 'cme_margins';
+    const dsSel = {}, dsPressed = {}, dsPick = {};
+    Object.keys(DS).forEach((k) => { dsSel[k] = k === dsName ? selStyle : ''; dsPressed[k] = k === dsName; dsPick[k] = () => this.setState({ ds: k }); });
+    const months = years.reduce((a, y) => a + y.cells.filter((c) => c.title.indexOf('cached,') > 0).length, 0);
+
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      isLoading: view === 'loading', isError: view === 'error', isReady: view === 'ready', isEmpty: view === 'empty',
+      rowSel, pressed, pick, dsSel, dsPressed, dsPick,
+      sym: {
+        name: symName, meta: S.meta, years, notCached: !S.cached,
+        gridLabel: symName + ' M1 coverage by month, 2015 to 2026: ' + months + ' months cached, ' + S.gapCount + ' gaps',
+        gaps: S.gaps.map(([start, end, len]) => ({ start, end, len })), hasGaps: S.gaps.length > 0, noGaps: S.gaps.length === 0,
+        noGapsText: S.cached ? 'None.' : 'Not checked until bars are cached.',
+        gapNote: S.gapCount ? S.gapCount + ' in all · longest first' + (S.gapCount > S.gaps.length ? ' · ' + S.gaps.length + ' shown' : '') : '',
+        outliers: S.outliers.map(([time, reason]) => ({ time, reason })), hasOutliers: S.outliers.length > 0, noOutliers: S.outliers.length === 0,
+        closed: S.closed,
+      },
+      ds: { name: dsName, desc: DS[dsName].desc, versions: DS[dsName].versions.map((r, i) => ({ v: r[0] + (i === 0 ? ' · latest' : ''), rows: r[1], from: r[2], to: r[3], at: r[4], src: r[5], sha: r[6], style: i === 0 ? 'font-weight:500' : '' })) },
+    };
+  }
+}
+</script>
+</body>
+</html>

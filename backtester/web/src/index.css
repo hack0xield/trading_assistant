@@ -2,12 +2,16 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Theme from DESIGN.md (Design canvas, approved 2026-12-11). Hex values as the design gives them. */
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'Geist Variable', system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -39,82 +43,209 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+    /* Roles with no shadcn slot (DESIGN.md Colors). Data colours are for data only, never chrome. */
+    --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
+    --color-border-strong: var(--border-strong);
+    --color-warning: var(--warning);
+    --color-warning-bg: var(--warning-bg);
+    --color-error: var(--error);
+    --color-error-bg: var(--error-bg);
+    --color-buy: var(--buy);
+    --color-short: var(--short);
+    --color-profit: var(--profit);
+    --color-loss: var(--loss);
+    --color-exit: var(--exit);
+    --color-element-1: var(--element-1);
+    --color-element-2: var(--element-2);
+    --color-element-3: var(--element-3);
+    --color-element-4: var(--element-4);
+    --color-element-5: var(--element-5);
+    --color-candle: var(--candle);
+    --color-grid: var(--grid);
+    /* One radius, 4 px, everywhere; no pills (DESIGN.md rounded). */
+    --radius-sm: 4px;
+    --radius-md: 4px;
+    --radius-lg: 4px;
+    --radius-xl: 4px;
+    --radius-2xl: 4px;
+    --radius-3xl: 4px;
+    --radius-4xl: 4px;
+}
+
+/* Depth comes from borders; the one shadow is for menus, sheets and dialogs. */
+@theme {
+    --shadow-xs: 0 0 #0000;
+    --shadow-sm: 0 0 #0000;
+    --shadow-md: 0 12px 32px rgb(0 0 0 / 0.24);
+    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.24);
+    --shadow-xl: 0 12px 32px rgb(0 0 0 / 0.24);
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --radius: 4px;
+    --background: #f7f8fa;
+    --foreground: #16181d;
+    --card: #ffffff;
+    --card-foreground: #16181d;
+    --popover: #ffffff;
+    --popover-foreground: #16181d;
+    --primary: #16181d;
+    --primary-foreground: #ffffff;
+    --secondary: #f1f3f5;
+    --secondary-foreground: #16181d;
+    --muted: #f1f3f5;
+    --muted-foreground: #5f6672;
+    --accent: #f1f3f5;
+    --accent-foreground: #16181d;
+    --destructive: #b42318;
+    --border: #e3e6ea;
+    --input: #cfd4da;
+    --ring: #16181d;
+    --chart-1: #7048e8;
+    --chart-2: #9c6d00;
+    --chart-3: #c2255c;
+    --chart-4: #2f9e44;
+    --chart-5: #8d5a3b;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #16181d;
+    --sidebar-primary: #16181d;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #f1f3f5;
+    --sidebar-accent-foreground: #16181d;
+    --sidebar-border: #e3e6ea;
+    --sidebar-ring: #16181d;
+    --surface: #ffffff;
+    --surface-2: #f1f3f5;
+    --border-strong: #cfd4da;
+    --warning: #8a6100;
+    --warning-bg: #fff6dc;
+    --error: #b42318;
+    --error-bg: #fdecea;
+    --buy: #2563eb;
+    --short: #e8590c;
+    --profit: #0b7285;
+    --loss: #c92a2a;
+    --exit: #57606a;
+    --element-1: #7048e8;
+    --element-2: #9c6d00;
+    --element-3: #c2255c;
+    --element-4: #2f9e44;
+    --element-5: #8d5a3b;
+    --candle: #7d8590;
+    --grid: #eef0f2;
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #0b0c0e;
+    --foreground: #e6e8eb;
+    --card: #111316;
+    --card-foreground: #e6e8eb;
+    --popover: #111316;
+    --popover-foreground: #e6e8eb;
+    --primary: #e6e8eb;
+    --primary-foreground: #111316;
+    --secondary: #181b1f;
+    --secondary-foreground: #e6e8eb;
+    --muted: #181b1f;
+    --muted-foreground: #9aa1ab;
+    --accent: #181b1f;
+    --accent-foreground: #e6e8eb;
+    --destructive: #f97066;
+    --border: #24282e;
+    --input: #333941;
+    --ring: #e6e8eb;
+    --chart-1: #9b87f5;
+    --chart-2: #d4a72c;
+    --chart-3: #f783ac;
+    --chart-4: #69db7c;
+    --chart-5: #c8956c;
+    --sidebar: #111316;
+    --sidebar-foreground: #e6e8eb;
+    --sidebar-primary: #e6e8eb;
+    --sidebar-primary-foreground: #111316;
+    --sidebar-accent: #181b1f;
+    --sidebar-accent-foreground: #e6e8eb;
+    --sidebar-border: #24282e;
+    --sidebar-ring: #e6e8eb;
+    --surface: #111316;
+    --surface-2: #181b1f;
+    --border-strong: #333941;
+    --warning: #e0b341;
+    --warning-bg: #2a2310;
+    --error: #f97066;
+    --error-bg: #2c1513;
+    --buy: #5b8def;
+    --short: #f2884b;
+    --profit: #3bc9db;
+    --loss: #ff6b6b;
+    --exit: #9aa3ad;
+    --element-1: #9b87f5;
+    --element-2: #d4a72c;
+    --element-3: #f783ac;
+    --element-4: #69db7c;
+    --element-5: #c8956c;
+    --candle: #6b737d;
+    --grid: #1b1e23;
+}
+
+/* Type scale (DESIGN.md Typography): size / weight. */
+@utility type-page-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+@utility type-title {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+@utility type-stat {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+@utility type-body {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+@utility type-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+@utility type-caption {
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+@utility type-mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+/* Focus: 2 px primary outline, 2 px offset, on actions. Fields keep their ring. */
+:is(
+    button,
+    a[href],
+    [role="button"],
+    [role="tab"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="slider"]
+):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    --tw-ring-shadow: 0 0 #0000;
 }
 
 @layer base {
@@ -122,7 +253,8 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground type-body;
+    font-variant-numeric: tabular-nums;
     }
   html {
     @apply font-sans;

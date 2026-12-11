@@ -1,0 +1,309 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-11T10:00:00Z"
+  },
+  "title": "Backtester web UI design",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 4700,
+      "title": "Foundations"
+    },
+    "RunViewer.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1480,
+      "title": "Run viewer · desktop · light",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerDark.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1480,
+      "title": "Run viewer · desktop · dark",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Runs.dc.html": {
+      "x": 1520,
+      "y": 2000,
+      "w": 1440,
+      "h": 960,
+      "title": "Runs · desktop · strategy types and run list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerLive.dc.html": {
+      "x": 3040,
+      "y": 2000,
+      "w": 1440,
+      "h": 1580,
+      "title": "Run viewer · desktop · live",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerPhone.dc.html": {
+      "x": 4560,
+      "y": 2000,
+      "w": 390,
+      "h": 1660,
+      "title": "Run viewer · phone · completed",
+      "is_interactive": true
+    },
+    "RunViewerPhoneSheet.dc.html": {
+      "x": 5030,
+      "y": 2000,
+      "w": 390,
+      "h": 844,
+      "title": "Run viewer · phone · legend sheet",
+      "is_interactive": true
+    },
+    "RunViewerPhoneDark.dc.html": {
+      "x": 5500,
+      "y": 2000,
+      "w": 390,
+      "h": 1660,
+      "title": "Run viewer · phone · dark",
+      "is_interactive": true
+    },
+    "RunViewerPhoneLive.dc.html": {
+      "x": 5970,
+      "y": 2000,
+      "w": 390,
+      "h": 1730,
+      "title": "Run viewer · phone · live",
+      "is_interactive": true
+    },
+    "RunViewerFailed.dc.html": {
+      "x": 1520,
+      "y": 3080,
+      "w": 1440,
+      "h": 760,
+      "title": "Run viewer · failed run",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Launch.dc.html": {
+      "x": 1520,
+      "y": 4300,
+      "w": 1440,
+      "h": 2050,
+      "title": "Launch · backtest · light",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "LaunchLiveDark.dc.html": {
+      "x": 3040,
+      "y": 4300,
+      "w": 1440,
+      "h": 1800,
+      "title": "Launch · live run · dark",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "LaunchRerunSave.dc.html": {
+      "x": 4560,
+      "y": 4300,
+      "w": 1440,
+      "h": 2150,
+      "title": "Launch · rerun, Save as config",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Data.dc.html": {
+      "x": 6080,
+      "y": 4300,
+      "w": 1440,
+      "h": 1400,
+      "title": "Data · light",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DataDark.dc.html": {
+      "x": 7600,
+      "y": 4300,
+      "w": 1440,
+      "h": 1400,
+      "title": "Data · dark",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerRunning.dc.html": {
+      "x": 9740,
+      "y": 4300,
+      "w": 1440,
+      "h": 1000,
+      "title": "Run viewer · backtest running",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerPhoneRunning.dc.html": {
+      "x": 11260,
+      "y": 4300,
+      "w": 390,
+      "h": 1400,
+      "title": "Run viewer · phone · backtest running",
+      "is_interactive": true
+    },
+    "RunViewerLog.dc.html": {
+      "x": 1520,
+      "y": 7000,
+      "w": 1440,
+      "h": 1480,
+      "title": "Run viewer · desktop · Log tab",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerLiveLog.dc.html": {
+      "x": 3040,
+      "y": 7000,
+      "w": 1440,
+      "h": 1580,
+      "title": "Run viewer · desktop · live · Log tab",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerPhoneLog.dc.html": {
+      "x": 4560,
+      "y": 7000,
+      "w": 390,
+      "h": 1660,
+      "title": "Run viewer · phone · Log tab",
+      "is_interactive": true
+    },
+    "RunViewerPhoneLiveLog.dc.html": {
+      "x": 5030,
+      "y": 7000,
+      "w": 390,
+      "h": 1730,
+      "title": "Run viewer · phone · live · Log tab",
+      "is_interactive": true
+    },
+    "RunViewerNotFound.dc.html": {
+      "x": 5500,
+      "y": 7000,
+      "w": 1440,
+      "h": 560,
+      "title": "Run viewer · run not found",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerPhoneNotFound.dc.html": {
+      "x": 7020,
+      "y": 7000,
+      "w": 390,
+      "h": 844,
+      "title": "Run viewer · phone · run not found",
+      "is_interactive": true
+    },
+    "RunViewerReused.dc.html": {
+      "x": 8090,
+      "y": 7000,
+      "w": 1440,
+      "h": 1480,
+      "title": "Run viewer · desktop · reused run",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "RunViewer.dc.html",
+    "RunViewerDark.dc.html",
+    "Runs.dc.html",
+    "RunViewerLive.dc.html",
+    "RunViewerPhone.dc.html",
+    "RunViewerPhoneSheet.dc.html",
+    "RunViewerPhoneDark.dc.html",
+    "RunViewerPhoneLive.dc.html",
+    "RunViewerFailed.dc.html",
+    "Launch.dc.html",
+    "LaunchLiveDark.dc.html",
+    "LaunchRerunSave.dc.html",
+    "Data.dc.html",
+    "DataDark.dc.html",
+    "RunViewerRunning.dc.html",
+    "RunViewerPhoneRunning.dc.html",
+    "RunViewerLog.dc.html",
+    "RunViewerLiveLog.dc.html",
+    "RunViewerPhoneLog.dc.html",
+    "RunViewerPhoneLiveLog.dc.html",
+    "RunViewerNotFound.dc.html",
+    "RunViewerPhoneNotFound.dc.html",
+    "RunViewerReused.dc.html"
+  ],
+  "notes": {
+    "round1": {
+      "x": 0,
+      "y": -300,
+      "text": "Round 1 · Foundations and desktop run viewer",
+      "kind": "title1",
+      "maxW": 4480
+    },
+    "rounds": {
+      "x": -620,
+      "y": 0,
+      "w": 540,
+      "size": "m",
+      "fill": "gray",
+      "text": "Design rounds (skill ui-design)\n\n1. Foundations + run viewer desktop, light and dark: APPROVED 2026-12-11 (all items in Foundations section 8 accepted)\n2. Run viewer on phone (390) and live; strategy-type list and run list (desktop only: traders reach a run by its link): APPROVED 2026-12-11 (decisions in Foundations section 9)\n3. Control panel (backtest and live); data view: APPROVED 2026-12-11 (decisions in Foundations section 10). Founder asked (2026-12-11) for the run parameters section in full detail: every field of the type's config schema, prefilled with its default and showing its range and description, grouped as Instrument and period (instruments, timeframes, from, to), Risk (mode fixed / percent / money, with its value), Costs (spread in points or per bar, min spread, commission per lot, slippage), Account (balance, leverage), Datasets, then the type's own params by x-category (Entry, Exit, Filter).\n\nAgreed decisions: Foundations, section 8. Agreed process: one session per round; no spec or plan for this activity; each new session reads this canvas and its comments first.\n\nEach round is reviewed here with comments. After all three are approved, backtester/web/DESIGN.md and the shadcn theme are written from this canvas.\n\nAll numbers on this canvas are MOCK."
+    },
+    "round2": {
+      "x": 1520,
+      "y": 1700,
+      "text": "Round 2 · Phone, live, strategy types and runs",
+      "kind": "title1",
+      "maxW": 4840
+    },
+    "round2open": {
+      "x": 6440,
+      "y": 2000,
+      "w": 480,
+      "size": "m",
+      "fill": "green",
+      "text": "Round 2 · approved 2026-12-11\n\nDecisions: Foundations, section 9.\n\nTry it: on the live artboards, set Mock state to Reconnecting and press Stop… to see an action error in the dialog. In Runs › History, the Failed run ID opens the failed-run page (under the Runs board).\n\nKnown Gaps for DESIGN.md: drift check (B3.10); signal-run tables; the drawer behind the viewer's left rail (it opens the same strategy tree as Runs); a live run that ends in error (main-spec 3.5.2) reuses the failed-run strip on the live viewer; the service-wide errors and warnings log (B5.10)."
+    },
+    "round3": {
+      "x": 1520,
+      "y": 4000,
+      "text": "Round 3 · Launch (control panel) and Data",
+      "kind": "title1",
+      "maxW": 10130
+    },
+    "round3open": {
+      "x": 9120,
+      "y": 4300,
+      "w": 540,
+      "size": "m",
+      "fill": "green",
+      "text": "Round 3 · approved 2026-12-11\n\nDecisions: Foundations, section 10.\n\nTry it: in Launch, pick a type or config on the left, switch Backtest / Live / Signal, type into any field (edited marks, range errors, Reset). Tweaks › mock shows invalid, short history, starting, start error and the Save dialog. Data: Details on each symbol and Versions on each dataset; Tweaks › view shows loading, error, empty.\n\nProposals as approved:\n1. Launch starts from type defaults or a config (left tree); one form for backtest, live and signal.\n2. Field label = the config key; under it the schema description; beside it default and range. Groups in your order; a group the type lacks is hidden (margin_zone_e50 has no Filter).\n3. 'edited' mark per field against what the page started from, with Reset; Reset edits in the header.\n4. Errors inline and listed in the summary; Run stays disabled until fixed. Cross-field rules sit on the second field (slow above fast, from after to, percent risk needs stop_points).\n5. Live and signal: no period, costs or account fields; the demo account shows read only, balance included. Signal runs keep Risk and the balance, since they can change which signals fire. A confirm dialog before start.\n6. Rerun = Launch prefilled from the run, datasets pinned to its versions; a changed field is an override (bt rerun --set).\n7. Save as config takes a new name only and never overwrites [P].\n8. Short history: warning in the Price data panel with 'Run from <history start> instead' (--accept-short-history).\n9. Data: one row per symbol (only M1 is cached), a month grid with gap counts, gaps, outliers, closed weekdays; datasets with their versions.\n10. Backtest running (boards right of this note): Run opens the run's page at once; it shows the stage (queued, price data, simulation by month, results), a progress bar from months simulated, timing with last progress, a stalled warning, and Cancel… with a confirm. It turns into the results with no reload.\n\nQuestions:\nQ1. Live costs and balance come from the demo account, not the form. Right? YES; live and signal runs show the balance, signals can depend on it (founder, 2026-12-11)\nQ2. Seed is not on the form; a rerun keeps the run's seed. Enough? YES (founder, 2026-12-11)\nQ3. Configs never overwritten, or allow overwrite with a confirm? NEVER OVERWRITTEN, as drawn (founder, 2026-12-11)\n\nKnown Gaps: config JSON preview; which configs use a dataset; Data on phone (desktop-first)."
+    },
+    "round4": {
+      "x": 1520,
+      "y": 6700,
+      "text": "Round 4 · Log tab, run not found, Launch period in local time",
+      "kind": "title1",
+      "maxW": 6400
+    },
+    "round4open": {
+      "x": 7490,
+      "y": 7000,
+      "w": 520,
+      "size": "m",
+      "fill": "green",
+      "text": "Round 4 · approved 2026-12-11\n\n1. Log tab beside Run details, desktop and phone, backtest and live: warnings and errors the run met, with a level filter. Live adds rejected and requoted orders, terminal lost/reconnected, restarts.\n2. Run not found: its own page (unknown ID, cut-off link); try Mock state on the desktop board.\n3. Launch: period.from and period.to show the local time under the field as you type.\n4. Reused run (B4.8): Run with the same inputs as an earlier run opens that run with a neutral note (board right of this sticky).\n\nAlso: the partial-data strip opens the Log; Run details › Same-bar rule fixed to B1.24.\n\nDecisions: Foundations, section 11."
+    }
+  },
+  "designSystems": []
+}
