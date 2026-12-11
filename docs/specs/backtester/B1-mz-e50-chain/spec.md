@@ -1,6 +1,6 @@
 # B1: Margin Zone E50 chain: a child zone after each take profit, limit retest, run D
 
-- Status: approved
+- Status: in progress
 - Stage: `B1.32` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-mz-e50-core` D-8 in part: the type becomes version 2 with the parameter `chain` (D-1)
 
@@ -15,7 +15,7 @@
 
 - 2.1 A boolean parameter `chain` on `margin_zone_e50`, which goes to version 2. With `chain` false, runs are the same as version 1 (D-1).
 - 2.2 With `chain` true: a child zone after each take profit, regular or child, with the entry method chosen once when the zone is created (limit, daily or ended), the limit cancelled when MZ0 comes first, and the priority rules of source §14.4.
-- 2.3 Three configs `<symbol>_d.json`, a golden case on run D, and tests for the source's example (§14.5) and checks (§14.7).
+- 2.3 Three configs `<symbol>_d.json`, a golden case on run D whose result holds chain trades, and tests for the source's example (§14.5) and checks (§14.7).
 - 2.4 Deployed: run D on EURUSD runs on the server and `bt rerun` reproduces it.
 
 ## 3. Non-goals
@@ -25,6 +25,7 @@
 - 3.3 `B5.5` — comparing runs C and D side by side. Each run has its own metrics (D-7).
 - 3.4 `B1.14` — shared parts stay with `B1-shared-parts`.
 - 3.5 Later: source §14.6's records and breakdowns (chain and parent IDs per trade, results by chain depth, counts of limit placements, fills and cancellations, regular signals missed because of a child trade), a diagnostic run of D without the limit mode, and a mode where children take the current margin instead of inherited distances (source §14.1).
+- 3.6 Real-data cover of the child mode `limit` — full runs of 2020-10-01 to 2026-09-30 on `local` made 23 chain zones (EURUSD 12, GBPUSD 3, XAUUSD 8), none of them `limit`: a limit needs the take-profit minute's bid close beyond the child's E50, 0.05 × dFMZ past the take profit (about 10 pips on EURUSD). AC-11–AC-14 and AC-20 cover the mode on synthetic bars (founder, 2026-12-11).
 
 ## 4. User stories
 
@@ -37,7 +38,7 @@
 
 - **AC-1** The parameter schema of `margin_zone_e50` shall add `chain` (boolean, default false, category `Entry`), and the type's version shall be 2 (D-1). (covers `B1.17`, `B1.18`)
 - **AC-2** The repo shall hold the three configs `strategies/margin_zone_e50/<symbol>_d.json` for `eurusd`, `gbpusd` and `xauusd`, each equal to that symbol's `_c` config with `chain: true` added. (covers `B1.16`, `B1.32`)
-- **AC-3** WHERE `chain` is false, the strategy shall give the same orders, signals, chart elements, trades and metrics as version 1; the golden case run with `chain: false` shall equal the stored version 1 result (D-1). (covers `B1.18`, `B1.33`)
+- **AC-3** WHERE `chain` is false, the strategy shall give the same orders, signals, chart elements, trades and metrics as version 1; the golden case run with `chain: false` shall equal the version 1 result of the same case, which version 1's code made (D-1, D-8). (covers `B1.18`, `B1.33`)
 
 ### Child zone
 
@@ -73,7 +74,7 @@
 ### Tests and deploy
 
 - **AC-20** WHEN the strategy is given source §14.5's short parent (anchor 100, dFMZ 10, dIMZ 11, take profit at 90), the child shall have anchor 94.75, MZ0 84.75, MZ100 83.75, MZ50 84.25 and E50 89.50; P = 90 shall give mode `daily`, P = 89 a sell limit at 89.50, and a fill at 89.50 a take profit of 84.75 and a stop loss of 95.25. The long mirror (anchor 100) shall give E50 110.50, MZ0 115.25, MZ100 116.25, a buy limit at 110.50 for P = 111, and a stop loss of 104.75 for a fill at 110.50. (covers `B1.33`, `BTS-1.6`)
-- **AC-21** The golden case of `margin_zone_e50` version 2 shall run the M1 bars and datasets of `B1-mz-e50-core` AC-40 with `chain: true`, and give at least one `chain zone` signal (D-1). (covers `B1.33`)
+- **AC-21** The golden case of `margin_zone_e50` version 2 shall run real EURUSD M1 bars of the broker days 2022-02-02 to 2022-04-29 with `chain: true`, and its result shall hold a trade entered on a `chain cross` that closes `take_profit`, a `chain zone` signal of depth 2, and a trade entered on a `chain cross` that closes `stop_loss` (D-1, D-8). (covers `B1.33`)
 - **AC-22** WHERE `chain` is true, WHEN a run is cut at a step time t, its orders, signals and used chart-element values up to t shall equal those of the full run (`backtester/main-spec` 4.8.3). (covers `ARCH-7.5`)
 - **AC-23** WHEN `./bt.sh server run strategies/margin_zone_e50/eurusd_d.json` runs, it shall exit 0 and store a run with at least one `chain zone` signal, whose record gives `margin_zone_e50` version 2. (covers `B1.27`, `B1.32`)
 - **AC-24** WHEN `./bt.sh server rerun <run_id>` runs on the run of AC-23, the new run's `metrics.json` shall equal the original's. (covers `B1.27`, `BTS-1.10`)
@@ -106,8 +107,9 @@
 - 8.2 M1 bars and the bid close P — [deterministic: the run's cached M1 bars, `B1-market-data`]
 - 8.3 `cme_margins` and `trading_calendar` — [reused: `B1-mz-e50-core` AC-35, `B1-reference-data`]
 - 8.4 Limit orders, the same-bar rule and the end-of-run cancel — [reused: `B1-execution` AC-11, AC-29–AC-31, AC-33]
-- 8.5 Golden case bars and datasets — [reused: `B1-mz-e50-core` AC-40]
+- 8.5 Golden case bars and dataset rows — [deterministic: the `local` Parquet cache, EURUSD M1 2022-02 to 2022-04, and the `cme_margins` and `trading_calendar` rows of those days, exported once (D-8)]
 - 8.6 M1 bars for server runs — [external: MT5 through the bridge, only the ended months the cache lacks; none beyond run C's]
+- 8.7 Version 1 result of the golden case — [deterministic: version 1's code at commit `2abe151`, run once on the case by the golden harness (D-8)]
 
 ## 9. Untrusted inputs
 
@@ -115,8 +117,8 @@
 
 ## 10. Decisions
 
-- **D-1** Run D is the parameter `chain` of the same type, which goes to version 2; the golden case switches to `chain: true`, and a test shows `chain: false` gives the version 1 result (founder, 2026-12-11). This replaces `B1-mz-e50-core` D-8's "version 1".
-  - Why: the core golden case (EURUSD 2022-10..12) has two take-profit exits, so it runs the chain on real data, and a later change to the chain logic fails the golden test. The `chain: false` test shows runs A–C are unchanged.
+- **D-1** Run D is the parameter `chain` of the same type, which goes to version 2; the golden case runs with `chain: true` on a window whose result holds chain trades (D-8), and a test shows `chain: false` gives the version 1 result (founder, 2026-12-11). This replaces `B1-mz-e50-core` D-8's "version 1".
+  - Why: the golden result then holds a chain trade's take profit, a depth-2 child and a chain trade's stop loss (AC-21), so a later change to the chain logic fails the golden test. The `chain: false` test shows runs A–C are unchanged.
   - Rejected: keep version 1 with the golden case on run C — the chain would be tested only on synthetic bars. A separate type — the same logic twice (`docs/strategies/README.md` 1.4).
 - **D-2** P, which picks a child's mode, is the bid close of the newest M1 bar closed at the step where the strategy sees the take profit (founder, 2026-12-11).
   - Why: source §14.2 asks for the price stream of the daily signals, which are bid M1 closes; the take profit filled in that bar, and the strategy steps on every M1 close.
@@ -136,6 +138,10 @@
 - **D-7** Comparing D with C uses each run's own metrics; chain diagnostics are signals, orders and chart elements, with no new trade columns (founder, 2026-12-11). This extends `B1-mz-e50-core` D-9.
   - Why: minimal first; source §14.6's breakdowns are in the Later list (3.5).
   - Rejected: §14.6's records now — new trade columns for one type (`B1-execution` AC-39).
+
+- **D-8** One golden set: the one golden case moves to EURUSD broker days 2022-02-02 to 2022-04-29 (M1 months 2022-02 to 2022-04, about 1.56 MB zstd), and its version 1 result, the `v1/engine-<n>/` files and AC-3's hashes of orders, signals and elements, is made once by version 1's code (commit `2abe151`) on those bars; it replaces the result of the 2022-10..12 case (founder, 2026-12-11).
+  - Why: every stored result is then of the bars in the repo. The window reproduces run D's 2022 trades (local run `01M9H6Y1Y8R1JFBKQSGWG6FQCF` against run D `01M9H4TNT67RX1HT6TRP45P8Z9`): a long closed `signal`, a regular short's take profit, a `chain cross` trade's take profit, and a depth-2 `chain cross` trade's stop loss. A window from 2022-03-01 gives one trade: the ZigZag needs 100 H4 bars and builds its own legs (`B1-mz-e50-core` AC-3). This is the only rewrite of a stored result, made by the version's own code; `B1-execution` D-10 forbids rewriting by the current code, which would let a logic change pass. The window has no `chain superseded` and no limit child; AC-18 and AC-11–AC-14 cover those on synthetic bars (3.6).
+  - Rejected: the 2022-10..12 case — a regular entry supersedes both its children, so its chain result equals version 1's. A second golden case per type — changes the harness and `B1-execution` AC-45, D-10 for one type. Comparing orders and signals in the golden test — an engine-wide format change that covers no chain trade on the old window. Keeping the old bars only for AC-3 — two bar files, and a version result of bars the golden test no longer runs.
 
 ## 11. Open questions
 

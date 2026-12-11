@@ -102,7 +102,7 @@
 
 ### Tests and deploy
 
-- **AC-40** The golden case of `margin_zone_e50` shall run real EURUSD M1 bars within the size limit of `B1-execution` AC-45, with `cme_margins` and `trading_calendar` rows, and give at least one trade. (covers `B1.33`) *Changed after this spec was done, by B1-mz-e50-chain AC-21 (D-1), 2026-12-11: the golden case runs with `chain: true` for type version 2.*
+- **AC-40** The golden case of `margin_zone_e50` shall run real EURUSD M1 bars within the size limit of `B1-execution` AC-45, with `cme_margins` and `trading_calendar` rows, and give at least one trade. (covers `B1.33`) *Changed after this spec was done, by B1-mz-e50-chain AC-21 (D-1), 2026-12-11: the golden case runs with `chain: true` for type version 2, on EURUSD 2022-02-02 to 2022-04-29 instead of 2022-10-02 to 2022-12-30, and its version 1 result is made again by version 1's code on those bars (D-8).*
 - **AC-41** WHEN the strategy is given the zones and daily closes of source §10, it shall give E50 92.5, TP 90 and SL 104 for the short entry at 92, and E50 107.5, TP 110 and SL 96 for the long entry at 108. The closes 93 → 94 shall confirm the short's early exit, 93 → 92 shall clear its warning, and 93 → 92 → 94 → 95 shall confirm it only at 95. (covers `BTS-1.6`)
 - **AC-42** WHEN a run is cut at a step time t, its orders, signals and used chart-element values up to t shall equal those of the full run (`backtester/main-spec` 4.8.3). (covers `ARCH-7.5`)
 - **AC-43** WHEN `cme_margins` has been imported on the server and `./bt.sh server run strategies/margin_zone_e50/eurusd_c.json` runs, it shall exit 0 and store a run with at least one trade, whose record names the `cme_margins` and `trading_calendar` versions it read. (covers `B1.27`)
