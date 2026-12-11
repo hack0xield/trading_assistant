@@ -362,7 +362,7 @@ def check_parallel_steps(body: str, workflow: str) -> list[str]:
 def check_chunks(value: str, body: str) -> list[str]:
     """The Chunks: line is `main`, or ranges of steps in plan order (docs/README.md 8.11).
 
-    A range may end with `sonnet` (older plans), which is ignored; any other model fails.
+    A range may end with `opus`, or with `sonnet` (older plans), which is ignored; any other model fails.
 
     The ranges cover every step that runs alone and no step in a parallel wave.
     """
@@ -382,8 +382,8 @@ def check_chunks(value: str, body: str) -> list[str]:
             continue
         first, last, model = match.groups()
         last = last or first
-        if model is not None and model != "sonnet":
-            found.append(f"plan.md: Chunks: '{chunk.strip()}' names model '{model}'; chunks name no model (docs/README.md 8.11)")
+        if model is not None and model not in ("opus", "sonnet"):
+            found.append(f"plan.md: Chunks: '{chunk.strip()}' names model '{model}'; a chunk names only `opus` (docs/README.md 8.11)")
         unknown = [n for n in (first, last) if n not in order]
         if unknown:
             found.append(f"plan.md: Chunks: '{chunk.strip()}' names no step {', '.join(unknown)}")
