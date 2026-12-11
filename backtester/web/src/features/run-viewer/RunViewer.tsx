@@ -1,97 +1,347 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useParams } from "react-router";
-import { ApiError, retry, useChart, useRun, useTrades } from "@/api/queries";
-import { RunChart } from "@/chart/RunChart";
-import { Button } from "@/components/ui/button";
-import { browserZone } from "@/lib/time";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
+import {
+  ApiError,
+  type Chart,
+  type Run,
+  retry,
+  type Trade,
+  useChartRange,
+  useEquity,
+  useOrders,
+  useRun,
+  useStrategies,
+  useTrades,
+} from "@/api/queries";
+import { type Equity, type Orders, placedCount } from "@/chart/orders";
+import { RunChart, type RunChartHandle } from "@/chart/RunChart";
+import { needsLoad, type Range, requestRange } from "@/chart/range";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { type Key, useT } from "@/lib/i18n";
+import { isRunId } from "@/lib/runId";
+import { browserZone, isoSeconds } from "@/lib/time";
+import { ChartHeader } from "./ChartHeader";
+import { Legend } from "./Legend";
 import { RunHeader } from "./RunHeader";
+
+const DEBOUNCE_MS = 200;
 
 function Message({ children }: { children: React.ReactNode }) {
   return (
-    <p aria-live="polite" className="px-4 py-6 text-sm break-words">
+    <p aria-live="polite" className="px-1 py-3 text-sm break-words">
       {children}
     </p>
   );
 }
 
-function errorStatus(error: unknown): string {
-  return error instanceof ApiError && error.status !== null ? String(error.status) : "no answer";
-}
-
-/** `Could not load run …` with a Retry that repeats only the failed requests (AC-31). */
-function LoadError({ runId, failed }: { runId: string; failed: UseQueryResult[] }) {
+/** `Could not load <what>: <status>` and Retry, which repeats only the failed requests
+ * (AC-41). The page keeps its layout around it. */
+function ErrorStrip({ failed }: { failed: { what: Key; query: UseQueryResult }[] }) {
+  const t = useT();
+  const first = failed[0]?.query.error;
+  const status =
+    first instanceof ApiError && first.status !== null ? String(first.status) : t("no_answer");
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-6 text-sm">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 rounded-md bg-error-bg px-3 py-2 text-sm text-error"
+    >
       <span className="break-words">
-        Could not load run {runId}: {errorStatus(failed[0]?.error)}
+        {t("load_error", { what: failed.map((f) => t(f.what)).join(", "), status })}
       </span>
-      <Button variant="outline" size="sm" onClick={() => retry(failed)}>
-        Retry
+      <Button variant="outline" size="sm" onClick={() => retry(failed.map((f) => f.query))}>
+        {t("retry")}
       </Button>
     </div>
   );
 }
 
-/** The run at `/runs/:runId` (B1-minimal-chart AC-23, AC-27, AC-29–AC-32). */
+/** Skeletons in the shape of the layout, no spinner (AC-40). */
+function ChartSkeleton() {
+  const t = useT();
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t("loading")}
+      className="flex min-h-96 flex-1 flex-col gap-2 rounded-md border bg-surface p-3"
+    >
+      <Skeleton className="h-6 w-1/3" />
+      <Skeleton className="w-full flex-1" />
+    </div>
+  );
+}
+
+function HeaderSkeleton() {
+  return (
+    <div className="flex flex-col gap-2" aria-hidden="true">
+      <Skeleton className="h-4 w-48" />
+      <Skeleton className="h-6 w-80 max-w-full" />
+      <Skeleton className="h-4 w-full max-w-xl" />
+    </div>
+  );
+}
+
+/** No run for this link: the ID, why, and the way on (AC-42, AC-43). */
+function NotFound({ runId, reason }: { runId: string; reason: Key }) {
+  const t = useT();
+  return (
+    <main className="flex flex-1 flex-col gap-3 bg-background p-5">
+      <h1 className="text-xl font-semibold">{t("not_found_title")}</h1>
+      <p className="text-xs text-muted-foreground">
+        {t("not_found_link_to")}{" "}
+        <code className="font-mono break-all text-foreground">{runId}</code>
+      </p>
+      <div className="flex max-w-2xl flex-col items-start gap-3 rounded-md border bg-surface p-4">
+        <p className="text-sm">{t(reason)}</p>
+        <Link to="/strategies" className={buttonVariants({ variant: "outline" })}>
+          {t("open_runs")}
+        </Link>
+      </div>
+    </main>
+  );
+}
+
+const FOCUSABLE = 'button:not([disabled]), [role="checkbox"], a[href]';
+
+/** The run at `/runs/:runId` (B2-run-viewer AC-26–AC-31, AC-40–AC-44, AC-58). */
 export function RunViewer() {
   const runId = useParams().runId ?? "";
-  const zone = browserZone();
-  const run = useRun(runId);
-  const hasChart = run.data?.chart === true;
-  const chart = useChart(runId, hasChart);
-  const trades = useTrades(runId, hasChart);
-
-  if (run.isPending && !run.isError) return <Message>Loading run {runId}…</Message>;
-  if (run.isError) {
-    if (run.error instanceof ApiError && run.error.status === 404) {
-      return <Message>Run {runId} not found.</Message>;
-    }
-    return <LoadError runId={runId} failed={[run]} />;
+  const valid = isRunId(runId);
+  const run = useRun(runId, valid);
+  if (!valid) return <NotFound runId={runId} reason="not_a_run_id" />;
+  if (run.error instanceof ApiError && run.error.status === 404) {
+    return <NotFound runId={runId} reason="no_such_run" />;
   }
+  return <Loaded runId={runId} run={run} />;
+}
+
+function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> }) {
+  const t = useT();
+  const zone = browserZone();
+  const strategies = useStrategies();
+  const data = run.data;
+  const hasChart = data?.chart === true;
+  const whole = useMemo<Range | null>(
+    () =>
+      data
+        ? [isoSeconds(data.record.period.start_utc), isoSeconds(data.record.period.end_utc)]
+        : null,
+    [data],
+  );
+  const [request, setRequest] = useState<Range | null>(null);
+  const asked = request ?? (whole ? requestRange(whole) : null);
+  const chart = useChartRange(runId, asked?.[0] ?? null, asked?.[1] ?? null, hasChart);
+  // A failed range keeps the bars last drawn, so the chart keeps its layout and view (AC-41).
+  const lastChart = useRef<{ runId: string; data: Chart } | null>(null);
+  if (chart.data) lastChart.current = { runId, data: chart.data };
+  const shown =
+    chart.data ?? (lastChart.current?.runId === runId ? lastChart.current.data : undefined);
+  const trades = useTrades(runId, hasChart);
+  const orders = useOrders(runId, hasChart);
+  const equity = useEquity(runId, hasChart);
+
+  const failed: { what: Key; query: UseQueryResult }[] = [];
+  if (run.isError) failed.push({ what: "what_run", query: run as UseQueryResult });
+  if (strategies.isError) failed.push({ what: "what_strategies", query: strategies });
+  const chartAnswer = chart.error instanceof ApiError ? chart.error : null;
+  // A refused first load replaces the chart; a refused later range keeps it and shows the strip.
+  const chartRefused = !shown && (chartAnswer?.status === 422 || chartAnswer?.status === 404);
+  if (chart.isError && !chartRefused) failed.push({ what: "what_chart", query: chart });
+  if (trades.isError) failed.push({ what: "what_trades", query: trades });
+  if (orders.isError) failed.push({ what: "what_orders", query: orders });
+  if (equity.isError) failed.push({ what: "what_equity", query: equity });
+
   return (
-    <main className="flex min-h-svh flex-col">
-      <RunHeader run={run.data} zone={zone} />
-      <ChartArea
-        runId={runId}
-        hasChart={hasChart}
-        chart={chart}
-        trades={trades}
-        zone={zone}
-        digits={run.data.record.instrument.digits}
-      />
+    <main className="flex flex-1 flex-col gap-3 p-4">
+      {data ? <RunHeader run={data} zone={zone} strategies={strategies} /> : <HeaderSkeleton />}
+      {failed.length > 0 && <ErrorStrip failed={failed} />}
+      {data && !hasChart && <Message>{t("no_chart")}</Message>}
+      {data && hasChart && chartRefused && (
+        <Message>{chartAnswer?.detail ?? chartAnswer?.message}</Message>
+      )}
+      {data && hasChart && !chartRefused && whole && (
+        <ChartArea
+          run={data}
+          zone={zone}
+          whole={whole}
+          chart={shown}
+          trades={trades.data?.trades}
+          orders={orders.data?.orders}
+          equity={equity.data}
+          equityFailed={equity.isError}
+          onRequest={setRequest}
+        />
+      )}
+      {!data && <ChartSkeleton />}
     </main>
   );
 }
 
 function ChartArea({
-  runId,
-  hasChart,
+  run,
+  zone,
+  whole,
   chart,
   trades,
-  zone,
-  digits,
+  orders,
+  equity,
+  equityFailed,
+  onRequest,
 }: {
-  runId: string;
-  hasChart: boolean;
-  chart: ReturnType<typeof useChart>;
-  trades: ReturnType<typeof useTrades>;
+  run: Run;
   zone: string;
-  digits: number;
+  whole: Range;
+  chart: Chart | undefined;
+  trades: Trade[] | undefined;
+  orders: Orders | undefined;
+  equity: Equity | undefined;
+  equityFailed: boolean;
+  onRequest: (range: Range) => void;
 }) {
-  if (!hasChart) {
-    return <Message>This run was stored before charts; run it again to chart it.</Message>;
-  }
-  const chartAnswer = chart.error instanceof ApiError ? chart.error : null;
-  if (chartAnswer?.status === 422 || chartAnswer?.status === 404) {
-    return <Message>{chartAnswer.detail ?? chartAnswer.message}</Message>;
-  }
-  const failed = [chart, trades].filter((q) => q.isError) as UseQueryResult[];
-  if (failed.length) return <LoadError runId={runId} failed={failed} />;
-  if (!chart.data || !trades.data) return <Message>Loading run {runId}…</Message>;
+  const t = useT();
+  const handle = useRef<RunChartHandle | null>(null);
+  const [visible, setVisible] = useState<Range>(whole);
+  const latest = useRef(visible);
+  const loaded = useRef<Range | null>(null);
+  loaded.current = chart ? [chart.from, chart.to] : null;
+  // Unchecked legend rows; every row starts checked (AC-55).
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [sheet, setSheet] = useState(false);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const legendButton = useRef<HTMLButtonElement | null>(null);
+  // The phone sheet is modal (7.4): focus moves into it on open and back to the button on close.
+  useEffect(() => {
+    if (!sheet) return;
+    const button = legendButton.current;
+    sheetRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    return () => button?.focus();
+  }, [sheet]);
+  const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") return setSheet(false);
+    if (e.key !== "Tab") return;
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) return;
+    const at = document.activeElement;
+    if (e.shiftKey && at === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  const zoomed = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // After each zoom change (debounced) and whenever the view leaves the loaded range, load the
+  // view with one width either side (AC-27, AC-28, plan 1.7). The rule of AC-9 stays on the server.
+  const onRange = useCallback(
+    (range: Range, wasZoomed: boolean) => {
+      latest.current = range;
+      setVisible(range);
+      zoomed.current ||= wasZoomed;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const now = latest.current;
+        const have = loaded.current;
+        if (have && needsLoad(now, have, zoomed.current)) onRequest(requestRange(now));
+        zoomed.current = false;
+      }, DEBOUNCE_MS);
+    },
+    [onRequest],
+  );
+
+  const toggle = useCallback((id: string, visible: boolean) => {
+    setHidden((old) => {
+      const next = new Set(old);
+      if (visible) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    handle.current?.setVisible(id, visible);
+  }, []);
+  const showAll = useCallback(() => {
+    for (const id of hidden) handle.current?.setVisible(id, true);
+    setHidden(new Set());
+  }, [hidden]);
+
+  if (!chart || !trades) return <ChartSkeleton />;
+  const legend = (extra: { className?: string; onDone?: () => void }) => (
+    <Legend
+      typeName={run.record.strategy.type}
+      elements={chart.elements}
+      trades={trades}
+      placed={orders ? placedCount(orders) : null}
+      hidden={hidden}
+      onToggle={toggle}
+      onShowAll={showAll}
+      {...extra}
+    />
+  );
   return (
-    <div data-testid="chart-area" className="flex flex-1 flex-col">
-      {trades.data.trades.length === 0 && <Message>No trades in this run.</Message>}
-      <RunChart chart={chart.data} trades={trades.data.trades} zone={zone} digits={digits} />
+    <div data-testid="chart-area" className="flex min-h-96 flex-1 flex-col gap-3 md:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-surface">
+        <ChartHeader
+          symbol={run.record.instrument.symbol}
+          timeframe={chart.timeframe}
+          visible={visible}
+          whole={whole}
+          zone={zone}
+          trades={trades}
+          timeframes={
+            run.record.timeframes?.length
+              ? run.record.timeframes.map((x) => x.timeframe)
+              : [run.record.timeframe]
+          }
+          onView={(range) => handle.current?.setVisibleRange(range)}
+          onWhole={() => handle.current?.setVisibleRange(whole)}
+        />
+        {trades.length === 0 && <p className="px-3 py-2 text-sm">{t("no_trades")}</p>}
+        <RunChart
+          handle={handle}
+          chart={chart}
+          trades={trades}
+          orders={orders}
+          equity={equity}
+          zone={zone}
+          digits={run.record.instrument.digits}
+          initialRange={whole}
+          onVisibleRangeChange={onRange}
+        />
+        {equity && equity.time.length === 0 && !equityFailed && (
+          <p className="border-t px-3 py-2 text-sm">{t("no_equity")}</p>
+        )}
+      </div>
+      <Button
+        variant="outline"
+        className="h-11 md:hidden"
+        aria-haspopup="dialog"
+        ref={legendButton}
+        onClick={() => setSheet(true)}
+      >
+        {t("legend")}
+      </Button>
+      {legend({ className: "hidden w-64 shrink-0 self-start md:flex" })}
+      {sheet && (
+        <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40 md:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("legend")}
+            ref={sheetRef}
+            onKeyDown={trapTab}
+            className="max-h-[85vh] overflow-y-auto overscroll-contain rounded-t-xl bg-surface shadow-[0_12px_32px_rgba(0,0,0,.24)]"
+          >
+            {legend({ className: "rounded-none border-0", onDone: () => setSheet(false) })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

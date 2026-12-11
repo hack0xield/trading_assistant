@@ -36,9 +36,11 @@ from backtester.domain.market.terminal import (
     mode_name,
 )
 from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.entrypoints.api_lists import lists_router
 from backtester.entrypoints.api_runs import runs_router
 from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
+from backtester.entrypoints.cli_runs import tier_n
 from backtester.entrypoints.mcp_server import build_mcp
 
 Now = Callable[[], datetime]
@@ -134,6 +136,8 @@ def create_app(
     self_url: str | None = None,
     now: Now | None = None,
     runs_dir: Path | str | None = None,
+    db_path: Path | str | None = None,
+    strategies_dir: Path | str | None = None,
     web_dist: Path | str | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
@@ -144,6 +148,8 @@ def create_app(
     self_url = self_url or os.environ.get("API_SELF_URL") or DEFAULT_SELF_URL
     clock: Now = now or (lambda: datetime.now(UTC))
     runs_root = Path(runs_dir or os.environ.get("BT_RUNS_DIR") or "runs")
+    index_path = Path(db_path or os.environ.get("BT_DB_PATH") or "data/db/backtester.sqlite3")
+    configs_root = Path(strategies_dir or "strategies")
     dist = Path(web_dist or os.environ.get("BT_WEB_DIST") or "web/dist")
     json_logs()
 
@@ -177,8 +183,9 @@ def create_app(
     app.state.self_url = self_url
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
-    app.include_router(runs_router(RunReader(runs_root)))
+    app.include_router(runs_router(RunReader(runs_root), profiles))
     app.include_router(types_router(STRATEGY_TYPES))
+    app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n()))
 
     @app.get("/api/v1/health")
     def health() -> Any:

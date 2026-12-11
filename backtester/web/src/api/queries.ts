@@ -1,9 +1,11 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type { components } from "./schema";
 
 export type Run = components["schemas"]["RunOut"];
 export type Trade = components["schemas"]["TradeOut"];
+export type Strategies = components["schemas"]["StrategiesOut"];
+export type RunRow = components["schemas"]["RunRowOut"];
 export type Chart = components["schemas"]["ChartOut"];
 
 /** An answer that is not 2xx (`status`), or no answer at all (`status` null). */
@@ -34,10 +36,35 @@ async function answer<T>(request: () => Promise<Answer<T>>): Promise<T> {
 
 const path = (runId: string) => ({ params: { path: { run_id: runId } } });
 
-export function useRun(runId: string) {
+/** `enabled` is false for an ID that is not a run ID: no request goes out (AC-42). */
+export function useRun(runId: string, enabled = true) {
   return useQuery({
     queryKey: ["run", runId],
     queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}", path(runId))),
+    enabled,
+  });
+}
+
+/** Limit and stop orders as columns (AC-7, AC-32); they may fail without taking the chart down. */
+export function useOrders(runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["orders", runId],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/orders", {
+          params: { path: { run_id: runId }, query: { type: ["limit", "stop"] } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+/** The equity curve of the run (AC-8, AC-35). */
+export function useEquity(runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["equity", runId],
+    queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/equity", path(runId))),
+    enabled,
   });
 }
 
@@ -50,11 +77,46 @@ export function useTrades(runId: string, enabled: boolean) {
   });
 }
 
-export function useChart(runId: string, enabled: boolean) {
+/** The chart of `[from, to)`; the previous answer stays in `data` while a new range loads
+ * (AC-28, plan 1.7). */
+export function useChartRange(runId: string, from: number | null, to: number | null, on = true) {
   return useQuery({
-    queryKey: ["chart", runId],
-    queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/chart", path(runId))),
-    enabled,
+    queryKey: ["chart", runId, from, to],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/chart", {
+          params: {
+            path: { run_id: runId },
+            query: { from: from ?? undefined, to: to ?? undefined },
+          },
+        }),
+      ),
+    enabled: on && from !== null && to !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useStrategies() {
+  return useQuery({
+    queryKey: ["strategies"],
+    queryFn: () => answer(() => api.GET("/api/v1/strategies")),
+  });
+}
+
+/** One page of the run list; `strategy` `-` is the empty name (plan 1.10). */
+export function useRunList(
+  type: string | undefined,
+  strategy: string | undefined,
+  offset: number,
+  limit: number,
+) {
+  return useQuery({
+    queryKey: ["run-list", type ?? null, strategy ?? null, offset, limit],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs", { params: { query: { type, strategy, offset, limit } } }),
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 

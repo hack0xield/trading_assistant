@@ -86,8 +86,139 @@
     "/api/v1/runs/{run_id}/chart": {
       "get": {
         "summary": "Get Chart",
-        "description": "JSON the reader encodes, so the bar arrays skip pydantic validation (spec 7.2).",
+        "description": "The bars with open time in `[from, to)` at the timeframe of AC-9, and the elements'\nvalues; JSON the reader encodes, so the arrays skip pydantic validation (spec 7.2).",
         "operationId": "get_chart_api_v1_runs__run_id__chart_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/orders": {
+      "get": {
+        "summary": "Get Orders",
+        "description": "The order events as columns, only the `type` values given; JSON the reader encodes\n(B2-run-viewer D-5).",
+        "operationId": "get_orders_api_v1_runs__run_id__orders_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/equity": {
+      "get": {
+        "summary": "Get Equity",
+        "description": "The balance and drawdown after each trade, as columns.",
+        "operationId": "get_equity_api_v1_runs__run_id__equity_get",
         "parameters": [
           {
             "name": "run_id",
@@ -105,7 +236,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChartOut"
+                  "$ref": "#/components/schemas/EquityOut"
                 }
               }
             }
@@ -135,6 +266,111 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StrategyTypesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/strategies": {
+      "get": {
+        "summary": "Strategies",
+        "description": "Every strategy type of the registry or the index, with its strategies and tiers.",
+        "operationId": "strategies_api_v1_strategies_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategiesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs": {
+      "get": {
+        "summary": "Runs",
+        "description": "The indexed runs matching the filters, newest first; `strategy=-` is the empty name.",
+        "operationId": "runs_api_v1_runs_get",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -365,6 +601,21 @@
       },
       "ChartOut": {
         "properties": {
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe",
+            "description": "the chart timeframe the server picked (AC-9)"
+          },
+          "from": {
+            "type": "integer",
+            "title": "From",
+            "description": "Unix seconds (UTC), inclusive"
+          },
+          "to": {
+            "type": "integer",
+            "title": "To",
+            "description": "Unix seconds (UTC), exclusive"
+          },
           "bars": {
             "$ref": "#/components/schemas/ChartBarsOut"
           },
@@ -374,15 +625,120 @@
             },
             "type": "array",
             "title": "Elements",
-            "description": "sorted by name"
+            "description": "in declaration order"
           }
         },
         "type": "object",
         "required": [
+          "timeframe",
+          "from",
+          "to",
           "bars",
           "elements"
         ],
         "title": "ChartOut"
+      },
+      "ElementColumnsOut": {
+        "properties": {
+          "time": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Time",
+            "description": "chart bar open times, Unix seconds (UTC)"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time"
+        ],
+        "title": "ElementColumnsOut",
+        "description": "The columns of one element's values (B2-run-viewer AC-11): `value` for a line or level,\n`low` and `high` for a zone, `value` and `text` for a marker; a removed final value is null."
       },
       "ElementOut": {
         "properties": {
@@ -390,6 +746,40 @@
             "type": "string",
             "title": "Name"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "level",
+              "zone",
+              "marker"
+            ],
+            "title": "Kind"
+          },
+          "has_final": {
+            "type": "boolean",
+            "title": "Has Final",
+            "description": "whether the run has any final row for the element"
+          },
+          "used": {
+            "$ref": "#/components/schemas/ElementColumnsOut"
+          },
+          "final": {
+            "$ref": "#/components/schemas/ElementColumnsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "has_final",
+          "used",
+          "final"
+        ],
+        "title": "ElementOut"
+      },
+      "EquityOut": {
+        "properties": {
           "time": {
             "items": {
               "type": "integer"
@@ -398,21 +788,28 @@
             "title": "Time",
             "description": "Unix seconds (UTC)"
           },
-          "value": {
+          "balance": {
             "items": {
               "type": "number"
             },
             "type": "array",
-            "title": "Value"
+            "title": "Balance"
+          },
+          "drawdown_usd": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Drawdown Usd"
           }
         },
         "type": "object",
         "required": [
-          "name",
           "time",
-          "value"
+          "balance",
+          "drawdown_usd"
         ],
-        "title": "ElementOut"
+        "title": "EquityOut"
       },
       "HTTPValidationError": {
         "properties": {
@@ -516,6 +913,196 @@
         "title": "MetricsOut",
         "description": "`metrics.json` as stored (B1-walking-skeleton AC-37)."
       },
+      "OrdersColumnsOut": {
+        "properties": {
+          "order_id": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Order Id"
+          },
+          "time": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Time",
+            "description": "Unix seconds (UTC)"
+          },
+          "event": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Event"
+          },
+          "type": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Type"
+          },
+          "side": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Side"
+          },
+          "volume": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Volume"
+          },
+          "price": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Price"
+          },
+          "sl": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Sl"
+          },
+          "tp": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Tp"
+          },
+          "expires": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Expires",
+            "description": "Unix seconds (UTC)"
+          },
+          "oco": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Oco"
+          },
+          "fill_price": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Fill Price"
+          },
+          "reason": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "time",
+          "event",
+          "type",
+          "side",
+          "volume",
+          "price",
+          "sl",
+          "tp",
+          "expires",
+          "oco",
+          "fill_price",
+          "reason"
+        ],
+        "title": "OrdersColumnsOut",
+        "description": "One list per column of `orders.parquet`, rows in file order (B2-run-viewer AC-7)."
+      },
+      "OrdersOut": {
+        "properties": {
+          "orders": {
+            "$ref": "#/components/schemas/OrdersColumnsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "orders"
+        ],
+        "title": "OrdersOut"
+      },
       "PeriodOut": {
         "properties": {
           "from": {
@@ -557,7 +1144,7 @@
             "title": "Created Utc"
           },
           "strategy": {
-            "$ref": "#/components/schemas/StrategyOut"
+            "$ref": "#/components/schemas/backtester__entrypoints__api_runs__StrategyOut"
           },
           "engine_version": {
             "type": "string",
@@ -628,6 +1215,18 @@
             ],
             "title": "Chart Elements",
             "description": "in declared order"
+          },
+          "requester": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester",
+            "description": "absent before B1-run-store"
           }
         },
         "type": "object",
@@ -672,31 +1271,105 @@
         ],
         "title": "RunOut"
       },
-      "StrategyOut": {
+      "RunRowOut": {
         "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "created_utc": {
+            "type": "string",
+            "title": "Created Utc"
+          },
           "type": {
             "type": "string",
             "title": "Type"
           },
-          "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Version",
-            "description": "an integer; a string in runs stored before B1"
+          "strategy": {
+            "type": "string",
+            "title": "Strategy"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "first_day": {
+            "type": "string",
+            "title": "First Day"
+          },
+          "last_day": {
+            "type": "string",
+            "title": "Last Day"
+          },
+          "requester": {
+            "type": "string",
+            "title": "Requester"
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd"
           }
         },
         "type": "object",
         "required": [
+          "run_id",
+          "created_utc",
           "type",
-          "version"
+          "strategy",
+          "symbol",
+          "timeframe",
+          "first_day",
+          "last_day",
+          "requester",
+          "trades",
+          "net_usd"
         ],
-        "title": "StrategyOut"
+        "title": "RunRowOut"
+      },
+      "RunsOut": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunRowOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "total"
+        ],
+        "title": "RunsOut"
+      },
+      "StrategiesOut": {
+        "properties": {
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/TypeOut"
+            },
+            "type": "array",
+            "title": "Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "types"
+        ],
+        "title": "StrategiesOut"
       },
       "StrategyTypeOut": {
         "properties": {
@@ -835,9 +1508,35 @@
             "type": "string",
             "enum": [
               "signal",
+              "stop_loss",
+              "take_profit",
               "end_of_run"
             ],
             "title": "Exit Reason"
+          },
+          "initial_sl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Sl",
+            "description": "null: no stop, or an old run"
+          },
+          "initial_tp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Tp",
+            "description": "null: no target, or an old run"
           }
         },
         "type": "object",
@@ -850,7 +1549,9 @@
           "volume",
           "points",
           "usd",
-          "exit_reason"
+          "exit_reason",
+          "initial_sl",
+          "initial_tp"
         ],
         "title": "TradeOut"
       },
@@ -869,6 +1570,44 @@
           "trades"
         ],
         "title": "TradesOut"
+      },
+      "TypeOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/backtester__entrypoints__api_lists__StrategyOut"
+            },
+            "type": "array",
+            "title": "Strategies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "version",
+          "runs",
+          "strategies"
+        ],
+        "title": "TypeOut"
       },
       "ValidationError": {
         "properties": {
@@ -909,6 +1648,79 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "backtester__entrypoints__api_lists__StrategyOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "config",
+          "runs",
+          "tier"
+        ],
+        "title": "StrategyOut"
+      },
+      "backtester__entrypoints__api_runs__StrategyOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Version",
+            "description": "an integer; a string in runs stored before B1"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "the strategy's name; absent before B1-run-store"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "version"
+        ],
+        "title": "StrategyOut"
       }
     }
   }

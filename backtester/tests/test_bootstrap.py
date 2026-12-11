@@ -178,7 +178,14 @@ def test_ac34_sshd_hardening_file_turns_off_password_and_root_login() -> None:
 def test_ac35_ufw_denies_incoming_but_ssh() -> None:
     t = text()
     assert re.search(r"\bufw\b.*\bdefault deny incoming\b", t)
-    assert re.search(r"\bufw\b.*\ballow 22/tcp\b", t)
+    assert re.search(r"\bufw\b.*\ballow \"?\$port\"?/tcp\b", t)
+
+
+def test_ufw_allows_80_and_443_beside_22_for_the_public_proxy() -> None:
+    """B2-run-viewer AC-49."""
+    t = text()
+    assert re.search(r"for port in 22 80 443; do", t)
+    assert '"allow 80/tcp"' in t and '"allow 443/tcp"' in t  # kept, not deleted as strays
 
 
 def test_ac36_docker_daemon_json_and_boot() -> None:

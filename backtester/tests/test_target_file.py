@@ -172,3 +172,29 @@ def test_local_time_in_the_callers_zone(project: Path, zone: str, utc: str, loca
     result = lib(project, f"local_time {utc}", env={"TZ": zone})
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == local
+
+
+def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) -> None:
+    """B2-run-viewer AC-45, AC-48: `lib.sh` adds `public` for PUBLIC_HOST as it adds `backup`."""
+    probe = 'load_target local; echo "[$PUBLIC_HOST|${COMPOSE_PROFILES:-}]"'
+    base = "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n"
+    env = {"COMPOSE_PROFILES": ""}
+    cases = {
+        "": "[|]",
+        "PUBLIC_HOST=\n": "[|]",
+        "PUBLIC_HOST=1.2.3.4.sslip.io\n": "[1.2.3.4.sslip.io|public]",
+        "PUBLIC_HOST=h.example\nBACKUP_DIR=/srv/bk\n": "[h.example|backup,public]",
+        "BACKUP_DIR=/srv/bk\n": "[|backup]",
+    }
+    for extra, expected in cases.items():
+        write_target(project, "local", base + extra)
+        result = lib(project, probe, env)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected, extra
+
+
+def test_public_host_with_odd_characters_refused(project: Path) -> None:
+    write_target(project, "local", "PUBLIC_HOST=a b;c\n")
+    result = lib(project, "load_target local")
+    assert result.returncode != 0
+    assert "PUBLIC_HOST" in result.stderr

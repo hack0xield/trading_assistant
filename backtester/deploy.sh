@@ -88,7 +88,7 @@ fi
 if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
     dc ps -a
-    for service in mt5 api refdata ${BACKUP_DIR:+backup}; do
+    for service in mt5 api refdata ${BACKUP_DIR:+backup} ${PUBLIC_HOST:+proxy}; do
         cid=$(dc ps -a -q "$service") || cid=
         cid=${cid%%$'\n'*}
         health=

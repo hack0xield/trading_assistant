@@ -10,9 +10,10 @@ die() {
 }
 
 # load_target <target>: checks and reads deploy/targets/<target>.env, then sets TARGET, ENV_FILE,
-# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, API_PORT, BACKUP_DIR and BACKUP_PASSWORD_SET (1 when the
-# file gives RESTIC_PASSWORD a value; the value itself is never kept). With BACKUP_DIR set it also
-# exports COMPOSE_PROFILES=backup (B1-run-store D-10). Runs no docker command.
+# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, API_PORT, BACKUP_DIR, PUBLIC_HOST and BACKUP_PASSWORD_SET
+# (1 when the file gives RESTIC_PASSWORD a value; the value itself is never kept). It also exports
+# COMPOSE_PROFILES: `backup` with BACKUP_DIR set (B1-run-store D-10), `public` with PUBLIC_HOST set
+# (B2-run-viewer AC-45, AC-48). Runs no docker command.
 load_target() {
     local target=${1:-}
     [[ $target =~ ^[A-Za-z0-9_-]+$ ]] || die "usage: $(basename "$0") <target>"
@@ -23,7 +24,7 @@ load_target() {
     mode=$(stat -c %a "$file")
     (((8#$mode & 8#077) == 0)) || die "$rel must be chmod 600"
 
-    local line key value n=0
+    local line key value n=0 profiles=
     local -A settings=()
     while IFS= read -r line || [[ -n $line ]]; do
         n=$((n + 1))
@@ -33,7 +34,7 @@ load_target() {
         value=${BASH_REMATCH[2]}
         [[ $value == *[[:cntrl:]]* ]] && die "$rel: $key has a control character"
         case $key in
-        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | API_PORT | BACKUP_DIR) settings[$key]=$value ;;
+        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | API_PORT | BACKUP_DIR | PUBLIC_HOST) settings[$key]=$value ;;
         RESTIC_PASSWORD) [[ -n $value ]] && settings[$key]=1 ;;
         esac
     done <"$file"
@@ -46,6 +47,7 @@ load_target() {
     WAIT_TIMEOUT=${settings[WAIT_TIMEOUT]:-300}
     API_PORT=${settings[API_PORT]:-8000}
     BACKUP_DIR=${settings[BACKUP_DIR]:-}
+    PUBLIC_HOST=${settings[PUBLIC_HOST]:-}
     BACKUP_PASSWORD_SET=${settings[RESTIC_PASSWORD]:-0}
     if [[ $target == local ]]; then
         DOCKER_CONTEXT=${DOCKER_CONTEXT:-default}
@@ -59,8 +61,14 @@ load_target() {
         # No colon or comma either: the path goes into `docker run -v`.
         [[ $BACKUP_DIR =~ ^/[^[:space:][:cntrl:]:,]*$ ]] ||
             die "$rel: BACKUP_DIR must be an absolute path without space, colon, comma or control character"
-        export COMPOSE_PROFILES=backup
+        profiles+=backup
     fi
+    if [[ -n $PUBLIC_HOST ]]; then
+        [[ $PUBLIC_HOST =~ ^[A-Za-z0-9.-]+$ ]] ||
+            die "$rel: PUBLIC_HOST must be a host name of letters, digits, dots and hyphens"
+        profiles+=${profiles:+,}public
+    fi
+    [[ -z $profiles ]] || export COMPOSE_PROFILES=$profiles
 }
 
 # run <cmd…>: prints the command to stderr, then runs it (AC-17).

@@ -66,11 +66,15 @@ services:
       MT5_BRIDGE_URL: http://mt5:8100
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000" # reached through an SSH tunnel on the server (D-3)
-    volumes: # read-only: the API never writes a run (B1-minimal-chart AC-19, 7.3)
+    volumes: # `runs` is read-only: the API never writes a run (B1-minimal-chart AC-19, 7.3);
+      # `db` is read-write only so SQLite can open the WAL index with mode=ro (B2-run-viewer D-4)
       - type: volume
         source: runs
         target: /app/runs
         read_only: true
+      - type: volume
+        source: db
+        target: /app/data/db
     depends_on:
       mt5:
         condition: service_healthy
@@ -208,7 +212,47 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # The public read-only entry (B2-run-viewer AC-45–AC-47, AC-57, D-2), in the `public` profile that
+  # deploy.sh turns on only when the target file sets PUBLIC_HOST. Healthy only while a certificate
+  # for PUBLIC_HOST is on disk, so a deploy that can't get one fails with these logs while the rest
+  # keeps running. No health condition on `api`: the proxy answers 502 until it is up.
+  proxy:
+    profiles: [public]
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: UTC
+      PUBLIC_HOST: ${PUBLIC_HOST:-}
+      API_UPSTREAM: api:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    configs: # not a bind mount: through an SSH context a path would be the server's own disk (5.1)
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - type: volume
+        source: caddy-data
+        target: /data
+    depends_on:
+      - api
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - find /data/caddy/certificates -name "$$PUBLIC_HOST.crt" | grep -q .
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
+
+configs:
+  caddyfile:
+    file: ./deploy/Caddyfile
+
 volumes:
+  caddy-data: # certificates and the ACME account
   mt5-terminal:
   price-cache: # ARCH-6.6
   db:

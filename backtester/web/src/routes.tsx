@@ -1,19 +1,37 @@
-import { createBrowserRouter, type RouteObject } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
+import { TopBar } from "@/components/TopBar";
 import { RunViewer } from "@/features/run-viewer/RunViewer";
+import { RunsPage } from "@/features/runs/RunsPage";
+import { useT } from "@/lib/i18n";
 
-function Home() {
-  return <p className="p-6">Open a run from its link; bt run prints it.</p>;
+/** The top bar on every page (AC-16). */
+function Shell() {
+  return (
+    <div className="flex min-h-svh flex-col">
+      <TopBar />
+      <Outlet />
+    </div>
+  );
 }
 
 function NotFound() {
-  return <p className="p-6">Page not found.</p>;
+  const t = useT();
+  return <p className="p-6">{t("not_found")}</p>;
 }
 
 /** Every run opens at its own path with its ID in it (ARCH-5.4). */
 export const routes: RouteObject[] = [
-  { path: "/", element: <Home /> },
-  { path: "/runs/:runId", element: <RunViewer /> },
-  { path: "*", element: <NotFound /> },
+  {
+    element: <Shell />,
+    children: [
+      { path: "/", element: <Navigate to="/strategies" replace /> },
+      { path: "/strategies", element: <RunsPage /> },
+      { path: "/strategies/:type", element: <RunsPage /> },
+      { path: "/strategies/:type/:name", element: <RunsPage /> },
+      { path: "/runs/:runId", element: <RunViewer /> },
+      { path: "*", element: <NotFound /> },
+    ],
+  },
 ];
 
 export const router = () => createBrowserRouter(routes);

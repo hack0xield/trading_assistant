@@ -7,18 +7,20 @@ before it reaches the reader, so a malformed one builds no path (AC-17, 9.1).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
-from backtester.adapters.storage.run_files import RunReader
+from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.ulid import is_run_id
+from backtester.domain.market.broker import BrokerProfile
 
-CHART_MAX_BARS = 200_000  # AC-14, D-6
+ORDER_TYPES = ("market", "limit", "stop", "close", "position")  # B2-run-viewer AC-60
 
 
 class _Out(BaseModel):
@@ -28,6 +30,7 @@ class _Out(BaseModel):
 class StrategyOut(_Out):
     type: str
     version: int | str = Field(description="an integer; a string in runs stored before B1")
+    name: str | None = Field(None, description="the strategy's name; absent before B1-run-store")
 
 
 class AccountOut(_Out):
@@ -94,6 +97,7 @@ class RecordOut(_Out):
     bars: BarsInfoOut
     timeframes: list[TimeframeInfoOut] | None = Field(None, description="lowest first")
     chart_elements: list[ChartElementOut] | None = Field(None, description="in declared order")
+    requester: str | None = Field(None, description="absent before B1-run-store")
 
 
 class MetricsOut(_Out):
@@ -125,7 +129,9 @@ class TradeOut(_Out):
     volume: float
     points: float
     usd: float
-    exit_reason: Literal["signal", "end_of_run"]
+    exit_reason: Literal["signal", "stop_loss", "take_profit", "end_of_run"]
+    initial_sl: float | None = Field(description="null: no stop, or an old run")
+    initial_tp: float | None = Field(description="null: no target, or an old run")
 
 
 class TradesOut(_Out):
@@ -140,22 +146,66 @@ class ChartBarsOut(_Out):
     close: list[float]
 
 
+class ElementColumnsOut(_Out):
+    """The columns of one element's values (B2-run-viewer AC-11): `value` for a line or level,
+    `low` and `high` for a zone, `value` and `text` for a marker; a removed final value is null."""
+
+    time: list[int] = Field(description="chart bar open times, Unix seconds (UTC)")
+    value: list[float | None] | None = None
+    low: list[float | None] | None = None
+    high: list[float | None] | None = None
+    text: list[str | None] | None = None
+
+
 class ElementOut(_Out):
     name: str
-    time: list[int] = Field(description="Unix seconds (UTC)")
-    value: list[float]
+    kind: Literal["line", "level", "zone", "marker"]
+    has_final: bool = Field(description="whether the run has any final row for the element")
+    used: ElementColumnsOut
+    final: ElementColumnsOut
 
 
 class ChartOut(_Out):
+    timeframe: str = Field(description="the chart timeframe the server picked (AC-9)")
+    from_: int = Field(alias="from", description="Unix seconds (UTC), inclusive")
+    to: int = Field(description="Unix seconds (UTC), exclusive")
     bars: ChartBarsOut
-    elements: list[ElementOut] = Field(description="sorted by name")
+    elements: list[ElementOut] = Field(description="in declaration order")
+
+
+class OrdersColumnsOut(_Out):
+    """One list per column of `orders.parquet`, rows in file order (B2-run-viewer AC-7)."""
+
+    order_id: list[int | None]
+    time: list[int] = Field(description="Unix seconds (UTC)")
+    event: list[str]
+    type: list[str]
+    side: list[str]
+    volume: list[float | None]
+    price: list[float | None]
+    sl: list[float | None]
+    tp: list[float | None]
+    expires: list[int | None] = Field(description="Unix seconds (UTC)")
+    oco: list[str | None]
+    fill_price: list[float | None]
+    reason: list[str | None]
+
+
+class OrdersOut(_Out):
+    orders: OrdersColumnsOut
+
+
+class EquityOut(_Out):
+    time: list[int] = Field(description="Unix seconds (UTC)")
+    balance: list[float]
+    drawdown_usd: list[float]
 
 
 def _iso(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def runs_router(reader: RunReader) -> APIRouter:
+def runs_router(reader: RunReader, profiles: Sequence[BrokerProfile] = ()) -> APIRouter:
     router = APIRouter(prefix="/api/v1/runs")
 
     def stored(run_id: str) -> str:
@@ -183,17 +233,40 @@ def runs_router(reader: RunReader) -> APIRouter:
             row["exit_time"] = _iso(row["exit_time"])
         return {"trades": rows}
 
-    @router.get("/{run_id}/chart", response_model=ChartOut)
-    def get_chart(run_id: str) -> Response:
-        """JSON the reader encodes, so the bar arrays skip pydantic validation (spec 7.2)."""
+    @router.get("/{run_id}/chart", response_model=ChartOut, response_model_by_alias=True)
+    def get_chart(
+        run_id: str,
+        from_: Annotated[int | None, Query(alias="from")] = None,
+        to: Annotated[int | None, Query()] = None,
+    ) -> Response:
+        """The bars with open time in `[from, to)` at the timeframe of AC-9, and the elements'
+        values; JSON the reader encodes, so the arrays skip pydantic validation (spec 7.2)."""
         run_id = stored(run_id)
         if not reader.has_chart(run_id):
             raise HTTPException(404, f"no chart data for run {run_id}")
-        n = reader.bar_count(run_id)
-        if n > CHART_MAX_BARS:
-            raise HTTPException(
-                422, f"run has {n} bars; charts above 200,000 bars come with range loading"
-            )
-        return Response(reader.chart_json(run_id), media_type="application/json")
+        wanted = reader.record(run_id)["broker_profile"]["id"]
+        profile = next((p for p in profiles if p.id == wanted), None)
+        try:
+            body = reader.chart_json(run_id, from_, to, profile)
+        except BadChartRange as e:
+            raise HTTPException(422, str(e)) from None
+        except NoBrokerProfile as e:
+            raise HTTPException(503, clean(str(e))) from None
+        return Response(body, media_type="application/json")
+
+    @router.get("/{run_id}/orders", response_model=OrdersOut)
+    def get_orders(run_id: str, type: Annotated[list[str] | None, Query()] = None) -> Response:
+        """The order events as columns, only the `type` values given; JSON the reader encodes
+        (B2-run-viewer D-5)."""
+        run_id = stored(run_id)
+        for value in type or []:
+            if value not in ORDER_TYPES:
+                raise HTTPException(422, f"unknown order type: {clean(value)}")
+        return Response(reader.orders_json(run_id, type or None), media_type="application/json")
+
+    @router.get("/{run_id}/equity", response_model=EquityOut)
+    def get_equity(run_id: str) -> Response:
+        """The balance and drawdown after each trade, as columns."""
+        return Response(reader.equity_json(stored(run_id)), media_type="application/json")
 
     return router

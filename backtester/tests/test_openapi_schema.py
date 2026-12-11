@@ -50,4 +50,10 @@ def test_chart_schema_is_declared_although_it_skips_validation() -> None:
     chart = schema["paths"]["/api/v1/runs/{run_id}/chart"]["get"]["responses"]["200"]
     ref = chart["content"]["application/json"]["schema"]["$ref"]
     assert ref.endswith("/ChartOut")
-    assert set(schema["components"]["schemas"]["ChartOut"]["properties"]) == {"bars", "elements"}
+    assert set(schema["components"]["schemas"]["ChartOut"]["properties"]) == {
+        "timeframe",
+        "from",
+        "to",
+        "bars",
+        "elements",
+    }

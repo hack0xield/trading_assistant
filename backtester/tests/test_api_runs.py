@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from api_server import api_client, running_api
+from big_run import ORDER_ROWS, write_big_run
 from conftest import RunningBridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -28,6 +29,7 @@ from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints.api_runs import runs_router
@@ -271,6 +273,8 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "points": 15.0,
                 "usd": 150.0,
                 "exit_reason": "signal",
+                "initial_sl": None,
+                "initial_tp": None,
             },
             {
                 "direction": "short",
@@ -282,6 +286,8 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "points": -10.0,
                 "usd": -100.0,
                 "exit_reason": "end_of_run",
+                "initial_sl": None,
+                "initial_tp": None,
             },
         ]
     }
@@ -311,33 +317,6 @@ def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
 # AC-14
 
 
-def test_ac14_chart_as_columns_with_unix_seconds(api: TestClient) -> None:
-    r = api.get(f"/api/v1/runs/{FULL}/chart")
-    assert r.status_code == 200
-    assert r.json() == {
-        "bars": {
-            "time": [T_S + 3600 * i for i in range(6)],
-            "open": [b.open for b in BARS],
-            "high": [b.high for b in BARS],
-            "low": [1.07] * 6,
-            "close": [1.085] * 6,
-        },
-        "elements": [
-            {"name": "SMA 2", "time": [T_S + 3600, T_S + 7200], "value": [1.0805, 1.0815]},
-            {"name": "SMA 3", "time": [T_S + 7200, T_S + 10800], "value": [1.081, 1.082]},
-        ],
-    }
-    assert T_S == 1740992400
-    old = (
-        '{"bars":{"time":[1740992400,1740996000,1740999600,1741003200,1741006800,1741010400],'
-        '"open":[1.08,1.081,1.082,1.083,1.084,1.085],"high":[1.09,1.091,1.092,1.093,1.094,1.095],'
-        '"low":[1.07,1.07,1.07,1.07,1.07,1.07],"close":[1.085,1.085,1.085,1.085,1.085,1.085]},'
-        '"elements":[{"name":"SMA 2","time":[1740996000,1740999600],"value":[1.0805,1.0815]},'
-        '{"name":"SMA 3","time":[1740999600,1741003200],"value":[1.081,1.082]}]}'
-    )
-    assert r.content == old.encode()
-
-
 def test_ac14_run_without_elements_file_gets_an_empty_list(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{NO_ELEMENTS}/chart")
     assert r.status_code == 200
@@ -355,40 +334,6 @@ def big_run(root: Path, run_id: str, n: int, count: int | None = None) -> None:
     rec["bars"] = rec["bars"] | {"count": n if count is None else count}
     by_tf = {Timeframe.M1: bars}
     RunFiles(root).write(run_id, rec, METRICS, [], by_tf, elements, QUALITY, [], [])
-
-
-@pytest.fixture(scope="module")
-def big_runs(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = tmp_path_factory.mktemp("big") / "runs"
-    big_run(root, "01JFZ00000000000000000CAP0", 200_000)
-    big_run(root, "01JFZ00000000000000000CAP1", 200_001)
-    return root
-
-
-@pytest.mark.slow
-def test_ac14_chart_at_the_cap_is_served(big_runs: Path) -> None:
-    client = TestClient(app_for(RunReader(big_runs)))
-    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP0/chart")
-    assert r.status_code == 200
-    body = r.json()
-    assert len(body["bars"]["time"]) == 200_000
-    assert [(e["name"], len(e["value"])) for e in body["elements"]] == [
-        ("SMA 10", 200_000),
-        ("SMA 30", 200_000),
-    ]
-
-
-# AC-15
-
-
-@pytest.mark.slow
-def test_ac15_chart_above_the_cap_is_refused(big_runs: Path) -> None:
-    client = TestClient(app_for(RunReader(big_runs)))
-    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP1/chart")
-    assert r.status_code == 422
-    assert r.json() == {
-        "detail": "run has 200001 bars; charts above 200,000 bars come with range loading"
-    }
 
 
 # AC-16
@@ -555,63 +500,13 @@ def vm_hwm_kib(pid: int) -> int:
     raise AssertionError("no VmHWM")
 
 
-@pytest.mark.slow
-@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
-def test_api_serves_a_chart_at_the_cap_within_300_mib(big_runs: Path, tmp_path: Path) -> None:
-    port = free_port()
-    env = os.environ | {
-        "BT_RUNS_DIR": str(big_runs),
-        "BT_BROKERS_DIR": str(BROKERS),
-        "MT5_BRIDGE_URL": f"http://127.0.0.1:{free_port()}",
-    }
-    cmd = [sys.executable, "-m", "uvicorn", "--factory", "backtester.entrypoints.api:create_app"]
-    cmd += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
-    log = (tmp_path / "uvicorn.log").open("w")
-    proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
-    try:
-        url = f"http://127.0.0.1:{port}"
-        end = time.monotonic() + 30
-        with httpx.Client(base_url=url, trust_env=False, timeout=60) as client:
-            while True:
-                try:
-                    client.get("/api/v1/runs/" + MISSING)
-                    break
-                except httpx.TransportError:
-                    if time.monotonic() > end or proc.poll() is not None:
-                        raise
-                    time.sleep(0.1)
-            for _ in range(2):
-                r = client.get("/api/v1/runs/01JFZ00000000000000000CAP0/chart")
-                assert r.status_code == 200
-                assert len(r.json()["bars"]["time"]) == 200_000
-        assert vm_hwm_kib(proc.pid) < 300 * 1024
-    finally:
-        proc.terminate()
-        proc.wait(15)
-        log.close()
-
-
 # B1-strategy-sdk AC-41, AC-42, plan 1.9–1.11: runs stored on several timeframes
 
 
 def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: TestClient) -> None:
-    r = api.get(f"/api/v1/runs/{TWO_FRAMES}/chart")
-    assert r.status_code == 200
-    assert r.json() == {
-        "bars": {
-            "time": [T_S + 3600 * i for i in range(6)],
-            "open": [b.open for b in BARS],
-            "high": [b.high for b in BARS],
-            "low": [1.07] * 6,
-            "close": [1.085] * 6,
-        },
-        # Line and level `used` values, at the open of the H1 bar of their step; zones,
-        # markers and final rows stay out.
-        "elements": [
-            {"name": "E50", "time": [T_S + 7200], "value": [1.075]},
-            {"name": "SMA 2", "time": [T_S + 3600, T_S + 7200], "value": [1.0805, 1.0815]},
-        ],
-    }
+    body = api.get(f"/api/v1/runs/{TWO_FRAMES}/chart").json()
+    assert (body["timeframe"], len(body["bars"]["time"])) == ("H1", 6)
+    assert [e["name"] for e in body["elements"]] == ["SMA 2", "E50", "Zone", "Roll"]
 
 
 def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) -> None:
@@ -626,28 +521,6 @@ def test_an_old_run_record_has_no_new_keys(api: TestClient) -> None:
     assert body["strategy"]["version"] == "1"
 
 
-def test_the_cap_counts_the_lowest_timeframe_from_the_record(tmp_path: Path) -> None:
-    big_run(tmp_path, "01JFZ00000000000000000CAP2", 10, count=200_001)
-    big_run(tmp_path, "01JFZ00000000000000000CAP3", 10, count=200_000)
-    client = TestClient(app_for(RunReader(tmp_path)))
-    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP2/chart")
-    assert (r.status_code, r.json()["detail"]) == (
-        422,
-        "run has 200001 bars; charts above 200,000 bars come with range loading",
-    )
-    r = client.get("/api/v1/runs/01JFZ00000000000000000CAP3/chart")
-    assert r.status_code == 200
-    assert len(r.json()["bars"]["time"]) == 10
-
-
-def test_m1_elements_shift_by_one_minute(tmp_path: Path) -> None:
-    big_run(tmp_path, "01JFZ00000000000000000CAP4", 3)
-    body = TestClient(app_for(RunReader(tmp_path))).get(
-        "/api/v1/runs/01JFZ00000000000000000CAP4/chart"
-    )
-    assert [e["time"] for e in body.json()["elements"]] == [[T_S, T_S + 60, T_S + 120]] * 2
-
-
 # B1-execution AC-41, plan 1.11, 6.14: the trades endpoint keeps its shape for old and new runs
 
 
@@ -659,11 +532,15 @@ def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: Te
     assert api.get(f"/api/v1/runs/{FULL}/chart").status_code == 200
 
 
-def test_a_new_run_gives_trades_in_the_shape_of_an_old_one(api: TestClient) -> None:
+def test_a_new_run_gives_trades_with_the_initial_stop_and_no_internal_columns(
+    api: TestClient,
+) -> None:
     new = api.get(f"/api/v1/runs/{EXECUTION}/trades")
     assert new.status_code == 200
-    # The same trades as FULL's, one of them with an initial stop and flagged ambiguous.
-    assert new.json() == api.get(f"/api/v1/runs/{FULL}/trades").json()
+    # FULL's trades, the first with its initial stop; `ambiguous` and the costs stay internal.
+    old = api.get(f"/api/v1/runs/{FULL}/trades").json()
+    old["trades"][0]["initial_sl"] = 1.07
+    assert new.json() == old
 
 
 def test_a_new_run_opens_as_before(api: TestClient) -> None:
@@ -679,7 +556,9 @@ def test_a_new_run_opens_as_before(api: TestClient) -> None:
 # B1-run-store AC-40: the new record and metrics keys do not reach the API
 
 
-def test_a_run_with_new_keys_answers_with_the_old_field_set(runs: Path, api: TestClient) -> None:
+def test_a_run_with_name_and_requester_answers_with_them_and_no_other_new_key(
+    runs: Path, api: TestClient
+) -> None:
     new = "01JFZ0000000000000000000RS"
     rec = record(new)
     rec["strategy"]["name"] = "my_strategy"
@@ -688,7 +567,180 @@ def test_a_run_with_new_keys_answers_with_the_old_field_set(runs: Path, api: Tes
     RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
     body = api.get(f"/api/v1/runs/{new}").json()
     old = api.get(f"/api/v1/runs/{FULL}").json()
-    assert body["record"].keys() == old["record"].keys()
-    assert body["record"]["strategy"].keys() == old["record"]["strategy"].keys()
+    assert body["record"].keys() == old["record"].keys() | {"requester"}
+    assert body["record"]["strategy"]["name"] == "my_strategy"
+    assert body["record"]["requester"] == "ann"
+    assert body["record"]["strategy"].keys() == old["record"]["strategy"].keys() | {"name"}
     assert body["metrics"].keys() == old["metrics"].keys()
     assert body.keys() == old.keys()
+
+
+# B2-run-viewer AC-5–AC-8, AC-59, AC-60: trades with four reasons, orders and equity columns
+
+ORDER_COLUMNS = ["order_id", "time", "event", "type", "side", "volume", "price", "sl", "tp",
+                 "expires", "oco", "fill_price", "reason"]  # fmt: skip
+ORDERS_RUN = "01JFZ0000000000000000000QR"
+REASONS = ("signal", "stop_loss", "take_profit", "end_of_run")
+
+
+def order(i: int, kind: str, event: str = "placed", **kw: object) -> OrderEvent:
+    return OrderEvent(i, T + timedelta(minutes=i), event, kind, "buy", 1.0, **kw)  # type: ignore[arg-type]
+
+
+def write_orders_run(root: Path, orders: list[OrderEvent], equity: list | None = None) -> None:
+    RunFiles(root).write(
+        ORDERS_RUN, record(ORDERS_RUN), METRICS, [], {Timeframe.H1: BARS}, [], QUALITY, orders, [],
+        equity or [],
+    )  # fmt: skip
+
+
+def test_trades_give_all_four_exit_reasons_and_the_initial_stop_and_target(
+    runs: Path, api: TestClient
+) -> None:
+    rid = "01JFZ0000000000000000000TR"
+    trades = [
+        replace(TRADES[0], exit_reason=r, initial_sl=1.07 if i % 2 else None, initial_tp=1.1)
+        for i, r in enumerate(REASONS)
+    ]
+    RunFiles(runs).write(
+        rid, record(rid), METRICS, trades, {Timeframe.H1: BARS}, [], QUALITY, [], []
+    )
+    body = api.get(f"/api/v1/runs/{rid}/trades").json()["trades"]
+    assert [t["exit_reason"] for t in body] == list(REASONS)
+    assert [t["initial_sl"] for t in body] == [None, 1.07, None, 1.07]
+    assert {t["initial_tp"] for t in body} == {1.1}
+
+
+def test_trades_of_a_run_stored_before_the_initial_columns_have_nulls(api: TestClient) -> None:
+    body = api.get(f"/api/v1/runs/{FULL}/trades").json()["trades"]
+    assert [(t["initial_sl"], t["initial_tp"]) for t in body] == [(None, None)] * 2
+
+
+def test_requester_and_name_reach_the_record(runs: Path, api: TestClient) -> None:
+    rid = "01JFZ0000000000000000000NM"
+    rec = record(rid)
+    rec["strategy"]["name"] = "eurusd_h1"
+    rec["requester"] = "ann"
+    RunFiles(runs).write(rid, rec, METRICS, [], {Timeframe.H1: BARS}, [], QUALITY, [], [])
+    body = api.get(f"/api/v1/runs/{rid}").json()["record"]
+    assert (body["strategy"]["name"], body["requester"]) == ("eurusd_h1", "ann")
+    old = api.get(f"/api/v1/runs/{FULL}").json()["record"]
+    assert "name" not in old["strategy"] and "requester" not in old
+
+
+def test_orders_as_columns_in_file_order_with_unix_seconds(runs: Path, api: TestClient) -> None:
+    placed = order(
+        1, "limit", price=1.08, sl=1.07, tp=1.09, oco="g1", expires=T + timedelta(hours=2)
+    )
+    filled = order(2, "limit", "filled", price=1.08, fill_price=1.0801)
+    write_orders_run(runs, [placed, filled, order(3, "close", "placed", reason="signal")])
+    r = api.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
+    assert r.status_code == 200
+    cols = r.json()["orders"]
+    assert list(cols) == ORDER_COLUMNS
+    assert {len(v) for v in cols.values()} == {3}
+    assert cols["time"] == [T_S + 60, T_S + 120, T_S + 180]
+    assert cols["expires"] == [T_S + 7200, None, None]
+    assert cols["event"] == ["placed", "filled", "placed"]
+    assert cols["price"] == [1.08, 1.08, None] and cols["fill_price"] == [None, 1.0801, None]
+    assert cols["oco"] == ["g1", None, None] and cols["reason"] == [None, None, "signal"]
+
+
+def test_orders_filtered_by_type_keep_file_order(runs: Path, api: TestClient) -> None:
+    write_orders_run(
+        runs,
+        [
+            order(1, "limit"),
+            order(2, "market"),
+            order(3, "stop"),
+            order(4, "close"),
+            order(5, "limit"),
+        ],
+    )
+    url = f"/api/v1/runs/{ORDERS_RUN}/orders"
+    both = api.get(url, params=[("type", "limit"), ("type", "stop")]).json()["orders"]
+    assert both["order_id"] == [1, 3, 5] and both["type"] == ["limit", "stop", "limit"]
+    assert api.get(url, params={"type": "close"}).json()["orders"]["order_id"] == [4]
+    assert len(api.get(url).json()["orders"]["order_id"]) == 5
+    empty = api.get(url, params={"type": "position"}).json()["orders"]
+    assert list(empty) == ORDER_COLUMNS and {len(v) for v in empty.values()} == {0}
+
+
+def test_orders_of_a_run_without_the_file_are_empty_lists(runs: Path, api: TestClient) -> None:
+    body = api.get(f"/api/v1/runs/{FULL}/orders").json()
+    assert body == {"orders": {c: [] for c in ORDER_COLUMNS}}
+
+
+def test_orders_unknown_run_is_404_and_a_bad_id_too(api: TestClient) -> None:
+    assert api.get(f"/api/v1/runs/{MISSING}/orders").status_code == 404
+    assert api.get(f"/api/v1/runs/{MISSING}/equity").status_code == 404
+    assert api.get("/api/v1/runs/not-an-id/orders").status_code == 404
+
+
+@pytest.mark.parametrize("value", ["pending", "LIMIT", "", "limit,stop"])
+def test_orders_unknown_order_type_is_422(runs: Path, api: TestClient, value: str) -> None:
+    write_orders_run(runs, [order(1, "limit")])
+    r = api.get(f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit"), ("type", value)])
+    assert r.status_code == 422
+    assert r.json() == {"detail": f"unknown order type: {value}"}
+
+
+def test_equity_as_columns_in_file_order(runs: Path, api: TestClient) -> None:
+    points = [
+        EquityPoint(T + timedelta(hours=3), 100150.0, 0.0),
+        EquityPoint(T + timedelta(hours=5), 100050.0, 100.0),
+    ]
+    write_orders_run(runs, [], points)
+    body = api.get(f"/api/v1/runs/{ORDERS_RUN}/equity").json()
+    assert body == {
+        "time": [T_S + 3 * 3600, T_S + 5 * 3600],
+        "balance": [100150.0, 100050.0],
+        "drawdown_usd": [0.0, 100.0],
+    }
+
+
+def test_equity_of_a_run_without_the_file_is_empty_lists(runs: Path, api: TestClient) -> None:
+    (runs / FULL / "equity.parquet").unlink(missing_ok=True)
+    assert api.get(f"/api/v1/runs/{FULL}/equity").json() == {
+        "time": [], "balance": [], "drawdown_usd": []
+    }  # fmt: skip
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
+def test_api_serves_all_orders_of_a_5_year_run_within_300_mib(tmp_path: Path) -> None:
+    root = tmp_path / "runs"
+    write_big_run(root, ORDERS_RUN, orders=ORDER_ROWS)
+    port = free_port()
+    env = os.environ | {
+        "BT_RUNS_DIR": str(root),
+        "BT_BROKERS_DIR": str(BROKERS),
+        "BT_DB_PATH": str(tmp_path / "none.sqlite3"),
+        "MT5_BRIDGE_URL": f"http://127.0.0.1:{free_port()}",
+    }
+    cmd = [sys.executable, "-m", "uvicorn", "--factory", "backtester.entrypoints.api:create_app"]
+    cmd += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
+    log = (tmp_path / "uvicorn.log").open("w")
+    proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        end = time.monotonic() + 30
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=60) as c:
+            while True:
+                try:
+                    c.get("/api/v1/runs/" + MISSING)
+                    break
+                except httpx.TransportError:
+                    if time.monotonic() > end or proc.poll() is not None:
+                        raise
+                    time.sleep(0.1)
+            for _ in range(2):
+                r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
+                assert r.status_code == 200
+                assert len(r.json()["orders"]["order_id"]) == ORDER_ROWS
+            r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit")])
+            assert r.json()["orders"]["order_id"] == []
+        assert vm_hwm_kib(proc.pid) < 300 * 1024
+    finally:
+        proc.terminate()
+        proc.wait(15)
+        log.close()

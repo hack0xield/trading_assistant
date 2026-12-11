@@ -25,6 +25,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | `margin_zone_e50` type, MT5 ZigZag indicator, broker `daily_close`, `cme_margins`, `bt data convert cme-margins` | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
 | `margin_zone_e50` version 2: parameter `chain` (run D), `<symbol>_d.json` configs | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
 | Shared SMA and ATR, session and volatility filters, `risk` modes and `size`, exit parts, `bt new-type`, `*_parts.json` and `*_c_money.json` configs | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
+| Strategy and run lists, chart by range, orders and equity, Runs page, run viewer with legend, languages and theme, public read-only `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -53,14 +54,17 @@ flowchart LR
   refdata["refdata: daily specs snapshot,<br/>calendar rebuild"] --> bridge
   backup["backup: daily restic"] --> vols
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
-  api -->|"runs read-only"| vols
+  api -->|"runs read-only, db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
+  public["browser, phone"] -->|"HTTPS :443, GET and HEAD"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
+  proxy -->|"allowlisted paths"| api
 ```
 
 - `mt5`: the one MT5 terminal, logged in to a demo account from the target file. The bridge answers only on the compose network, never published; debug VNC on `127.0.0.1:5900`. Reading full history depth (`MaxBars=11000000`) costs about 2.5 GiB of memory while it runs.
 - `api`: REST under `/api/v1`, MCP over Streamable HTTP at `/mcp`, the web UI on every other path. Published on `127.0.0.1:${API_PORT}`.
 - `refdata`: instrument specs snapshot daily at 00:30 UTC, then a trading calendar rebuild when due.
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
+- `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
 
 ## API
@@ -71,7 +75,9 @@ Read-only; full shapes and errors in the linked specs. The API reference will be
 - `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
 - `/mcp`: tools `get_price(symbol)` and `account_info()`. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp`.
 - `GET /api/v1/strategy-types`: each type with its config JSON Schema ([B1-strategy-sdk](../docs/specs/backtester/B1-strategy-sdk/spec.md)).
-- `GET /api/v1/runs/{run_id}`, `/trades`, `/chart`: a stored run's record and metrics, trades, and chart bars and elements ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
+- `GET /api/v1/runs/{run_id}`, `/trades`: a stored run's record and metrics, and trades ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
+- `GET /api/v1/strategies`, `GET /api/v1/runs?type&strategy&limit&offset`: strategy types with tiers, and the indexed runs, from the run index ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
+- `GET /api/v1/runs/{run_id}/chart?from&to`, `/orders?type=…`, `/equity`: chart bars and elements of a time range at a timeframe the server picks, order rows as columns, the equity curve ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -81,7 +87,8 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `DOCKER_CONTEXT`: `default` for `local`; required for any other target, created by `deploy.sh` with host `ssh://$SSH_TARGET` when missing.
 - `SSH_TARGET`: an alias in `~/.ssh/config`; required for any target but `local`.
 - `API_PORT`: host port of the API on `127.0.0.1`, default 8000. `WAIT_TIMEOUT`: seconds `deploy.sh` waits for healthy services, default 300.
-- `WEB_BASE_URL`: base of the run links `bt` prints, `http://localhost:8000` on both targets (on the server the link opens through the SSH tunnel). Required.
+- `WEB_BASE_URL`: base of the run links `bt` prints: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
+- `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
 - `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it; empty or missing means no check.
 - `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
@@ -115,7 +122,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 
 ## Web UI (`web/`)
 
-- Opens a run at `/runs/<run_id>`; `bt run` prints the link. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
+- `/strategies` lists strategy types, strategies and runs; a run opens at `/runs/<run_id>`, the link `bt run` prints. `?lang=en|ru` picks the language; the top bar switches language and theme. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
 - In `web/`: `npm ci` (once, and after `package-lock.json` changes); `npm run dev` (dev server, `/api` proxied to `http://127.0.0.1:8000`); `npm run build` (into `web/dist`); `npm run test` (Vitest); `npm run e2e` (Playwright against `tests/e2e_app.py` on port 8765; needs `npm run build` first); `npm run check` (Biome, `tsc`, Vitest, schema check).
 - After an API change: `uv run python -m backtester.entrypoints.openapi > web/openapi.json`, then `npm run gen:api` in `web/`. A stale schema fails `tests/test_openapi_schema.py` and `npm run check:api`.
 - The app image builds the UI in a `node:22-slim` stage and copies only `web/dist`; it has no Node.
@@ -125,13 +132,13 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
 - `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. On failure it prints `compose ps` and the last 100 log lines and leaves the containers running.
-- `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup. Exit 0 only when `mt5`, `api` and `refdata` (and `backup` when on) are healthy.
+- `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup. Exit 0 only when `mt5`, `api` and `refdata` (and `backup` and `proxy` when on) are healthy.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
 - `./backup.sh <target>`: one backup now. `./restore.sh <target> <snapshot|latest> <dir>`: restores into an empty folder outside the volumes and checks the database. B1.30 counts as met once a restore has worked on `server`.
-- `deploy/bootstrap.sh server`: hardens the server once, safe to rerun: Docker, log limits, SSH without passwords, ufw allowing only `22/tcp`, swap, clock sync. It refuses when the SSH user has no key.
+- `deploy/bootstrap.sh server`: hardens the server once, safe to rerun: Docker, log limits, SSH without passwords, ufw allowing only `22/tcp`, `80/tcp` and `443/tcp`, swap, clock sync. It refuses when the SSH user has no key.
 - Look at the terminal: `vncviewer 127.0.0.1:5900` or `remmina -c vnc://127.0.0.1:5900`, through the tunnel on the server.
-- Server access: published ports bind to `127.0.0.1`. API, UI and MCP: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
+- Server access: run links open over HTTPS at `https://<PUBLIC_HOST>/` (read-only: the UI and the run and strategy reads; every other method is 405 and every other `/api/` path or `/mcp` is 404). Other published ports bind to `127.0.0.1`. The full API and MCP: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
 - SSH alias, in `~/.ssh/config` on the admin's machine. The `Control*` lines reuse one connection for all the `docker --context server` calls of a deploy (0.3 s per call instead of 1.9 s):
 
   ```

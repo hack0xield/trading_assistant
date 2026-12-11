@@ -182,15 +182,17 @@ def test_trades_columns(tmp_path: Path) -> None:
     ]
 
 
-def test_the_reader_gives_trades_their_first_columns_only(tmp_path: Path) -> None:
-    # B1-execution plan 1.11: the trades endpoint keeps its shape (AC-41).
+def test_the_reader_gives_trades_their_first_columns_and_initial_stops(
+    tmp_path: Path,
+) -> None:
+    # B2-run-viewer AC-5: the first columns plus the initial stop loss and target.
     RunFiles(tmp_path).write(
         RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
     )
     rows = RunReader(tmp_path).trades(RUN_ID)
     assert [list(r) for r in rows] == [
         ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
-         "points", "usd", "exit_reason"],
+         "points", "usd", "exit_reason", "initial_sl", "initial_tp"],
     ] * 2  # fmt: skip
     assert rows[1]["exit_time"] == T + 9 * H
 
