@@ -170,7 +170,7 @@ flowchart LR
 - 4.5.3 The simulated broker fills on the run's execution timeframe, M1 by default, and never before the first price after the order was placed (margin_zone_e50 source §5, §7).
 - 4.5.4 Multi-timeframe runs merge all feeds into one stream (B1.15); multi-symbol runs will do the same on one account (B5.8, 8.6.8).
 - 4.5.5 Live: the live feed emits a closed bar when MT5 shows the next one. After a restart it replays missed bars to rebuild state, with orders suppressed for past signals (B3.5).
-- 4.5.6 Performance: no run time target (founder, 2026-12-09, `B1-execution` D-7). `bt run` shows progress so a stuck run is visible; `B1-execution` measures a 5-year M1 run on the server, and the measured time sets the job timeout of B4.9. Indicators update in constant time per bar; the loop reads Arrow or NumPy arrays, not pandas; sweeps (B5.1) run several engines in parallel processes.
+- 4.5.6 Performance: no run time target (founder, 2026-12-09, `B1-execution` D-7). `bt run` shows progress so a stuck run is visible; `B1-execution` measures a 5-year M1 run on the server, and the measured time sets the job timeout of B4.9. Indicators update in constant time per bar; the loop reads a run's M1 bars as stdlib `array` columns (`'q'` times, `'d'` prices), not `Bar` objects, NumPy or pandas (founder, `B1-execution` planning, 2026-12-09); sweeps (B5.1) run several engines in parallel processes.
 
 Shape **[P]**, final in `B1-strategy-sdk`:
 

@@ -6,7 +6,7 @@ description: How to add or change a strategy type in backtester/. Use when addin
 # Strategy type
 
 1. Start a new type with `uv run bt new-type <name>` in a source checkout (`^[a-z][a-z0-9_]*$`, at most 40 characters). It writes `src/backtester/domain/strategy/<name>.py` (version 1, every part off, `sizes_by_risk = True`), registers it in `registry.py`, writes `strategies/<name>/example.json` and the golden case `tests/golden/<name>/case/`. Then run the command it prints: `uv run python tests/golden.py write <name>`.
-2. `src/backtester/domain/strategy/sample_ma_cross.py` is the reference type built from every part. Change the entry rules in `on_step`; keep the parts.
+2. `src/backtester/domain/strategy/sample_ma_cross.py` is the reference type built from every part. Change the entry rules in `on_step`; keep the parts. `ctx.close()` and a market order fill at the next M1 bar's open, which carries the step's own time, so the position stays open for the rest of `on_step`; the type sees the exit in `ctx.trades` only at the next step.
 3. Build from the shared parts and never copy an indicator into a type. Shared parts:
    - `domain/indicators/sma.py` `Sma(n)`; `atr.py` `Atr(n)` (as MT5); `zigzag.py` `ZigZag(depth, deviation, backstep)`.
    - `domain/strategy/parts/params.py`: `SessionParams` (`session`), `VolatilityParams` (`atr_bars`, `min_atr_points`, `max_atr_points`), `ExitParams` (`trail_points`, `trail_start_points`, `breakeven_at_points`, `breakeven_offset_points`, `partial_at_points`, `partial_percent`, `max_bars`). Mix them into the type's `Params`.

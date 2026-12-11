@@ -90,7 +90,7 @@ Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRID
 
 ## `bt` commands
 
-Run on the deployed image with `./bt.sh <target> <command>`, or by hand: `docker --context <DOCKER_CONTEXT> compose --env-file deploy/targets/<target>.env run --rm -T app bt <command>`. `./bt.sh` passes the caller's time zone as `BT_TIMEZONE`.
+Run on the deployed image with `./bt.sh <target> <command>`, or by hand: `docker --context <DOCKER_CONTEXT> compose --env-file deploy/targets/<target>.env run --rm -T app bt <command>`. `./bt.sh` passes the caller's time zone as `BT_TIMEZONE`. It reads configs from the image (`/app/strategies`), so a new or edited config needs `./deploy.sh <target>` first, or the old one runs without a warning. Run folders live in the `runs` volume, not on the host: read one with `docker exec backtester-api-1 ls /app/runs/<id>/`.
 
 ```mermaid
 flowchart LR

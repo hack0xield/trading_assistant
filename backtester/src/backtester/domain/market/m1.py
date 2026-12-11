@@ -1,7 +1,7 @@
 """A run's M1 bars as columns, for the fill model (B1-execution D-1, AC-7, AC-56; plan 1.3).
 
 Times are UTC milliseconds in an `array('q')`, prices bids in `array('d')`: a `Bar` per M1 bar
-would cost about 500 MB for five years (`backtester/INSIGHTS.md`).
+would cost about 500 MB for five years (`backtester/main-spec` 4.5.6).
 """
 
 from __future__ import annotations

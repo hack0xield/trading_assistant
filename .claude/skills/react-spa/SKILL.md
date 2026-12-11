@@ -32,7 +32,7 @@ Routes live in `src/routes.tsx`. Features never import each other; a part two fe
 5. Chart elements render from what the strategy type declares (B1.34): one renderer per element kind (indicator, level, zone, marker, pending order), with no per-strategy-type code in the UI.
 6. The chart is imperative. Create it once in an effect that holds it in a ref, call `chart.remove()` in the cleanup (StrictMode mounts twice in dev), push data with `setData`/`update`, and never rebuild it on a React render. Bar arrays don't go into React state.
 7. Live runs (B3.9): one `EventSource` per open live run, closed on unmount. Bar and element events go to the chart with `series.update()`. Other events invalidate the matching queries (tables, stats). Disconnected and reconnecting are visible states. After a reconnect, refetch before appending again.
-8. Lightweight Charts takes UTC seconds. One helper in `lib/time.ts` converts; which time zone the UI shows is a spec decision.
+8. Lightweight Charts takes UTC seconds unchanged; local time shows only through `tickMarkFormatter` and `localization.timeFormatter` with `Intl`. Never shift bar times by the local offset, as the docs suggest: at a DST fall-back two bars get the same time and `setData` refuses them. One helper in `lib/time.ts` converts; which time zone the UI shows is a spec decision.
 9. Long runs (B2.4): every chart change is tried on a 5-year M1 run. Whether bars load whole or by visible range is decided in the B2 spec; don't change it in passing.
 10. Run viewer screens work from 360 px wide; the control panel and data view are desktop-first (BTS-1.43).
 

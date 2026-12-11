@@ -1,6 +1,6 @@
 # Data sources
 
-Where the admin gets each kind of history the first strategy needs, how to fetch it, and how complete it is for EURUSD, GBPUSD and XAUUSD on `MetaQuotes-Demo`. Result of the `B0-data-sources` spike (D-3), measured on `local` on 2026-12-06. Data kinds: `backtester/main-spec` 8.1.2. Measured facts: `backtester/INSIGHTS.md`. Files fetched by hand are kept in `backtester/data/sources/`, which is git-ignored and exists only on the machine that fetched them: `mt5/sessions/` (3.6), `cme/margins/` (4.2) and `cme/contract-specs/` (5.1). Each file name carries the product or symbol and the download date. Small samples of each format are committed under `backtester/tests/data/sources/`.
+Where the admin gets each kind of history the first strategy needs, how to fetch it, and how complete it is for EURUSD, GBPUSD and XAUUSD on `MetaQuotes-Demo`. Result of the `B0-data-sources` spike (D-3), measured on `local` on 2026-12-06. Data kinds: `backtester/main-spec` 8.1.2. Files fetched by hand are kept in `backtester/data/sources/`, which is git-ignored and exists only on the machine that fetched them: `mt5/sessions/` (3.6), `cme/margins/` (4.2) and `cme/contract-specs/` (5.1). Each file name carries the product or symbol and the download date. Small samples of each format are committed under `backtester/tests/data/sources/`.
 
 ## 1. Price history
 
@@ -12,7 +12,7 @@ Where the admin gets each kind of history the first strategy needs, how to fetch
   3. Run it a second time. The terminal downloads older history when it is asked for it, so the first run after a fresh volume or a broker change can come back shorter: between the first two runs at the default setting, EURUSD D1 went from 2002-06-19 back to 1981-06-29.
   4. Compare both runs with 1.4. A run with full depth takes 6–7 min, and 9 min right after a restart. It needs about 1.8 GiB in `app`, and the `mt5` container grows to about 2.5 GiB.
   5. After a fresh terminal volume, run `bt data refetch <symbol> --from <YYYY-MM> --to <YYYY-MM>` for the cached months of each symbol (`./bt.sh <target> data refetch …`). Cached months are never fetched again on their own, so a month stored from a short answer stays short until it is refetched. A month is stored as a new version only when its bars changed; earlier versions and the runs that read them stay as they were (`B1-market-data` AC-10, AC-14, D-5).
-- **1.4** Depth reported by `bt mt5 depth` on `local`, 2 identical runs with `MaxBars=11000000` (`backtester/INSIGHTS.md`, `bt mt5 depth` entries of 2026-12-06, with the runs before the setting). The newest bar is from 2026-12-04, the last trading day before the measurement. Times are Kyiv time. A gap is a break of more than 3 h beyond the bar length while another of the three symbols has a bar inside it. A break that all three symbols share is a closure, not a gap (AC-3).
+- **1.4** Depth reported by `bt mt5 depth` on `local`, 2 identical runs with `MaxBars=11000000` (measured on `local` on 2026-12-06). The newest bar is from 2026-12-04, the last trading day before the measurement. Times are Kyiv time. A gap is a break of more than 3 h beyond the bar length while another of the three symbols has a bar inside it. A break that all three symbols share is a closure, not a gap (AC-3).
 
   | Symbol | TF | Oldest bar | Bars | Gaps | Longest gap |
   |---|---|---|---|---|---|
@@ -41,8 +41,8 @@ Where the admin gets each kind of history the first strategy needs, how to fetch
 ## 2. Ticks
 
 - **2.1** Source: the broker's MT5 terminal through the bridge's `ticks` operation, and nothing else (D-1). The project stores no ticks until B5.3; this section only says what exists.
-- **2.2** Oldest tick with both bid and ask on `MetaQuotes-Demo`: EURUSD and GBPUSD 2011-12-18 22:00:08 UTC (a Sunday open), XAUUSD 2025-05-27 07:36:28.082 UTC. There are no ticks in the weeks before. Before these dates, only bars exist (section 1). Measured on `local` (`backtester/INSIGHTS.md`, oldest tick entry of 2026-12-06).
-- **2.3** One month, 2026-11, every tick with bid and ask, as Parquet with `time_msc` int64 and `bid`, `ask` float64 (`backtester/INSIGHTS.md`, Parquet entry of 2026-12-06):
+- **2.2** Oldest tick with both bid and ask on `MetaQuotes-Demo`: EURUSD and GBPUSD 2011-12-18 22:00:08 UTC (a Sunday open), XAUUSD 2025-05-27 07:36:28.082 UTC. There are no ticks in the weeks before. Before these dates, only bars exist (section 1). Measured on `local` on 2026-12-06.
+- **2.3** One month, 2026-11, every tick with bid and ask, as Parquet with `time_msc` int64 and `bid`, `ask` float64 (measured on `local` on 2026-12-06):
 
   | Symbol | Ticks | Snappy | Zstd |
   |---|---|---|---|
@@ -73,8 +73,8 @@ Where the admin gets each kind of history the first strategy needs, how to fetch
   | 3. Broker holiday notices | none found | none found | – | – | – |
 
 - **3.4** What the M1 bars show:
-  - FX has no daily break: no hole of 30 min or more around midnight on 98–99 % of days since 1999. The rollover hole is a few minutes, around 22:54–23:01 server time in the DST gap weeks (`backtester/INSIGHTS.md`).
-  - XAUUSD's most common break per year is 23:55–01:05 server time from 2009 to 2022, then 23:59–01:00 in 2023–2025, and 23:00–01:00 in 2026. In 2025–2026 the break was 23:59–01:00 on 136 days, 23:00–01:00 on 136, 00:00–01:00 on 41, and 22:59–00:00 or 23:00–00:00 on 28. The break follows New York time, so it moves by 1 h in the weeks when US and EU daylight saving time differ (`backtester/INSIGHTS.md`).
+  - FX has no daily break: no hole of 30 min or more around midnight on 98–99 % of days since 1999. The rollover hole is a few minutes, around 22:54–23:01 server time in the DST gap weeks (measured on `local` on 2026-12-06).
+  - XAUUSD's most common break per year is 23:55–01:05 server time from 2009 to 2022, then 23:59–01:00 in 2023–2025, and 23:00–01:00 in 2026. In 2025–2026 the break was 23:59–01:00 on 136 days, 23:00–01:00 on 136, 00:00–01:00 on 41, and 22:59–00:00 or 23:00–00:00 on 28. The break follows New York time, so it moves by 1 h in the weeks when US and EU daylight saving time differ (measured on `local` on 2026-12-06).
   - XAUUSD's agreement with its yearly most common break is low before 2012 (32–137 of about 200 days a year), because the break started anywhere between 23:00 and 23:55.
 - **3.5** The terminal's schedule (candidate 2), read on 2026-12-06: EURUSD and GBPUSD quote and trade Monday to Friday 00:00–24:00, and XAUUSD Monday to Friday 00:00–23:00; Saturday and Sunday are closed. For XAUUSD this disagrees with the bars: they stop at 23:00 or 23:59 and come back at 01:00, not at 00:00. Use the schedule only as the hours in which the server accepts orders, never as a source for history.
 - **3.6** Fetch steps for the schedule (read only):
