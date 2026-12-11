@@ -113,7 +113,7 @@
 
 - 6.1 A session across a DST change in its city → the window follows local time (08:00 London is 07:00 UTC in summer); the step time is compared in the session's own zone.
 - 6.2 A step time inside `london` while the broker day of the step is a Monday after a weekend gap → allowed; the filter reads the time only.
-- 6.3 `trail_start_points` 0 → trailing starts at the first step of the position, even while the favourable move is below 0 (a long fills at the ask, its move is measured on bid highs); AC-26 still keeps a stop that is not tighter (AC-25).
+- 6.3 `trail_start_points` 0 → trailing starts once the first lowest-timeframe bar that opens at or after the fill has closed (AC-20's best price exists), not strictly at the position's first step: a type stepping above M1 whose fill comes after the newest closed bar's open waits for that bar; it starts even while the favourable move is below 0 (a long fills at the ask, its move is measured on bid highs); AC-26 still keeps a stop that is not tighter (AC-25).
 - 6.4 Break-even at a step where the trailing stop also acts → break-even sets its stop first, then trailing tightens it further or leaves it (AC-26, AC-27).
 - 6.5 A stop loss of break-even or trailing the broker rejects (`invalid_stops`, `B1-execution` AC-28) → the position keeps its stop; the signal is recorded as the part acted, and break-even does not act again on that position (AC-24); trailing tries again at the next step with no new signal (AC-25).
 - 6.6 Scale-in after a partial close → the partial close stays done for that position; the favourable move uses the new average entry price.

@@ -79,7 +79,8 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `domain/market` | domain | instrument, timeframe, bar, trading calendar rules | value types; `is_expected_session(instrument, t)` |
 | `domain/refdata` | domain | dataset kinds, as-of lookup | `AsOf.value(name, key, t)` |
 | `domain/strategy` | domain | strategy base class, context protocol, parameter schema base, chart-element declarations, type registry | `Strategy`, `Context` |
-| `domain/indicators` | domain | shared indicators, filters, sizing, exits (B1.14) | one class per part, `update(bar) -> value` |
+| `domain/indicators` | domain | shared indicators: SMA, ATR, ZigZag (B1.14) | one class per indicator, `update(...) -> value` |
+| `domain/strategy/parts` | domain | shared parameter mixins, entry filters, sizing, exits (B1.14) | `EntryFilters`, `size(...)`, `Exits`, called by a type on each step |
 | `domain/execution` | domain | orders, fill model, cost model, margin, account, simulated broker | `SimulatedBroker` (a pure adapter of `Broker`) |
 | `domain/metrics` | domain | metrics, tier rule | `metrics(trades, equity)`, `tier(count, n)` |
 | `app/engine` | app | the event loop; ports `Feed`, `Broker`, `Recorder` | `run_engine(strategy, feed, broker, recorder)` |
