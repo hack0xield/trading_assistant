@@ -1,6 +1,6 @@
 # B1: Margin Zone E50 chain: a child zone after each take profit, limit retest, run D
 
-- Status: in progress
+- Status: done
 - Stage: `B1.32` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-mz-e50-core` D-8 in part: the type becomes version 2 with the parameter `chain` (D-1)
 
