@@ -173,7 +173,7 @@ def run(
         0,
         random.Random,
         datasets(last_day, [MARGIN_ROW] if margins is None else margins),
-        MarginZoneE50.chart_elements(MarginZoneE50Params()),
+        MarginZoneE50.chart_elements(MarginZoneE50Params(**params)),
         m1=columns(m1),
         period_end=run_range(RULE, last, last)[1],
         rule=RULE,
@@ -527,7 +527,9 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
         "zigzag_depth",
         "zigzag_deviation",
         "zigzag_backstep",
+        "chain",
     }
+    assert params["chain"]["type"] == "boolean" and params["chain"]["default"] is False
     assert params["take_profit"]["enum"] == ["mz0", "mz100"]
     assert params["take_profit"]["default"] == "mz0"
     assert params["early_exit"]["type"] == "boolean" and params["early_exit"]["default"] is True
@@ -545,6 +547,7 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
         "zigzag_depth": "Entry",
         "zigzag_deviation": "Entry",
         "zigzag_backstep": "Entry",
+        "chain": "Entry",
     }.items():
         assert params[name]["x-category"] == category
         assert params[name]["description"]

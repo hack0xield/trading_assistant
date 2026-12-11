@@ -2,6 +2,7 @@
 (B1-execution AC-49)."""
 
 import bisect
+import hashlib
 import json
 import shutil
 import subprocess
@@ -308,7 +309,7 @@ def test_the_margin_zone_case_is_small_and_names_its_data() -> None:
     broker = json.loads((MZ_CASE / "broker.json").read_text(encoding="utf-8"))
     assert (MZ_CASE / "m1.parquet").stat().st_size <= golden.MAX_BARS_BYTES
     assert config["type"] == "margin_zone_e50" and config["timeframes"] == ["M1", "H4"]
-    assert config["period"] == {"from": "2022-10-02", "to": "2022-12-30"}  # three UTC months
+    assert config["period"] == {"from": "2022-02-02", "to": "2022-04-29"}  # three UTC months
     assert set(broker["datasets"]) == {"instrument_specs", "trading_calendar", "cme_margins"}
     assert {r["product"] for r in broker["datasets"]["cme_margins"]["rows"]} == {"EC"}
     # 17:00 America/Chicago: 22:00Z in summer time, 23:00Z in winter time (D-4)
@@ -328,12 +329,59 @@ def test_the_margin_zone_case_gives_trades() -> None:
 
 @pytest.mark.slow
 def test_the_harness_reads_the_months_the_period_touches(tmp_path: Path) -> None:
-    # The case holds 2022-10 to 2022-12; a period reaching into 2023-01 needs a month it lacks,
+    # The case holds 2022-02 to 2022-04; a period reaching into 2022-05 needs a month it lacks,
     # so the run would ask the terminal, which the harness refuses.
     config = json.loads((MZ_CASE / "config.json").read_text(encoding="utf-8"))
-    config["period"] = {"from": "2022-12-02", "to": "2023-01-10"}
+    config["period"] = {"from": "2022-04-02", "to": "2022-05-10"}
     with pytest.raises(golden.TerminalBuilt):
         golden.run_case(MZ_CASE, tmp_path, config)
-    config["period"] = {"from": "2022-11-02", "to": "2022-11-30"}
+    config["period"] = {"from": "2022-03-02", "to": "2022-03-30"}
     trades, metrics = golden.run_case(MZ_CASE, tmp_path, config)
     assert metrics["trades"] == len(trades)  # one month of the case's bars is enough to run
+
+
+# B1-mz-e50-chain AC-3: with `chain` off, version 1's output of the golden case stays as it was.
+
+V1_PARAMS = {"take_profit": "mz0", "early_exit": True}
+V1_TABLE_HASHES = {
+    "orders": "fb5c638cf95bc8e9afb33fe83b76052bad9487fb80e4d174a4af98ca5295d420",
+    "signals": "00a0c03f8da11295cb0bf73f751a297fa5353725bc89749f5f9985e5bee3d3f6",
+    "elements": "d30a7bca3006f28ddee68514b110abf3e76b72e19b6403f41ff8d1b3a58a8bc2",
+}
+
+
+def _hash(rows: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+
+
+@pytest.mark.slow
+def test_chain_off_gives_the_version_1_result(tmp_path: Path) -> None:
+    case = golden.ROOT / "margin_zone_e50" / "case"
+    config = json.loads((case / "config.json").read_text(encoding="utf-8"))
+    config["params"] = dict(V1_PARAMS)
+    trades, metrics = golden.run_case(case, tmp_path, config)
+    folder = case.parent / "v1" / "engine-4"
+    expected = (
+        json.loads((folder / "trades.json").read_text(encoding="utf-8")),
+        json.loads((folder / "metrics.json").read_text(encoding="utf-8")),
+    )
+    assert golden._difference(expected, (trades, metrics)) is None
+    outputs = golden.case_outputs(tmp_path)
+    assert {name: _hash(rows) for name, rows in outputs.items()} == V1_TABLE_HASHES
+
+
+# B1-mz-e50-chain AC-1, AC-21: version 2, and the case (chain on) makes chain zones.
+
+
+@pytest.mark.slow
+def test_version_2_is_registered_and_the_case_makes_a_chain_zone(tmp_path: Path) -> None:
+    assert registry.STRATEGY_TYPES["margin_zone_e50"].version == 2
+    case = golden.ROOT / "margin_zone_e50" / "case"
+    trades, _ = golden.run_case(case, tmp_path)
+    signals = golden.case_outputs(tmp_path)["signals"]
+    # Trades have no chain columns (D-7): a chain trade enters at a `chain cross` signal's time.
+    crosses = {s["time"] for s in signals if s["name"] == "chain cross"}
+    chain = [t for t in trades if t["entry_time"] in crosses]
+    assert any(t["exit_reason"] == "take_profit" for t in chain)
+    assert any(t["exit_reason"] == "stop_loss" for t in chain)
+    assert any(s["name"] == "chain zone" and s["text"].startswith("depth 2, ") for s in signals)

@@ -23,6 +23,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Metrics, `record_sha256`, `bt rerun`, run index, `bt runs`, `bt tiers`, backups | [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md) |
 | Run memory estimate and warning, `RUN_MEMORY_MIB`, `bt.sh` exit 137 | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
 | `margin_zone_e50` type, MT5 ZigZag indicator, broker `daily_close`, `cme_margins`, `bt data convert cme-margins` | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
+| `margin_zone_e50` version 2: parameter `chain` (run D), `<symbol>_d.json` configs | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
