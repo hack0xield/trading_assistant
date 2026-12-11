@@ -18,6 +18,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-06**: WineHQ stable 9.0, 10.0 and 11.0 can't run MT5 build 6380: `terminal64.exe` (and on 11.0 also `mt5setup.exe`) stops at "A debugger has been found running in your system"; `seccomp=unconfined`, `--privileged` and win10/win11 don't help. Staging `11.23~trixie-1` works (install about 30 s; login about 50 s on a fresh volume, 12 s after a restart). Ref: WineHQ bug 57950, `mt5bridge/Dockerfile`
 - **2026-12-08**: The chart endpoint for 200,000 bars peaked at 285 MiB (budget 300, spec 7.2) as a `JSONResponse` of Python lists; JSON built one Parquet column at a time with `json.dumps` and sent as bytes peaks at 226 MiB. Keep it that way until range loading (B2.4). Ref: `RunReader.chart_json`, `test_api_runs.py`
 - **2026-12-10**: A host probe through `docker run -v /:/host:ro backtester-app:current` runs as uid 10001, so a path under a 0700 parent looks absent (`[ -e ]` false) and a full folder passed `restore.sh`'s AC-46 check; probe with `--user 0`. Ref: `restore.sh`, `tests/test_backup_local.py`
+- **2026-12-11**: A WAL-mode SQLite file in a read-only folder (a `read_only` volume) refuses `file:…?mode=ro` (`attempt to write a readonly database`); `immutable=1` opens but skips locking and the WAL, so it misreads during writes. A reader mounts `db` read-write and opens with `mode=ro`. Ref: B2-run-viewer D-4, `compose.yaml` `backup`
 
 ## Codebase Patterns
 
@@ -58,6 +59,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-11**: Ruff's isort (`I001`) orders digit runs as numbers (`type2` before `type10`), so code that inserts an import in sorted place needs a natural-order key, not plain string order. Ref: `entrypoints/new_type.py` `_order`
 - **2026-12-11**: A strict pydantic model with `X | None` fields takes JSON `null`, so "a key this mode does not take" must be checked by presence (`model_fields_set`), not by a non-None value, or `bt run` accepts what the closed `oneOf` schema refuses. Ref: `config.py` `Risk`, B1-shared-parts R2.2
 - **2026-12-11**: Code generated from a name (the `bt new-type` template, the registry import it inserts) must pass `ruff check` and `ruff format --check` at every name length: a line near 100 characters passed for `demo_type` and failed E501 for `breakout_h1`, and `ruff format` wraps an import over 100 characters in parentheses. Ref: `tests/test_new_type.py`, B1-shared-parts R4.1
+- **2026-12-11**: sslip.io is not on the Public Suffix List (publicsuffix.org, 2026-12-11), so Let's Encrypt counts every sslip.io user against one 50-certificates-a-week limit and a first certificate for `<ip>.sslip.io` may be refused; the fix is a bought domain in `PUBLIC_HOST`. Ref: B2-run-viewer D-2, 6.14
 
 ## Recurring Errors & Fixes
 
