@@ -19,7 +19,7 @@ from backtester.domain.strategy.config import (
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross
 from backtester.entrypoints.api_types import types_router
-from strategies import TYPES, GoodParams, MixedChoices, bad_type
+from strategies import TYPES, GoodParams, MixedChoices, NoParams, bad_type
 
 PATH = "/api/v1/strategy-types"
 GOOD = bad_type("good", GoodParams)
@@ -71,7 +71,30 @@ def params_of(schema: dict) -> dict:
 
 def test_sample_parameters_carry_description_default_category_and_range() -> None:
     params = params_of(config_schema(SampleMaCross))
-    assert set(params) == {"fast", "slow", "stop_points", "target_points"}
+    assert set(params) == {
+        "fast",
+        "slow",
+        "stop_points",
+        "target_points",
+        "session",
+        "atr_bars",
+        "min_atr_points",
+        "max_atr_points",
+        "trail_points",
+        "trail_start_points",
+        "breakeven_at_points",
+        "breakeven_offset_points",
+        "partial_at_points",
+        "partial_percent",
+        "max_bars",
+    }
+    # The part parameters: category per AC-7 (ranges and defaults in test_parts_filters)
+    categories = {"session": "Filter", "atr_bars": "Filter", "min_atr_points": "Filter"}
+    categories |= {n: "Exit" for n in ("trail_points", "breakeven_at_points", "max_bars")}
+    categories |= {"partial_at_points": "Exit", "partial_percent": "Exit"}
+    for name, category in categories.items():
+        assert params[name]["x-category"] == category
+        assert params[name]["description"]
     for name, (default, low, high, category) in {
         "fast": (10, 2, 200, "Entry"),
         "slow": (30, 3, 500, "Entry"),
@@ -207,6 +230,48 @@ GOOD_CASES = [
 ]
 
 
+SIZER = type("Sizer", (bad_type("sizer", NoParams),), {"sizes_by_risk": True})
+SIZER_BASE = BASE | {"type": "sizer"}
+RISK_CASES = [
+    ("fixed mode", SIZER_BASE | {"risk": {"mode": "fixed", "volume": 2}}, True),
+    ("fixed mode alone", SIZER_BASE | {"risk": {"mode": "fixed"}}, True),
+    ("percent", SIZER_BASE | {"risk": {"mode": "percent", "percent": 1}}, True),
+    ("percent at 10", SIZER_BASE | {"risk": {"mode": "percent", "percent": 10}}, True),
+    ("money", SIZER_BASE | {"risk": {"mode": "money", "money": 1000}}, True),
+    ("money at 1,000,000", SIZER_BASE | {"risk": {"mode": "money", "money": 1_000_000}}, True),
+    ("no risk", SIZER_BASE, True),
+    ("percent 0", SIZER_BASE | {"risk": {"mode": "percent", "percent": 0}}, False),
+    ("percent 10.5", SIZER_BASE | {"risk": {"mode": "percent", "percent": 10.5}}, False),
+    ("money 0", SIZER_BASE | {"risk": {"mode": "money", "money": 0}}, False),
+    ("money above", SIZER_BASE | {"risk": {"mode": "money", "money": 1_000_001}}, False),
+    ("percent text", SIZER_BASE | {"risk": {"mode": "percent", "percent": "1"}}, False),
+    ("percent without percent", SIZER_BASE | {"risk": {"mode": "percent"}}, False),
+    ("money without money", SIZER_BASE | {"risk": {"mode": "money"}}, False),
+    ("volume with percent", SIZER_BASE | {"risk": {"mode": "percent", "volume": 1}}, False),
+    ("volume with money", SIZER_BASE | {"risk": {"mode": "money", "volume": 1}}, False),
+    ("percent with fixed", SIZER_BASE | {"risk": {"mode": "fixed", "percent": 1}}, False),
+    ("percent without mode", SIZER_BASE | {"risk": {"percent": 1}}, False),
+    ("money with fixed", SIZER_BASE | {"risk": {"mode": "fixed", "money": 1}}, False),
+    ("both amounts", SIZER_BASE | {"risk": {"mode": "money", "money": 1, "percent": 1}}, False),
+    ("unknown mode", SIZER_BASE | {"risk": {"mode": "kelly", "volume": 1}}, False),
+    ("mode as number", SIZER_BASE | {"risk": {"mode": 1}}, False),
+    (
+        "null volume with percent",
+        SIZER_BASE | {"risk": {"mode": "percent", "percent": 1, "volume": None}},
+        False,
+    ),
+    (
+        "null percent with money",
+        SIZER_BASE | {"risk": {"mode": "money", "money": 1, "percent": None}},
+        False,
+    ),
+    ("null percent with fixed", SIZER_BASE | {"risk": {"mode": "fixed", "percent": None}}, False),
+    ("null own amount", SIZER_BASE | {"risk": {"mode": "percent", "percent": None}}, False),
+    ("null volume", SIZER_BASE | {"risk": {"mode": "fixed", "volume": None}}, False),
+    ("unknown risk key", SIZER_BASE | {"risk": {"mode": "fixed", "lots": 1}}, False),
+]
+
+
 MIXED_BASE = BASE | {"type": "mixed", "timeframes": ["H1"]}
 MIXED_CASES = [
     ("mixed choices", MIXED_BASE | {"params": {"c": "a", "d": 2.5, "flag": False}}, True),
@@ -234,11 +299,12 @@ def accepted_by_bt_run(data: object, types: dict) -> bool:
     ("type_id", "data", "accepted"),
     [("sample_ma_cross", d, a) for _, d, a in SAMPLE_CASES]
     + [("good", d, a) for _, d, a in GOOD_CASES]
-    + [("mixed", d, a) for _, d, a in MIXED_CASES],
-    ids=[c[0] for c in SAMPLE_CASES + GOOD_CASES + MIXED_CASES],
+    + [("mixed", d, a) for _, d, a in MIXED_CASES]
+    + [("sizer", d, a) for _, d, a in RISK_CASES],
+    ids=[c[0] for c in SAMPLE_CASES + GOOD_CASES + MIXED_CASES + RISK_CASES],
 )
 def test_schema_and_bt_run_agree(type_id: str, data: object, accepted: bool) -> None:
-    types = TYPES | {"good": GOOD, "mixed": MIXED}
+    types = TYPES | {"good": GOOD, "mixed": MIXED, "sizer": SIZER}
     # The schema is of one type; a config naming another fails it, and runs as that type.
     in_bt_run = accepted_by_bt_run(data, {type_id: types[type_id]})
     validator = jsonschema.Draft202012Validator(config_schema(types[type_id]))
@@ -268,7 +334,7 @@ def test_answers_the_same_with_the_bridge_up_and_down(
     a, b = up.get(PATH), down.get(PATH)
     assert (a.status_code, a.json()) == (b.status_code, b.json())
     assert a.status_code == 200
-    assert [t["type"] for t in a.json()["types"]] == ["margin_zone_e50", "sample_ma_cross"]
+    assert [t["type"] for t in a.json()["types"]] == sorted(STRATEGY_TYPES)
 
 
 def test_an_int_choice_given_as_4_0_is_stored_as_4() -> None:
@@ -277,3 +343,17 @@ def test_an_int_choice_given_as_4_0_is_stored_as_4() -> None:
     assert type(parsed.params.step) is int
     stored = config_dict(parsed.config)["params"]["step"]
     assert (type(stored), stored) == (int, 4)
+
+
+def test_the_risk_schema_has_one_closed_object_per_mode() -> None:
+    risk = config_schema(SIZER)["$defs"]["Risk"]
+    modes = {o["properties"]["mode"]["const"]: o for o in risk["oneOf"]}
+    assert list(modes) == ["fixed", "percent", "money"]
+    assert all(o["additionalProperties"] is False for o in modes.values())
+    assert set(modes["fixed"]["properties"]) == {"mode", "volume"}
+    assert modes["fixed"]["properties"]["volume"]["default"] == 1.0
+    assert modes["percent"]["required"] == ["mode", "percent"]
+    assert modes["percent"]["properties"]["percent"]["maximum"] == 10
+    assert modes["money"]["properties"]["money"]["maximum"] == 1_000_000
+    for o in modes.values():
+        assert all(p["description"] for p in o["properties"].values())

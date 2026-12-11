@@ -1,6 +1,6 @@
 # B1: Shared parts: indicators, filters, sizing and exits, and `bt new-type`
 
-- Status: draft
+- Status: in progress
 - Stage: `B1.14`, `B1.19` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-5 in part: the session filter takes the parameter `session`, not a top-level `sessions` key (D-4)
 

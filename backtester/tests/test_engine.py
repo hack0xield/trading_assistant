@@ -32,6 +32,7 @@ from backtester.domain.refdata.asof import AsOfDataset
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.elements import ChartElement, ElementRow, Marker, Zone
+from backtester.domain.strategy.parts.sizing import Sizing, VolumeRules
 from backtester.domain.strategy.signals import Signal
 from strategies import NoParams, StepScript
 
@@ -69,6 +70,8 @@ def engine(
     *,
     m1: Sequence[Bar] | None = None,
     volume: float = 1.0,
+    sizing: Sizing | None = None,
+    rules_at: Callable[[datetime], VolumeRules] | None = None,
     seed: int = 0,
     make_rng=random.Random,
     datasets: Mapping[str, AsOfDataset] | None = None,
@@ -93,7 +96,7 @@ def engine(
         kept,
         run_steps,
         EURUSD,
-        volume,
+        Sizing(volume=volume) if sizing is None else sizing,
         costs,
         seed,
         make_rng,
@@ -106,6 +109,7 @@ def engine(
         rule=RULE,
         account=account,
         daily_close=daily_close,
+        rules_at=rules_at,
     )
 
 
@@ -806,6 +810,8 @@ def test_the_context_offers_exactly_its_members() -> None:
         "bars",
         "position",
         "account",
+        "volume_rules",  # B1-shared-parts AC-44
+        "size",  # AC-15
         "buy",
         "sell",
         "buy_limit",

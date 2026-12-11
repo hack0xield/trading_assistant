@@ -10,5 +10,8 @@ from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.margin_zone_e50.strategy import MarginZoneE50
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross
 
-REGISTERED: tuple[type[Strategy], ...] = (SampleMaCross, MarginZoneE50)
+REGISTERED: tuple[type[Strategy], ...] = (
+    SampleMaCross,
+    MarginZoneE50,
+)
 STRATEGY_TYPES: dict[str, type[Strategy]] = {t.type_id: t for t in REGISTERED}

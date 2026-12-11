@@ -37,6 +37,7 @@ from backtester.domain.execution.costs import AccountSettings, Terms
 from backtester.domain.market.broker import run_range
 from backtester.domain.market.steps import steps
 from backtester.domain.strategy.margin_zone_e50.strategy import MarginZoneE50, MarginZoneE50Params
+from backtester.domain.strategy.parts.sizing import Sizing, VolumeRules
 
 CHILD_E50, CHILD_MZ0, CHILD_MZ100 = 1.0915, 1.08675, 1.08575
 TP_STEP = bar_time(913) + M1.bar  # the step that sees the take profit of bar 913
@@ -59,7 +60,7 @@ def run_small(m1: list, terms_at, **params: object) -> EngineResult:
         kept,
         run_steps,
         EURUSD,
-        1.0,
+        Sizing(),
         FIXED_SPREAD,
         0,
         random.Random,
@@ -71,6 +72,7 @@ def run_small(m1: list, terms_at, **params: object) -> EngineResult:
         rule=RULE,
         account=AccountSettings(balance=100.0),
         daily_close=DAILY_CLOSE,
+        rules_at=lambda _: VolumeRules(100_000.0, 0.01, 0.01),
     )
 
 

@@ -20,6 +20,7 @@ from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ChartElement, Value
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.parts.sizing import Size, VolumeRules
 
 
 class Rng(Protocol):
@@ -48,8 +49,9 @@ class Context(Protocol):
 
     Orders fill on the run's M1 bars: an order placed at step time `T` is first considered on the
     first M1 bar opening at or after `T`, and each step sees every M1 bar closed by its time
-    (B1-execution AC-8, AC-9). `volume` defaults to the config's `risk.volume`; prices, `sl`, `tp`
-    and `volume` must be finite numbers above 0, and `expires` (UTC) after the step time; a wrong
+    (B1-execution AC-8, AC-9). `volume` defaults to the config's `risk.volume`; under the modes
+    `percent` and `money` it is needed (B1-shared-parts AC-43). Prices, `sl`, `tp` and `volume`
+    must be finite numbers above 0, and `expires` (UTC) after the step time; a wrong
     call raises ValueError (AC-3, AC-4). Each order call returns the order's ID, from 1 (AC-6)."""
 
     @property
@@ -81,6 +83,18 @@ class Context(Protocol):
     def bars(self, tf: Timeframe) -> Sequence[Bar]:
         """The bars of `tf` closed at or before the step time, oldest first; a later bar raises
         IndexError (AC-16)."""
+        ...
+
+    @property
+    def volume_rules(self) -> VolumeRules:
+        """The symbol's `contract_size`, `volume_min` and `volume_step` as of the step time; in
+        `setup` it raises (B1-shared-parts AC-44)."""
+        ...
+
+    def size(self, entry: float, stop: float | None) -> Size:
+        """The volume for an entry at `entry` with a stop at `stop` by the config's `risk`: its
+        `volume` for `fixed`, else the volume that risks `percent` of the balance or `money`,
+        rounded down to the `volume_step`, or no volume and a reason (AC-15, AC-16)."""
         ...
 
     @property
@@ -230,6 +244,8 @@ class Strategy:
     required_timeframes: ClassVar[tuple[Timeframe, ...]] = ()
     # Whether the run's broker profile must have a `daily_close` (D-10).
     needs_daily_close: ClassVar[bool] = False
+    # Whether a config may set `risk.mode` to `percent` or `money` (B1-shared-parts AC-18).
+    sizes_by_risk: ClassVar[bool] = False
 
     def __init__(self, params: StrategyParams) -> None:
         self.params = params
@@ -240,9 +256,17 @@ class Strategy:
         return []
 
     @classmethod
-    def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
-        """The config's field and message when its instruments or dataset names break the type's
-        rules, else None; run after the generic checks (B1-mz-e50-core D-10)."""
+    def config_problem(
+        cls,
+        instruments: list[str],
+        datasets: list[str],
+        *,
+        risk_mode: str,
+        params: StrategyParams,
+    ) -> tuple[str, str] | None:
+        """The config's field and message when its instruments, dataset names, risk mode or
+        parameters break the type's rules, else None; run after the generic checks
+        (B1-mz-e50-core D-10; B1-shared-parts AC-31, AC-35)."""
         return None
 
     def setup(self, ctx: Context) -> None:

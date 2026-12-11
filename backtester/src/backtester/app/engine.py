@@ -38,6 +38,7 @@ from backtester.domain.strategy.elements import (
     element_rows,
 )
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.parts.sizing import Size, Sizing, VolumeRules, size
 from backtester.domain.strategy.signals import Signal, check_signal
 
 ENGINE_VERSION = "4"
@@ -124,7 +125,11 @@ class _Context:
         step_times: set[datetime],
         rule: ServerTimeRule | None = None,
         daily_close: DailyClose | None = None,
+        sizing: Sizing = Sizing(),  # noqa: B008  # frozen
+        rules_at: Callable[[datetime], VolumeRules] | None = None,
     ) -> None:
+        self._sizing = sizing
+        self._rules_at = rules_at
         self._rule = rule
         self._daily_close = daily_close
         self._views = views
@@ -181,6 +186,20 @@ class _Context:
         return view
 
     @property
+    def volume_rules(self) -> VolumeRules:
+        time = self._now("volume_rules")
+        if self._rules_at is None:
+            raise ValueError("this run has no volume rules")
+        return self._rules_at(time)
+
+    def size(self, entry: float, stop: float | None) -> Size:
+        if self._sizing.mode == "fixed":
+            self._now("size")
+            return Size(self._sizing.volume)
+        rules = self.volume_rules
+        return size(self._sizing, rules, self._broker.account.balance, entry, stop)
+
+    @property
     def position(self) -> PositionInfo | None:
         self._now("position")
         return self._broker.position
@@ -204,6 +223,8 @@ class _Context:
         oco: str | None = None,
     ) -> int:
         time = self._now(what)
+        if volume is None and self._sizing.mode != "fixed":
+            raise ValueError(f"volume is needed with risk mode {self._sizing.mode}")  # AC-43
         if expires is not None and not (isinstance(expires, datetime) and expires.tzinfo):
             raise ValueError(f"expires must be a UTC time, got {expires!r}")
         if oco is not None and not (isinstance(oco, str) and oco):
@@ -347,7 +368,7 @@ def run_engine(
     bars: Mapping[Timeframe, Sequence[ClosedBar]],
     steps: Sequence[Step],
     instrument: Instrument,
-    volume: float,
+    sizing: Sizing,
     costs: CostSettings,
     seed: int,
     make_rng: Callable[[int], Rng],
@@ -361,6 +382,7 @@ def run_engine(
     rule: ServerTimeRule | None = None,
     account: AccountSettings = AccountSettings(),  # noqa: B008  # frozen
     daily_close: DailyClose | None = None,
+    rules_at: Callable[[datetime], VolumeRules] | None = None,
 ) -> EngineResult:
     """The run's closed trades, element rows, order events and signals. Raises StrategyFailed.
 
@@ -372,12 +394,16 @@ def run_engine(
     `progress` gets `processed YYYY-MM` once a server month's M1 bars are done (B1-execution
     AC-56). `terms_at` and `rule` switch swaps on (B1-costs-margin AC-9); without them none is
     charged. `terms_at` also switches the margin check on, against `account` (AC-14).
+    `sizing` is the config's `risk`; `rules_at` gives the symbol's `volume_rules` as of a step time
+    (B1-shared-parts AC-15, AC-43, AC-44).
     """
     if not steps:
         return EngineResult(trades=[], elements=[], orders=[], signals=[])
     tfs = lowest_first(list(bars))
     lowest = tfs[0]
-    broker = Broker(instrument, volume, costs, terms_at=terms_at, rule=rule, account=account)
+    broker = Broker(
+        instrument, sizing.volume or 1.0, costs, terms_at=terms_at, rule=rule, account=account
+    )
     views = {tf: BarView(bars[tf]) for tf in tfs}
     ctx = _Context(
         views,
@@ -390,6 +416,8 @@ def run_engine(
         {s.time for s in steps},
         rule,
         daily_close,
+        sizing,
+        rules_at,
     )
     try:
         strategy.setup(ctx)

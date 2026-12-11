@@ -50,7 +50,7 @@ from backtester.domain.runs.record import SetError, apply_sets, pins_from_record
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import ConfigError, ParsedConfig, UnknownType, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
-from backtester.entrypoints import cli_data, cli_runs
+from backtester.entrypoints import cli_data, cli_runs, new_type
 from backtester.entrypoints.cli_runs import UsageError
 
 SIGTERM_EXIT = 143
@@ -139,6 +139,10 @@ def _parser() -> argparse.ArgumentParser:
         "depth", help="show how far back each symbol and timeframe goes, and its gaps"
     )
     cli_data.add_parser(groups)
+    created = groups.add_parser(
+        "new-type", help="write a strategy type built from the shared parts, in a source checkout"
+    )
+    created.add_argument("name", help="type id, ^[a-z][a-z0-9_]*$, at most 40 characters")
     return parser
 
 
@@ -523,6 +527,11 @@ def main(
                 cache_dir=_env_path("BT_CACHE_DIR", "data/price-cache"),
             )
             return cli_data.run(args, ctx)
+        if args.group == "new-type":
+            print(
+                new_type.new_type(args.name, Path(new_type.__file__).resolve().parents[3]), file=out
+            )
+            return 0
         return _mt5(args, now, sleep, monotonic, out)
     except ShortHistory as e:  # B1-market-data AC-22, plan 1.7
         print(clean(str(e)), file=sys.stderr)
@@ -530,7 +539,14 @@ def main(
     except UsageError as e:
         print(clean(str(e)), file=sys.stderr)
         return 2
-    except (Mt5Error, ProfileError, SettingsError, RunError, cli_data.DataError) as e:
+    except (
+        Mt5Error,
+        ProfileError,
+        SettingsError,
+        RunError,
+        cli_data.DataError,
+        new_type.NewTypeError,
+    ) as e:
         for line in str(e).splitlines() or [""]:
             print(clean(line), file=sys.stderr)
         return 1

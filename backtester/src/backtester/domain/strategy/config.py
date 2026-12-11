@@ -22,12 +22,15 @@ from pydantic import (
     Field,
     ValidationError,
     field_validator,
+    model_serializer,
+    model_validator,
 )
 
 from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.params import StrategyParams, whole
+from backtester.domain.strategy.parts.sizing import Sizing
 
 DATASET_REF = r"^[a-z][a-z0-9_]{0,39}(@[1-9][0-9]*)?$"
 DAY = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
@@ -108,10 +111,90 @@ class Account(BaseModel):
     leverage: int = Field(100, ge=1, le=1000, description="Account leverage, from 1 to 1,000")
 
 
-class Risk(BaseModel):
-    model_config = STRICT
+VOLUME_TEXT = "Lots of every order, above 0"
+PERCENT_TEXT = "Percent of the account balance a trade risks between its entry and its stop"
+MONEY_TEXT = "USD a trade risks between its entry and its stop"
+MODES = ("fixed", "percent", "money")
 
-    volume: float = Field(1.0, gt=0, allow_inf_nan=False)
+
+def _risk_schema(schema: dict[str, Any]) -> None:
+    """One closed object per mode (plan 1.6): the schema names what each mode takes."""
+    for key in ("properties", "type", "required", "additionalProperties"):
+        schema.pop(key, None)
+
+    def mode(name: str) -> dict[str, Any]:
+        return {"const": name, "description": "How an order's volume is set"}
+
+    number: dict[str, Any] = {"type": "number", "exclusiveMinimum": 0}
+    schema["oneOf"] = [
+        {
+            "type": "object",
+            "properties": {
+                "mode": mode("fixed") | {"default": "fixed"},
+                "volume": number | {"default": 1.0, "description": VOLUME_TEXT},
+            },
+            "additionalProperties": False,
+        },
+        {
+            "type": "object",
+            "properties": {
+                "mode": mode("percent"),
+                "percent": number | {"maximum": 10, "description": PERCENT_TEXT},
+            },
+            "required": ["mode", "percent"],
+            "additionalProperties": False,
+        },
+        {
+            "type": "object",
+            "properties": {
+                "mode": mode("money"),
+                "money": number | {"maximum": 1_000_000, "description": MONEY_TEXT},
+            },
+            "required": ["mode", "money"],
+            "additionalProperties": False,
+        },
+    ]
+
+
+class Risk(BaseModel):
+    """How an order's volume is set (B1-shared-parts AC-13, AC-14, plan 1.6); only the keys of
+    the `mode` are held and stored."""
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, frozen=True, json_schema_extra=_risk_schema
+    )
+
+    mode: Literal["fixed", "percent", "money"] = "fixed"
+    volume: float | None = Field(None, gt=0, allow_inf_nan=False, description=VOLUME_TEXT)
+    percent: float | None = Field(None, gt=0, le=10, allow_inf_nan=False, description=PERCENT_TEXT)
+    money: float | None = Field(
+        None, gt=0, le=1_000_000, allow_inf_nan=False, description=MONEY_TEXT
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fixed_volume(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("mode", "fixed") == "fixed" and "volume" not in data:
+            return data | {"volume": 1.0}
+        return data
+
+    @model_validator(mode="after")
+    def _keys_of_the_mode(self) -> "Risk":
+        given = self.model_fields_set  # a key sent as null counts as given
+        wanted = self.mode if self.mode != "fixed" else "volume"
+        for key in ("volume", "percent", "money"):
+            if key != wanted and key in given:
+                raise ValueError(f"{key} does not apply to mode {self.mode}")
+        if wanted not in given or getattr(self, wanted) is None:
+            raise ValueError(f"mode {self.mode} needs {wanted}")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _only_the_mode(self, handler: Any) -> dict[str, Any]:
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+    def sizing(self) -> Sizing:
+        return Sizing(self.mode, self.volume, self.percent, self.money)
 
 
 class Period(BaseModel):
@@ -186,6 +269,10 @@ class RunConfig(BaseModel):
         c = self.costs
         spread = None if c.spread_points == "bar" else c.spread_points
         return CostSettings(spread, c.min_spread_points, c.commission_per_lot, c.slippage_points)
+
+    def sizing(self) -> Sizing:
+        """How an order's volume is set (B1-shared-parts AC-13)."""
+        return self.risk.sizing()
 
     def account_settings(self) -> AccountSettings:
         return AccountSettings(self.account.balance, self.account.leverage)
@@ -289,8 +376,13 @@ def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedCon
         raise ConfigError("costs.min_spread_points", 'applies only when spread_points is "bar"')
     if config.period is not None and config.period.first > config.period.last:
         raise ConfigError("period", "from is after to")
+    if config.risk.mode != "fixed" and not strategy.sizes_by_risk:
+        raise ConfigError("risk", f"{strategy.type_id} sizes by fixed volume only")  # AC-18
     problem = strategy.config_problem(
-        config.instruments, [dataset_ref(ref)[0] for ref in config.datasets]
+        config.instruments,
+        [dataset_ref(ref)[0] for ref in config.datasets],
+        risk_mode=config.risk.mode,
+        params=config.params,
     )
     if problem is not None:
         raise ConfigError(*problem)

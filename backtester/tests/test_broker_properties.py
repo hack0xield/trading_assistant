@@ -35,6 +35,7 @@ from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import metrics
 from backtester.domain.strategy.base import Context, Strategy
+from backtester.domain.strategy.parts.sizing import Sizing
 from strategies import NoParams
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
@@ -297,7 +298,7 @@ def run(m1: list[Bar], seed: int, period_end: datetime, cfg: Config) -> Run:
         kept,
         run_steps,
         EURUSD,
-        1.0,
+        Sizing(),
         cfg.costs,
         0,
         random.Random,

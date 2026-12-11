@@ -24,6 +24,7 @@ from fakes import (
     spec_values,
     store_calendar,
 )
+from test_run_config import DEFAULT_PARAMS
 
 from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.backtest import (
@@ -47,7 +48,7 @@ from backtester.domain.refdata.rows import rows_sha256
 from backtester.domain.runs.record import record_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
-from backtester.domain.strategy.config import parse_config
+from backtester.domain.strategy.config import config_dict, parse_config
 from backtester.domain.strategy.elements import ChartElement
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal
@@ -744,7 +745,7 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
         "type": "sample_ma_cross",
         "instruments": ["EURUSD"],
         "timeframes": ["H1"],
-        "risk": {"volume": 1.0},
+        "risk": {"mode": "fixed", "volume": 1.0},
         "costs": {"spread_points": 10},
         "params": {"fast": 2, "slow": 3},
         "datasets": [],
@@ -789,7 +790,7 @@ def test_record_holds_every_version_the_run_ran_on(env: Env) -> None:
     expected["fill_model"] = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
     # B1-execution AC-42: the stored params carry the new defaults
     expected["config"] = config | {
-        "params": {"fast": 2, "slow": 3, "stop_points": 0, "target_points": 0},
+        "params": DEFAULT_PARAMS | {"fast": 2, "slow": 3},
         # B1-costs-margin AC-1, AC-2: the stored config carries the cost and account defaults
         "costs": {
             "spread_points": 10,
@@ -814,6 +815,62 @@ def test_config_sha256_follows_the_config(env: Env) -> None:
     a, b, c = (env.runs.runs[k].record["config_sha256"] for k in sorted(env.runs.runs))
     assert a != b
     assert a == c  # the default filled in
+
+
+# B1-shared-parts AC-15, AC-19, AC-44
+
+
+class Sizes(Strategy):
+    """Buys once, by `percent` or `money`, sized from the run's `instrument_specs` row."""
+
+    type_id = "sizes"
+    version = 1
+    Params = NoParams
+    sizes_by_risk = True
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if len(ctx.bars(Timeframe.H1)) == 2:
+            price = ctx.bars(Timeframe.H1)[-1].close
+            got = ctx.size(price, price - 0.002)
+            assert got.volume is not None
+            ctx.buy(volume=got.volume)
+
+
+def test_the_record_holds_risk_with_its_mode_and_the_config_reruns(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(registry.STRATEGY_TYPES, "sizes", Sizes)
+    risks = [{"mode": "percent", "percent": 1.0}, {"mode": "money", "money": 1000.0}]
+    for i, risk in enumerate(risks):
+        run_id = f"01JFZ0000000000000000000A{i}"
+        env.run(run_id=run_id, config={"type": "sizes", "params": {}, "risk": risk})
+        stored = env.runs.runs[run_id].record["config"]
+        assert stored["risk"] == risk  # only the mode's keys
+        again = parse_config(stored, registry.STRATEGY_TYPES)
+        assert config_dict(again.config) == stored
+    trades = [tr for r in env.runs.runs.values() for tr in r.trades]
+    assert trades and all(tr.volume > 0 for tr in trades)
+
+
+def test_a_stored_sample_ma_cross_config_with_risk_reruns_with_the_same_trades(env: Env) -> None:
+    # AC-19: `bt rerun` parses the stored config and runs it again through `run_backtest`.
+    risk = {"mode": "percent", "percent": 1}
+    config = {"risk": risk, "params": {"fast": 2, "slow": 3, "stop_points": 500}}
+    env.run(run_id="01JFZ0000000000000000000B0", config=config)
+    first = env.runs.runs["01JFZ0000000000000000000B0"]
+    stored = first.record["config"]
+    assert stored["risk"] == {"mode": "percent", "percent": 1.0}
+    assert stored["params"]["stop_points"] == 500
+    env.run(run_id="01JFZ0000000000000000000B1", config=stored)
+    again = env.runs.runs["01JFZ0000000000000000000B1"]
+    assert first.trades and again.trades == first.trades
+    assert any(tr.volume != 1.0 for tr in first.trades)  # sized by the balance, not fixed
+    assert again.record["config"] == stored
+
+
+def test_the_default_risk_is_stored_as_fixed(env: Env) -> None:
+    env.run()
+    assert env.runs.runs[RUN_ID].record["config"]["risk"] == {"mode": "fixed", "volume": 1.0}
 
 
 # B1-reference-data AC-21, AC-22, AC-29, AC-31
