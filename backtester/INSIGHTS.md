@@ -68,6 +68,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-11**: Lightweight Charts 5.3 can't hide a pane or set its stretch, only `setHeight` or remove all its series; `RunChart.setVisible` removes a pane's series and re-adds them from cached data, with no request. Ref: `web/src/chart/RunChart.tsx`
 - **2026-12-11**: Code generated from a name (the `bt new-type` template, the registry import it inserts) must pass `ruff check` and `ruff format --check` at every name length: a line near 100 characters passed for `demo_type` and failed E501 for `breakout_h1`, and `ruff format` wraps an import over 100 characters in parentheses. Ref: `tests/test_new_type.py`, B1-shared-parts R4.1
 - **2026-12-11**: sslip.io is not on the Public Suffix List (publicsuffix.org, 2026-12-11), so Let's Encrypt counts every sslip.io user against one 50-certificates-a-week limit and a first certificate for `<ip>.sslip.io` may be refused; the fix is a bought domain in `PUBLIC_HOST`. Ref: B2-run-viewer D-2, 6.14
+- **2026-12-11**: `docker compose build` puts no `com.docker.compose.*` label on the images it builds, so `image prune --filter label=com.docker.compose.project=backtester` matched nothing and untagged images piled up; prune by our own `build.labels` key (`backtester.image`). `up --remove-orphans` never removes a container whose profile is now off; `compose rm -s -f <service>` does. Ref: `deploy.sh`
 
 ## Recurring Errors & Fixes
 

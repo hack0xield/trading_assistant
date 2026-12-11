@@ -102,6 +102,15 @@ if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
     exit 1
 fi
 
+# Containers of a profile the target file turns off, such as `backup` once BACKUP_DIR is emptied:
+# `up --remove-orphans` leaves them running on an old image. Their data stays.
+off=()
+[[ -n $BACKUP_DIR ]] || off+=(backup)
+[[ -n $PUBLIC_HOST ]] || off+=(proxy)
+if ((${#off[@]})); then
+    dc rm -s -f "${off[@]}" >/dev/null
+fi
+
 # Prune: keep the 3 newest tags of each image, never one a container uses (AC-11).
 used=" "
 cids=$(d ps -a -q) || cids=
@@ -120,7 +129,11 @@ for repo in backtester-app backtester-mt5; do
         fi
     done < <(d image ls --no-trunc --format '{{.Tag}} {{.ID}}' "$repo")
 done
-# Untagged leftovers of this project's rebuilds, such as an old `-dirty` image.
-d image prune -f --filter label=com.docker.compose.project=backtester >/dev/null
+# Untagged leftovers of this project's rebuilds, such as an old `-dirty` image, by the label
+# compose.yaml gives each build.
+d image prune -f --filter label=backtester.image >/dev/null
+# Build cache over 10 GB, least recently used first: about two full mt5 builds, so the cache of
+# the current Dockerfiles stays. Needs Docker 28 or newer.
+d builder prune -f --max-used-space 10g >/dev/null
 
 exec ./status.sh "$TARGET"

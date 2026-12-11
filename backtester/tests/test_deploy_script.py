@@ -116,8 +116,37 @@ def test_ac4_missing_variable_stops_the_deploy_before_any_image_moves(project: P
 def test_ac11_prunes_untagged_project_images(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
-    prune = ["image", "prune", "-f", "--filter", "label=com.docker.compose.project=backtester"]
+    prune = ["image", "prune", "-f", "--filter", "label=backtester.image"]
     assert ["docker", "--context", "default", *prune] in calls
+    cache = ["builder", "prune", "-f", "--max-used-space", "10g"]
+    assert ["docker", "--context", "default", *cache] in calls
+
+
+def test_compose_labels_every_build_for_the_prune(project: Path) -> None:
+    text = (project / "compose.yaml").read_text()
+    assert "backtester.image: app" in text
+    assert "backtester.image: mt5" in text
+
+
+def test_removes_containers_of_profiles_the_target_turns_off(project: Path) -> None:
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup", "proxy"]]
+
+
+def test_keeps_containers_of_profiles_the_target_turns_on(project: Path) -> None:
+    target = project / "deploy" / "targets" / "local.env"
+    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
+    proxy = [
+        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
+        {
+            "match": ["inspect", "cid-proxy"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
+    ]
+    result, calls = deploy(project, "local", [*proxy, *healthy_status()])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup"]]
 
 
 def test_ac5_creates_the_missing_docker_context(project: Path) -> None:

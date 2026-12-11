@@ -11,6 +11,8 @@ services:
       context: ./mt5bridge
       tags:
         - backtester-mt5:${MT5_TAG:-dev}
+      labels: # deploy.sh prunes untagged images by it; compose labels no image it builds
+        backtester.image: mt5
     container_name: backtester-mt5 # one terminal per host (ARCH-3.1)
     restart: unless-stopped
     init: true
@@ -47,6 +49,8 @@ services:
         APP_VERSION: ${APP_TAG:-dev}
       tags:
         - backtester-app:${APP_TAG:-dev}
+      labels:
+        backtester.image: app
     restart: unless-stopped
     init: true
     stop_grace_period: 30s
