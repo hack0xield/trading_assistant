@@ -143,6 +143,16 @@ def run_case(
     return trades, metrics
 
 
+def case_outputs(tmp: Path) -> dict[str, list[dict]]:
+    """The rows of `orders`, `signals` and `elements` (times as ISO UTC strings) of the one run
+    folder `run_case` wrote under `tmp`."""
+    (folder,) = {p.parent for p in tmp.rglob("metrics.json")}
+    return {
+        name: [_row(r) for r in pq.read_table(folder / f"{name}.parquet").to_pylist()]
+        for name in ("orders", "signals", "elements")
+    }
+
+
 # Expected results per type version and engine version (B1-execution AC-45–AC-48, D-10;
 # B1-costs-margin AC-24, AC-25, D-9): `<root>/<type>/v<version>/engine-<engine>/` holds
 # `trades.json` and `metrics.json`, written once by `write` and never overwritten. A run is compared

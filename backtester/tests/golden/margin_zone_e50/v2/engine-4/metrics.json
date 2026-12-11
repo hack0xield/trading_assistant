@@ -1,0 +1,27 @@
+{
+  "avg_r": null,
+  "commission_usd": 0.0,
+  "expectancy_points": 14.0,
+  "expectancy_usd": 7.88,
+  "final_balance": 100031.5,
+  "gross_loss_usd": 1241.5,
+  "gross_profit_usd": 1273.0,
+  "losses": 2,
+  "max_consecutive_losses": 1,
+  "max_drawdown_pct": 1.01,
+  "max_drawdown_points": 1008.0,
+  "max_drawdown_usd": 1018.0,
+  "net_points": 56.0,
+  "net_usd": 31.5,
+  "profit_factor": 1.03,
+  "r_trades": 0,
+  "starting_balance": 100000.0,
+  "swap_usd": -24.5,
+  "trades": 4,
+  "win_rate": 0.5,
+  "wins": 2,
+  "worst_day": {
+    "day": "2022-04-21",
+    "usd": -1018.0
+  }
+}

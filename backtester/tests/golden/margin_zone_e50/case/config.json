@@ -16,14 +16,15 @@
   },
   "params": {
     "take_profit": "mz0",
-    "early_exit": true
+    "early_exit": true,
+    "chain": true
   },
   "datasets": [
     "cme_margins",
     "trading_calendar"
   ],
   "period": {
-    "from": "2022-10-02",
-    "to": "2022-12-30"
+    "from": "2022-02-02",
+    "to": "2022-04-29"
   }
 }

@@ -5,7 +5,7 @@ Source: `docs/strategies/margin_zone_e50/source/eng/e50-near-tp-exit2c.md` §3 t
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -35,6 +35,7 @@ class ZoneVersion:
     mz100: float
     e50: float
     known: datetime
+    depth: int = 0  # 0 for a regular zone, the chain depth for a child (B1-mz-e50-chain AC-5)
 
 
 def build_zone(
@@ -44,6 +45,7 @@ def build_zone(
     d_fmz: float,
     d_imz: float,
     known: datetime,
+    depth: int = 0,
 ) -> ZoneVersion:
     """The levels around `anchor` for the distances to the near and far boundary (source §3)."""
     sign = -1.0 if direction == "short" else 1.0
@@ -51,7 +53,48 @@ def build_zone(
     mz100 = anchor + sign * d_imz
     mz50 = (mz0 + mz100) / 2
     e50 = (anchor + mz50) / 2
-    return ZoneVersion(version, direction, anchor, mz0, mz50, mz100, e50, known)
+    return ZoneVersion(version, direction, anchor, mz0, mz50, mz100, e50, known, depth)
+
+
+ChainMode = Literal["limit", "daily", "ended"]
+_NOISE = 10  # decimals kept in a child level
+
+
+def child_zone(parent: ZoneVersion, known: datetime) -> ZoneVersion:
+    """The zone after a take profit of a trade on `parent`: anchored at its E50, with its distances
+    to MZ0 and MZ100, one level deeper (B1-mz-e50-chain AC-4, AC-5).
+
+    Not rounded to the instrument's digits, but each level to 10 decimals: that removes binary
+    float noise only, so a price exactly on a level compares equal to it (AC-7, AC-12, AC-15).
+    """
+    z = build_zone(
+        parent.version,
+        parent.direction,
+        parent.e50,
+        abs(parent.anchor - parent.mz0),
+        abs(parent.anchor - parent.mz100),
+        known,
+        depth=parent.depth + 1,
+    )
+    return replace(
+        z,
+        anchor=round(z.anchor, _NOISE),
+        mz0=round(z.mz0, _NOISE),
+        mz50=round(z.mz50, _NOISE),
+        mz100=round(z.mz100, _NOISE),
+        e50=round(z.e50, _NOISE),
+    )
+
+
+def chain_mode(zone: ZoneVersion, p: float) -> ChainMode:
+    """The entry method for a child zone, chosen once from the price `p` (AC-7): `limit` strictly
+    between E50 and MZ0, `ended` at MZ0 or beyond it, else `daily`."""
+    short = zone.direction == "short"
+    if p <= zone.mz0 if short else p >= zone.mz0:
+        return "ended"
+    if p < zone.e50 if short else p > zone.e50:
+        return "limit"
+    return "daily"
 
 
 def zone(
@@ -118,7 +161,8 @@ class EntryGate:
 
     def filled(self, zone: ZoneVersion) -> None:
         """An entry filled: the version is used and the trade keeps these levels."""
-        self._used.add(zone.version)
+        if zone.depth == 0:  # a child never uses up a regular version (B1-mz-e50-chain 1.4)
+            self._used.add(zone.version)
         self.zone = zone
 
     def exited(self, time: datetime) -> None:

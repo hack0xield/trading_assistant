@@ -17,15 +17,19 @@ from pydantic import Field
 
 from backtester.domain.indicators.zigzag import Point, ZigZag
 from backtester.domain.market.bars import ClosedBar
+from backtester.domain.market.broker import Bar
 from backtester.domain.market.daily_close import Close, DailyCloses
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.elements import ChartElement, Marker, Zone
 from backtester.domain.strategy.margin_zone_e50.rules import (
     PRODUCTS,
+    ChainMode,
     EarlyExit,
     EntryGate,
     ZoneVersion,
+    chain_mode,
+    child_zone,
     cross,
     stops,
     target,
@@ -69,11 +73,16 @@ class MarginZoneE50Params(StrategyParams):
         description="ZigZag backstep: bars between two extremes of the same kind",
         json_schema_extra={"x-category": "Entry"},
     )
+    chain: bool = Field(
+        False,
+        description="After each take profit, enter a child zone anchored at the trade's E50",
+        json_schema_extra={"x-category": "Entry"},
+    )
 
 
 class MarginZoneE50(Strategy):
     type_id = "margin_zone_e50"
-    version = 1
+    version = 2
     description = (
         "Margin zones from an H4 ZigZag and CME margins; enters on two daily closes across the "
         "zone's E50"
@@ -85,7 +94,7 @@ class MarginZoneE50(Strategy):
 
     @classmethod
     def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
-        return [
+        elements = [
             ChartElement("ZigZag", "line"),
             ChartElement("E50", "line"),
             ChartElement("MZ0", "line"),
@@ -93,6 +102,9 @@ class MarginZoneE50(Strategy):
             ChartElement("Margin zone", "zone"),
             ChartElement("Daily close", "marker"),
         ]
+        if isinstance(params, MarginZoneE50Params) and params.chain:
+            elements += [ChartElement("Chain E50", "line"), ChartElement("Chain zone", "zone")]
+        return elements
 
     @classmethod
     def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
@@ -115,7 +127,11 @@ class MarginZoneE50(Strategy):
         self._prev: Close | None = None  # the previous daily close
         self._awaiting: ZoneVersion | None = None  # the zone of an entry placed, fill unknown
         self._awaiting_trades = 0
-        self._open: ZoneVersion | None = None  # the zone of the position seen open
+        self._open: ZoneVersion | None = None  # the zone of the position seen open, any depth
+        self._child: ZoneVersion | None = None  # the chain's zone: pending, or with an open trade
+        self._child_mode: ChainMode | None = None
+        self._child_order: int | None = None  # the pending limit's order id
+        self._limit_step: datetime | None = None  # the step the limit was placed at
         self._early: EarlyExit | None = None
 
     def setup(self, ctx: Context) -> None:
@@ -134,7 +150,9 @@ class MarginZoneE50(Strategy):
         digits = ctx.instrument.digits
         self._follow_position(ctx, digits)
         m1 = [c.bar for c in closed if c.tf is Timeframe.M1]
+        self._limit_target(ctx, m1)
         entries: list[tuple[Close, Close]] = []
+        chain_cross = False
         closes = self._closes.step(time, m1, self._status(ctx) if m1 else None)
         marker: Marker | None = None
         for close in closes:
@@ -145,6 +163,11 @@ class MarginZoneE50(Strategy):
                 ctx.signal(crossing, close.price)
                 if crossing == "true cross":
                     entries.append((self._prev, close))  # type: ignore[arg-type]
+            if self._child_mode == "daily" and self._prev is not None and self._child_pending():
+                assert self._child is not None
+                if cross(self._prev, close, self._child) == "true cross":
+                    ctx.signal("chain cross", close.price)
+                    chain_cross = True
             if close.valid and close.price is not None:
                 text = None if crossing is None else crossing.split()[0].capitalize()
                 marker = Marker(close.price, text)
@@ -154,6 +177,8 @@ class MarginZoneE50(Strategy):
             ctx.record("Daily close", marker)
         for prev, cur in entries:
             self._enter(ctx, prev, cur, digits)
+        if chain_cross:
+            self._enter_child(ctx, digits)
         for c in closed:
             if c.tf is Timeframe.H4:
                 self._h4(ctx, c)
@@ -168,18 +193,23 @@ class MarginZoneE50(Strategy):
         """A flat position after one was open is an exit; a new fill gets its stops (AC-21)."""
         pos = ctx.position
         if self._open is not None and pos is None:
-            self._gate.exited(ctx.trades[-1].exit_time)
-            self._open, self._early = None, None
+            trade = ctx.trades[-1]
+            self._gate.exited(trade.exit_time)
+            parent, self._open, self._early = self._open, None, None
+            self._after_exit(ctx, trade.exit_reason, parent, digits)
         if self._awaiting is None or ctx.orders:
             return
         zone_ = self._awaiting
+        self._awaiting = None
+        limit, self._child_order = self._child_order is not None, None
         if pos is None:
             if len(ctx.trades) > self._awaiting_trades:  # filled and out again in one step
                 self._gate.filled(zone_)
                 self._gate.exited(ctx.trades[-1].exit_time)
-            self._awaiting = None  # else rejected: the version stays unused (6.8)
-            return
-        self._awaiting = None
+                self._after_exit(ctx, ctx.trades[-1].exit_reason, zone_, digits)
+            elif limit:  # a child limit rejected at its fill: the chain ends (AC-13)
+                self._end_chain()
+            return  # else rejected: the version stays unused (6.8)
         self._gate.filled(zone_)
         self._open = zone_
         sl, tp = stops(pos.avg_price, zone_, self.p.take_profit, digits)
@@ -191,6 +221,83 @@ class MarginZoneE50(Strategy):
             return
         if self.p.early_exit:
             self._early = EarlyExit(zone_.e50, zone_.direction, pos.opened)
+
+    # --- the chain ---------------------------------------------------------------------------
+
+    def _after_exit(self, ctx: Context, reason: str, parent: ZoneVersion, digits: int) -> None:
+        """The trade on `parent` is out: the chain it belonged to ends, and a take profit makes
+        the next child (AC-4, AC-6)."""
+        self._end_chain()
+        if self.p.chain and reason == "take_profit":
+            self._make_child(ctx, parent, digits)
+
+    def _make_child(self, ctx: Context, parent: ZoneVersion, digits: int) -> None:
+        time = ctx.time
+        assert time is not None
+        child = child_zone(parent, time)
+        price = ctx.bars(Timeframe.M1)[-1].close  # P: the bid close of the step's newest M1 bar
+        mode = chain_mode(child, price)
+        mz0, mz100 = (f"{round(x, digits):.{digits}f}" for x in (child.mz0, child.mz100))
+        text = f"depth {child.depth}, {mode}, MZ0 {mz0}, MZ100 {mz100}"
+        ctx.signal("chain zone", round(child.e50, digits), text)
+        if mode == "ended":
+            ctx.signal("chain target reached", price, "at creation")
+            return
+        self._child, self._child_mode = child, mode
+        if mode == "limit":
+            self._place_limit(ctx, child, digits)
+        self._record_child(ctx)
+
+    def _end_chain(self) -> None:
+        self._child, self._child_mode, self._child_order = None, None, None
+
+    def _place_limit(self, ctx: Context, child: ZoneVersion, digits: int) -> None:
+        """The limit retest of a child: at its E50, take profit its MZ0, no stop loss (AC-11)."""
+        place = ctx.sell_limit if child.direction == "short" else ctx.buy_limit
+        self._awaiting_trades = len(ctx.trades)
+        self._awaiting = child
+        self._limit_step = ctx.time
+        self._child_order = place(round(child.e50, digits), tp=target(child, "mz0", digits))
+
+    def _limit_target(self, ctx: Context, m1: list[Bar]) -> None:
+        """A pending child limit whose zone's MZ0 the bid reached first is cancelled (AC-12). The
+        placing step's own bars are not looked at (1.2)."""
+        child, order = self._child, self._child_order
+        if child is None or order is None or self._limit_step == ctx.time:
+            return
+        if not any(o.id == order for o in ctx.orders):
+            return  # filled, or rejected: _follow_position has handled it
+        short = child.direction == "short"
+        if not any((b.low <= child.mz0) if short else (b.high >= child.mz0) for b in m1):
+            return
+        ctx.cancel(order)
+        digits = ctx.instrument.digits
+        ctx.signal("chain target reached", round(child.mz0, digits), "before fill")
+        self._awaiting = None
+        self._end_chain()
+
+    def _child_pending(self) -> bool:
+        """The child has no trade yet: no position of it is seen open and no market order of it
+        awaits its fill (AC-10). A pending limit still counts as pending."""
+        child = self._child
+        if child is None or self._open is child:
+            return False
+        return self._awaiting is not child or self._child_order is not None
+
+    def _record_child(self, ctx: Context) -> None:
+        c = self._child
+        if c is not None:
+            ctx.record("Chain E50", c.e50)
+            ctx.record("Chain zone", Zone(min(c.mz0, c.mz100), max(c.mz0, c.mz100)))
+
+    def _enter_child(self, ctx: Context, digits: int) -> None:
+        """A `chain cross` enters at market unless a position or an order is there (AC-15)."""
+        child = self._child
+        if child is None:  # superseded at this step (AC-18)
+            return
+        if ctx.position is not None or self._awaiting is not None or ctx.orders:
+            return
+        self._place(ctx, child, digits)
 
     def _early_exit(self, ctx: Context, close: Close) -> None:
         if self._early is None or ctx.position is None:
@@ -209,9 +316,21 @@ class MarginZoneE50(Strategy):
     def _enter(self, ctx: Context, prev: Close, cur: Close, digits: int) -> None:
         zone_ = self._zone
         assert zone_ is not None
-        pending = self._awaiting is not None or bool(ctx.orders)
+        child_limit = self._child_order  # the child's limit is no pending entry here (1.4)
+        pending = (self._awaiting is not None and child_limit is None) or any(
+            o.id != child_limit for o in ctx.orders
+        )
         if not self._gate.allows(zone_, prev, cur, flat=ctx.position is None, pending=pending):
             return
+        if self._child_pending():
+            if child_limit is not None:
+                ctx.cancel(child_limit)
+                self._awaiting = None
+            ctx.signal("chain superseded", cur.price)
+            self._end_chain()
+        self._place(ctx, zone_, digits)
+
+    def _place(self, ctx: Context, zone_: ZoneVersion, digits: int) -> None:
         tp = target(zone_, "mz0", digits)
         self._awaiting_trades = len(ctx.trades)
         self._awaiting = zone_
@@ -243,6 +362,8 @@ class MarginZoneE50(Strategy):
             ctx.record("MZ0", z.mz0)
             ctx.record("MZ100", z.mz100)
             ctx.record("Margin zone", Zone(min(z.mz0, z.mz100), max(z.mz0, z.mz100)))
+        if self._child is not None and self._child.known != time:  # recorded at creation
+            self._record_child(ctx)
 
     def _new_zone(self, ctx: Context, cand: Point, time: datetime) -> None:
         row = ctx.dataset(MARGINS).row(self._product)

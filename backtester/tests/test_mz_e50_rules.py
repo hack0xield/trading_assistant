@@ -13,6 +13,8 @@ from backtester.domain.strategy.margin_zone_e50.rules import (
     EntryGate,
     ZoneVersion,
     build_zone,
+    chain_mode,
+    child_zone,
     cross,
     stops,
     target,
@@ -232,3 +234,95 @@ def test_no_event_after_the_exit_is_confirmed() -> None:
     run_closes(ee, [93.0, 94.0])
 
     assert ee.on_close(close(20, 95.0)) is None
+
+
+# B1-mz-e50-chain AC-4, AC-5, AC-7, AC-20: source §14.5's parent has dFMZ 10 and dIMZ 11.
+
+PARENT_SHORT = build_zone(1, "short", 100.0, 10.0, 11.0, T0)
+PARENT_LONG = build_zone(1, "long", 100.0, 10.0, 11.0, T0)
+KNOWN = T0 + timedelta(hours=4)
+
+
+def levels(z: ZoneVersion) -> tuple[float, ...]:
+    return (z.anchor, z.mz0, z.mz50, z.mz100, z.e50)
+
+
+def test_the_short_child_has_the_levels_of_the_source_example() -> None:
+    child = child_zone(PARENT_SHORT, KNOWN)
+
+    assert levels(child) == pytest.approx((94.75, 84.75, 84.25, 83.75, 89.5))
+    assert (child.direction, child.depth, child.known) == ("short", 1, KNOWN)
+    assert chain_mode(child, 90.0) == "daily"
+    assert chain_mode(child, 89.0) == "limit"
+    assert round(child.e50, 2) == 89.5
+    assert stops(89.5, child, "mz0", 2) == (95.25, 84.75)
+
+
+def test_the_long_child_is_the_mirror() -> None:
+    child = child_zone(PARENT_LONG, KNOWN)
+
+    assert levels(child) == pytest.approx((105.25, 115.25, 115.75, 116.25, 110.5))
+    assert child.direction == "long"
+    assert chain_mode(child, 111.0) == "limit"
+    assert chain_mode(child, 110.0) == "daily"
+    assert stops(110.5, child, "mz0", 2) == (104.75, 115.25)
+
+
+def test_the_depth_is_one_from_a_regular_parent_and_grows_from_a_child() -> None:
+    first = child_zone(PARENT_SHORT, KNOWN)
+    second = child_zone(first, KNOWN)
+
+    assert (PARENT_SHORT.depth, first.depth, second.depth) == (0, 1, 2)
+    # The distances are inherited: the second child's MZ0 is dFMZ below its E50 anchor.
+    assert second.anchor == first.e50
+    assert second.anchor - second.mz0 == pytest.approx(10.0)
+    assert second.anchor - second.mz100 == pytest.approx(11.0)
+
+
+@pytest.mark.parametrize(
+    ("p", "mode"),
+    [(89.5, "daily"), (95.0, "daily"), (89.4, "limit"), (84.76, "limit"), (84.75, "ended")]
+    + [(80.0, "ended")],
+)
+def test_the_mode_at_the_boundaries_and_beyond_mz0(p: float, mode: str) -> None:
+    child = child_zone(PARENT_SHORT, KNOWN)
+
+    assert (child.e50, child.mz0) == pytest.approx((89.5, 84.75))
+    assert chain_mode(child, p) == mode
+
+
+@pytest.mark.parametrize(
+    ("p", "mode"),
+    [(110.5, "daily"), (100.0, "daily"), (110.6, "limit"), (115.25, "ended")] + [(120.0, "ended")],
+)
+def test_the_long_mode_at_the_boundaries(p: float, mode: str) -> None:
+    assert chain_mode(child_zone(PARENT_LONG, KNOWN), p) == mode
+
+
+def test_a_child_fill_does_not_use_up_a_regular_version() -> None:
+    gate = EntryGate()
+    child = child_zone(PARENT_SHORT, KNOWN)
+    prev, cur = close(12, 94.0), close(13, 92.0)
+
+    gate.filled(child)
+
+    assert gate.zone is child
+    assert gate.allows(PARENT_SHORT, prev, cur, flat=True, pending=False)
+
+
+def test_the_child_levels_of_the_synthetic_parent_carry_no_float_noise() -> None:
+    # The strategy series' short zone (H 1.102, dFMZ 0.01, dIMZ 0.011): unrounded, its child E50
+    # is 1.0915000000000001. Rounded to 10 decimals the levels equal the price grid (AC-7).
+    parent = build_zone(1, "short", 1.102, 0.01, 0.011, T0)
+    child = child_zone(parent, KNOWN)
+
+    assert (child.anchor, child.e50, child.mz0, child.mz50, child.mz100) == (
+        1.09675,
+        1.0915,
+        1.08675,
+        1.08625,
+        1.08575,
+    )
+    assert chain_mode(child, 1.0915) == "daily"
+    assert chain_mode(child, 1.08675) == "ended"
+    assert chain_mode(child_zone(child, KNOWN), 1.08625) == "daily"
