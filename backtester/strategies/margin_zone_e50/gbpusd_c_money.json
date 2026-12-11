@@ -1,0 +1,22 @@
+{
+  "type": "margin_zone_e50",
+  "instruments": ["GBPUSD"],
+  "timeframes": ["M1", "H4"],
+  "risk": {
+    "mode": "money",
+    "money": 1000
+  },
+  "costs": {
+    "spread_points": "bar",
+    "min_spread_points": 6
+  },
+  "params": {
+    "take_profit": "mz0",
+    "early_exit": true
+  },
+  "datasets": ["cme_margins", "trading_calendar"],
+  "period": {
+    "from": "2020-10-01",
+    "to": "2026-09-30"
+  }
+}

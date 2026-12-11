@@ -1,0 +1,28 @@
+{
+  "type": "sample_ma_cross",
+  "instruments": ["EURUSD"],
+  "timeframes": ["H1"],
+  "risk": {
+    "mode": "percent",
+    "percent": 1
+  },
+  "costs": {
+    "spread_points": 10
+  },
+  "params": {
+    "fast": 10,
+    "slow": 30,
+    "stop_points": 400,
+    "session": "london_new_york",
+    "atr_bars": 14,
+    "min_atr_points": 60,
+    "max_atr_points": 200,
+    "trail_points": 200,
+    "trail_start_points": 300,
+    "breakeven_at_points": 200,
+    "breakeven_offset_points": 10,
+    "partial_at_points": 250,
+    "partial_percent": 50,
+    "max_bars": 12
+  }
+}

@@ -1,5 +1,6 @@
-"""The twelve `margin_zone_e50` configs: runs A, B, C and D on EURUSD, GBPUSD and XAUUSD
-(B1-mz-e50-core AC-34, D-8)."""
+"""The fifteen `margin_zone_e50` configs: runs A, B, C and D on EURUSD, GBPUSD and XAUUSD
+(B1-mz-e50-core AC-34, D-8) and a `_c_money` of each symbol sized by 1000 money
+(B1-shared-parts AC-36)."""
 
 import json
 from pathlib import Path
@@ -17,14 +18,26 @@ RUNS = {"a": ("mz100", False), "b": ("mz0", False), "c": ("mz0", True), "d": ("m
 # local price cache on 2026-12-10: 370,639, 370,873 and 351,821 bars.
 MEDIAN_SPREAD = {"eurusd": 4, "gbpusd": 6, "xauusd": 16}
 NAMES = [f"{s}_{r}" for s in SYMBOLS for r in RUNS]
+MONEY_NAMES = [f"{s}_c_money" for s in SYMBOLS]
 
 
 def load(name: str) -> dict:
     return json.loads((FOLDER / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def test_the_folder_holds_exactly_the_twelve_configs() -> None:
-    assert sorted(p.name for p in FOLDER.iterdir()) == sorted(f"{n}.json" for n in NAMES)
+def test_the_folder_holds_exactly_the_fifteen_configs() -> None:
+    names = NAMES + MONEY_NAMES
+    assert sorted(p.name for p in FOLDER.iterdir()) == sorted(f"{n}.json" for n in names)
+
+
+@pytest.mark.parametrize("symbol", SYMBOLS)
+def test_a_money_config_is_its_c_config_with_a_money_risk(symbol: str) -> None:
+    money = load(f"{symbol}_c_money")
+    parse_config(money, STRATEGY_TYPES)
+    assert money.pop("risk") == {"mode": "money", "money": 1000}
+    c = load(f"{symbol}_c")
+    c.pop("risk")
+    assert money == c
 
 
 @pytest.mark.parametrize("name", NAMES)

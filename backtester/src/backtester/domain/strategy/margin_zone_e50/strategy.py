@@ -91,6 +91,7 @@ class MarginZoneE50(Strategy):
     timeframe_count = (2, 2)
     required_timeframes = (Timeframe.M1, Timeframe.H4)
     needs_daily_close = True
+    sizes_by_risk = True
 
     @classmethod
     def chart_elements(cls, params: StrategyParams) -> list[ChartElement]:
@@ -107,11 +108,20 @@ class MarginZoneE50(Strategy):
         return elements
 
     @classmethod
-    def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
+    def config_problem(
+        cls,
+        instruments: list[str],
+        datasets: list[str],
+        *,
+        risk_mode: str,
+        params: StrategyParams,
+    ) -> tuple[str, str] | None:
         if any(s not in PRODUCTS for s in instruments):
             return "instruments", f"{cls.type_id} supports {', '.join(PRODUCTS)}"
         if not {MARGINS, CALENDAR} <= set(datasets):
             return "datasets", f"{cls.type_id} needs datasets {MARGINS} and {CALENDAR}"
+        if risk_mode != "fixed" and getattr(params, "chain", False):  # AC-35
+            return "risk", f"{risk_mode} needs chain false"
         return None
 
     def __init__(self, params: MarginZoneE50Params) -> None:
@@ -328,16 +338,27 @@ class MarginZoneE50(Strategy):
                 self._awaiting = None
             ctx.signal("chain superseded", cur.price)
             self._end_chain()
-        self._place(ctx, zone_, digits)
+        self._place(ctx, zone_, digits, cur.price)
 
-    def _place(self, ctx: Context, zone_: ZoneVersion, digits: int) -> None:
+    def _place(
+        self, ctx: Context, zone_: ZoneVersion, digits: int, close: float | None = None
+    ) -> None:
+        """Place the entry. A regular entry (`close` given) is sized by `risk` against the stop it
+        will get (AC-33, AC-34); a chain child keeps the default volume."""
+        volume = None
+        if close is not None:
+            sized = ctx.size(close, round(2 * close - zone_.mz100, digits))
+            if sized.volume is None:
+                ctx.signal("entry blocked", close, sized.reason)  # AC-17
+                return
+            volume = sized.volume
         tp = target(zone_, "mz0", digits)
         self._awaiting_trades = len(ctx.trades)
         self._awaiting = zone_
         if zone_.direction == "short":
-            ctx.sell(tp=tp)
+            ctx.sell(volume=volume, tp=tp)
         else:
-            ctx.buy(tp=tp)
+            ctx.buy(volume=volume, tp=tp)
 
     # --- H4: ZigZag and zones ----------------------------------------------------------------
 

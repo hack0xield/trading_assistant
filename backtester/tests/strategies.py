@@ -12,6 +12,9 @@ from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.base import Context, Strategy
 from backtester.domain.strategy.elements import ChartElement
 from backtester.domain.strategy.params import StrategyParams
+from backtester.domain.strategy.parts.exits import Exits
+from backtester.domain.strategy.parts.filters import EntryFilters
+from backtester.domain.strategy.parts.params import ExitParams, SessionParams, VolatilityParams
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 
 
@@ -187,7 +190,14 @@ class NeedsFrames(MultiFrame):
     seen: ClassVar[list[tuple[object, object]]] = []
 
     @classmethod
-    def config_problem(cls, instruments: list[str], datasets: list[str]) -> tuple[str, str] | None:
+    def config_problem(
+        cls,
+        instruments: list[str],
+        datasets: list[str],
+        *,
+        risk_mode: str,
+        params: StrategyParams,
+    ) -> tuple[str, str] | None:
         if instruments != ["EURUSD"]:
             return "instruments", "needs_frames supports EURUSD"
         if "trading_calendar" not in datasets:
@@ -196,6 +206,45 @@ class NeedsFrames(MultiFrame):
 
     def setup(self, ctx: Context) -> None:
         self.seen.append((ctx.server_time, ctx.daily_close))
+
+
+# A type using every shared part (B1-shared-parts plan 2.2; steps 2.3 and 2.4 extend it)
+
+
+class PartsProbeParams(SessionParams, VolatilityParams, ExitParams):
+    pass
+
+
+class PartsProbe(Strategy):
+    """Enters (`buy` or `sell` of `script[step time]`) when the filters allow, and records the
+    signal `probe entry` then; `stop_points` and `target_points` are not parameters."""
+
+    type_id = "parts_probe"
+    version = 1
+    Params = PartsProbeParams
+    timeframe_count = (1, 3)
+
+    def __init__(
+        self,
+        params: PartsProbeParams | None = None,
+        script: dict[datetime, str] | None = None,
+    ) -> None:
+        params = params or PartsProbeParams()
+        super().__init__(params)
+        self.script = script or {}
+        self.filters = EntryFilters(params)
+        self.exits = Exits(params)
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        self.exits.on_step(ctx)
+        self.filters.on_step(ctx)
+        order = self.script.get(ctx.time)  # type: ignore[arg-type]
+        if order is None:
+            return
+        price = ctx.bars(ctx.timeframes[0])[-1].close
+        if self.filters.allows(ctx, price):
+            ctx.signal("probe entry", price)
+            getattr(ctx, order)()
 
 
 TEST_TYPES: dict[str, type[Strategy]] = {
@@ -208,6 +257,7 @@ TEST_TYPES: dict[str, type[Strategy]] = {
         LongNames,
         RecordsUndeclared,
         NeedsFrames,
+        PartsProbe,
     )
 }
 TYPES: dict[str, type[Strategy]] = STRATEGY_TYPES | TEST_TYPES

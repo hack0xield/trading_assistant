@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from test_run_config import DEFAULT_PARAMS
 
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.config import config_file_problem, parse_config
@@ -67,7 +68,7 @@ def test_the_m1_config_runs_with_stops_and_targets() -> None:
         [Timeframe.M1],
     )
     assert (config.risk.volume, config.costs.spread_points) == (1.0, 10)
-    assert params.model_dump() == {"fast": 10, "slow": 30, "stop_points": 100, "target_points": 200}
+    assert params.model_dump() == DEFAULT_PARAMS | {"stop_points": 100, "target_points": 200}
 
 
 def put(root: Path, rel: str, data: object) -> None:

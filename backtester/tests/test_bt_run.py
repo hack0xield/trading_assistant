@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 import pytest
 from conftest import RunningBridge
 from fakes import calendar_rows, store_calendar
+from test_run_config import DEFAULT_PARAMS
 
 from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.run_files import json_text
@@ -293,7 +294,7 @@ def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
         "slippage_points": 0,
     }
     assert config["account"] == {"balance": 100_000.0, "leverage": 100}
-    assert config["params"] == {"fast": 2, "slow": 5, "stop_points": 0, "target_points": 0}
+    assert config["params"] == DEFAULT_PARAMS | {"fast": 2, "slow": 5}
     assert '"spread_points": 10\n' in text
 
 
@@ -1278,5 +1279,59 @@ def test_mz_e50_on_a_profile_without_daily_close_refuses_before_any_bridge_reque
 ) -> None:
     assert bt_run(write_config(paths, MZ), *ARGS) == 1
     assert capsys.readouterr().err == "broker profile metaquotes-demo has no daily_close\n"
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+# B1-shared-parts AC-14, AC-18
+
+
+class FixedOnly(Strategy):
+    type_id = "fixed_only"
+    version = 1
+    Params = NoParams
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        pass
+
+
+class Sizes(FixedOnly):
+    type_id = "sizes"
+    sizes_by_risk = True
+
+
+RISK_REFUSED = [
+    ("volume with percent", "sizes", {"mode": "percent", "volume": 1},
+     "risk: volume does not apply to mode percent"),
+    ("volume with money", "sizes", {"mode": "money", "volume": 1},
+     "risk: volume does not apply to mode money"),
+    ("percent with fixed", "sizes", {"percent": 1}, "risk: percent does not apply to mode fixed"),
+    ("money with fixed", "sizes", {"mode": "fixed", "money": 1},
+     "risk: money does not apply to mode fixed"),
+    ("percent missing", "sizes", {"mode": "percent"}, "risk: mode percent needs percent"),
+    ("money missing", "sizes", {"mode": "money"}, "risk: mode money needs money"),
+    ("a type that sizes by volume only", "fixed_only", {"mode": "percent", "percent": 1},
+     "risk: fixed_only sizes by fixed volume only"),
+    ("money on that type", "fixed_only", {"mode": "money", "money": 1000},
+     "risk: fixed_only sizes by fixed volume only"),
+]  # fmt: skip
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("type_id", "risk", "expected"), [c[1:] for c in RISK_REFUSED], ids=[c[0] for c in RISK_REFUSED]
+)
+def test_a_wrong_risk_refuses_before_any_bridge_request(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    type_id: str,
+    risk: dict,
+    expected: str,
+) -> None:
+    types = {"fixed_only": FixedOnly, "sizes": Sizes}
+    cfg = write_config(paths, CONFIG | {"type": type_id, "params": {}, "risk": risk})
+    assert cli.main(["run", cfg, *ARGS], now=lambda: NOW, types=types) == 1
+    assert capsys.readouterr().err == f"{cfg}: {expected}\n"
     assert bridge_ops(bridge) == []
     assert paths.run_folders() == []

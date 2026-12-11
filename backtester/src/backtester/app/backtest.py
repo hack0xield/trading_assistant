@@ -33,6 +33,7 @@ from backtester.app.market_data import current_month, ended_month, is_ended
 from backtester.app.ports import Catalog, DatasetStore, PriceCache, RunStore, Terminal
 from backtester.app.specs import SPECS, AccountMismatch, check_account, snapshot_specs, terms
 from backtester.app.specs import instrument as specs_instrument
+from backtester.app.specs import volume_rules as specs_volume_rules
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.execution.costs import unsupported
 from backtester.domain.market.bars import BarBuilder
@@ -429,7 +430,7 @@ def run_backtest(
         kept,
         run_steps,
         instrument,
-        config.risk.volume,
+        config.sizing(),
         config.cost_settings(),
         request.seed,
         make_rng,
@@ -442,6 +443,7 @@ def run_backtest(
         rule=profile.server_time,
         account=config.account_settings(),
         daily_close=profile.daily_close,
+        rules_at=lambda t: specs_volume_rules(specs.data.row((symbol,), t)),
     )
     del m1
     balance = config.account_settings().balance

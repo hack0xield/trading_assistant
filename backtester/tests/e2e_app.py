@@ -28,6 +28,7 @@ from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import metrics
+from backtester.domain.strategy.parts.sizing import Sizing
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 from backtester.entrypoints.api import create_app
 
@@ -118,7 +119,7 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
         kept,
         run_steps,
         EURUSD,
-        1.0,
+        Sizing(),
         CostSettings(10),
         0,
         random.Random,

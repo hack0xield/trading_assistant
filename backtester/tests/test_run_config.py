@@ -25,6 +25,25 @@ VALID = {
 }
 
 
+DEFAULT_PARAMS = {
+    "fast": 10,
+    "slow": 30,
+    "stop_points": 0,
+    "target_points": 0,
+    "session": "all",
+    "atr_bars": 14,
+    "min_atr_points": 0,
+    "max_atr_points": 0,
+    "trail_points": 0,
+    "trail_start_points": 0,
+    "breakeven_at_points": 0,
+    "breakeven_offset_points": 0,
+    "partial_at_points": 0,
+    "partial_percent": 50,
+    "max_bars": 0,
+}
+
+
 def parse(data: object):
     return parse_config(data, TYPES)
 
@@ -68,7 +87,7 @@ def test_the_stored_config_has_every_default() -> None:
         "type": "sample_ma_cross",
         "instruments": ["EURUSD"],
         "timeframes": ["H1"],
-        "risk": {"volume": 1.0},
+        "risk": {"mode": "fixed", "volume": 1.0},
         "costs": {
             "spread_points": 10,
             "min_spread_points": 0,
@@ -76,7 +95,7 @@ def test_the_stored_config_has_every_default() -> None:
             "slippage_points": 0,
         },
         "account": {"balance": 100_000.0, "leverage": 100},
-        "params": {"fast": 10, "slow": 30, "stop_points": 0, "target_points": 0},
+        "params": DEFAULT_PARAMS,
         "datasets": [],
     }
 
@@ -446,3 +465,128 @@ def test_an_unknown_key_with_a_bracket_is_named() -> None:
         "costs.a[1]",
         "Extra inputs are not permitted",
     )
+
+
+# B1-shared-parts AC-13, AC-14, AC-18, plan 1.6
+
+SIZER = type("Sizer", (TYPES["multi_frame"],), {"type_id": "sizer", "sizes_by_risk": True})
+SIZED = VALID | {"type": "sizer", "params": {}}
+
+
+def parse_sized(risk: object):
+    return parse_config(SIZED | {"risk": risk}, {"sizer": SIZER})
+
+
+def test_a_config_without_a_mode_keeps_its_meaning() -> None:
+    risk = parse(VALID).config.risk
+    assert (risk.mode, risk.volume, risk.percent, risk.money) == ("fixed", 0.5, None, None)
+    assert parse(VALID | {"risk": {"mode": "fixed"}}).config.risk.volume == 1.0
+
+
+@pytest.mark.parametrize(
+    ("risk", "stored"),
+    [
+        ({"mode": "fixed", "volume": 0.2}, {"mode": "fixed", "volume": 0.2}),
+        ({"mode": "percent", "percent": 1.5}, {"mode": "percent", "percent": 1.5}),
+        ({"mode": "percent", "percent": 10}, {"mode": "percent", "percent": 10}),
+        ({"mode": "money", "money": 1000}, {"mode": "money", "money": 1000}),
+        ({"mode": "money", "money": 1_000_000}, {"mode": "money", "money": 1_000_000}),
+    ],
+)
+def test_each_mode_is_stored_with_its_own_key_only(risk: dict, stored: dict) -> None:
+    parsed = parse_sized(risk)
+    assert config_dict(parsed.config)["risk"] == stored
+    assert parsed.config.sizing().mode == risk["mode"]
+
+
+def test_sizing_of_each_mode() -> None:
+    from backtester.domain.strategy.parts.sizing import Sizing
+
+    assert parse(VALID).config.sizing() == Sizing("fixed", 0.5, None, None)
+    assert parse_sized({"mode": "percent", "percent": 2}).config.sizing() == Sizing(
+        "percent", None, 2.0, None
+    )
+    assert parse_sized({"mode": "money", "money": 500}).config.sizing() == Sizing(
+        "money", None, None, 500.0
+    )
+
+
+RISK_REFUSED = [
+    ({"mode": "percent", "volume": 1}, "volume does not apply to mode percent"),
+    ({"mode": "money", "volume": 1}, "volume does not apply to mode money"),
+    ({"mode": "fixed", "percent": 1}, "percent does not apply to mode fixed"),
+    ({"mode": "fixed", "money": 1}, "money does not apply to mode fixed"),
+    ({"percent": 1}, "percent does not apply to mode fixed"),
+    ({"mode": "percent", "money": 5, "percent": 1}, "money does not apply to mode percent"),
+    ({"mode": "money", "percent": 1, "money": 5}, "percent does not apply to mode money"),
+    ({"mode": "percent"}, "mode percent needs percent"),
+    ({"mode": "money"}, "mode money needs money"),
+    ({"mode": "percent", "money": 5}, "money does not apply to mode percent"),
+    ({"mode": "money", "percent": 5}, "percent does not apply to mode money"),
+    ({"mode": "percent", "percent": 1, "volume": None}, "volume does not apply to mode percent"),
+    ({"mode": "money", "money": 1, "percent": None}, "percent does not apply to mode money"),
+    ({"mode": "fixed", "percent": None}, "percent does not apply to mode fixed"),
+    ({"mode": "percent", "percent": None}, "mode percent needs percent"),
+    ({"mode": "money", "money": None}, "mode money needs money"),
+    ({"mode": "fixed", "volume": None}, "mode fixed needs volume"),
+]
+
+
+@pytest.mark.parametrize(("risk", "message"), RISK_REFUSED)
+def test_ac14_a_key_the_mode_does_not_take_or_a_missing_amount(risk: dict, message: str) -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_sized(risk)
+    assert (e.value.field, e.value.message) == ("risk", message)
+
+
+@pytest.mark.parametrize(
+    ("risk", "field"),
+    [
+        ({"mode": "percent", "percent": 0}, "risk.percent"),
+        ({"mode": "percent", "percent": 10.5}, "risk.percent"),
+        ({"mode": "percent", "percent": "1"}, "risk.percent"),
+        ({"mode": "money", "money": 0}, "risk.money"),
+        ({"mode": "money", "money": 1_000_001}, "risk.money"),
+        ({"mode": "money", "money": float("nan")}, "risk.money"),
+        ({"mode": "other", "volume": 1}, "risk.mode"),
+        ({"mode": 1}, "risk.mode"),
+    ],
+)
+def test_the_amounts_are_ranged(risk: dict, field: str) -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_sized(risk)
+    assert e.value.field == field
+
+
+def test_ac18_a_type_that_does_not_size_by_risk_takes_fixed_only() -> None:
+    fixed = VALID | {"type": "multi_frame", "params": {}}
+    assert parse(fixed | {"risk": {"mode": "fixed", "volume": 2}}).config.risk.volume == 2.0
+    for risk in ({"mode": "percent", "percent": 1}, {"mode": "money", "money": 100}):
+        assert field_of(fixed | {"risk": risk}) == (
+            "risk",
+            "multi_frame sizes by fixed volume only",
+        )
+
+
+def test_ac31_sample_ma_cross_sized_by_risk_needs_a_stop() -> None:
+    for mode, risk in (("percent", {"percent": 1}), ("money", {"money": 100})):
+        data = VALID | {"risk": {"mode": mode, **risk}}
+        assert field_of(data) == ("risk", f"{mode} needs stop_points above 0")
+        data["params"] = VALID["params"] | {"stop_points": 50}
+        assert parse(data).config.risk.mode == mode
+
+
+def test_config_problem_gets_the_risk_mode_and_the_params() -> None:
+    seen: list[tuple[str, object]] = []
+
+    class Spy(SIZER):
+        type_id = "spy"
+
+        @classmethod
+        def config_problem(cls, instruments, datasets, *, risk_mode, params):
+            seen.append((risk_mode, params))
+            return None
+
+    data = SIZED | {"type": "spy", "risk": {"mode": "money", "money": 5}}
+    parsed = parse_config(data, {"spy": Spy})
+    assert seen == [("money", parsed.params)]

@@ -14,6 +14,7 @@ from backtester.domain.market.broker import Bar
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.strategy.elements import ChartElement
+from backtester.domain.strategy.parts.sizing import Size
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 
 T0 = datetime(2025, 1, 6, tzinfo=UTC)
@@ -36,6 +37,17 @@ class FakeContext:
         self.stops: list[tuple[int, str, float | None, float | None]] = []
         self.signals: list[tuple[int, str, float | None, str | None]] = []
         self.instrument = Instrument("EURUSD", 5, 100_000.0, "USD")
+        self.sized = Size(1.0)
+        self.sizes: list[tuple[int, float, float | None]] = []
+        self.volumes: list[float | None] = []
+
+    @property
+    def time(self) -> datetime:
+        return self.series[-1].time_utc + H1.bar
+
+    def size(self, entry: float, stop: float | None) -> Size:
+        self.sizes.append((len(self.series) - 1, entry, stop))
+        return self.sized
 
     def bars(self, tf: Timeframe) -> Sequence[Bar]:
         assert tf is H1
@@ -53,12 +65,18 @@ class FakeContext:
     def _order(self, name: str) -> None:
         self.orders.append((len(self.series) - 1, name))
 
-    def buy(self, *, sl: float | None = None, tp: float | None = None) -> None:
+    def buy(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> None:
         self._order("buy")
+        self.volumes.append(volume)
         self.stops.append((len(self.series) - 1, "buy", sl, tp))
 
-    def sell(self, *, sl: float | None = None, tp: float | None = None) -> None:
+    def sell(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> None:
         self._order("sell")
+        self.volumes.append(volume)
         self.stops.append((len(self.series) - 1, "sell", sl, tp))
 
     def close(self) -> None:
@@ -86,12 +104,15 @@ def drive_ctx(
     position: Side = None,
     stop_points: int = 0,
     target_points: int = 0,
+    sized: Size = Size(1.0),  # noqa: B008
+    **parts: object,
 ) -> FakeContext:
     params = SampleMaCrossParams(
-        fast=fast, slow=slow, stop_points=stop_points, target_points=target_points
+        fast=fast, slow=slow, stop_points=stop_points, target_points=target_points, **parts
     )
     strategy, ctx = SampleMaCross(params), FakeContext(params)
     ctx.side = position
+    ctx.sized = sized
     series = bars(closes)
     for i in range(len(series)):
         step(strategy, ctx, series, i)
@@ -171,12 +192,16 @@ def naive(closes: list[float], fast: int, slow: int) -> list[tuple[int, str]]:
 class TrackingContext(FakeContext):
     """Fills each order at once, so the position follows the orders."""
 
-    def buy(self, *, sl: float | None = None, tp: float | None = None) -> None:
-        super().buy(sl=sl, tp=tp)
+    def buy(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> None:
+        super().buy(volume=volume, sl=sl, tp=tp)
         self.side = "long"
 
-    def sell(self, *, sl: float | None = None, tp: float | None = None) -> None:
-        super().sell(sl=sl, tp=tp)
+    def sell(
+        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+    ) -> None:
+        super().sell(volume=volume, sl=sl, tp=tp)
         self.side = "short"
 
 
@@ -307,3 +332,55 @@ def test_a_cross_in_the_direction_held_still_records_its_signal() -> None:
 
 def test_no_cross_records_no_signal() -> None:
     assert drive_ctx([3] * 10).signals == []
+
+
+# B1-shared-parts AC-17, AC-30, AC-32: the filters and `size` refuse an entry, not the close
+
+
+def test_a_cross_is_sized_with_its_close_and_stop_and_orders_that_volume() -> None:
+    ctx = drive_ctx(UP, stop_points=100, sized=Size(0.37))
+    assert ctx.sizes == [(4, 1.2, 1.199)]
+    assert ctx.volumes == [0.37]
+    ctx = drive_ctx(DOWN)  # no stop: `size` sees None
+    assert ctx.sizes == [(4, 1.0, None)]
+
+
+def test_a_refused_cross_still_closes_the_opposite_position() -> None:
+    # Bar 4 closes at 05:00 UTC, outside New York's 13:00-22:00: the session filter refuses.
+    ctx = drive_ctx(UP, position="short", session="new_york")
+    assert ctx.orders == [(4, "close")]
+    assert ctx.signals == [
+        (4, "cross up", 1.2, None),
+        (4, "entry blocked", 1.2, "session"),
+    ]
+    assert ctx.sizes == []
+
+
+def test_size_refusing_places_no_order_and_records_its_reason() -> None:
+    ctx = drive_ctx(UP, position="short", stop_points=100, sized=Size(None, "below min volume"))
+    assert ctx.orders == [(4, "close")]
+    assert ctx.signals[-1] == (4, "entry blocked", 1.2, "below min volume")
+
+
+def test_a_cross_in_the_direction_held_is_not_sized() -> None:
+    assert drive_ctx(UP, position="long").sizes == []
+
+
+def test_the_sample_sizes_by_risk() -> None:
+    assert SampleMaCross.sizes_by_risk is True
+    assert (
+        SampleMaCross.config_problem(
+            ["EURUSD"], [], risk_mode="fixed", params=SampleMaCrossParams()
+        )
+        is None
+    )
+    for mode in ("percent", "money"):
+        assert SampleMaCross.config_problem(
+            ["EURUSD"], [], risk_mode=mode, params=SampleMaCrossParams()
+        ) == ("risk", f"{mode} needs stop_points above 0")
+        assert (
+            SampleMaCross.config_problem(
+                ["EURUSD"], [], risk_mode=mode, params=SampleMaCrossParams(stop_points=50)
+            )
+            is None
+        )

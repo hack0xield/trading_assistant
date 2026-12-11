@@ -13,6 +13,7 @@ from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row, check_rows
+from backtester.domain.strategy.parts.sizing import VolumeRules
 
 SPECS = "instrument_specs"
 SOURCE = "mt5 symbols"
@@ -77,6 +78,15 @@ def instrument(symbol: str, row: Row) -> Instrument:
         int(row["digits"]),  # type: ignore[call-overload]
         float(row["contract_size"]),  # type: ignore[arg-type]
         str(row["currency_profit"]),
+    )
+
+
+def volume_rules(row: Row) -> VolumeRules:
+    """What `size` takes from an `instrument_specs` row (B1-shared-parts AC-44)."""
+    return VolumeRules(
+        float(row["contract_size"]),  # type: ignore[arg-type]
+        float(row["volume_min"]),  # type: ignore[arg-type]
+        float(row["volume_step"]),  # type: ignore[arg-type]
     )
 
 

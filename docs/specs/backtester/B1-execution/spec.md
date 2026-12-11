@@ -4,6 +4,7 @@
 - Stage: `B1.20`, `B1.24`, `B1.33`, `B1.36` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-4 (D-1)
 - Changed later: B1-costs-margin (2026-12-09, after this spec was done): AC-10, AC-12, AC-13, AC-19, AC-44, AC-46, AC-48, D-10
+- Changed later: B1-shared-parts (2026-12-11, after this spec was done): AC-3
 
 ## 1. Problem and motivation
 
@@ -46,7 +47,7 @@
 
 - **AC-1** The strategy context shall offer, besides the members of `B1-strategy-sdk` AC-11: `buy` and `sell` (market), `buy_limit`, `sell_limit`, `buy_stop` and `sell_stop` (pending, at a price), each taking an optional `volume`, `sl` and `tp`, and the pending ones also an optional `expires` (a UTC time) and `oco` (a group name); `close` with an optional `volume`; `cancel(order_id)`; `change(order_id, …)` of a pending order's price, `sl`, `tp` or `expires`; `set_stops(sl, tp)` of the open position; `orders` (the pending orders); `trades` (the closed trades, oldest first); `signal(name, price, text)`; each order call returns the order's ID (D-3, D-9). (covers `B1.20`, `BTS-1.2`)
 - **AC-2** The strategy context's `position` shall be none or the open position with its direction, volume, average entry price, time of its first fill, stop loss and take profit (D-3). (covers `B1.20`)
-- **AC-3** WHEN an order call gives no `volume`, the simulated broker shall use the config's `risk.volume`. (covers `B1.20`)
+- **AC-3** WHEN an order call gives no `volume`, the simulated broker shall use the config's `risk.volume`. (covers `B1.20`) *Changed after this spec was done, by B1-shared-parts AC-43 (D-2), 2026-12-11: under `risk` mode `percent` or `money` there is no default volume, and such an order call raises ValueError.*
 - **AC-4** IF an order call gives a price, `sl`, `tp` or `volume` that is not a finite number above 0, an `expires` not after the step time, `oco` on a market order or a `close`, or `cancel` or `change` an ID that is not a pending order of the run, THEN `bt run` shall exit 1 with the text of `B1-walking-skeleton` AC-8 and write no run folder. (covers `B1.20`)
 - **AC-5** IF the strategy places, cancels or changes an order, or records a signal, during `setup`, THEN `bt run` shall exit 1 with the text of `B1-strategy-sdk` AC-12. (covers `B1.20`, `B1.36`)
 - **AC-6** The simulated broker shall give order IDs as integers from 1, in the order the strategy places its orders. (covers `B1.36`)

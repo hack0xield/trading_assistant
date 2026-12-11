@@ -36,6 +36,7 @@ from backtester.domain.refdata.asof import AsOfDataset
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.strategy.config import config_schema
 from backtester.domain.strategy.margin_zone_e50.strategy import MarginZoneE50, MarginZoneE50Params
+from backtester.domain.strategy.parts.sizing import Sizing, VolumeRules
 
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 M1, H4 = Timeframe.M1, Timeframe.H4
@@ -154,6 +155,7 @@ def run(
     cut: datetime | None = None,
     last_day: int = 30,
     margins: list[dict] | None = None,
+    sizing: Sizing | None = None,
     **params: object,
 ) -> EngineResult:
     """The strategy on `m1`; with `cut`, only what closed by that time (a run stopped there)."""
@@ -168,7 +170,7 @@ def run(
         kept,
         run_steps,
         EURUSD,
-        1.0,
+        sizing or Sizing(),
         FIXED_SPREAD,
         0,
         random.Random,
@@ -178,6 +180,7 @@ def run(
         period_end=run_range(RULE, last, last)[1],
         rule=RULE,
         daily_close=DAILY_CLOSE,
+        rules_at=lambda _: VolumeRules(100_000.0, 0.01, 0.01),
     )
 
 
@@ -551,3 +554,42 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
     }.items():
         assert params[name]["x-category"] == category
         assert params[name]["description"]
+
+
+# AC-17, AC-33, AC-34, AC-35
+
+
+def test_a_money_risk_sizes_the_entry_against_the_stop_of_the_crossing_close() -> None:
+    # Crossing close 1.096, MZ100 1.091: stop 2 x 1.096 - 1.091 = 1.101, 0.005 away.
+    # 1000 / (0.005 x 100000) = 2.0 lots.
+    r = run(build_m1(N), sizing=Sizing("money", None, None, 1000.0))
+    [placed, _] = [e for e in r.orders if e.type == "market"]
+    assert placed.volume == pytest.approx(2.0)
+
+
+def test_an_entry_the_size_refuses_is_blocked_with_the_reason_and_places_no_order() -> None:
+    r = run(build_m1(N), sizing=Sizing("money", None, None, 1.0))  # 0.002 lots, below the minimum
+    assert [(s.time, s.name, s.price) for s in r.signals][:2] == [
+        (ENTRY_STEP, "true cross", 1.096),
+        (ENTRY_STEP, "entry blocked", 1.096),
+    ]
+    assert [s.text for s in r.signals if s.name == "entry blocked"][0] == "below min volume"
+    assert not [e for e in r.orders if e.type == "market"]
+
+
+def test_percent_or_money_with_chain_is_a_config_error_on_risk() -> None:
+    for mode in ("percent", "money"):
+        problem = MarginZoneE50.config_problem(
+            ["EURUSD"],
+            ["cme_margins", "trading_calendar"],
+            risk_mode=mode,
+            params=MarginZoneE50Params(chain=True),
+        )
+        assert problem == ("risk", f"{mode} needs chain false")
+    ok = MarginZoneE50.config_problem(
+        ["EURUSD"],
+        ["cme_margins", "trading_calendar"],
+        risk_mode="money",
+        params=MarginZoneE50Params(chain=False),
+    )
+    assert ok is None

@@ -24,6 +24,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Run memory estimate and warning, `RUN_MEMORY_MIB`, `bt.sh` exit 137 | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
 | `margin_zone_e50` type, MT5 ZigZag indicator, broker `daily_close`, `cme_margins`, `bt data convert cme-margins` | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
 | `margin_zone_e50` version 2: parameter `chain` (run D), `<symbol>_d.json` configs | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
+| Shared SMA and ATR, session and volatility filters, `risk` modes and `size`, exit parts, `bt new-type`, `*_parts.json` and `*_c_money.json` configs | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -34,6 +35,7 @@ How the project is built and its building blocks: [main-spec](../docs/specs/back
 - `mt5bridge/`: the `mt5` image: Wine, Windows Python, `bridge.py`, `mt5ctl.py`, health check.
 - `brokers/<id>.json`: broker profiles; the only one is `metaquotes-demo.json`.
 - `strategies/<type>/<name>.json`: strategy configs, copied into the image. `datasets/<name>.json`: dataset definitions.
+- `templates/strategy_type.py.tmpl`: the type `bt new-type` writes; rules for adding a type in the `strategy-type` skill.
 - `web/`: the run viewer (React, Vite); rules in the `react-spa` skill.
 - `deploy/`: `bootstrap.sh`, `lib.sh`, `targets/<target>.env` (git-ignored) and `*.env.example`.
 - `tests/`: pytest; `golden/` golden cases, `bin/` fake `docker` and `ssh`, `fakes.py` and `fake_mt5.py` for code that talks to the bridge.
@@ -106,6 +108,7 @@ flowchart LR
 - `runs [filters]`, `runs reindex`, `tiers`: list indexed runs, rebuild the index from the run folders, count runs per strategy.
 - `data import <dataset> <file or -> [--profile ID]`, `data list [<dataset>]`, `data snapshot-specs`, `data infer-calendar`, `data refetch <symbol> --from YYYY-MM --to YYYY-MM`. `-` reads stdin, so `./bt.sh server data import vix - < vix.csv` imports a file from your machine. Run `refetch` after a fresh terminal volume (`docs/guides/data-sources.md` 1.3). The first `infer-calendar` on an empty cache takes about an hour on the server.
 - `data convert cme-margins <pdf>…`: prints the `cme_margins` CSV from CME's margin PDFs. They are downloaded by hand into `data/sources/cme/margins/` (`docs/guides/data-sources.md` 4.2), so run it on your machine: `uv run bt data convert cme-margins data/sources/cme/margins/*.pdf | ./bt.sh server data import cme_margins -`.
+- `new-type <name>`: development command, in a source checkout only (`uv run bt new-type <name>`, not `bt.sh`): writes a type built from the shared parts, `strategies/<name>/example.json` and a golden case, and prints the command that writes its golden result.
 - `mt5 smoke [--symbol EURUSD]`: proves the path end to end, including one demo order of minimum volume that it opens and closes (magic `990001`). `mt5 info`: account, profile symbols and a server-time check. `mt5 depth`: history depth per symbol and timeframe; run it twice after a start, a full read takes 6–9 min.
 
 A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parquet`, `orders.parquet`, `signals.parquet`, `bars.parquet`, `elements.parquet` and `quality.json`. Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`. Nothing deletes a run folder.
