@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch · control panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.ln code,.ln .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.ln .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.ln .ib:hover{background:var(--surface2)}
+.ln .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.ln .btn:disabled{opacity:.4;cursor:not-allowed}
+.ln .pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+.ln .ghost{border-color:transparent;background:transparent}
+.ln .tr{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:4px;background:transparent;color:var(--fg);font:13px Geist,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+.ln .tr:hover{background:var(--surface2)}
+.ln .in{height:32px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:13px Geist,sans-serif;font-variant-numeric:tabular-nums}
+.ln .num{text-align:right}
+.ln .bdg{font-size:12px;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.ln .seg{display:inline-flex;border:1px solid var(--border2);border-radius:4px;overflow:hidden;background:var(--surface)}
+.ln .seg button{height:30px;padding:0 12px;border:0;border-left:1px solid var(--border2);background:transparent;color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.ln .seg button:first-child{border-left:0}
+.ln .fr{display:grid;grid-template-columns:minmax(0,300px) 230px minmax(0,1fr);gap:16px;padding:10px 14px;border-bottom:1px solid var(--border);align-items:start}
+.ln .sec .fr:last-child{border-bottom:0}
+.ln .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div class="ln" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;display:flex;flex-direction:column">
+
+<nav aria-label="Main" style="height:44px;flex:none;display:flex;align-items:center;gap:24px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<div style="display:flex;gap:20px;height:100%">
+<a href="Runs.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Runs</a>
+<a href="#" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Launch</a>
+<a href="Data.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Data</a>
+</div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+
+<div style="display:flex;flex-wrap:wrap;flex:1;align-items:stretch">
+
+<aside aria-label="Strategy to launch" style="flex:1 1 240px;max-width:280px;background:var(--surface);border-right:1px solid var(--border);padding:12px 8px 16px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 8px"><h2 style="margin:0;font-size:13px;font-weight:600">Start from</h2><span style="font-size:12px;color:var(--muted)">type defaults or a config</span></div>
+<label style="display:flex;padding:0 8px"><span class="sr">Filter strategies</span><input class="in" placeholder="Filter strategies" style="width:100%"></label>
+<sc-for list="{{types}}" as="ty" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:1px;padding-top:6px">
+<button class="tr" aria-pressed="{{ty.selected}}" onClick="{{ty.pick}}" style="{{ty.rowStyle}}"><span translate="no" style="flex:1;font-weight:600">{{ty.name}}</span><span style="font-size:12px;color:var(--muted)">{{ty.ver}} · defaults</span></button>
+<sc-for list="{{ty.configs}}" as="s" hint-placeholder-count="6">
+<button class="tr" aria-pressed="{{s.selected}}" onClick="{{s.pick}}" style="{{s.rowStyle}}"><span translate="no" style="flex:1;padding-left:12px">{{s.name}}</span><span class="bdg" style="{{s.tierStyle}}">{{s.tier}}</span></button>
+</sc-for>
+</div>
+</sc-for>
+<p style="margin:auto 8px 0;padding-top:12px;font-size:11px;color:var(--muted)">A type starts from its schema defaults; a config from its file in <code style="font-size:11px">strategies/</code>. Nothing here changes a file until Save as config.</p>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;padding:14px 20px 32px;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;align-content:flex-start">
+
+<div style="flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:16px">
+
+<header style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<h1 style="margin:0;font-size:16px;font-weight:600">{{head.title}}</h1>
+<span translate="no" style="font-size:16px;font-weight:600;color:var(--muted)">{{head.strategy}}</span>
+<sc-if value="{{head.hasTier}}" hint-placeholder-val="{{ true }}"><span class="bdg" style="{{head.tierStyle}}">{{head.tier}}</span></sc-if>
+<div style="margin-left:auto;display:flex;gap:8px">
+<button class="btn ghost" onClick="{{resetAll}}" disabled="{{noEdits}}">Reset edits</button>
+<button class="btn" onClick="{{openSave}}">Save as config…</button>
+<button class="btn pri" onClick="{{start}}" disabled="{{blocked}}">{{primaryLabel}}</button>
+</div>
+</div>
+<div style="font-size:12px;color:var(--muted)">{{head.meta}}</div>
+<sc-if value="{{savedNote}}" hint-placeholder-val="{{ false }}"><div role="status" style="font-size:12px">✓ Saved as <code>{{savedPath}}</code>. It now shows under Start from and in Runs.</div></sc-if>
+</header>
+
+<sc-if value="{{showModes}}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<div class="seg" role="group" aria-label="Run kind">
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="3"><button aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="{{m.style}}">{{m.label}}</button></sc-for>
+</div>
+<span style="font-size:12px;color:var(--muted)">{{modeNote}}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{rerun}}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--border2);border-radius:4px;padding:10px 12px">
+<span aria-hidden="true" style="font-weight:600">↻</span>
+<div style="display:flex;flex-direction:column;gap:2px">
+<span>Rerun of <a href="RunViewer.dc.html" class="mono" style="font-weight:500">01JFZ8M3QK7T2V9C4XWB6N5RDA</a>: same config, seed 0 and data versions as that run.</span>
+<span style="font-size:12px;color:var(--muted)">Every field starts at the run's value. A field you change is sent as an override and marked edited; the rest stay as they were.</span>
+</div>
+</div>
+</sc-if>
+
+<nav aria-label="Parameter groups" style="display:flex;gap:6px;flex-wrap:wrap">
+<sc-for list="{{sections}}" as="s" hint-placeholder-count="8"><a href="{{s.href}}" style="font-size:12px;text-decoration:none;border:1px solid var(--border);border-radius:4px;padding:2px 8px;background:var(--surface);{{s.chipStyle}}">{{s.title}}<span style="color:var(--muted)">{{s.chipNote}}</span></a></sc-for>
+</nav>
+
+<sc-for list="{{sections}}" as="s" hint-placeholder-count="8">
+<section aria-labelledby="{{s.hid}}" id="{{s.id}}" style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:baseline;gap:8px"><h2 id="{{s.hid}}" style="margin:0;font-size:13px;font-weight:600">{{s.title}}</h2><span style="font-size:12px;color:var(--muted)">{{s.note}}</span></div>
+<div class="sec" style="background:var(--surface);border:1px solid var(--border);border-radius:4px">
+<sc-for list="{{s.rows}}" as="f" hint-placeholder-count="3">
+<div class="fr" style="{{f.rowStyle}}">
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><label for="{{f.id}}" translate="no" style="font-weight:500">{{f.label}}</label><sc-if value="{{f.edited}}" hint-placeholder-val="{{ false }}"><span class="bdg" style="border:1px solid var(--fg);font-weight:500">edited</span></sc-if></div>
+<span style="font-size:12px;color:var(--muted)">{{f.desc}}</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+<sc-if value="{{f.isInput}}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;align-items:center;gap:6px"><sc-if value="{{f.prefix}}" hint-placeholder-val="{{ false }}"><span style="color:var(--muted)">{{f.prefix}}</span></sc-if><input id="{{f.id}}" class="{{f.inputClass}}" inputmode="{{f.inputmode}}" placeholder="{{f.placeholder}}" value="{{f.val}}" onChange="{{f.change}}" aria-invalid="{{f.invalid}}" style="{{f.inputStyle}}"><sc-if value="{{f.unit}}" hint-placeholder-val="{{ false }}"><span style="color:var(--muted);font-size:12px">{{f.unit}}</span></sc-if></div>
+</sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{ false }}">
+<select id="{{f.id}}" class="in" value="{{f.val}}" onChange="{{f.change}}" style="width:100%"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select>
+</sc-if>
+<sc-if value="{{f.isSeg}}" hint-placeholder-val="{{ false }}">
+<div class="seg" role="group" aria-label="{{f.label}}" id="{{f.id}}"><sc-for list="{{f.segs}}" as="o" hint-placeholder-count="3"><button aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div>
+</sc-if>
+<sc-if value="{{f.isBool}}" hint-placeholder-val="{{ false }}">
+<label style="display:inline-flex;align-items:center;gap:8px;height:32px"><input id="{{f.id}}" type="checkbox" checked="{{f.checked}}" onChange="{{f.change}}" style="width:16px;height:16px;margin:0;accent-color:var(--primary)">{{f.boolText}}</label>
+</sc-if>
+<sc-if value="{{f.isInfo}}" hint-placeholder-val="{{ false }}">
+<span id="{{f.id}}" style="min-height:32px;display:flex;align-items:center;{{f.infoStyle}}">{{f.val}}</span>
+</sc-if>
+<sc-if value="{{f.err}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:var(--err)">{{f.err}}</span></sc-if>
+<sc-if value="{{f.hint}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">{{f.hint}}</span></sc-if>
+</div>
+<div style="display:flex;align-items:center;gap:8px;min-height:32px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex-wrap:wrap">
+<span>{{f.meta}}</span>
+<sc-if value="{{f.edited}}" hint-placeholder-val="{{ false }}"><button class="btn ghost" onClick="{{f.reset}}" style="height:24px;padding:0 6px;font-size:12px;margin-left:auto">Reset to {{f.baseText}}</button></sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+</div>
+
+<aside aria-label="Summary" style="flex:1 1 280px;max-width:340px;display:flex;flex-direction:column;gap:12px">
+<section aria-labelledby="sum-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+<h2 id="sum-h" style="margin:0;font-size:13px;font-weight:600">{{summaryTitle}}</h2>
+<dl style="margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-variant-numeric:tabular-nums">
+<sc-for list="{{summary}}" as="r" hint-placeholder-count="6"><dt style="color:var(--muted)">{{r.k}}</dt><dd style="margin:0" translate="no">{{r.v}}</dd></sc-for>
+</dl>
+<sc-if value="{{hasErrors}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="background:var(--err-bg);color:var(--err);border-radius:4px;padding:8px 10px;display:flex;flex-direction:column;gap:4px">
+<span style="font-weight:500">{{errorTitle}}</span>
+<sc-for list="{{errors}}" as="e" hint-placeholder-count="2"><a href="{{e.href}}" style="color:var(--err)">{{e.text}}</a></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{startErr}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display:flex;gap:8px;background:var(--err-bg);color:var(--err);border-radius:4px;padding:8px 10px;font-size:12px"><span aria-hidden="true">✕</span><span>Could not start the run: dataset cme_margins has no versions; import it with bt data import. Nothing was stored.</span></div>
+</sc-if>
+<sc-if value="{{starting}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="font-size:12px;color:var(--muted)">◌ Starting… the run opens in the viewer as soon as it has an ID. <a href="RunViewerRunning.dc.html" style="font-weight:500;color:var(--fg)">Open it ›</a></div>
+</sc-if>
+<button class="btn pri" onClick="{{start}}" disabled="{{blocked}}" style="width:100%">{{primaryLabel}}</button>
+</section>
+
+<sc-if value="{{isBacktest}}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="dc-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline"><h2 id="dc-h" style="margin:0;font-size:13px;font-weight:600">Price data</h2><a href="Data.dc.html" style="margin-left:auto;font-size:12px;font-weight:500">Open Data ›</a></div>
+<dl style="margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-variant-numeric:tabular-nums">
+<dt style="color:var(--muted)">Cached</dt><dd style="margin:0">{{data.cached}}</dd>
+<dt style="color:var(--muted)">History from</dt><dd style="margin:0">{{data.history}}</dd>
+<dt style="color:var(--muted)">In period</dt><dd style="margin:0">{{data.inPeriod}}</dd>
+</dl>
+<sc-if value="{{data.gaps}}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:8px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">⚠</span><span>{{data.gaps}}</span></div></sc-if>
+<sc-if value="{{short}}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:6px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:8px 10px;font-size:12px">
+<span><span aria-hidden="true">⚠ </span>Short history: EURUSD M1 starts 2015-01-02, after the period's start 2010-01-01.</span>
+<label style="display:flex;align-items:center;gap:8px;color:var(--fg)"><input type="checkbox" checked="{{acceptShort}}" onChange="{{toggleShort}}" style="margin:0;accent-color:var(--primary)">Run from 2015-01-02 instead</label>
+</div>
+</sc-if>
+<span style="font-size:11px;color:var(--muted)">Months not cached are fetched from MT5 when the run starts. The current month is fetched and never stored.</span>
+</section>
+</sc-if>
+
+<sc-if value="{{isLiveMode}}" hint-placeholder-val="{{ false }}">
+<section aria-labelledby="acc-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline"><h2 id="acc-h" style="margin:0;font-size:13px;font-weight:600">Demo account now</h2><a href="Runs.dc.html" style="margin-left:auto;font-size:12px;font-weight:500">Live now ›</a></div>
+<dl style="margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-variant-numeric:tabular-nums">
+<dt style="color:var(--muted)">Terminal</dt><dd style="margin:0">● Connected · 14:32:05</dd>
+<dt style="color:var(--muted)">Live runs</dt><dd style="margin:0" translate="no">2 · eurusd_c live, gbpusd_a signal</dd>
+<dt style="color:var(--muted)">Equity</dt><dd style="margin:0">101,284.60 USD</dd>
+</dl>
+<span style="font-size:11px;color:var(--muted)">All live runs share this one demo account; its equity is theirs together.</span>
+</section>
+</sc-if>
+</aside>
+
+</main>
+</div>
+
+<sc-if value="{{confirmOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;background:rgba(11,12,14,.45);display:flex;align-items:center;justify-content:center;z-index:10">
+<div role="dialog" aria-modal="true" aria-labelledby="go-h" style="width:440px;background:var(--surface);color:var(--fg);border:1px solid var(--border2);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:16px;display:flex;flex-direction:column;gap:10px">
+<h2 id="go-h" style="margin:0;font-size:16px;font-weight:600">{{confirm.title}}</h2>
+<p style="margin:0" translate="no">{{confirm.text}}</p>
+<dl style="margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-size:12px;font-variant-numeric:tabular-nums">
+<sc-for list="{{summary}}" as="r" hint-placeholder-count="5"><dt style="color:var(--muted)">{{r.k}}</dt><dd style="margin:0" translate="no">{{r.v}}</dd></sc-for>
+</dl>
+<p style="margin:0;font-size:12px;color:var(--muted)">It runs until you stop it, from its page or from Runs › Live now.</p>
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn ghost" onClick="{{closeConfirm}}">Cancel</button><a href="RunViewerLive.dc.html" class="btn pri" style="display:inline-flex;align-items:center;text-decoration:none">{{confirm.go}}</a></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{saveOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;background:rgba(11,12,14,.45);display:flex;align-items:center;justify-content:center;z-index:10">
+<div role="dialog" aria-modal="true" aria-labelledby="save-h" style="width:460px;background:var(--surface);color:var(--fg);border:1px solid var(--border2);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:16px;display:flex;flex-direction:column;gap:10px">
+<h2 id="save-h" style="margin:0;font-size:16px;font-weight:600">Save as config</h2>
+<p style="margin:0;color:var(--muted)">Writes the values on this page, period included, as a new config of <span translate="no">{{typeName}}</span>. Runs never change it.</p>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)">Name<input class="in" value="{{saveName}}" onChange="{{setSaveName}}" aria-invalid="{{saveInvalid}}" style="{{saveInputStyle}}" translate="no"></label>
+<sc-if value="{{saveErr}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:var(--err)">{{saveErr}}</span></sc-if>
+<div style="font-size:12px;color:var(--muted)">File <code style="color:var(--fg)">{{savePath}}</code></div>
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn ghost" onClick="{{closeSave}}">Cancel</button><button class="btn pri" onClick="{{doSave}}" disabled="{{saveInvalid}}">Save</button></div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"mode":{"editor":"enum","options":["backtest","live","signal"],"default":"backtest"},"mock":{"editor":"enum","options":["form","invalid","shortHistory","starting","startError","save","saveError"],"default":"form"},"rerun":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":2050}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const P = this.props;
+    const theme = st.theme || P.theme || 'light';
+    const mock = st.mock || P.mock || 'form';
+    const rerun = !!P.rerun;
+    const mode = rerun ? 'backtest' : (st.mode || P.mode || 'backtest');
+    const live = mode !== 'backtest';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513';
+    const fmt = (n) => Number(n).toLocaleString('en-US');
+    const ENTRY = 'Entry', EXIT = 'Exit', FILTER = 'Filter';
+    const POINTS = 100000;
+    const TYPES = {
+      margin_zone_e50: {
+        ver: 'v2', tfFixed: 'M1 + H4', symbols: ['EURUSD', 'GBPUSD', 'XAUUSD'], dsRequired: ['cme_margins', 'trading_calendar'],
+        params: [
+          { k: 'zigzag_depth', cat: ENTRY, kind: 'int', def: 12, min: 2, max: 100, unit: 'bars', desc: 'ZigZag depth: bars in which a high or low must be the extreme' },
+          { k: 'zigzag_deviation', cat: ENTRY, kind: 'int', def: 5, min: 0, max: 10000, unit: 'pts', desc: 'ZigZag deviation in points' },
+          { k: 'zigzag_backstep', cat: ENTRY, kind: 'int', def: 3, min: 1, max: 50, unit: 'bars', desc: 'ZigZag backstep: bars between two extremes of the same kind' },
+          { k: 'chain', cat: ENTRY, kind: 'bool', def: false, desc: 'After each take profit, enter a child zone anchored at the trade’s E50' },
+          { k: 'take_profit', cat: EXIT, kind: 'enum', opts: ['mz0', 'mz100'], def: 'mz0', desc: 'Take profit at the zone’s near boundary (mz0) or its far one (mz100)' },
+          { k: 'early_exit', cat: EXIT, kind: 'bool', def: true, desc: 'Close at market after two consecutive adverse daily closes' },
+        ],
+        configs: [['eurusd_a', 23], ['eurusd_b', 6], ['eurusd_c', 4], ['eurusd_c_money', 0], ['eurusd_d', 2], ['gbpusd_a', 14], ['gbpusd_b', 3], ['gbpusd_c', 1], ['gbpusd_c_money', 0], ['gbpusd_d', 0], ['xauusd_a', 5], ['xauusd_b', 2], ['xauusd_c', 1], ['xauusd_c_money', 0], ['xauusd_d', 0]],
+      },
+      sample_ma_cross: {
+        ver: 'v1', tfOptions: ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'], symbols: ['EURUSD', 'GBPUSD', 'XAUUSD'], dsRequired: [],
+        params: [
+          { k: 'fast', cat: ENTRY, kind: 'int', def: 10, min: 2, max: 200, unit: 'bars', desc: 'Bars in the fast simple moving average of the close' },
+          { k: 'slow', cat: ENTRY, kind: 'int', def: 30, min: 3, max: 500, unit: 'bars', desc: 'Bars in the slow simple moving average of the close; above fast' },
+          { k: 'stop_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Stop loss this many points from the entry bar’s close; 0 for none' },
+          { k: 'target_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Take profit this many points from the entry bar’s close; 0 for none' },
+          { k: 'trail_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Trailing stop this many points behind the best price; 0 for none' },
+          { k: 'trail_start_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Start trailing once the position is this many points in profit; 0 to start at once' },
+          { k: 'breakeven_at_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Move the stop loss to the entry price once the position is this many points in profit; 0 for none' },
+          { k: 'breakeven_offset_points', cat: EXIT, kind: 'int', def: 0, min: -POINTS, max: POINTS, unit: 'pts', desc: 'Points past the entry price, in the profit direction, where break-even puts the stop loss' },
+          { k: 'partial_at_points', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Close part of the position once it is this many points in profit; 0 for none' },
+          { k: 'partial_percent', cat: EXIT, kind: 'int', def: 50, min: 1, max: 99, unit: '%', desc: 'Percent of the position’s volume the partial close closes' },
+          { k: 'max_bars', cat: EXIT, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'bars', desc: 'Close the position after this many bars of the run’s lowest timeframe; 0 for none' },
+          { k: 'session', cat: FILTER, kind: 'enum', opts: ['all', 'asia', 'london', 'new_york', 'london_new_york'], def: 'all', desc: 'Open positions only in this session (Asia 09:00–18:00 Tokyo, London 08:00–17:00 London, New York 08:00–17:00 New York, london_new_york where the last two overlap); all for no limit' },
+          { k: 'atr_bars', cat: FILTER, kind: 'int', def: 14, min: 2, max: 500, unit: 'bars', desc: 'Bars of the run’s lowest timeframe in the ATR the volatility filter reads' },
+          { k: 'min_atr_points', cat: FILTER, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Open positions only when the ATR is at least this many points; 0 for no limit' },
+          { k: 'max_atr_points', cat: FILTER, kind: 'int', def: 0, min: 0, max: POINTS, unit: 'pts', desc: 'Open positions only when the ATR is at most this many points; 0 for no limit' },
+        ],
+        configs: [['eurusd_h1', 8], ['eurusd_h1_parts', 1], ['eurusd_m1', 0], ['eurusd_m1_bar_spread', 0]],
+      },
+    };
+    const DATASETS = {
+      cme_margins: { latest: 4, kind: 'effective-dated · global', desc: 'CME maintenance margin per contract in USD, front month of EC, BP and GC' },
+      trading_calendar: { latest: 7, kind: 'effective-dated · metaquotes-demo', desc: 'Open, closed or unknown per symbol and broker day, with the daily break' },
+      instrument_specs: { latest: 3, kind: 'effective-dated · metaquotes-demo', desc: 'MT5 symbol properties: digits, contract size, margins, tick value' },
+    };
+    const sel = st.sel || { type: 'margin_zone_e50', name: 'eurusd_c' };
+    const T = TYPES[sel.type];
+
+    // The values a type or config starts from.
+    const base = { symbol: '', tf: T.tfFixed ? T.tfFixed : '', from: '', to: '', risk_mode: 'fixed', volume: '1.00', percent: '', money: '', spread_mode: 'fixed', spread_points: '', min_spread_points: '0', commission_per_lot: '0.00', slippage_points: '0', balance: '100000.00', leverage: '100', ds_cme_margins: 'off', ds_trading_calendar: 'latest' };
+    T.params.forEach((p) => { base[p.k] = p.kind === 'bool' ? p.def : String(p.def); });
+    T.dsRequired.forEach((d) => { base['ds_' + d] = 'latest'; });
+    if (sel.name) {
+      base.symbol = sel.name.slice(0, 6).toUpperCase();
+      if (sel.type === 'margin_zone_e50') {
+        Object.assign(base, { from: '2020-10-01', to: '2026-09-30', spread_mode: 'bar', min_spread_points: '4' });
+        if (sel.name.endsWith('_money')) Object.assign(base, { risk_mode: 'money', volume: '', money: '1000.00' });
+      } else {
+        const m1 = sel.name.indexOf('_m1') > 0;
+        Object.assign(base, { tf: m1 ? 'M1' : 'H1', from: '2024-01-02', to: '2024-12-31', spread_points: '10', stop_points: '400' });
+        if (sel.name === 'eurusd_h1_parts') Object.assign(base, { risk_mode: 'percent', volume: '', percent: '1.00', session: 'london_new_york', min_atr_points: '60', max_atr_points: '200', trail_points: '200', trail_start_points: '300', breakeven_at_points: '200', breakeven_offset_points: '10', partial_at_points: '250', max_bars: '12' });
+        if (sel.name === 'eurusd_m1_bar_spread') Object.assign(base, { spread_mode: 'bar', spread_points: '', min_spread_points: '2', commission_per_lot: '3.50', stop_points: '100', target_points: '200' });
+      }
+    }
+    if (rerun) Object.assign(base, { ds_cme_margins: 'v4', ds_trading_calendar: 'v7' });
+
+    const preset = { form: { take_profit: 'mz100' }, invalid: { take_profit: 'mz100', zigzag_depth: '1', from: '2027-01-04' }, shortHistory: { from: '2010-01-01' }, starting: {}, startError: {}, save: { take_profit: 'mz100' }, saveError: { take_profit: 'mz100' } };
+    const edits = st.edits || (sel.type === 'margin_zone_e50' && sel.name === 'eurusd_c' ? (preset[mock] || {}) : {});
+    const val = (k) => (k in edits ? edits[k] : base[k]);
+    const setEdit = (k, v) => this.setState({ edits: Object.assign({}, edits, { [k]: v }) });
+    const unEdit = (k) => { const e = Object.assign({}, edits); delete e[k]; this.setState({ edits: e }); };
+
+    const intCheck = (min, max) => (s) => {
+      if (String(s).trim() === '') return 'Required';
+      const n = Number(s);
+      if (!Number.isInteger(n)) return 'Must be a whole number';
+      if (n < min || n > max) return 'Must be ' + fmt(min) + ' to ' + fmt(max);
+      return '';
+    };
+    const posCheck = (max) => (s) => {
+      if (String(s).trim() === '') return 'Required';
+      const n = Number(s);
+      if (!isFinite(n) || n <= 0) return 'Must be above 0';
+      if (max && n > max) return 'Must be at most ' + fmt(max);
+      return '';
+    };
+    const nonNeg = (s) => { const n = Number(s); return String(s).trim() === '' || !isFinite(n) || n < 0 ? 'Must be 0 or more' : ''; };
+    const dateCheck = (s) => {
+      if (!s) return 'Required';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s + 'T00:00:00Z'))) return 'Must be a date YYYY-MM-DD';
+      return '';
+    };
+    const errs = [];
+    const segStyle = (on) => (on ? 'background:var(--primary);color:var(--primary-fg)' : '');
+
+    const row = (o) => {
+      const k = o.k;
+      const v = o.kind === 'info' ? o.value : val(k);
+      const b = base[k];
+      const edited = o.kind !== 'info' && String(v) !== String(b);
+      let err = o.check ? o.check(v) : '';
+      if (o.extra && !err) err = o.extra(v);
+      if (err) errs.push({ text: (o.label || k) + ': ' + err, href: '#f-' + k });
+      const r = {
+        id: 'f-' + k, label: o.label || k, desc: o.desc || '', meta: o.meta || '', edited, err, hint: !err && o.hint ? o.hint(v) : '',
+        baseText: b === true ? 'on' : b === false ? 'off' : (b === '' ? 'empty' : (o.optLabel ? o.optLabel(b) : String(b))),
+        reset: () => unEdit(k), val: v, unit: o.unit || '', prefix: o.prefix || '',
+        isInput: ['int', 'float', 'date', 'text'].indexOf(o.kind) >= 0, isSelect: o.kind === 'select', isSeg: o.kind === 'seg', isBool: o.kind === 'bool', isInfo: o.kind === 'info',
+        inputmode: o.kind === 'int' ? 'numeric' : o.kind === 'float' ? 'decimal' : 'text',
+        inputClass: o.kind === 'date' || o.kind === 'text' ? 'in' : 'in num',
+        placeholder: o.kind === 'date' ? 'YYYY-MM-DD' : (o.placeholder || ''),
+        invalid: err ? 'true' : 'false',
+        inputStyle: 'width:' + (o.kind === 'date' ? '132px' : '120px') + (err ? ';border-color:var(--err)' : ''),
+        change: (e) => setEdit(k, o.kind === 'bool' ? e.target.checked : e.target.value),
+        checked: v === true, boolText: v === true ? 'On' : 'Off',
+        infoStyle: o.infoStyle || '',
+        rowStyle: err ? 'background:var(--err-bg)' : '',
+        opts: (o.opts || []).map((x) => ({ v: x.v, label: x.label })),
+        segs: (o.opts || []).map((x) => ({ label: x.label, on: String(v) === x.v, style: segStyle(String(v) === x.v), pick: () => setEdit(k, x.v) })),
+      };
+      return r;
+    };
+    const intRow = (p) => row({ k: p.k, kind: 'int', desc: p.desc, unit: p.unit, check: intCheck(p.min, p.max), meta: 'Default ' + fmt(p.def) + ' · ' + fmt(p.min) + ' to ' + fmt(p.max), extra: p.extra });
+    const paramRow = (p) => {
+      if (p.kind === 'bool') return row({ k: p.k, kind: 'bool', desc: p.desc, meta: 'Default ' + (p.def ? 'on' : 'off') });
+      if (p.kind === 'enum') return row({ k: p.k, kind: p.opts.length > 3 ? 'select' : 'seg', desc: p.desc, opts: p.opts.map((x) => ({ v: x, label: x })), meta: 'Default ' + p.def + ' · ' + p.opts.length + ' choices' });
+      const extra = p.k === 'slow' ? (s) => (Number(s) <= Number(val('fast')) ? 'Must be above fast (' + val('fast') + ')' : '') : p.k === 'max_atr_points' ? (s) => (Number(s) > 0 && Number(s) < Number(val('min_atr_points')) ? 'Must not be below min_atr_points' : '') : null;
+      return intRow(Object.assign({}, p, { extra }));
+    };
+
+    const sections = [];
+    const sec = (title, rows, note) => {
+      const n = rows.filter((r) => r.edited).length;
+      const bad = rows.filter((r) => r.err).length;
+      const id = 's-' + title.toLowerCase().replace(/[^a-z]+/g, '-');
+      sections.push({ title, id, hid: id + '-h', href: '#' + id, rows, note: [rows.length + (rows.length === 1 ? ' field' : ' fields'), n ? n + ' edited' : '', bad ? bad + ' to fix' : '', note || ''].filter(Boolean).join(' · '), chipNote: bad ? ' · ' + bad + ' to fix' : n ? ' · ' + n + ' edited' : '', chipStyle: bad ? 'border-color:var(--err);color:var(--err)' : n ? 'border-color:var(--fg)' : '' });
+    };
+
+    // Instrument and period
+    const inst = [
+      row({ k: 'symbol', label: 'instruments', kind: 'select', desc: 'One instrument per run; multi-symbol runs come with B5.8', opts: [{ v: '', label: 'Pick an instrument' }].concat(T.symbols.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), meta: sel.type === 'margin_zone_e50' ? 'No default · EURUSD, GBPUSD or XAUUSD' : 'No default · any profile symbol' }),
+      T.tfFixed
+        ? row({ k: 'tf', label: 'timeframes', kind: 'info', value: 'M1 + H4', desc: 'Signals on H4 closes; M1 for fills and daily closes', meta: 'Fixed by the type' })
+        : row({ k: 'tf', label: 'timeframes', kind: 'select', desc: 'The bars the strategy reads; fills always use M1', opts: [{ v: '', label: 'Pick a timeframe' }].concat(T.tfOptions.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), meta: 'No default · exactly 1' }),
+    ];
+    if (!live) {
+      // Broker days are in server time (Europe/Athens for metaquotes-demo); shown with the browser's zone as typed (main-spec 4.7.5).
+      const euOff = (d) => { const y = d.getUTCFullYear(); const lastSun = (m) => { const t = new Date(Date.UTC(y, m + 1, 0)); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t; }; return d >= lastSun(2) && d < lastSun(9) ? 3 : 2; };
+      const dayHint = (word, plus) => (s) => { if (!s || dateCheck(s)) return ''; const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + plus); const day = d.toISOString().slice(0, 10); const o = 'UTC+' + euOff(d); return word + ' ' + day + ' 00:00 server (' + o + ') = ' + day + ' 00:00 Europe/Kyiv (' + o + ')'; };
+      inst.push(row({ k: 'from', label: 'period.from', kind: 'date', desc: 'First broker day of the run', check: dateCheck, hint: dayHint('Starts', 0), meta: 'No default · broker days' }));
+      inst.push(row({ k: 'to', label: 'period.to', kind: 'date', desc: 'Last broker day of the run', check: dateCheck, hint: dayHint('Ends', 1), extra: (s) => (val('from') && s && val('from') > s ? 'from is after to' : ''), meta: 'No default · not before from' }));
+    } else {
+      inst.push(row({ k: 'live_start', label: 'start', kind: 'info', value: 'With the next ' + (T.tfFixed ? 'H4' : (val('tf') || 'bar')) + ' bar after Start', desc: 'A live run has no period: it runs until you stop it', meta: 'Live runs only' }));
+    }
+    sec('Instrument and period', inst);
+
+    // Risk
+    const rm = val('risk_mode');
+    const riskRows = [row({ k: 'risk_mode', label: 'risk.mode', kind: 'seg', desc: 'How an order’s volume is set', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'percent', label: 'Percent' }, { v: 'money', label: 'Money' }], meta: 'Default fixed', optLabel: (x) => x })];
+    const sizingNeedsStop = sel.type === 'sample_ma_cross' && rm !== 'fixed' && Number(val('stop_points')) === 0;
+    if (rm === 'fixed') riskRows.push(row({ k: 'volume', label: 'risk.volume', kind: 'float', unit: 'lots', desc: 'Lots of every order, above 0', check: posCheck(0), meta: 'Default 1.00 · above 0' }));
+    if (rm === 'percent') riskRows.push(row({ k: 'percent', label: 'risk.percent', kind: 'float', unit: '%', desc: 'Percent of the account balance a trade risks between its entry and its stop', check: posCheck(10), extra: () => (sizingNeedsStop ? 'percent needs stop_points above 0' : ''), meta: 'No default · above 0, at most 10' }));
+    if (rm === 'money') riskRows.push(row({ k: 'money', label: 'risk.money', kind: 'float', unit: 'USD', desc: 'USD a trade risks between its entry and its stop', check: posCheck(1000000), extra: () => (sizingNeedsStop ? 'money needs stop_points above 0' : ''), meta: 'No default · above 0, at most 1,000,000' }));
+    sec('Risk', riskRows);
+
+    if (!live) {
+      const sm = val('spread_mode');
+      const costRows = [row({ k: 'spread_mode', label: 'costs.spread_points', kind: 'seg', desc: 'A fixed spread, or the spread of each M1 bar', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'bar', label: 'Per M1 bar' }], meta: 'No default · every config states it', optLabel: (x) => (x === 'bar' ? 'per M1 bar' : 'fixed') })];
+      if (sm === 'fixed') costRows.push(row({ k: 'spread_points', label: 'spread, fixed', kind: 'int', unit: 'pts', desc: 'Spread in points for every fill', check: intCheck(0, 1000000000), meta: 'No default · 0 or more' }));
+      if (sm === 'bar') costRows.push(row({ k: 'min_spread_points', label: 'costs.min_spread_points', kind: 'int', unit: 'pts', desc: 'Floor of the spread in points; only with the per-bar spread', check: intCheck(0, 1000000000), meta: 'Default 0 · 0 or more' }));
+      costRows.push(row({ k: 'commission_per_lot', label: 'costs.commission_per_lot', kind: 'float', unit: 'USD', desc: 'Commission per lot per side: entry and exit each pay it', check: nonNeg, meta: 'Default 0.00 · 0 or more' }));
+      costRows.push(row({ k: 'slippage_points', label: 'costs.slippage_points', kind: 'int', unit: 'pts', desc: 'Points a market, stop entry or stop loss fill moves against the account', check: intCheck(0, 1000000000), meta: 'Default 0 · 0 or more' }));
+      sec('Costs', costRows);
+      sec('Account', [
+        row({ k: 'balance', label: 'account.balance', kind: 'float', unit: 'USD', desc: 'Account balance at the start of the run', check: posCheck(0), meta: 'Default 100,000.00 · above 0' }),
+        row({ k: 'leverage', label: 'account.leverage', kind: 'int', prefix: '1 :', desc: 'Account leverage', check: intCheck(1, 1000), meta: 'Default 1:100 · 1 to 1,000' }),
+      ]);
+    } else {
+      const info = 'font-variant-numeric:tabular-nums';
+      sec('Demo account', [
+        row({ k: 'acc', label: 'account', kind: 'info', value: 'MetaQuotes-Demo · login 5012345', desc: 'The one demo account every live run shares', meta: 'From MT5 · read only', infoStyle: info }),
+        row({ k: 'acc_check', label: 'account check', kind: 'info', value: '✓ Demo account', desc: 'Live mode refuses to start on any other account', meta: 'Checked again at Start', infoStyle: info }),
+        row({ k: 'acc_bal', label: 'balance · leverage', kind: 'info', value: '100,000.00 USD · 1:100', desc: 'The account’s own; percent risk reads its balance at each order', meta: 'From MT5 · read only', infoStyle: info }),
+        row({ k: 'acc_costs', label: 'costs', kind: 'info', value: 'The broker’s real spread and commission', desc: 'The config’s costs apply to backtests only', meta: 'Not set here', infoStyle: info }),
+      ], 'read only');
+    }
+
+    // Datasets
+    const dsRows = [];
+    ['cme_margins', 'trading_calendar'].forEach((d) => {
+      const req = T.dsRequired.indexOf(d) >= 0 || d === 'trading_calendar';
+      const def = DATASETS[d];
+      const opts = (req ? [] : [{ v: 'off', label: 'Not used' }]).concat([{ v: 'latest', label: 'Latest when the run starts (v' + def.latest + ')' }]);
+      for (let n = def.latest; n >= 1; n--) opts.push({ v: 'v' + n, label: 'Pinned to v' + n });
+      dsRows.push(row({ k: 'ds_' + d, label: d, kind: 'select', desc: def.desc, opts, meta: (T.dsRequired.indexOf(d) >= 0 ? 'Required by ' + sel.type : d === 'trading_calendar' ? 'Every run reads it' : 'Optional') + ' · ' + def.kind, optLabel: (x) => (x === 'latest' ? 'latest' : x === 'off' ? 'not used' : x) }));
+    });
+    dsRows.push(row({ k: 'ds_instrument_specs', label: 'instrument_specs', kind: 'info', value: rerun ? 'v3, as in the run' : 'Latest when the run starts (v3)', desc: DATASETS.instrument_specs.desc, meta: 'Every run reads it · effective-dated · metaquotes-demo' }));
+    sec('Datasets', dsRows, 'versions from Data');
+
+    [ENTRY, EXIT, FILTER].forEach((cat) => {
+      const ps = T.params.filter((p) => p.cat === cat);
+      if (ps.length) sec(cat, ps.map(paramRow), 'params of ' + sel.type);
+    });
+
+    // Left tree
+    const tierStyle = (n) => (n === 0 ? 'border:1px solid var(--border2);color:var(--muted)' : n > 10 ? 'border:1px solid var(--fg);background:var(--fg);color:var(--bg);font-weight:500' : 'border:1px solid var(--border2);color:var(--fg)');
+    const tierText = (n) => (n === 0 ? 'untested' : (n > 10 ? 'popular' : 'rare') + ' · ' + n);
+    const on = 'background:var(--surface2);font-weight:500';
+    const types = Object.keys(TYPES).map((name) => {
+      const ty = TYPES[name];
+      const tySel = sel.type === name && !sel.name;
+      return {
+        name, ver: ty.ver, selected: tySel, rowStyle: tySel ? on : '', pick: () => this.setState({ sel: { type: name, name: null }, edits: {}, saved: null }),
+        configs: ty.configs.map(([n, c]) => {
+          const s = sel.type === name && sel.name === n;
+          return { name: n, tier: tierText(c), tierStyle: tierStyle(c), selected: s, rowStyle: s ? on : '', pick: () => this.setState({ sel: { type: name, name: n }, edits: {}, saved: null }) };
+        }),
+      };
+    });
+    const cfg = sel.name ? T.configs.find((c) => c[0] === sel.name) : null;
+
+    // Summary
+    const riskText = rm === 'fixed' ? (val('volume') || '—') + ' lots per order' : rm === 'percent' ? (val('percent') || '—') + '% of balance per trade' : (val('money') || '—') + ' USD per trade';
+    const editedCount = sections.reduce((a, s) => a + s.rows.filter((r) => r.edited).length, 0);
+    const summary = [
+      { k: 'Strategy', v: sel.type + ' ' + T.ver + (sel.name ? ' / ' + sel.name : ' / type defaults') },
+      { k: 'Instrument', v: (val('symbol') || '—') + ' · ' + (T.tfFixed || val('tf') || '—') },
+      live ? { k: 'Account', v: 'MetaQuotes-Demo 5012345 · demo' } : { k: 'Period', v: (val('from') || '—') + ' – ' + (val('to') || '—') },
+      { k: 'Risk', v: riskText },
+      { k: 'Edited', v: editedCount ? editedCount + (editedCount === 1 ? ' field' : ' fields') + (rerun ? ' · sent as overrides' : sel.name ? ' · from ' + sel.name : ' · from defaults') : 'none' },
+    ].filter(Boolean);
+    const short = !live && val('from') === '2010-01-01';
+    const acceptShort = !!st.acceptShort;
+    const blocked = errs.length > 0 || (short && !acceptShort);
+    const label = rerun ? 'Rerun' : mode === 'backtest' ? 'Run backtest' : mode === 'live' ? 'Start live run…' : 'Start signal run…';
+    const saveName = st.saveName != null ? st.saveName : (mock === 'saveError' ? 'eurusd_c' : (sel.name || 'new') + '_tp100');
+    const existing = T.configs.map((c) => c[0]);
+    const saveErr = !/^[a-z0-9][a-z0-9_]*$/.test(saveName) ? 'Lower-case letters, digits and _, starting with a letter or digit' : existing.indexOf(saveName) >= 0 ? saveName + ' exists. A config is never overwritten; pick another name.' : '';
+
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      types, sections, summary, rerun,
+      head: {
+        title: rerun ? 'Rerun' : mode === 'backtest' ? 'New backtest' : mode === 'live' ? 'New live run' : 'New signal run',
+        strategy: sel.type + (sel.name ? ' / ' + sel.name : ''),
+        hasTier: !!cfg, tier: cfg ? (cfg[1] === 0 ? 'untested' : tierText(cfg[1]) + ' runs') : '', tierStyle: cfg ? tierStyle(cfg[1]) : '',
+        meta: sel.type + ' ' + T.ver + ' · ' + (sel.name ? 'starts from strategies/' + sel.type + '/' + sel.name + '.json' : 'starts from the type’s schema defaults; fields with no default are empty') + ' · names are the config’s keys',
+      },
+      showModes: !rerun,
+      modes: [['backtest', 'Backtest'], ['live', 'Live'], ['signal', 'Signal']].map(([m, l]) => ({ label: l, on: mode === m, style: segStyle(mode === m), pick: () => this.setState({ mode: m }) })),
+      modeNote: mode === 'backtest' ? 'Runs on cached history; opens in the viewer when it starts.' : mode === 'live' ? 'Trades on the demo account from the next bar until stopped.' : 'Sends a trade signal at each entry and places no orders, until stopped. Risk and the demo account’s balance still shape its signals.',
+      isBacktest: !live, isLiveMode: live,
+      summaryTitle: rerun ? 'Rerun' : mode === 'backtest' ? 'Backtest' : mode === 'live' ? 'Live run' : 'Signal run',
+      hasErrors: errs.length > 0, errors: errs.slice(0, 4), errorTitle: errs.length + (errs.length === 1 ? ' field to fix' : ' fields to fix') + ' before it can start',
+      startErr: mock === 'startError' && !st.started, starting: mock === 'starting' || !!st.started,
+      blocked, primaryLabel: label, noEdits: editedCount === 0,
+      resetAll: () => this.setState({ edits: {} }),
+      start: () => (live ? this.setState({ confirm: true }) : this.setState({ started: true })),
+      confirmOpen: !!st.confirm, closeConfirm: () => this.setState({ confirm: false }),
+      confirm: {
+        title: mode === 'live' ? 'Start a live run on the demo account?' : 'Start a signal run?',
+        text: mode === 'live' ? sel.type + (sel.name ? ' / ' + sel.name : '') + ' will place real orders on the demo account, sized as below.' : sel.type + (sel.name ? ' / ' + sel.name : '') + ' will send a trade signal at each entry and place no orders.',
+        go: mode === 'live' ? 'Start live run' : 'Start signal run',
+      },
+      data: {
+        cached: (val('symbol') || 'EURUSD') + ' M1 · 2015-01 to 2026-11',
+        history: '2015-01-02 · trading_calendar v7',
+        inPeriod: short ? 'from 2015-01-02 only' : 'all months cached but 2026-09',
+        gaps: short ? '' : '3 gaps in the period · longest 2 h 05 m on 2022-03-08',
+      },
+      short, acceptShort, toggleShort: () => this.setState({ acceptShort: !acceptShort }),
+      saveOpen: st.saveOpen != null ? st.saveOpen : (mock === 'save' || mock === 'saveError'),
+      openSave: () => this.setState({ saveOpen: true }), closeSave: () => this.setState({ saveOpen: false }),
+      typeName: sel.type, saveName, setSaveName: (e) => this.setState({ saveName: e.target.value }),
+      saveErr, saveInvalid: !!saveErr, saveInputStyle: saveErr ? 'border-color:var(--err)' : '',
+      savePath: 'strategies/' + sel.type + '/' + saveName + '.json',
+      doSave: () => this.setState({ saveOpen: false, saved: 'strategies/' + sel.type + '/' + saveName + '.json' }),
+      savedNote: !!st.saved, savedPath: st.saved || '',
+    };
+  }
+}
+</script>
+</body>
+</html>

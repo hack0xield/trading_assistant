@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run viewer · backtest running</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.rr code,.rr .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.rr .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.rr .ib:hover{background:var(--surface2)}
+.rr .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.rr .ghost{border-color:transparent;background:transparent}
+.rr dl.kv{margin:0;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;align-content:start}
+.rr dl.kv dt{color:var(--muted)}
+.rr dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.rr.ph{font-size:15px}
+.rr.ph .ib{width:44px;height:44px}
+.rr.ph .btn{height:44px;padding:0 14px;font-size:15px}
+.rr.ph dl.kv{grid-template-columns:120px minmax(0,1fr)}
+.rr.ph code,.rr.ph .mono{font-size:13px}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;line-height:1.4;display:flex;flex-direction:column;font-variant-numeric:tabular-nums">
+
+<nav aria-label="Main" style="{{navStyle}};flex:none;display:flex;align-items:center;gap:24px;background:var(--surface);border-bottom:1px solid var(--border)">
+<a href="Runs.dc.html" class="mono" style="font-size:13px;font-weight:500;text-decoration:none">backtester</a>
+<sc-if value="{{desktop}}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;gap:20px;height:44px">
+<a href="Runs.dc.html" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Runs</a>
+<a href="Launch.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Launch</a>
+<a href="Data.dc.html" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Data</a>
+</div>
+</sc-if>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+
+<div role="group" aria-label="Mock state" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:6px 16px;border-bottom:1px dashed var(--border2);font-size:12px;color:var(--muted)"><span style="margin-right:2px">Mock</span><sc-for list="{{mockStates}}" as="m" hint-placeholder-count="4"><button aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="{{m.style}}">{{m.label}}</button></sc-for></div>
+
+<main style="width:100%;max-width:1120px;box-sizing:border-box;{{mainPad}};display:flex;flex-direction:column;gap:14px">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+<div style="font-size:12px;color:var(--muted)" translate="no"><a href="Runs.dc.html" style="text-decoration:none">Runs</a> / <a href="Runs.dc.html" style="text-decoration:none">margin_zone_e50</a> / eurusd_c</div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<h1 translate="no" style="margin:0;font-size:16px;font-weight:600">margin_zone_e50 v2 · EURUSD · eurusd_c</h1>
+<span style="font-size:12px;border:1px solid var(--border2);border-radius:4px;padding:1px 6px">rare · 4 runs</span>
+<span role="status" style="font-size:12px;{{s.badgeStyle}}">{{s.badge}}</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn" onClick="{{openCancel}}">Cancel…</button><sc-if value="{{desktop}}" hint-placeholder-val="{{ true }}"><a href="Launch.dc.html" class="btn" style="display:inline-flex;align-items:center;text-decoration:none">Save as config…</a></sc-if></div>
+</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)">
+<span>Backtest · H4 chart, M1 fills</span>
+<span>2020-10-01 – 2026-09-30 server days</span>
+<span>Run <code style="color:var(--fg)">01JG2A7C4N6P8R1T3V5X7Z9B2D</code></span>
+<span>Requested by assistant · t_042 · 2026-12-11 14:05</span>
+</div>
+</header>
+
+<sc-if value="{{s.stalled}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display:flex;align-items:flex-start;gap:8px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:8px 10px">
+<span aria-hidden="true">⚠</span>
+<div style="display:flex;flex-direction:column;gap:2px;flex:1;min-width:0">
+<span style="font-weight:500">No progress for 6 min 12 s.</span>
+<span>The last month, 2023-06, finished at 14:09:10. The run is still marked running. Cancel stops it now; the job timeout stops it on its own later.</span>
+</div>
+</div>
+</sc-if>
+
+<section aria-labelledby="prog-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+<h2 id="prog-h" style="margin:0;font-size:13px;font-weight:600">Progress</h2>
+<span style="font-size:12px;color:var(--muted)">{{s.lead}}</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:20px;font-weight:600">{{s.pct}}</span><span style="color:var(--muted)">{{s.pctNote}}</span></div>
+<div role="progressbar" aria-label="Simulation progress" aria-valuemin="0" aria-valuemax="72" aria-valuenow="{{s.done}}" aria-valuetext="{{s.pctNote}}" style="height:8px;background:var(--surface2);border:1px solid var(--border2);border-radius:2px;overflow:hidden"><div style="height:100%;width:{{s.barW}};background:var(--primary)"></div></div>
+</div>
+<ol style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column">
+<sc-for list="{{s.stages}}" as="g" hint-placeholder-count="4">
+<li style="display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:7px 0;border-top:1px solid var(--border)">
+<span aria-hidden="true" style="{{g.iconStyle}}">{{g.icon}}</span>
+<div style="display:flex;flex-direction:column;gap:1px;min-width:0"><span style="{{g.nameStyle}}">{{g.name}} <span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">{{g.state}}</span></span><span style="font-size:12px;color:var(--muted)">{{g.detail}}</span></div>
+<span style="font-size:12px;color:var(--muted);white-space:nowrap">{{g.time}}</span>
+</li>
+</sc-for>
+</ol>
+<p style="margin:0;font-size:12px;color:var(--muted)">This page turns into the run's chart, statistics and tables when it finishes, with no reload. You can close it: the run keeps going, and Runs › History shows it.</p>
+</section>
+
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">
+<section aria-labelledby="req-h" style="flex:1 1 380px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px">
+<h2 id="req-h" style="margin:0;font-size:13px;font-weight:600">What was requested</h2>
+<dl class="kv">
+<dt>Strategy type</dt><dd><code>margin_zone_e50 v2</code></dd>
+<dt>Strategy config</dt><dd><code>strategies/margin_zone_e50/eurusd_c.json</code></dd>
+<dt>Edited fields</dt><dd>take_profit mz100</dd>
+<dt>Symbol · timeframe</dt><dd>EURUSD · H4, M1 fills</dd>
+<dt>Period</dt><dd>2020-10-01 – 2026-09-30 server days</dd>
+<dt>Risk</dt><dd>1.00 lots per order</dd>
+<dt>Datasets</dt><dd>cme_margins v4 · trading_calendar v7 · instrument_specs v3</dd>
+</dl>
+</section>
+<section aria-labelledby="time-h" style="flex:1 1 380px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px">
+<h2 id="time-h" style="margin:0;font-size:13px;font-weight:600">Timing</h2>
+<dl class="kv">
+<sc-for list="{{s.timing}}" as="t" hint-placeholder-count="4"><dt>{{t.k}}</dt><dd style="{{t.style}}">{{t.v}}</dd></sc-for>
+</dl>
+</section>
+</div>
+
+<p style="margin:0;font-size:12px;color:var(--muted)">Times in Europe/Kyiv. Cancelled and failed runs open the failed-run page.</p>
+
+</main>
+
+<sc-if value="{{cancelOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;background:rgba(11,12,14,.45);display:flex;align-items:center;justify-content:center;z-index:10;padding:12px">
+<div role="dialog" aria-modal="true" aria-labelledby="cx-h" style="width:420px;max-width:100%;box-sizing:border-box;background:var(--surface);color:var(--fg);border:1px solid var(--border2);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:16px;display:flex;flex-direction:column;gap:10px">
+<h2 id="cx-h" style="margin:0;font-size:16px;font-weight:600">Cancel this backtest?</h2>
+<p style="margin:0" translate="no">margin_zone_e50 / eurusd_c stops now and keeps no results. Its page then shows ■ Cancelled with what was requested, and Rerun.</p>
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn ghost" onClick="{{closeCancel}}">Keep running</button><a href="RunViewerFailed.dc.html" class="btn" style="display:inline-flex;align-items:center;text-decoration:none">Cancel run</a></div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"phase":{"editor":"enum","options":["queued","loading","simulating","stalled"],"default":"simulating"},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const phone = !!this.props.phone;
+    const phase = st.phase || this.props.phase || 'simulating';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513';
+    const M = 'color:var(--muted)';
+    const DONE = { icon: '✓', iconStyle: '', nameStyle: '', state: 'done' };
+    const NOW = { icon: '◌', iconStyle: 'font-weight:600', nameStyle: 'font-weight:600', state: 'in progress' };
+    const WAIT = { icon: '○', iconStyle: M, nameStyle: M, state: 'waiting' };
+    const stage = (base, name, detail, time) => Object.assign({}, base, { name, detail, time });
+    const P = {
+      queued: {
+        badge: '◌ Queued · 2nd in line', badgeStyle: M, pct: '0%', pctNote: 'not started', done: 0, barW: '0%',
+        lead: 'Waiting for a free worker',
+        stages: [
+          stage(NOW, 'Queued', '2nd in line. Backtests run 1 at a time; ahead of it: 01JFZQ4M… xauusd_a, simulating 2025-02.', 'since 14:05:02'),
+          stage(WAIT, 'Price data', '72 months: 71 in the cache, 1 to fetch from MT5', ''),
+          stage(WAIT, 'Simulation', '72 months, 2020-10 to 2026-09', ''),
+          stage(WAIT, 'Quality check and results', 'gaps, metrics, run folder', ''),
+        ],
+        timing: [{ k: 'Queued', v: '2026-12-11 14:05:02' }, { k: 'Started', v: 'not yet', style: M }, { k: 'Waiting', v: '1 m 40 s' }],
+      },
+      loading: {
+        badge: '◌ Loading price data', badgeStyle: M, pct: '0%', pctNote: 'simulation starts after the data', done: 0, barW: '0%',
+        lead: 'Fetching what the cache lacks from MT5',
+        stages: [
+          stage(DONE, 'Queued', 'waited 3 s', '14:05:05'),
+          stage(NOW, 'Price data', '71 months from the cache · fetching 2026-09 from MT5', 'since 14:05:05'),
+          stage(WAIT, 'Simulation', '72 months, 2020-10 to 2026-09', ''),
+          stage(WAIT, 'Quality check and results', 'gaps, metrics, run folder', ''),
+        ],
+        timing: [{ k: 'Queued', v: '2026-12-11 14:05:02' }, { k: 'Started', v: '2026-12-11 14:05:05' }, { k: 'Elapsed', v: '0 m 14 s' }, { k: 'Last progress', v: '14:05:17 · 2 s ago' }],
+      },
+      simulating: {
+        badge: '◌ Running · 46%', badgeStyle: M, pct: '46%', pctNote: '33 of 72 months simulated · last done 2023-06', done: 33, barW: '46%',
+        lead: 'Bar by bar, one server month at a time',
+        stages: [
+          stage(DONE, 'Queued', 'waited 3 s', '14:05:05'),
+          stage(DONE, 'Price data', '71 months from the cache, 1 fetched from MT5', '14:05:19'),
+          stage(NOW, 'Simulation', '2023-06 done · 33 of 72 months', 'since 14:05:19'),
+          stage(WAIT, 'Quality check and results', 'gaps, metrics, run folder', ''),
+        ],
+        timing: [{ k: 'Queued', v: '2026-12-11 14:05:02' }, { k: 'Started', v: '2026-12-11 14:05:05' }, { k: 'Elapsed', v: '4 m 12 s' }, { k: 'Last progress', v: '14:09:10 · 7 s ago' }],
+      },
+    };
+    P.stalled = Object.assign({}, P.simulating, {
+      badge: '⚠ Running · no progress 6 min', badgeStyle: 'color:var(--warn)',
+      timing: [{ k: 'Queued', v: '2026-12-11 14:05:02' }, { k: 'Started', v: '2026-12-11 14:05:05' }, { k: 'Elapsed', v: '10 m 24 s' }, { k: 'Last progress', v: '14:09:10 · 6 min 12 s ago', style: 'color:var(--warn)' }],
+    });
+    const s = Object.assign({ stalled: phase === 'stalled' }, P[phase]);
+    const labels = { queued: 'Queued', loading: 'Loading data', simulating: 'Simulating', stalled: 'Stalled' };
+    const on = 'height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--primary);background:var(--primary);color:var(--primary-fg);font:500 12px Geist,sans-serif;cursor:pointer';
+    const off = 'height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 12px Geist,sans-serif;cursor:pointer';
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      rootClass: phone ? 'rr ph' : 'rr', desktop: !phone,
+      navStyle: phone ? 'height:48px;padding:0 2px 0 12px;gap:8px' : 'height:44px;padding:0 16px',
+      mainPad: phone ? 'padding:12px 12px 24px' : 'padding:14px 20px 32px',
+      s,
+      mockStates: Object.keys(labels).map((k) => ({ label: labels[k], on: k === phase, style: k === phase ? on : off, pick: () => this.setState({ phase: k }) })),
+      cancelOpen: !!st.cancel, openCancel: () => this.setState({ cancel: true }), closeCancel: () => this.setState({ cancel: false }),
+    };
+  }
+}
+</script>
+</body>
+</html>

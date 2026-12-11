@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run viewer · desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.rv code,.rv .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.rv .t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px;font-variant-numeric:tabular-nums}
+.rv .t th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:0 10px;height:28px;border-bottom:1px solid var(--border2);white-space:nowrap}
+.rv .t td{padding:0 10px;height:28px;border-bottom:1px solid var(--border);white-space:nowrap}
+.rv .t tbody tr:last-child td{border-bottom:0}
+.rv .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.rv .ib:hover,.rv .lg:hover{background:var(--surface2)}
+.rv .lg{display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;border-radius:4px;cursor:pointer}
+.rv .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer}
+.rv .tab{height:36px;padding:0;border:0;background:transparent;font:500 13px Geist,sans-serif;cursor:pointer}
+</style>
+</helmet>
+<div class="rv" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;display:flex;flex-direction:column">
+
+<nav aria-label="Main" style="height:44px;flex:none;display:flex;align-items:center;gap:24px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<div style="display:flex;gap:20px;height:100%">
+<a href="#" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Runs</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Launch</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Data</a>
+</div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+
+<div style="display:flex;flex:1;min-height:0">
+<aside style="width:48px;flex:none;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding-top:8px">
+<button class="ib" aria-label="Show strategy types and runs"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path></svg></button>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;padding:14px 20px 24px;display:flex;flex-direction:column;gap:12px">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+<div style="font-size:12px;color:var(--muted)"><a href="#" style="text-decoration:none">Runs</a> / <a href="#" style="text-decoration:none">margin_zone_e50</a> / eurusd_c</div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<h1 translate="no" style="margin:0;font-size:16px;font-weight:600">margin_zone_e50 v2 · EURUSD · eurusd_c</h1>
+<span style="font-size:12px;border:1px solid var(--border2);border-radius:4px;padding:1px 6px">rare · 4 runs</span>
+<span style="font-size:12px">✓ Completed</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn">Rerun</button><button class="btn">Save as config…</button></div>
+</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">
+<span>Backtest · H4 chart, M1 fills</span>
+<span>2020-10-01 – 2026-09-30 server · 2020-10-01 00:00 – 2026-10-01 00:00 Europe/Kyiv</span>
+<span>Run <code style="color:var(--fg)">01JFZ8M3QK7T2V9C4XWB6N5RDA</code></span>
+<span>Requested by admin · 2026-12-10 18:42</span>
+</div>
+</header>
+<sc-if value="{{reused}}" hint-placeholder-val="{{ false }}"><div role="status" style="display:flex;align-items:center;gap:8px;background:var(--surface2);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-size:12px"><span>Same inputs as the run of 2026-12-10 18:42; opened it instead of running again. A new run would give the same result.</span><button onClick="{{dismissReused}}" style="margin-left:auto;border:0;background:transparent;color:var(--fg);font:500 12px Geist,sans-serif;cursor:pointer">Dismiss</button></div></sc-if>
+
+<div role="status" style="display:flex;align-items:center;gap:8px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">⚠</span><span>3 data gaps in EURUSD M1, longest 2 h 05 m on 2022-03-08 · 2 warnings: CME margins start 2020-11-02; trade #9 ambiguous</span><button onClick="{{showLog}}" style="margin-left:auto;border:0;background:transparent;color:var(--warn);font:500 12px Geist,sans-serif;cursor:pointer">Log ›</button></div>
+
+<dl aria-label="Key statistics" style="margin:0;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:flex-end;padding:4px 0 2px;font-variant-numeric:tabular-nums">
+<div style="display:flex;flex-direction:column;gap:2px;padding-right:28px;border-right:1px solid var(--border)"><dt style="font-size:12px;color:var(--muted)">Net P&amp;L</dt><dd style="margin:0;font-size:20px;font-weight:600;color:var(--profit)">+4,872.60 <span style="font-size:13px;font-weight:500;color:var(--muted)">USD</span></dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Net points</dt><dd style="margin:0;font-size:14px;font-weight:500">+5,231</dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Trades</dt><dd style="margin:0;font-size:14px;font-weight:500">42 <span style="font-size:12px;font-weight:400;color:var(--muted)">19 ▲ · 23 ▼</span></dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Win rate</dt><dd style="margin:0;font-size:14px;font-weight:500">47.6%</dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Avg R</dt><dd style="margin:0;font-size:14px;font-weight:500">+0.21R</dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Profit factor</dt><dd style="margin:0;font-size:14px;font-weight:500">1.37</dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Expectancy</dt><dd style="margin:0;font-size:14px;font-weight:500">+116.01 <span style="font-size:12px;font-weight:400;color:var(--muted)">USD</span></dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Max drawdown</dt><dd style="margin:0;font-size:14px;font-weight:500;color:var(--loss)">−2,914.80 <span style="font-size:12px;font-weight:400;color:var(--muted)">USD · −2.8%</span></dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Max losses in a row</dt><dd style="margin:0;font-size:14px;font-weight:500">5</dd></div>
+<div style="display:flex;flex-direction:column;gap:2px"><dt style="font-size:12px;color:var(--muted)">Worst day</dt><dd style="margin:0;font-size:14px;font-weight:500;color:var(--loss)">−1,184.20 <span style="font-size:12px;font-weight:400;color:var(--muted)">USD · 2021-11-24</span></dd></div>
+</dl>
+
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">
+<section aria-label="Chart" style="flex:999 1 640px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:4px;display:flex;flex-direction:column">
+<div style="height:36px;display:flex;align-items:center;gap:12px;padding:0 6px 0 12px;border-bottom:1px solid var(--border);font-size:12px">
+<span style="font-weight:500">EURUSD · H4</span>
+<span style="color:var(--muted)">29 May – 23 Jun 2023 · trade #17 selected</span>
+<div style="margin-left:auto;display:flex;align-items:center;gap:2px">
+<button class="ib" aria-label="Previous trade"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+<button class="ib" aria-label="Next trade"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+<span style="width:1px;height:16px;background:var(--border);margin:0 4px"></span>
+<button class="ib" aria-label="Zoom out"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"></path></svg></button>
+<button class="ib" aria-label="Zoom in"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button>
+<button class="btn" style="height:28px;border:0;background:transparent">Whole run</button>
+</div>
+</div>
+
+<svg viewBox="0 0 1100 440" style="width:100%;height:auto;display:block" role="img" aria-label="EURUSD H4 price with trades and margin_zone_e50 elements, MOCK">
+<rect x="{{sel.x}}" y="0" width="{{sel.w}}" height="440" style="fill:var(--surface2)"></rect>
+<sc-for list="{{priceLabels}}" as="p" hint-placeholder-count="11">
+<line x1="0" y1="{{p.y}}" x2="1036" y2="{{p.y}}" style="stroke:var(--grid);stroke-width:1"></line>
+<text x="1044" y="{{p.ty}}" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">{{p.text}}</text>
+</sc-for>
+<line x1="1036" y1="0" x2="1036" y2="440" style="stroke:var(--border);stroke-width:1"></line>
+<sc-if value="{{show.zone}}" hint-placeholder-val="{{ true }}"><rect x="{{zone.x}}" y="{{zone.y}}" width="{{zone.w}}" height="{{zone.h}}" style="fill:var(--el5);fill-opacity:.12;stroke:var(--el5);stroke-width:1"></rect></sc-if>
+<sc-for list="{{candles}}" as="c" hint-placeholder-count="120">
+<line x1="{{c.x}}" y1="{{c.hi}}" x2="{{c.x}}" y2="{{c.lo}}" style="stroke:var(--candle);stroke-width:1"></line>
+<rect x="{{c.bx}}" y="{{c.top}}" width="5" height="{{c.bh}}" style="{{c.style}}"></rect>
+</sc-for>
+<sc-if value="{{show.mz0}}" hint-placeholder-val="{{ true }}"><line x1="{{mz0.x1}}" y1="{{mz0.y}}" x2="{{mz0.x2}}" y2="{{mz0.y}}" style="stroke:var(--el3);stroke-width:1.5"></line></sc-if>
+<sc-if value="{{show.mz100}}" hint-placeholder-val="{{ true }}"><line x1="{{mz100.x1}}" y1="{{mz100.y}}" x2="{{mz100.x2}}" y2="{{mz100.y}}" style="stroke:var(--el4);stroke-width:1.5"></line></sc-if>
+<sc-if value="{{show.e50}}" hint-placeholder-val="{{ true }}">
+<polyline points="{{e50.used}}" style="fill:none;stroke:var(--el2);stroke-width:1.5"></polyline>
+<line x1="{{e50.fx1}}" y1="{{e50.fy}}" x2="{{e50.fx2}}" y2="{{e50.fy}}" style="stroke:var(--el2);stroke-width:1;stroke-dasharray:4 3"></line>
+</sc-if>
+<sc-if value="{{show.zigzag}}" hint-placeholder-val="{{ true }}"><polyline points="{{zig}}" style="fill:none;stroke:var(--el1);stroke-width:1.5"></polyline></sc-if>
+<sc-if value="{{show.dc}}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{dcs}}" as="d" hint-placeholder-count="11"><circle cx="{{d.x}}" cy="{{d.y}}" r="3" style="fill:var(--el1)"></circle></sc-for>
+</sc-if>
+<sc-for list="{{trades}}" as="t" hint-placeholder-count="2">
+<sc-if value="{{show.sltp}}" hint-placeholder-val="{{ true }}">
+<line x1="{{t.x1}}" y1="{{t.sl}}" x2="{{t.x2}}" y2="{{t.sl}}" style="stroke:var(--loss);stroke-width:1;stroke-dasharray:5 3"></line>
+<line x1="{{t.x1}}" y1="{{t.tp}}" x2="{{t.x2}}" y2="{{t.tp}}" style="stroke:var(--profit);stroke-width:1;stroke-dasharray:5 3"></line>
+</sc-if>
+<sc-if value="{{show.exits}}" hint-placeholder-val="{{ true }}">
+<line x1="{{t.x1}}" y1="{{t.ey}}" x2="{{t.x2}}" y2="{{t.xy}}" style="stroke:var(--exit);stroke-width:1"></line>
+<circle cx="{{t.x2}}" cy="{{t.xy}}" r="4" style="fill:var(--exit);stroke:var(--surface);stroke-width:1"></circle>
+</sc-if>
+<sc-if value="{{t.show}}" hint-placeholder-val="{{ true }}"><polygon points="{{t.tri}}" style="{{t.triStyle}}"></polygon></sc-if>
+</sc-for>
+<g>
+<rect x="{{tip.x}}" y="{{tip.y}}" width="204" height="46" rx="4" style="fill:var(--surface);stroke:var(--border2)"></rect>
+<text x="{{tip.tx}}" y="{{tip.t1}}" style="fill:var(--fg);font-size:11px;font-weight:600;font-family:Geist,sans-serif">Daily close · 2023-06-16 00:00</text>
+<text x="{{tip.tx}}" y="{{tip.t2}}" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">1.08662 · 2nd close below E50</text>
+</g>
+<rect x="1037" y="{{last.y}}" width="62" height="16" style="fill:var(--fg)"></rect>
+<text x="1044" y="{{last.ty}}" style="fill:var(--surface);font-size:11px;font-family:Geist,sans-serif">{{last.text}}</text>
+</svg>
+
+<div style="border-top:1px solid var(--border);display:flex;flex-direction:column">
+<span style="font-size:11px;color:var(--muted);padding:4px 12px 0">Equity, USD</span>
+<svg viewBox="0 0 1100 80" style="width:100%;height:auto;display:block" role="img" aria-label="Equity curve for the visible range">
+<rect x="{{sel.x}}" y="0" width="{{sel.w}}" height="80" style="fill:var(--surface2)"></rect>
+<line x1="1036" y1="0" x2="1036" y2="80" style="stroke:var(--border)"></line>
+<sc-if value="{{show.equity}}" hint-placeholder-val="{{ true }}"><polyline points="{{eq}}" style="fill:none;stroke:var(--fg);stroke-width:1.5"></polyline></sc-if>
+<text x="1044" y="18" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">102,500</text>
+<text x="1044" y="62" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">101,800</text>
+</svg>
+</div>
+<div style="border-top:1px solid var(--border);display:flex;flex-direction:column">
+<span style="font-size:11px;color:var(--muted);padding:4px 12px 0">Drawdown, USD</span>
+<svg viewBox="0 0 1100 80" style="width:100%;height:auto;display:block" role="img" aria-label="Drawdown for the visible range, with time axis">
+<rect x="{{sel.x}}" y="0" width="{{sel.w}}" height="56" style="fill:var(--surface2)"></rect>
+<line x1="1036" y1="0" x2="1036" y2="56" style="stroke:var(--border)"></line>
+<sc-if value="{{show.dd}}" hint-placeholder-val="{{ true }}"><path d="{{dd}}" style="fill:var(--loss);fill-opacity:.2;stroke:var(--loss);stroke-width:1"></path></sc-if>
+<text x="1044" y="10" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">0</text>
+<text x="1044" y="50" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">−1,200</text>
+<line x1="0" y1="56" x2="1100" y2="56" style="stroke:var(--border)"></line>
+<sc-for list="{{timeLabels}}" as="tl" hint-placeholder-count="8"><text x="{{tl.x}}" y="72" style="fill:var(--muted);font-size:11px;font-family:Geist,sans-serif">{{tl.text}}</text></sc-for>
+</svg>
+</div>
+</section>
+
+<aside aria-label="Legend" style="flex:1 1 220px;max-width:280px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:8px 8px 10px;display:flex;flex-direction:column;gap:2px">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:2px 6px 6px"><span style="font-weight:600">Legend</span><button onClick="{{showAll}}" style="border:0;background:transparent;color:var(--muted);font:12px Geist,sans-serif;cursor:pointer">Show all</button></div>
+<span style="font-size:11px;color:var(--muted);padding:4px 6px 2px">Trades</span>
+<label class="lg"><input type="checkbox" checked="{{show.buy}}" onChange="{{tg.buy}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><polygon points="9,1 3,11 15,11" style="fill:var(--buy)"></polygon></svg><span style="flex:1">Buy entries</span><span style="color:var(--muted);font-variant-numeric:tabular-nums">19</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.short}}" onChange="{{tg.short}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><polygon points="9,11 3,1 15,1" style="fill:var(--short)"></polygon></svg><span style="flex:1">Short entries</span><span style="color:var(--muted);font-variant-numeric:tabular-nums">23</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.exits}}" onChange="{{tg.exits}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><circle cx="9" cy="6" r="4" style="fill:var(--exit)"></circle></svg><span style="flex:1">Exits</span><span style="color:var(--muted);font-variant-numeric:tabular-nums">42</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.sltp}}" onChange="{{tg.sltp}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" style="stroke:var(--profit);stroke-dasharray:4 2"></line><line x1="0" y1="9" x2="18" y2="9" style="stroke:var(--loss);stroke-dasharray:4 2"></line></svg><span style="flex:1">Stop loss, take profit</span></label>
+<label class="lg" style="color:var(--muted)"><input type="checkbox" disabled style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><line x1="0" y1="6" x2="18" y2="6" style="stroke:var(--muted);stroke-dasharray:4 2"></line></svg><span style="flex:1">Pending orders</span><span style="font-variant-numeric:tabular-nums">0</span></label>
+<span style="font-size:11px;color:var(--muted);padding:8px 6px 2px">margin_zone_e50</span>
+<label class="lg"><input type="checkbox" checked="{{show.zigzag}}" onChange="{{tg.zigzag}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><polyline points="0,10 6,3 12,8 18,2" style="fill:none;stroke:var(--el1);stroke-width:1.5"></polyline></svg><span style="flex:1">ZigZag</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.e50}}" onChange="{{tg.e50}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><line x1="0" y1="6" x2="18" y2="6" style="stroke:var(--el2);stroke-width:1.5"></line></svg><span style="flex:1">E50</span><span style="font-size:11px;color:var(--muted)">has final</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.mz0}}" onChange="{{tg.mz0}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><line x1="0" y1="6" x2="18" y2="6" style="stroke:var(--el3);stroke-width:1.5"></line></svg><span style="flex:1">MZ0</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.mz100}}" onChange="{{tg.mz100}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><line x1="0" y1="6" x2="18" y2="6" style="stroke:var(--el4);stroke-width:1.5"></line></svg><span style="flex:1">MZ100</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.zone}}" onChange="{{tg.zone}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><rect x="1" y="2" width="16" height="8" style="fill:var(--el5);fill-opacity:.25;stroke:var(--el5)"></rect></svg><span style="flex:1">Margin zone</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.dc}}" onChange="{{tg.dc}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><circle cx="9" cy="6" r="3" style="fill:var(--el1)"></circle></svg><span style="flex:1">Daily close</span></label>
+<span style="font-size:11px;color:var(--muted);padding:8px 6px 2px">Panes</span>
+<label class="lg"><input type="checkbox" checked="{{show.equity}}" onChange="{{tg.equity}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><polyline points="0,9 7,9 7,4 18,4" style="fill:none;stroke:var(--fg);stroke-width:1.5"></polyline></svg><span style="flex:1">Equity</span></label>
+<label class="lg"><input type="checkbox" checked="{{show.dd}}" onChange="{{tg.dd}}" style="accent-color:var(--primary)"><svg width="18" height="12" aria-hidden="true"><rect x="1" y="2" width="16" height="7" style="fill:var(--loss);fill-opacity:.2;stroke:var(--loss)"></rect></svg><span style="flex:1">Drawdown</span></label>
+<div style="margin-top:8px;padding:8px 6px 0;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)">
+<span style="display:flex;align-items:center;gap:8px"><svg width="18" height="6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" style="stroke:var(--muted);stroke-width:1.5"></line></svg>value the strategy used</span>
+<span style="display:flex;align-items:center;gap:8px"><svg width="18" height="6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" style="stroke:var(--muted);stroke-dasharray:4 2"></line></svg>final value, where it differed; pending</span>
+</div>
+</aside>
+</div>
+
+<section aria-label="Run tables" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;display:flex;flex-direction:column">
+<div role="tablist" style="display:flex;align-items:center;gap:24px;padding:0 12px;border-bottom:1px solid var(--border)">
+<button role="tab" class="tab" aria-selected="{{tabs.trades.sel}}" onClick="{{tabs.trades.pick}}" style="{{tabs.trades.style}}">Trades <span style="color:var(--muted);font-weight:400">42</span></button>
+<button role="tab" class="tab" aria-selected="{{tabs.orders.sel}}" onClick="{{tabs.orders.pick}}" style="{{tabs.orders.style}}">Orders <span style="color:var(--muted);font-weight:400">96</span></button>
+<button role="tab" class="tab" aria-selected="{{tabs.signals.sel}}" onClick="{{tabs.signals.pick}}" style="{{tabs.signals.style}}">Signals <span style="color:var(--muted);font-weight:400">418</span></button>
+<button role="tab" class="tab" aria-selected="{{tabs.log.sel}}" onClick="{{tabs.log.pick}}" style="{{tabs.log.style}}">Log <span style="color:var(--muted);font-weight:400">6</span> <span style="color:var(--warn);font-weight:400">· ⚠ 5</span></button>
+<button role="tab" class="tab" aria-selected="{{tabs.details.sel}}" onClick="{{tabs.details.pick}}" style="{{tabs.details.style}}">Run details</button>
+<span style="margin-left:auto;font-size:12px;color:var(--muted)">Times in Europe/Kyiv · click a row to show it on the chart</span>
+</div>
+
+<sc-if value="{{tabs.trades.sel}}" hint-placeholder-val="{{ true }}">
+<div style="overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:4%;text-align:right">#</th><th scope="col" style="width:8%">Direction</th><th scope="col" style="width:13%">Entry time</th><th scope="col" style="width:8%;text-align:right">Entry</th><th scope="col" style="width:13%">Exit time</th><th scope="col" style="width:8%;text-align:right">Exit</th><th scope="col" style="width:7%;text-align:right">Volume</th><th scope="col" style="width:7%;text-align:right">Points</th><th scope="col" style="width:9%;text-align:right">P&amp;L, USD</th><th scope="col" style="width:7%;text-align:right">R</th><th scope="col" style="width:16%">Exit reason</th></tr></thead>
+<tbody>
+<tr><td style="text-align:right;color:var(--muted)">11</td><td><span style="color:var(--short)">▼</span> Short</td><td>2023-02-27 03:00</td><td style="text-align:right">1.05612</td><td>2023-03-02 13:05</td><td style="text-align:right">1.06108</td><td style="text-align:right">1.00</td><td style="text-align:right">−496</td><td style="text-align:right;color:var(--loss)">−511.20</td><td style="text-align:right">−1.00R</td><td>Stop loss</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">12</td><td><span style="color:var(--buy)">▲</span> Long</td><td>2023-03-13 03:00</td><td style="text-align:right">1.06644</td><td>2023-03-20 11:20</td><td style="text-align:right">1.07418</td><td style="text-align:right">1.00</td><td style="text-align:right">+774</td><td style="text-align:right;color:var(--profit)">+758.40</td><td style="text-align:right">+1.52R</td><td>Take profit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">13</td><td><span style="color:var(--short)">▼</span> Short</td><td>2023-03-24 03:00</td><td style="text-align:right">1.07612</td><td>2023-03-28 00:01</td><td style="text-align:right">1.07905</td><td style="text-align:right">1.00</td><td style="text-align:right">−293</td><td style="text-align:right;color:var(--loss)">−302.00</td><td style="text-align:right">−0.48R</td><td>Signal · early exit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">14</td><td><span style="color:var(--buy)">▲</span> Long</td><td>2023-04-10 03:00</td><td style="text-align:right">1.08912</td><td>2023-04-14 09:47</td><td style="text-align:right">1.09982</td><td style="text-align:right">1.00</td><td style="text-align:right">+1,070</td><td style="text-align:right;color:var(--profit)">+1,051.30</td><td style="text-align:right">+1.84R</td><td>Take profit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">15</td><td><span style="color:var(--short)">▼</span> Short</td><td>2023-05-04 03:00</td><td style="text-align:right">1.10288</td><td>2023-05-12 16:31</td><td style="text-align:right">1.09104</td><td style="text-align:right">1.00</td><td style="text-align:right">+1,184</td><td style="text-align:right;color:var(--profit)">+1,158.90</td><td style="text-align:right">+1.61R</td><td>Take profit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">16</td><td><span style="color:var(--buy)">▲</span> Long</td><td>2023-06-01 11:00</td><td style="text-align:right">1.08352</td><td>2023-06-02 07:14</td><td style="text-align:right">1.07948</td><td style="text-align:right">1.00</td><td style="text-align:right">−404</td><td style="text-align:right;color:var(--loss)">−412.80</td><td style="text-align:right">−1.00R</td><td>Stop loss</td></tr>
+<tr><td style="text-align:right;background:var(--surface2);font-weight:600">17</td><td style="background:var(--surface2)"><span style="color:var(--short)">▼</span> Short</td><td style="background:var(--surface2)">2023-06-16 00:01</td><td style="text-align:right;background:var(--surface2)">1.08681</td><td style="background:var(--surface2)">2023-06-22 13:42</td><td style="text-align:right;background:var(--surface2)">1.07900</td><td style="text-align:right;background:var(--surface2)">1.00</td><td style="text-align:right;background:var(--surface2)">+781</td><td style="text-align:right;background:var(--surface2);color:var(--profit)">+761.40</td><td style="text-align:right;background:var(--surface2)">+0.78R</td><td style="background:var(--surface2)">Take profit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">18</td><td><span style="color:var(--buy)">▲</span> Long</td><td>2023-07-07 00:01</td><td style="text-align:right">1.09310</td><td>2023-07-12 15:06</td><td style="text-align:right">1.10218</td><td style="text-align:right">1.00</td><td style="text-align:right">+908</td><td style="text-align:right;color:var(--profit)">+896.20</td><td style="text-align:right">+1.12R</td><td>Take profit</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">19</td><td><span style="color:var(--short)">▼</span> Short</td><td>2023-07-28 00:01</td><td style="text-align:right">1.10154</td><td>2023-08-01 19:33</td><td style="text-align:right">1.10691</td><td style="text-align:right">1.00</td><td style="text-align:right">−537</td><td style="text-align:right;color:var(--loss)">−546.30</td><td style="text-align:right">−1.00R</td><td>Stop loss</td></tr>
+<tr><td style="text-align:right;color:var(--muted)">20</td><td><span style="color:var(--short)">▼</span> Short</td><td>2023-08-04 00:01</td><td style="text-align:right">1.09874</td><td>2023-08-10 00:01</td><td style="text-align:right">1.09722</td><td style="text-align:right">1.00</td><td style="text-align:right">+152</td><td style="text-align:right;color:var(--profit)">+141.70</td><td style="text-align:right">+0.19R</td><td>Signal · early exit</td></tr>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{tabs.orders.sel}}" hint-placeholder-val="{{ false }}">
+<div style="overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:13%">Time</th><th scope="col" style="width:6%;text-align:right">Order</th><th scope="col" style="width:8%">Event</th><th scope="col" style="width:8%">Type</th><th scope="col" style="width:6%">Side</th><th scope="col" style="width:7%;text-align:right">Volume</th><th scope="col" style="width:8%;text-align:right">Price</th><th scope="col" style="width:8%;text-align:right">SL</th><th scope="col" style="width:8%;text-align:right">TP</th><th scope="col" style="width:8%;text-align:right">Fill</th><th scope="col" style="width:20%">Reason</th></tr></thead>
+<tbody>
+<tr><td>2023-06-01 11:00</td><td style="text-align:right">31</td><td>placed</td><td>market</td><td><span style="color:var(--buy)">▲</span> buy</td><td style="text-align:right">1.00</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.07950</td><td style="text-align:right">1.09050</td><td style="text-align:right;color:var(--muted)">—</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-01 11:00</td><td style="text-align:right">31</td><td>filled</td><td>market</td><td><span style="color:var(--buy)">▲</span> buy</td><td style="text-align:right">1.00</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.08352</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-02 07:14</td><td style="text-align:right;color:var(--muted)">—</td><td>filled</td><td>position</td><td><span style="color:var(--short)">▼</span> sell</td><td style="text-align:right">1.00</td><td style="text-align:right">1.07950</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.07948</td><td>stop loss</td></tr>
+<tr><td>2023-06-16 00:01</td><td style="text-align:right">32</td><td>placed</td><td>market</td><td><span style="color:var(--short)">▼</span> sell</td><td style="text-align:right">1.00</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.09680</td><td style="text-align:right">1.07900</td><td style="text-align:right;color:var(--muted)">—</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-16 00:01</td><td style="text-align:right">32</td><td>filled</td><td>market</td><td><span style="color:var(--short)">▼</span> sell</td><td style="text-align:right">1.00</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.08681</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-22 13:42</td><td style="text-align:right;color:var(--muted)">—</td><td>filled</td><td>position</td><td><span style="color:var(--buy)">▲</span> buy</td><td style="text-align:right">1.00</td><td style="text-align:right">1.07900</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">1.07900</td><td>take profit</td></tr>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{tabs.signals.sel}}" hint-placeholder-val="{{ false }}">
+<div style="overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:16%">Time</th><th scope="col" style="width:20%">Signal</th><th scope="col" style="width:12%;text-align:right">Price</th><th scope="col" style="width:52%">Text</th></tr></thead>
+<tbody>
+<tr><td>2023-06-08 00:00</td><td>false cross</td><td style="text-align:right">1.09118</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-15 00:00</td><td>false cross</td><td style="text-align:right">1.08712</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-16 00:00</td><td>true cross</td><td style="text-align:right">1.08662</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-20 00:00</td><td>warning</td><td style="text-align:right">1.08958</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-21 00:00</td><td>warning reset</td><td style="text-align:right">1.08473</td><td style="color:var(--muted)">—</td></tr>
+<tr><td>2023-06-22 00:00</td><td>true cross</td><td style="text-align:right">1.08214</td><td style="color:var(--muted)">—</td></tr>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{tabs.log.sel}}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted)">
+<div role="group" aria-label="Show levels" style="display:inline-flex;border:1px solid var(--border2);border-radius:4px;overflow:hidden">
+<sc-for list="{{logF}}" as="lf" hint-placeholder-count="3"><button aria-pressed="{{lf.on}}" onClick="{{lf.pick}}" style="height:26px;padding:0 10px;border:0;font:500 12px Geist,sans-serif;cursor:pointer;{{lf.style}}">{{lf.label}} <span style="font-weight:400;opacity:.75">{{lf.count}}</span></button></sc-for>
+</div>
+<span>{{logNote}}</span>
+</div>
+<div style="overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:13%">{{logTimeHead}}</th><th scope="col" style="width:9%">Level</th><th scope="col" style="width:11%">Source</th><th scope="col" style="width:57%">Message</th><th scope="col" style="width:10%">Related</th></tr></thead>
+<tbody>
+<sc-for list="{{logRows}}" as="lr" hint-placeholder-count="6">
+<tr><td style="white-space:nowrap">{{lr.time}}</td><td style="white-space:nowrap;{{lr.lvStyle}}"><span aria-hidden="true">{{lr.glyph}}</span> {{lr.level}}</td><td style="white-space:nowrap">{{lr.src}}</td><td style="white-space:normal;padding-top:5px;padding-bottom:5px">{{lr.msg}}</td><td style="white-space:nowrap">{{lr.rel}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{tabs.details.sel}}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-wrap:wrap;gap:12px 40px;padding:14px 16px 16px;font-variant-numeric:tabular-nums">
+<dl style="margin:0;flex:1 1 300px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;align-content:start">
+<dt style="grid-column:1 / -1;font-weight:600;margin-bottom:2px">Run record</dt>
+<dt style="color:var(--muted)">Broker profile</dt><dd style="margin:0">MetaQuotes-Demo</dd>
+<dt style="color:var(--muted)">Engine</dt><dd style="margin:0"><code>0.9.2</code></dd>
+<dt style="color:var(--muted)">Strategy type</dt><dd style="margin:0"><code>margin_zone_e50 v2</code></dd>
+<dt style="color:var(--muted)">Code commit</dt><dd style="margin:0"><code>8316fd7</code></dd>
+<dt style="color:var(--muted)">Config hash</dt><dd style="margin:0"><code>3f9a2c1e</code></dd>
+<dt style="color:var(--muted)">Data snapshot</dt><dd style="margin:0"><code>EURUSD M1 #14</code></dd>
+<dt style="color:var(--muted)">Reference data</dt><dd style="margin:0"><code>cme_margins@4 · trading_calendar@2</code></dd>
+<dt style="color:var(--muted)">Same-bar rule</dt><dd style="margin:0">M1; the worse outcome counts</dd>
+<dt style="color:var(--muted)">Seed</dt><dd style="margin:0"><code>0</code></dd>
+</dl>
+<dl style="margin:0;flex:1 1 300px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;align-content:start">
+<dt style="grid-column:1 / -1;font-weight:600;margin-bottom:2px">Account and costs</dt>
+<dt style="color:var(--muted)">Starting balance</dt><dd style="margin:0">100,000.00 USD</dd>
+<dt style="color:var(--muted)">Final balance</dt><dd style="margin:0">104,872.60 USD</dd>
+<dt style="color:var(--muted)">Leverage</dt><dd style="margin:0">1:100</dd>
+<dt style="color:var(--muted)">Commission</dt><dd style="margin:0;color:var(--loss)">−294.00 USD</dd>
+<dt style="color:var(--muted)">Swap</dt><dd style="margin:0;color:var(--loss)">−64.40 USD</dd>
+<dt style="color:var(--muted)">Spread</dt><dd style="margin:0">from bars, at least 4 points</dd>
+<dt style="color:var(--muted)">Gross profit / loss</dt><dd style="margin:0"><span style="color:var(--profit)">+18,041.79</span> / <span style="color:var(--loss)">−13,169.19</span> USD</dd>
+</dl>
+<dl style="margin:0;flex:1 1 300px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;align-content:start">
+<dt style="grid-column:1 / -1;font-weight:600;margin-bottom:2px">Data quality</dt>
+<dt style="color:var(--muted)">M1 bars</dt><dd style="margin:0">2,203,118</dd>
+<dt style="color:var(--muted)">Gaps</dt><dd style="margin:0;color:var(--warn)">⚠ 3</dd>
+<dd style="grid-column:2;margin:0;color:var(--muted);font-size:12px">2021-04-19 10:12–10:58 · 2022-03-08 14:20–16:25 · 2024-12-24 18:03–18:41</dd>
+<dt style="color:var(--muted)">Outliers</dt><dd style="margin:0">0</dd>
+<dt style="color:var(--muted)">Warnings</dt><dd style="margin:0;color:var(--warn)">⚠ CME margins start 2020-11-02; earlier days use the first value</dd>
+</dl>
+</div>
+</sc-if>
+
+<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)"><span>{{pagerText}}</span><button class="ib" aria-label="Previous page" style="margin-left:auto"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="ib" aria-label="Next page"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
+</section>
+
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"tab":{"editor":"enum","options":["trades","orders","signals","log","details"],"default":"trades"},"reused":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea;--buy:#2563eb;--short:#e8590c;--profit:#0b7285;--loss:#c92a2a;--exit:#57606a;--el1:#7048e8;--el2:#9c6d00;--el3:#c2255c;--el4:#2f9e44;--el5:#8d5a3b;--candle:#7d8590;--grid:#eef0f2';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513;--buy:#5b8def;--short:#f2884b;--profit:#3bc9db;--loss:#ff6b6b;--exit:#9aa3ad;--el1:#9b87f5;--el2:#d4a72c;--el3:#f783ac;--el4:#69db7c;--el5:#c8956c;--candle:#6b737d;--grid:#1b1e23';
+
+    const HI = 1.1005, LO = 1.0725;
+    const y = (p) => +(12 + (HI - p) / (HI - LO) * 416).toFixed(1);
+    const x = (i) => +(10 + i * 8.5).toFixed(1);
+    let s = 7;
+    const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const keys = [[0,1.0742],[2,1.0738],[18,1.0846],[26,1.0788],[40,1.0950],[46,1.0962],[49,1.0928],[52,1.0985],[60,1.0930],[66,1.0958],[77,1.08712],[83,1.08662],[92,1.0904],[110,1.0795],[119,1.0814]];
+    const at = (i) => { for (let k = 1; k < keys.length; k++) { const [a, pa] = keys[k-1], [b, pb] = keys[k]; if (i <= b) return pa + (pb - pa) * (i - a) / (b - a); } return keys[keys.length-1][1]; };
+    const bars = []; let prev = 1.0746;
+    for (let i = 0; i < 120; i++) {
+      let c = at(i) + (rnd() - .5) * .0011;
+      if (i === 77) c = 1.08712; if (i === 83) c = 1.08662;
+      const o = prev; prev = c;
+      let h = Math.max(o, c) + rnd() * .0008, l = Math.min(o, c) - rnd() * .0008;
+      if (i === 2) l = 1.0733; if (i === 18) h = 1.0851; if (i === 26) l = 1.0782; if (i === 52) h = 1.0992;
+      if (i === 25) l = Math.min(l, 1.0793);
+      if (i > 52) h = Math.min(h, 1.0978);
+      if (i >= 84 && i < 110) l = Math.max(l, 1.0796);
+      if (i === 110) l = 1.0788;
+      bars.push({ o, h, l, c });
+    }
+    const candles = bars.map((b, i) => {
+      const top = y(Math.max(b.o, b.c)), bot = y(Math.min(b.o, b.c)), up = b.c >= b.o;
+      return { x: x(i), bx: +(x(i) - 2.5).toFixed(1), hi: y(b.h), lo: y(b.l), top, bh: Math.max(+(bot - top).toFixed(1), 1),
+        style: up ? 'fill:var(--surface);stroke:var(--candle);stroke-width:1' : 'fill:var(--candle);stroke:var(--candle);stroke-width:1' };
+    });
+    const priceLabels = [];
+    for (let p = 1.0750; p <= 1.1001; p += .0025) priceLabels.push({ y: y(p), ty: y(p) + 4, text: p.toFixed(5) });
+    const timeLabels = [[0,'29 May'],[12,'31 May'],[30,'5 Jun'],[42,'7 Jun'],[60,'12 Jun'],[72,'14 Jun'],[90,'19 Jun'],[102,'21 Jun']].map(([i, t]) => ({ x: x(i), text: t }));
+    const zig = [[2,1.0733],[18,1.0851],[26,1.0782],[52,1.0992],[110,1.0788]].map(([i, p]) => x(i) + ',' + y(p)).join(' ');
+    const e50 = { used: [x(46)+','+y(1.0873), x(52)+','+y(1.0873), x(52)+','+y(1.0885), x(119)+','+y(1.0885)].join(' '), fx1: x(46), fx2: x(52), fy: y(1.0885) };
+    const mz0 = { x1: x(52), x2: x(119), y: y(1.0790) }, mz100 = { x1: x(52), x2: x(119), y: y(1.0770) };
+    const zone = { x: x(52), w: +(x(119) - x(52)).toFixed(1), y: y(1.0790), h: +(y(1.0770) - y(1.0790)).toFixed(1) };
+    const dcs = []; for (let i = 59; i < 120; i += 6) dcs.push({ x: x(i), y: y(bars[i].c) });
+    const hidden = st.hidden || {};
+    const keysAll = ['buy','short','exits','sltp','zigzag','e50','mz0','mz100','zone','dc','equity','dd'];
+    const show = {}, tg = {};
+    keysAll.forEach((k) => { show[k] = !hidden[k]; tg[k] = () => this.setState({ hidden: { ...hidden, [k]: !hidden[k] } }); });
+    const tri = (i, long) => { const cx = x(i); if (long) { const t = y(bars[i].l) + 8; return cx+','+t+' '+(cx-6)+','+(t+11)+' '+(cx+6)+','+(t+11); } const b = y(bars[i].h) - 8; return cx+','+b+' '+(cx-6)+','+(b-11)+' '+(cx+6)+','+(b-11); };
+    const trades = [
+      { x1: x(20), x2: x(25), sl: y(1.0795), tp: y(1.0905), ey: y(1.08352), xy: y(1.07948), tri: tri(20, true), triStyle: 'fill:var(--buy)', show: show.buy },
+      { x1: x(84), x2: x(110), sl: y(1.0968), tp: y(1.0790), ey: y(1.08681), xy: y(1.0790), tri: tri(84, false), triStyle: 'fill:var(--short)', show: show.short },
+    ];
+    const tip = { x: x(83) - 216, y: y(1.08662) - 56 }; tip.tx = tip.x + 10; tip.t1 = tip.y + 18; tip.t2 = tip.y + 35;
+    const lastC = bars[119].c; const last = { y: y(lastC) - 8, ty: y(lastC) + 4, text: lastC.toFixed(5) };
+    const sel = { x: x(84) - 5, w: +(x(110) - x(84) + 10).toFixed(1) };
+    const ey = (v) => +(8 + (102700 - v) / 1000 * 64).toFixed(1);
+    const e0 = ey(102184.6), e1 = ey(101771.8), e2 = ey(102533.2);
+    const eq = ['0,'+e0, x(25)+','+e0, x(25)+','+e1, x(110)+','+e1, x(110)+','+e2, '1030,'+e2].join(' ');
+    const dy = (v) => +(4 + v / 1300 * 48).toFixed(1);
+    const d0 = dy(825.4), d1 = dy(1238.2), d2 = dy(476.8);
+    const dd = 'M0,4 L0,'+d0+' L'+x(25)+','+d0+' L'+x(25)+','+d1+' L'+x(110)+','+d1+' L'+x(110)+','+d2+' L1030,'+d2+' L1030,4 Z';
+    const tab = st.tab || this.props.tab || 'trades';
+    const tabs = {};
+    const LOGROWS = [];
+
+    // Log tab: warnings and errors the run met (and a few info events), filterable by level.
+    const LV = { info: { glyph: '', level: 'Info', lvStyle: 'color:var(--muted)' }, warning: { glyph: '⚠', level: 'Warning', lvStyle: 'color:var(--warn)' }, error: { glyph: '✕', level: 'Error', lvStyle: 'color:var(--err)' } };
+    const lg = (time, lv, src, msg, rel) => ({ time, lv, ...LV[lv], src, msg, rel: rel || '—' });
+    [
+      lg('2020-10-01 00:00', 'warning', 'Reference data', 'cme_margins starts 2020-11-02; days before it use its first value.'),
+      lg('2020-10-01 23:58', 'info', 'Costs', 'The bar spread was below 4 points on 1,912 M1 bars; min_spread_points (4) was used there.'),
+      lg('2021-04-19 10:12', 'warning', 'Price data', 'No EURUSD M1 bars 10:12–10:58 (46 m) on an open day. Nothing could fill in the gap.'),
+      lg('2021-11-24 14:31', 'warning', 'Execution', 'Stop loss and take profit were both inside one M1 bar. The stop loss counts, the worse outcome; the trade is flagged ambiguous.', 'Trade #9'),
+      lg('2022-03-08 14:20', 'warning', 'Price data', 'No EURUSD M1 bars 14:20–16:25 (2 h 05 m) on an open day.'),
+      lg('2024-12-24 18:03', 'warning', 'Price data', 'No EURUSD M1 bars 18:03–18:41 (38 m) on an open day.'),
+    ].forEach((r) => LOGROWS.push(r));
+    const logLv = st.logLv || 'all';
+    const nLv = (lv) => LOGROWS.filter((r) => r.lv === lv).length;
+    const logF = [['all', 'All', LOGROWS.length], ['warning', '⚠ Warnings', nLv('warning')], ['error', '✕ Errors', nLv('error')]].map(([k, label, count]) => ({ label, count, on: logLv === k, pick: () => this.setState({ logLv: k }), style: logLv === k ? 'background:var(--primary);color:var(--primary-fg)' : 'background:var(--surface);color:var(--fg)' }));
+    ['trades','orders','signals','log','details'].forEach((k) => { const on = tab === k; tabs[k] = { sel: on, pick: () => this.setState({ tab: k }), style: on ? 'color:var(--fg);box-shadow:inset 0 -2px 0 var(--primary)' : 'color:var(--muted)' }; });
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      showDetails: () => this.setState({ tab: 'details' }),
+      showLog: () => this.setState({ tab: 'log' }),
+      reused: !!this.props.reused && !st.reusedOff, dismissReused: () => this.setState({ reusedOff: true }),
+      pagerText: tab === 'log' ? '1–6 of 6' : '11–20 of 42',
+      logF, logRows: LOGROWS.filter((r) => logLv === 'all' || r.lv === logLv), logTimeHead: 'Bar time', logNote: 'What the run met while it ran, oldest first. Gaps also stay in Run details › Data quality.',
+      showAll: () => this.setState({ hidden: {} }),
+      candles, priceLabels, timeLabels, zig, e50, mz0, mz100, zone, dcs, trades, tip, last, sel, eq, dd, show, tg, tabs,
+    };
+  }
+}
+</script>
+</body>
+</html>

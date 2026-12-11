@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run viewer · run not found</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.fr code,.fr .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.fr .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.fr .ib:hover{background:var(--surface2)}
+.fr .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.fr dl.kv{margin:0;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;align-content:start}
+.fr dl.kv dt{color:var(--muted)}
+.fr dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+</style>
+</helmet>
+<div class="fr" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:{{base}};line-height:1.4;display:flex;flex-direction:column;font-variant-numeric:tabular-nums">
+
+<sc-if value="{{desk}}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Main" style="height:44px;flex:none;display:flex;align-items:center;gap:24px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<div style="display:flex;gap:20px;height:100%">
+<a href="Runs.dc.html" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Runs</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Launch</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Data</a>
+</div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+</sc-if>
+<sc-if value="{{phone}}" hint-placeholder-val="{{ false }}">
+<header style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 4px 0 12px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}" style="width:44px;height:44px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</header>
+</sc-if>
+
+<main style="width:100%;max-width:1120px;box-sizing:border-box;padding:{{pad}};display:flex;flex-direction:column;gap:14px">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:{{h1}};font-weight:600">{{title}}</h1>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;color:var(--muted);font-size:12px"><span>Link to run</span><code translate="no" style="color:var(--fg);overflow-wrap:anywhere">{{runId}}</code></div>
+</header>
+
+<section aria-labelledby="nf-h" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;max-width:640px">
+<h2 id="nf-h" style="margin:0;font-size:13px;font-weight:600">{{why}}</h2>
+<p style="margin:0">{{line1}}</p>
+<p style="margin:0;color:var(--muted)">Runs are never deleted, so a whole link from the assistant or from Runs always opens.</p>
+<sc-if value="{{desk}}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:8px"><a class="btn" href="Runs.dc.html" style="display:inline-flex;align-items:center;text-decoration:none">Open Runs</a></div></sc-if>
+<sc-if value="{{phone}}" hint-placeholder-val="{{ false }}"><p style="margin:0">Ask the assistant to send the run link again.</p></sc-if>
+</section>
+
+<p style="margin:0;font-size:12px;color:var(--muted)">Not the same as a load error: when the server can't be reached, the viewer keeps its layout and shows an error strip with the status and Retry.</p>
+
+<sc-if value="{{desk}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Mock state" style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)">Mock state <button class="btn" aria-pressed="{{unknownOn}}" onClick="{{pickUnknown}}" style="height:26px;{{unknownStyle}}">Unknown ID</button><button class="btn" aria-pressed="{{badOn}}" onClick="{{pickBad}}" style="height:26px;{{badStyle}}">Not a run ID</button></div>
+</sc-if>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513';
+    const phone = !!this.props.phone;
+    const bad = (st.kind || 'unknown') === 'bad';
+    const on = 'background:var(--primary);color:var(--primary-fg);border-color:var(--primary)';
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      phone, desk: !phone, base: phone ? '15px' : '13px', h1: phone ? '18px' : '16px', pad: phone ? '16px 12px 32px' : '24px 20px 32px',
+      title: bad ? 'This link is not a run link' : 'No run with this ID',
+      runId: bad ? '01JFZ8M3QK7T2V9C4XW' : '01JFZ8M3QK7T2V9C4XWB6N5RDX',
+      why: bad ? 'The ID in the link is cut off' : 'The server has no run with this ID',
+      line1: bad ? 'A run ID has 26 letters and digits; this one has 19. The link was probably cut when it was copied.' : 'The link may be mistyped, or it points to a run on another server, such as a local one.',
+      unknownOn: !bad, badOn: bad, unknownStyle: bad ? '' : on, badStyle: bad ? on : '',
+      pickUnknown: () => this.setState({ kind: 'unknown' }), pickBad: () => this.setState({ kind: 'bad' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

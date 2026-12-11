@@ -8,6 +8,7 @@
     "build": "vite build",
     "test": "vitest run",
     "e2e": "playwright test",
+    "design:screens": "node design/render.mjs",
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.ts",
     "check:api": "openapi-typescript openapi.json -o src/api/schema.ts --check",
     "check": "biome ci . && tsc -p tsconfig.app.json --noEmit && vitest run && npm run check:api"
@@ -15,6 +16,7 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
     "@tanstack/react-query": "5.108.6",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",

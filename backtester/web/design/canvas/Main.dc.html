@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Foundations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#16181d}a:hover{color:#5f6672}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th{text-align:left;font-weight:500;color:#5f6672;font-size:12px;padding:6px 12px;border-bottom:1px solid #cfd4da}
+.t td{padding:6px 12px;border-bottom:1px solid #e3e6ea;vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:0}
+code{font-family:'Geist Mono',monospace;font-size:12px}
+.sw{display:inline-flex;align-items:center;gap:8px}
+.dk{display:inline-flex;align-items:center;gap:8px;background:#111316;color:#e6e8eb;padding:3px 8px;border-radius:4px}
+.chip{width:14px;height:14px;border-radius:3px;display:inline-block}
+</style>
+</helmet>
+<div style="width:1440px;box-sizing:border-box;padding:56px 64px;background:#f7f8fa;color:#16181d;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.45;display:flex;flex-direction:column;gap:48px">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:10px"><span style="font-family:'Geist Mono',monospace;font-size:12px;color:#5f6672">backtester · web UI</span><span style="font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid #cfd4da;border-radius:4px;padding:1px 6px;color:#5f6672">MOCK DATA</span></div>
+<h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-.01em">Foundations</h1>
+<p style="margin:0;color:#5f6672;max-width:860px">A precise analysis instrument: the data carries the page. Chrome is neutral, the only action colour is ink, and colour is kept for what the strategy did. All four rounds approved 2026-12-11; written to <code>backtester/web/DESIGN.md</code> and the shadcn theme.</p>
+</header>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">1 · Colour roles</h2>
+<table class="t" style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px">
+<thead><tr><th scope="col" style="width:20%">Role</th><th scope="col" style="width:30%">Used for</th><th scope="col" style="width:25%">Light · contrast on #ffffff</th><th scope="col" style="width:25%">Dark · contrast on #111316</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight:500">Page background</th><td>App background behind panels</td><td><span class="sw"><span class="chip" style="background:#f7f8fa;border:1px solid #cfd4da"></span><code>#f7f8fa</code></span></td><td><span class="dk"><span class="chip" style="background:#0b0c0e;border:1px solid #333941"></span><code>#0b0c0e</code></span></td></tr>
+<tr><th scope="row" style="font-weight:500">Surface</th><td>Chart background, panels, tables</td><td><span class="sw"><span class="chip" style="background:#ffffff;border:1px solid #cfd4da"></span><code>#ffffff</code></span></td><td><span class="dk"><span class="chip" style="background:#111316;border:1px solid #333941"></span><code>#111316</code></span></td></tr>
+<tr><th scope="row" style="font-weight:500">Border</th><td>Dividers, inputs, table lines</td><td><span class="sw"><span class="chip" style="background:#e3e6ea"></span><code>#e3e6ea</code> · strong <code>#cfd4da</code></span></td><td><span class="dk"><span class="chip" style="background:#24282e"></span><code>#24282e</code> · strong <code>#333941</code></span></td></tr>
+<tr><th scope="row" style="font-weight:500">Text</th><td>Body text, numbers</td><td><span class="sw"><span class="chip" style="background:#16181d"></span><code>#16181d</code> 17.8:1</span></td><td><span class="dk"><span class="chip" style="background:#e6e8eb"></span><code>#e6e8eb</code> 15.2:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Muted text</th><td>Labels, axes, captions</td><td><span class="sw"><span class="chip" style="background:#5f6672"></span><code>#5f6672</code> 5.8:1</span></td><td><span class="dk"><span class="chip" style="background:#9aa1ab"></span><code>#9aa1ab</code> 7.1:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Primary · actions</th><td>Buttons, focus ring, selected tab</td><td><span class="sw"><span class="chip" style="background:#16181d"></span><code>#16181d</code> 17.8:1</span></td><td><span class="dk"><span class="chip" style="background:#e6e8eb"></span><code>#e6e8eb</code> 15.2:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500;color:#2563eb">▲ Buy</th><td>Long entries, buy orders</td><td><span class="sw"><span class="chip" style="background:#2563eb"></span><code>#2563eb</code> 5.2:1</span></td><td><span class="dk"><span class="chip" style="background:#5b8def"></span><code>#5b8def</code> 5.8:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500;color:#c4470a">▼ Short</th><td>Short entries, sell orders (graphics only)</td><td><span class="sw"><span class="chip" style="background:#e8590c"></span><code>#e8590c</code> 3.6:1</span></td><td><span class="dk"><span class="chip" style="background:#f2884b"></span><code>#f2884b</code> 7.4:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500;color:#0b7285">+ Profit</th><td>Positive P&amp;L, take-profit lines</td><td><span class="sw"><span class="chip" style="background:#0b7285"></span><code>#0b7285</code> 5.6:1</span></td><td><span class="dk"><span class="chip" style="background:#3bc9db"></span><code>#3bc9db</code> 9.4:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500;color:#c92a2a">− Loss</th><td>Negative P&amp;L, stop-loss lines, drawdown</td><td><span class="sw"><span class="chip" style="background:#c92a2a"></span><code>#c92a2a</code> 5.5:1</span></td><td><span class="dk"><span class="chip" style="background:#ff6b6b"></span><code>#ff6b6b</code> 6.7:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">● Exit</th><td>Exit markers, entry→exit connector</td><td><span class="sw"><span class="chip" style="background:#57606a"></span><code>#57606a</code> 6.4:1</span></td><td><span class="dk"><span class="chip" style="background:#9aa3ad"></span><code>#9aa3ad</code> 7.3:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Element 1</th><td>Chart elements, in the type's declaration order</td><td><span class="sw"><span class="chip" style="background:#7048e8"></span><code>#7048e8</code> 5.6:1</span></td><td><span class="dk"><span class="chip" style="background:#9b87f5"></span><code>#9b87f5</code> 6.4:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Element 2</th><td>″</td><td><span class="sw"><span class="chip" style="background:#9c6d00"></span><code>#9c6d00</code> 4.6:1</span></td><td><span class="dk"><span class="chip" style="background:#d4a72c"></span><code>#d4a72c</code> 8.3:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Element 3</th><td>″</td><td><span class="sw"><span class="chip" style="background:#c2255c"></span><code>#c2255c</code> 5.7:1</span></td><td><span class="dk"><span class="chip" style="background:#f783ac"></span><code>#f783ac</code> 7.8:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Element 4</th><td>″</td><td><span class="sw"><span class="chip" style="background:#2f9e44"></span><code>#2f9e44</code> 3.4:1</span></td><td><span class="dk"><span class="chip" style="background:#69db7c"></span><code>#69db7c</code> 10.7:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Element 5</th><td>″ · a 6th element starts again at 1</td><td><span class="sw"><span class="chip" style="background:#8d5a3b"></span><code>#8d5a3b</code> 5.7:1</span></td><td><span class="dk"><span class="chip" style="background:#c8956c"></span><code>#c8956c</code> 7.1:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Candles</th><td>Up hollow, down filled; never a data colour</td><td><span class="sw"><span class="chip" style="background:#7d8590"></span><code>#7d8590</code> 3.7:1</span></td><td><span class="dk"><span class="chip" style="background:#6b737d"></span><code>#6b737d</code> 3.9:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Warning</th><td>Data gaps, partial data, disconnected</td><td><span class="sw"><span class="chip" style="background:#fff6dc;border:1px solid #8a6100"></span><code>#8a6100</code> on <code>#fff6dc</code> 5.1:1</span></td><td><span class="dk"><span class="chip" style="background:#2a2310;border:1px solid #e0b341"></span><code>#e0b341</code> on <code>#2a2310</code> 7.9:1</span></td></tr>
+<tr><th scope="row" style="font-weight:500">Error</th><td>Failed loads, failed runs</td><td><span class="sw"><span class="chip" style="background:#fdecea;border:1px solid #b42318"></span><code>#b42318</code> on <code>#fdecea</code> 5.8:1</span></td><td><span class="dk"><span class="chip" style="background:#2c1513;border:1px solid #f97066"></span><code>#f97066</code> on <code>#2c1513</code> 6.2:1</span></td></tr>
+</tbody>
+</table>
+<p style="margin:0;color:#5f6672;max-width:1100px">Lines and markers need 3:1 against the chart background, text 4.5:1. Short is used for graphics only; its text form is the ▼ glyph plus the word. Colour-blind check (simulated ΔE, deuteranopia / protanopia): buy↔short 143 / 125 light, 111 / 97 dark; profit↔loss 67 / 43 light, 58 / 39 dark. Element colours cannot all be told apart by colour-blind viewers; marker shape, line style and the legend's hover highlight tell them apart. Warning and error are chrome colours and never appear on the chart.</p>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">2 · Chart language</h2>
+<p style="margin:0;color:#5f6672;max-width:1000px">Solid is what happened: fills and the values the strategy used. Dashed is what was pending: orders, SL and TP, and final values that differed from the used ones. Drawn with Lightweight Charts: markers are limited to ▲ ▼ ● ■, so exits are ●. Zones and time-bounded order lines are small series primitives.</p>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<sc-for list="{{themes}}" as="th" hint-placeholder-count="2">
+<div style="{{th.vars}}">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px 12px 4px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>{{th.name}} theme</span><span>EURUSD · H4 · MOCK</span></div>
+<svg viewBox="0 0 620 240" style="width:100%;height:auto;display:block" role="img" aria-label="Sample chart with every element style">
+<g style="stroke:var(--grid);stroke-width:1"><line x1="0" y1="60" x2="620" y2="60"></line><line x1="0" y1="120" x2="620" y2="120"></line><line x1="0" y1="180" x2="620" y2="180"></line></g>
+<rect x="330" y="168" width="270" height="18" style="fill:var(--el5);fill-opacity:.12;stroke:var(--el5);stroke-width:1"></rect>
+<sc-for list="{{sample}}" as="c" hint-placeholder-count="18">
+<line x1="{{c.x}}" y1="{{c.h}}" x2="{{c.x}}" y2="{{c.l}}" style="stroke:var(--candle);stroke-width:1"></line>
+<rect x="{{c.bx}}" y="{{c.top}}" width="12" height="{{c.bh}}" style="{{c.style}}"></rect>
+</sc-for>
+<polyline points="30,170 120,150 240,118 330,104 420,98 510,116 600,126" style="fill:none;stroke:var(--el1);stroke-width:1.5"></polyline>
+<polyline points="330,96 420,90" style="fill:none;stroke:var(--el1);stroke-width:1;stroke-dasharray:4 3"></polyline>
+<line x1="300" y1="132" x2="600" y2="132" style="stroke:var(--el2);stroke-width:1"></line>
+<line x1="120" y1="160" x2="270" y2="160" style="stroke:var(--buy);stroke-width:1;stroke-dasharray:5 3"></line>
+<text x="122" y="155" style="fill:var(--buy);font-size:9px;font-family:Geist,sans-serif;font-weight:600">BUY LMT 1.08420</text>
+<line x1="270" y1="196" x2="390" y2="196" style="stroke:var(--loss);stroke-width:1;stroke-dasharray:5 3"></line>
+<line x1="270" y1="100" x2="390" y2="100" style="stroke:var(--profit);stroke-width:1;stroke-dasharray:5 3"></line>
+<line x1="270" y1="160" x2="390" y2="100" style="stroke:var(--exit);stroke-width:1"></line>
+<polygon points="270,166 264,177 276,177" style="fill:var(--buy)"></polygon>
+<circle cx="390" cy="100" r="4" style="fill:var(--exit)"></circle>
+<line x1="420" y1="126" x2="480" y2="126" style="stroke:var(--short);stroke-width:1;stroke-dasharray:5 3"></line>
+<text x="420" y="121" style="fill:var(--short);font-size:9px;font-family:Geist,sans-serif;font-weight:600">SELL STP</text>
+<polygon points="480,96 474,85 486,85" style="fill:var(--short)"></polygon>
+<circle cx="540" cy="150" r="3" style="fill:var(--el3)"></circle>
+<text x="548" y="153" style="fill:var(--muted);font-size:9px;font-family:Geist,sans-serif">True</text>
+</svg>
+</div>
+</div>
+</sc-for>
+</div>
+<table class="t" style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px">
+<thead><tr><th scope="col" style="width:22%">Element kind</th><th scope="col" style="width:34%">Line</th><th scope="col" style="width:22%">Shape</th><th scope="col" style="width:22%">Colour</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight:500">Buy entry</th><td>—</td><td>▲ below the bar</td><td>buy</td></tr>
+<tr><th scope="row" style="font-weight:500">Short entry</th><td>—</td><td>▼ above the bar</td><td>short</td></tr>
+<tr><th scope="row" style="font-weight:500">Exit</th><td>Thin solid connector from its entry</td><td>● at the exit price</td><td>exit</td></tr>
+<tr><th scope="row" style="font-weight:500">Limit / stop order</th><td>Dashed, from placed to filled, cancelled or expired; label <code>BUY LMT</code>, <code>SELL STP</code> + price</td><td>—</td><td>buy / short by side</td></tr>
+<tr><th scope="row" style="font-weight:500">Initial SL / TP</th><td>Dashed, from entry to exit</td><td>—</td><td>loss / profit</td></tr>
+<tr><th scope="row" style="font-weight:500">Indicator · used value</th><td>Solid, 1.5 px</td><td>—</td><td>element n</td></tr>
+<tr><th scope="row" style="font-weight:500">Indicator · final value, where it differed</th><td>Dashed, 1 px, same colour</td><td>—</td><td>element n</td></tr>
+<tr><th scope="row" style="font-weight:500">Level</th><td>Solid, 1 px, steps when it changes</td><td>—</td><td>element n</td></tr>
+<tr><th scope="row" style="font-weight:500">Zone</th><td>Fill at 12 % with a 1 px edge</td><td>—</td><td>element n</td></tr>
+<tr><th scope="row" style="font-weight:500">Marker</th><td>—</td><td>● at its price; text on hover</td><td>element n</td></tr>
+<tr><th scope="row" style="font-weight:500">Candles</th><td>Up hollow, down filled, 1 px wick</td><td>—</td><td>candle</td></tr>
+<tr><th scope="row" style="font-weight:500">Equity · drawdown panes</th><td>Text-colour line · loss area at 20 % with a 1 px line</td><td>—</td><td>text · loss</td></tr>
+</tbody>
+</table>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">3 · Type</h2>
+<div style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">20 / 600</code><span style="font-size:20px;font-weight:600">Page title · Net P&amp;L value</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">16 / 600</code><span style="font-size:16px;font-weight:600">Run title · section heading</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">14 / 500</code><span style="font-size:14px;font-weight:500">Stat values · tab labels</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">13 / 400</code><span style="font-size:13px">Base: body, table cells, controls</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">12 / 500</code><span style="font-size:12px;font-weight:500;color:#5f6672">Labels, table headers with units</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">11 / 400</code><span style="font-size:11px;color:#5f6672">Chart axes, captions</span></div>
+<div style="display:flex;align-items:baseline;gap:16px"><code style="width:96px;color:#5f6672">Mono 12</code><code>01JFZ8M3QK7T2V9C4XWB6N5RDA · 8316fd7</code></div>
+<p style="margin:0;color:#5f6672">Geist, with tabular figures on every number. Geist Mono for IDs, hashes and versions. Phone: base 15, inputs 16.</p>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">4 · Numbers</h2>
+<table class="t" style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;font-variant-numeric:tabular-nums">
+<thead><tr><th scope="col" style="width:30%">Value</th><th scope="col" style="width:35%">Shown as</th><th scope="col" style="width:35%">Rule</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight:500">Price</th><td>1.08681</td><td>Instrument digits</td></tr>
+<tr><th scope="row" style="font-weight:500">P&amp;L</th><td><span style="color:#0b7285">+761.40</span> · <span style="color:#c92a2a">−412.80</span></td><td>Sign always; USD in the header</td></tr>
+<tr><th scope="row" style="font-weight:500">Points</th><td>+781 · −404</td><td>Sign always, whole points</td></tr>
+<tr><th scope="row" style="font-weight:500">R multiple</th><td>+0.78R · −1.00R</td><td>Two decimals, ends in R</td></tr>
+<tr><th scope="row" style="font-weight:500">Rate</th><td>47.6%</td><td>One decimal</td></tr>
+<tr><th scope="row" style="font-weight:500">Time</th><td>2023-06-16 00:01</td><td>Browser zone, named once per view</td></tr>
+<tr><th scope="row" style="font-weight:500">Volume</th><td>1.00</td><td>Lots, two decimals</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">5 · Space and shape</h2>
+<div style="display:flex;gap:32px;flex-wrap:wrap;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">Grid</span><span>4 px steps: 4 · 8 · 12 · 16 · 24 · 32</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">Controls</span><span>32 px desktop · 44 px phone</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">Table rows</span><span>28 px, 1 px lines</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">Radius</span><span>4 px; badges 4 px; no pills</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">Depth</span><span>Borders only; a shadow only on menus, sheets, dialogs</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="color:#5f6672;font-size:12px">shadcn style</span><span><code>base-nova</code> (compact, already in the app)</span></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">6 · Components</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<sc-for list="{{themes}}" as="th" hint-placeholder-count="2">
+<div style="{{th.vars}}">
+<div style="background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:16px">
+<span style="font-size:12px;color:var(--muted)">{{th.name}} theme</span>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+<button style="height:32px;padding:0 12px;border-radius:4px;border:0;background:var(--primary);color:var(--primary-fg);font:500 13px Geist,sans-serif">Run backtest</button>
+<button style="height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif">Rerun</button>
+<button style="height:32px;padding:0 12px;border-radius:4px;border:0;background:transparent;color:var(--fg);font:500 13px Geist,sans-serif">Save as config…</button>
+<button style="height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;outline:2px solid var(--primary);outline-offset:2px">Focused</button>
+<button disabled style="height:32px;padding:0 12px;border-radius:4px;border:0;background:var(--primary);color:var(--primary-fg);font:500 13px Geist,sans-serif;opacity:.4">Disabled</button>
+</div>
+<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)">From<input value="2020-10-01" style="height:32px;width:132px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:13px Geist,sans-serif;font-variant-numeric:tabular-nums"></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)">Volume, lots<input value="1.00" style="height:32px;width:96px;box-sizing:border-box;padding:0 8px;border:1px solid var(--err);border-radius:4px;background:var(--surface);color:var(--fg);font:13px Geist,sans-serif;text-align:right"></label>
+<span style="font-size:12px;color:var(--err);padding-bottom:8px">Must be 0.01–100</span>
+</div>
+<div style="display:flex;gap:20px;border-bottom:1px solid var(--border);font-size:13px">
+<span style="padding:6px 0;border-bottom:2px solid var(--primary);font-weight:500">Trades <span style="color:var(--muted)">42</span></span>
+<span style="padding:6px 0;color:var(--muted)">Orders 96</span>
+<span style="padding:6px 0;color:var(--muted)">Signals 418</span>
+<span style="padding:6px 0;color:var(--muted)">Run details</span>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px">
+<span style="border:1px solid var(--border2);border-radius:4px;padding:2px 6px;color:var(--muted)">untested</span>
+<span style="border:1px solid var(--border2);border-radius:4px;padding:2px 6px">rare · 4 runs</span>
+<span style="border-radius:4px;padding:3px 7px;background:var(--fg);color:var(--bg);font-weight:500">popular · 23 runs</span>
+<span style="color:var(--muted)">|</span>
+<span>✓ Completed</span>
+<span style="color:var(--muted)">◌ Running · 42%</span>
+<span>● Live · updated 14:32:05</span>
+<span style="color:var(--warn)">⚠ Disconnected</span>
+<span style="color:var(--err)">✕ Failed</span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">⚠</span><span>3 data gaps in EURUSD M1 · longest 2 h 05 m on 2022-03-08</span><a href="#" style="margin-left:auto;color:var(--warn);font-weight:500">Run details ›</a></div>
+<div style="display:flex;flex-direction:column;gap:2px;font-size:13px">
+<label style="display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;border-radius:4px"><input type="checkbox" checked style="accent-color:var(--primary)"><svg width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" style="stroke:var(--el1);stroke-width:2"></line></svg>ZigZag</label>
+<label style="display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;border-radius:4px;background:var(--surface2)"><input type="checkbox" checked style="accent-color:var(--primary)"><svg width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" style="stroke:var(--el2);stroke-width:2"></line></svg>E50 <span style="color:var(--muted);font-size:12px">· hover highlights it on the chart</span></label>
+<label style="display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;border-radius:4px;color:var(--muted)"><input type="checkbox" style="accent-color:var(--primary)"><svg width="18" height="8" aria-hidden="true"><rect x="0" y="0" width="18" height="8" style="fill:var(--el5);fill-opacity:.25;stroke:var(--el5)"></rect></svg>Margin zone <span style="font-size:12px">· hidden</span></label>
+</div>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">7 · States, on every data view</h2>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+<div style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:10px">
+<span style="font-size:12px;font-weight:500;color:#5f6672">Loading</span>
+<div style="height:10px;width:60%;background:#eef0f2;border-radius:2px"></div>
+<div style="height:72px;background:#f1f3f5;border-radius:2px"></div>
+<div style="height:10px;width:85%;background:#eef0f2;border-radius:2px"></div>
+<span style="font-size:12px;color:#5f6672">Skeletons in the real layout's shape; no spinners on the page.</span>
+</div>
+<div style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:8px">
+<span style="font-size:12px;font-weight:500;color:#5f6672">Empty</span>
+<span style="font-weight:500">No trades in this run</span>
+<span style="color:#5f6672">The strategy never entered between 2020-10-01 and 2026-09-30. Its signals show why.</span>
+<a href="#" style="font-weight:500">Open signals ›</a>
+</div>
+<div style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:8px">
+<span style="font-size:12px;font-weight:500;color:#5f6672">Error</span>
+<div style="background:#fdecea;color:#b42318;border-radius:4px;padding:8px 10px">Could not load run <code>01JFZ8M3…</code>: 502</div>
+<button style="align-self:flex-start;height:32px;padding:0 12px;border-radius:4px;border:1px solid #cfd4da;background:#ffffff;color:#16181d;font:500 13px Geist,sans-serif">Retry</button>
+</div>
+<div style="background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:8px">
+<span style="font-size:12px;font-weight:500;color:#5f6672">Partial</span>
+<div style="background:#fff6dc;color:#8a6100;border-radius:4px;padding:8px 10px">⚠ 3 data gaps · 1 warning</div>
+<span style="color:#5f6672">The page still shows everything it has; the strip links to the Log tab. Live and disconnected: round 2.</span>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">8 · Decided · round 1 approved 2026-12-11</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li>Key stats in one strip above the chart; the rest under Run details.</li>
+<li>Profit is teal, not green, so profit and loss stay apart for red-green colour blindness.</li>
+<li>Candles are neutral grey: up hollow, down filled.</li>
+<li>Headline result is net P&amp;L in USD; points and R beside it.</li>
+<li>UI in English.</li>
+<li>Theme follows the device, with a toggle. Times in the browser's zone.</li>
+<li>Exits are ● (Lightweight Charts has no ✕ marker).</li>
+</ol>
+<ol style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Element colours</strong> follow declaration order, so MZ0, MZ100 and Margin zone get three colours though they belong to one zone. Per-element colours stay a Later item (B1-strategy-sdk 3.7). Kept for now.</li>
+<li><strong style="font-weight:600">Stop is not red</strong>: data colours never style buttons, so destructive actions are outline buttons with a confirmation.</li>
+<li><strong style="font-weight:600">Tier badge</strong>: outline for untested and rare, filled ink for popular.</li>
+</ol>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">9 · Decided · round 2 approved 2026-12-11</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Runs screen</strong>: strategy types on the left with tier badges; picking a type or one strategy filters the run list on the right (BTS-1.31, route <code>/strategies/:type</code>).</li>
+<li>Runs active now are pinned in <strong style="font-weight:600">Live now</strong> above History. History has the <code>bt runs</code> columns plus kind and status.</li>
+<li><strong style="font-weight:600">Phone viewer</strong>: one column, chart edge to edge, stats in a 2-column grid, tables as two-line rows, legend in a bottom sheet, 44 px targets.</li>
+<li><strong style="font-weight:600">Live viewer</strong>: live badge with the last update; states live, reconnecting (the page lost the server), terminal off (the run lost MT5) and stopped; the open position in the stats and on top of the trades; Follow latest.</li>
+<li>Live runs show two panes: <strong style="font-weight:600">Run P&amp;L since start</strong> (this run alone) and <strong style="font-weight:600">Demo account equity</strong> (the whole shared account, muted line). Backtests keep one Equity pane.</li>
+</ol>
+<ol style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Stop</strong> on desktop and phone, an outline button, also while reconnecting. Its confirmation offers Stop (positions stay with their SL and TP) and Stop and close all (this run's positions closed at market).</li>
+<li><strong style="font-weight:600">Action errors</strong> stay in the dialog that started the action, with the reason; no toasts.</li>
+<li><strong style="font-weight:600">Failed run</strong>: its page shows what was requested, how far it got and the error, with Rerun. No chart, stats or tables: a failed run keeps no results. Cancelled runs reuse it with a neutral status.</li>
+<li>A service-wide errors and warnings log is noted as B5.10 and not designed now.</li>
+</ol>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">10 · Decided · round 3 approved 2026-12-11</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Launch</strong> (control panel): start from a type's defaults or a config, picked in the left tree; one form for backtest, live and signal runs.</li>
+<li>Every field of the type's config schema: the label is the config key, with the schema's description, default and range. Groups: Instrument and period, Risk, Costs, Account, Datasets, then the type's Entry, Exit, Filter; a group the type lacks is hidden.</li>
+<li>An <strong style="font-weight:600">edited</strong> mark per field against what the page started from, with Reset; Reset edits in the header.</li>
+<li>Errors inline and listed in the summary; Run stays disabled until they are fixed. A cross-field rule shows on its second field.</li>
+<li><strong style="font-weight:600">Live and signal</strong>: no period, costs or account fields; the demo account shows read only, balance included. Risk stays for both, since signals can depend on balance. A confirmation before start.</li>
+</ol>
+<ol start="6" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Rerun</strong> opens Launch filled from the run, datasets pinned to its versions; a changed field is an override. Seed is not on the form; a rerun keeps the run's seed.</li>
+<li><strong style="font-weight:600">Save as config</strong> takes a new name only and never overwrites a config.</li>
+<li>Short history: a warning in the Price data panel with <em>Run from &lt;history start&gt; instead</em>.</li>
+<li><strong style="font-weight:600">Data</strong>: one row per symbol (only M1 is cached), a month grid with gap counts, then gaps, outlier bars and closed weekdays; reference datasets with their versions. View only.</li>
+<li><strong style="font-weight:600">Backtest running</strong>: Run opens the run's page at once, with stages, progress from months simulated, timing with last progress, a stalled warning and Cancel… with a confirmation. It turns into the results with no reload.</li>
+</ol>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">11 · Decided · round 4 approved 2026-12-11</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol start="11" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Log tab</strong> beside Run details, on desktop and phone: one row per event with time, level (Info, ⚠ Warning, ✕ Error), source, message and the related trade, order or signal; a level filter; clicking a row moves the chart to its time.</li>
+<li>Backtest log: bar time, oldest first: data gaps, reference data that starts late, cost floors, ambiguous same-bar fills (B1.24), margin rejects. The tab shows its count and its warnings.</li>
+<li>Live log: clock time, newest first, rows appear on their own: rejected and requoted orders, terminal lost and reconnected, restarts with catch-up, start and stop. The tab shows its errors; Run details › Connection points to it.</li>
+<li>The partial-data strip now opens the Log. An empty log says the run met no warnings or errors.</li>
+</ol>
+<ol start="15" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Run not found</strong>: its own page for an unknown ID or a cut-off link, with the ID, why, and a way on: Open Runs on desktop, ask the assistant again on phones. A load error keeps the viewer's layout with an error strip and Retry.</li>
+<li><strong style="font-weight:600">Launch period</strong>: under period.from and period.to a line converts the broker day to the browser's zone as you type, both with their UTC offset (main-spec 4.7.5).</li>
+<li>Run details › Same-bar rule now reads "M1; the worse outcome counts" (B1.24 changed 2026-12-09).</li>
+<li><strong style="font-weight:600">Reused run</strong> (B4.8): when Run in Launch matches an existing run, the viewer opens that run with a neutral note: "Same inputs as the run of &lt;time&gt;; opened it instead of running again." Dismissable.</li>
+</ol>
+</div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea;--buy:#2563eb;--short:#e8590c;--profit:#0b7285;--loss:#c92a2a;--exit:#57606a;--el1:#7048e8;--el2:#9c6d00;--el3:#c2255c;--el4:#2f9e44;--el5:#8d5a3b;--candle:#7d8590;--grid:#eef0f2';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513;--buy:#5b8def;--short:#f2884b;--profit:#3bc9db;--loss:#ff6b6b;--exit:#9aa3ad;--el1:#9b87f5;--el2:#d4a72c;--el3:#f783ac;--el4:#69db7c;--el5:#c8956c;--candle:#6b737d;--grid:#1b1e23';
+    const closes = [150, 140, 146, 128, 120, 126, 112, 104, 110, 98, 92, 100, 114, 122, 118, 132, 140, 136];
+    let prev = 156;
+    const sample = closes.map((c, i) => {
+      const o = prev; prev = c;
+      const top = Math.min(o, c), bot = Math.max(o, c);
+      const up = c < o;
+      const x = 30 + i * 30;
+      return { x, bx: x - 6, h: top - 8, l: bot + 8, top, bh: Math.max(bot - top, 1),
+        style: up ? 'fill:var(--surface);stroke:var(--candle);stroke-width:1' : 'fill:var(--candle);stroke:var(--candle);stroke-width:1' };
+    });
+    return { themes: [{ name: 'Light', vars: L }, { name: 'Dark', vars: D }], sample };
+  }
+}
+</script>
+</body>
+</html>

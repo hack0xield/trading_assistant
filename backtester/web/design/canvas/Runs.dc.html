@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Runs · strategy types and runs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+.rl code,.rl .mono{font-family:'Geist Mono',monospace;font-size:12px}
+.rl .t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px;font-variant-numeric:tabular-nums}
+.rl .t th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:0 10px;height:28px;border-bottom:1px solid var(--border2);white-space:nowrap}
+.rl .t td{padding:0 10px;height:28px;border-bottom:1px solid var(--border);white-space:nowrap}
+.rl .t tbody tr:last-child td{border-bottom:0}
+.rl .t tbody tr:hover td{background:var(--surface2)}
+.rl .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
+.rl .ib:hover{background:var(--surface2)}
+.rl .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.rl .tr{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:4px;background:transparent;color:var(--fg);font:13px Geist,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+.rl .tr:hover{background:var(--surface2)}
+.rl .fl{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.rl .in{height:32px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:13px Geist,sans-serif;font-variant-numeric:tabular-nums}
+.rl .bdg{font-size:12px;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.rl .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</helmet>
+<div class="rl" style="{{vars}};min-height:100vh;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;display:flex;flex-direction:column">
+
+<nav aria-label="Main" style="height:44px;flex:none;display:flex;align-items:center;gap:24px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)">
+<span class="mono" style="font-size:13px;font-weight:500">backtester</span>
+<div style="display:flex;gap:20px;height:100%">
+<a href="#" aria-current="page" style="display:flex;align-items:center;text-decoration:none;font-weight:500;border-bottom:2px solid var(--primary)">Runs</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Launch</a>
+<a href="#" style="display:flex;align-items:center;text-decoration:none;color:var(--muted)">Data</a>
+</div>
+<span style="margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.04em;border:1px solid var(--border2);border-radius:4px;padding:1px 6px;color:var(--muted)">MOCK DATA</span>
+<button class="ib" aria-label="Switch light or dark theme" onClick="{{toggleTheme}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path></svg></button>
+</nav>
+
+<div style="display:flex;flex-wrap:wrap;flex:1;align-items:stretch">
+
+<aside aria-label="Strategy types" style="flex:1 1 240px;max-width:280px;background:var(--surface);border-right:1px solid var(--border);padding:12px 8px 16px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 8px"><h2 style="margin:0;font-size:13px;font-weight:600">Strategy types</h2><span style="font-size:12px;color:var(--muted)">2 types · 19 strategies</span></div>
+<label style="display:flex;padding:0 8px"><span class="sr">Filter strategies</span><input class="in" placeholder="Filter strategies" style="width:100%"></label>
+<sc-for list="{{types}}" as="ty" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:1px;padding-top:6px">
+<button class="tr" aria-pressed="{{ty.selected}}" onClick="{{ty.pick}}" style="{{ty.rowStyle}}"><span translate="no" style="flex:1;font-weight:600">{{ty.name}}</span><span style="font-size:12px;color:var(--muted)">{{ty.ver}} · {{ty.count}} runs</span></button>
+<sc-for list="{{ty.strategies}}" as="s" hint-placeholder-count="6">
+<button class="tr" aria-pressed="{{s.selected}}" onClick="{{s.pick}}" style="{{s.rowStyle}}"><span translate="no" style="flex:1;padding-left:12px">{{s.name}}</span><span class="bdg" style="{{s.tierStyle}}">{{s.tier}}</span></button>
+</sc-for>
+</div>
+</sc-for>
+<p style="margin:auto 8px 0;padding-top:12px;font-size:11px;color:var(--muted)">Tier counts distinct completed runs: untested 0, rare 1–10, popular above 10.</p>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;padding:14px 20px 24px;display:flex;flex-direction:column;gap:16px">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<h1 translate="no" style="margin:0;font-size:16px;font-weight:600">{{head.title}}</h1>
+<sc-if value="{{head.isStrategy}}" hint-placeholder-val="{{ true }}"><span class="bdg" style="{{head.tierStyle}}">{{head.tier}}</span></sc-if>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn" style="background:var(--primary);color:var(--primary-fg);border-color:var(--primary)">New backtest…</button><button class="btn">Start live…</button></div>
+</div>
+<div style="font-size:12px;color:var(--muted)">{{head.meta}}</div>
+</header>
+
+<div role="search" aria-label="Filter runs" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="fl">Symbol<select class="in" style="width:120px"><option>All</option><option>EURUSD</option><option>GBPUSD</option><option>XAUUSD</option></select></label>
+<label class="fl">Kind<select class="in" style="width:120px"><option>All</option><option>Backtest</option><option>Live</option><option>Signal</option></select></label>
+<label class="fl">Requester<select class="in" style="width:150px"><option>Anyone</option><option>admin</option><option>assistant</option></select></label>
+<label class="fl">Period from<input class="in" placeholder="YYYY-MM-DD" style="width:120px"></label>
+<label class="fl">to<input class="in" placeholder="YYYY-MM-DD" style="width:120px"></label>
+<span style="margin-left:auto;font-size:12px;color:var(--muted);padding-bottom:8px">Times in Europe/Kyiv · period overlaps the range</span>
+</div>
+
+<sc-if value="{{hasLive}}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="live-h" style="display:flex;flex-direction:column;gap:6px">
+<h2 id="live-h" style="margin:0;font-size:13px;font-weight:600">Live now <span style="font-weight:400;color:var(--muted)">{{liveCount}}</span></h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:15%">Status</th><th scope="col" style="width:7%">Kind</th><th scope="col" style="width:12%">Strategy</th><th scope="col" style="width:9%">Symbol · TF</th><th scope="col" style="width:13%">Started</th><th scope="col" style="width:10%">Requester</th><th scope="col" style="width:9%;text-align:right">Trades</th><th scope="col" style="width:9%;text-align:right">Net, USD</th><th scope="col" style="width:10%;text-align:right">Open P&amp;L, USD</th><th scope="col" style="width:6%;text-align:right"><span class="sr">Actions</span></th></tr></thead>
+<tbody>
+<sc-for list="{{liveRows}}" as="r" hint-placeholder-count="2">
+<tr><td>{{r.status}}</td><td>{{r.kind}}</td><td translate="no"><a href="{{r.href}}" style="font-weight:500">{{r.strategy}}</a></td><td>{{r.sym}}</td><td>{{r.started}}</td><td>{{r.req}}</td><td style="text-align:right">{{r.trades}}</td><td style="text-align:right;{{r.netStyle}}">{{r.net}}</td><td style="text-align:right;{{r.openStyle}}">{{r.open}}</td><td style="text-align:right"><button class="btn" style="height:24px;padding:0 8px;font-size:12px">Stop…</button></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{hasRuns}}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="hist-h" style="display:flex;flex-direction:column;gap:6px">
+<h2 id="hist-h" style="margin:0;font-size:13px;font-weight:600">History <span style="font-weight:400;color:var(--muted)">{{runCount}}</span></h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;display:flex;flex-direction:column">
+<div style="overflow-x:auto">
+<table class="t">
+<thead><tr><th scope="col" style="width:11%">Created ↓</th><th scope="col" style="width:7%">Kind</th><th scope="col" style="width:11%">Status</th><th scope="col" style="width:11%">Strategy</th><th scope="col" style="width:9%">Symbol · TF</th><th scope="col" style="width:16%">Period</th><th scope="col" style="width:11%">Requester</th><th scope="col" style="width:6%;text-align:right">Trades</th><th scope="col" style="width:9%;text-align:right">Net, USD</th><th scope="col" style="width:9%">Run</th></tr></thead>
+<tbody>
+<sc-for list="{{runs}}" as="r" hint-placeholder-count="7">
+<tr><td>{{r.created}}</td><td>{{r.kind}}</td><td style="{{r.statusStyle}}">{{r.status}}</td><td translate="no">{{r.strategy}}</td><td>{{r.sym}}</td><td>{{r.period}}</td><td>{{r.req}}</td><td style="text-align:right">{{r.trades}}</td><td style="text-align:right;{{r.netStyle}}">{{r.net}}</td><td><a href="{{r.href}}" class="mono" style="color:var(--fg)">{{r.id}}</a></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)"><span>{{runRange}} · newest first · click a run ID to open it</span><button class="ib" aria-label="Previous page" style="margin-left:auto"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="ib" aria-label="Next page"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:8px;align-items:flex-start">
+<span style="font-weight:500">No runs yet</span>
+<span style="color:var(--muted)">{{emptyText}}</span>
+<button class="btn" style="background:var(--primary);color:var(--primary-fg);border-color:var(--primary)">New backtest…</button>
+</div>
+</sc-if>
+
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea;--buy:#2563eb;--short:#e8590c;--profit:#0b7285;--loss:#c92a2a;--exit:#57606a';
+    const D = '--bg:#0b0c0e;--surface:#111316;--surface2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--primary-fg:#111316;--warn:#e0b341;--warn-bg:#2a2310;--err:#f97066;--err-bg:#2c1513;--buy:#5b8def;--short:#f2884b;--profit:#3bc9db;--loss:#ff6b6b;--exit:#9aa3ad';
+    const sel = st.sel || { type: 'margin_zone_e50', name: 'eurusd_c' };
+    const tierOf = (n) => n === 0 ? 'untested' : n > 10 ? 'popular' : 'rare';
+    const tierStyle = (n) => n === 0 ? 'border:1px solid var(--border2);color:var(--muted)' : n > 10 ? 'border:1px solid var(--fg);background:var(--fg);color:var(--bg);font-weight:500' : 'border:1px solid var(--border2);color:var(--fg)';
+    const tierShort = (n) => n === 0 ? 'untested' : tierOf(n) + ' · ' + n;
+    const defs = [
+      { name: 'margin_zone_e50', ver: 'v2', file: 'strategies/margin_zone_e50', s: [['eurusd_a',23,'EURUSD'],['eurusd_b',6,'EURUSD'],['eurusd_c',4,'EURUSD'],['eurusd_c_money',0,'EURUSD'],['eurusd_d',2,'EURUSD'],['gbpusd_a',14,'GBPUSD'],['gbpusd_b',3,'GBPUSD'],['gbpusd_c',1,'GBPUSD'],['gbpusd_c_money',0,'GBPUSD'],['gbpusd_d',0,'GBPUSD'],['xauusd_a',5,'XAUUSD'],['xauusd_b',2,'XAUUSD'],['xauusd_c',1,'XAUUSD'],['xauusd_c_money',0,'XAUUSD'],['xauusd_d',0,'XAUUSD']] },
+      { name: 'sample_ma_cross', ver: 'v1', file: 'strategies/sample_ma_cross', s: [['eurusd_h1',8,'EURUSD'],['eurusd_h1_parts',1,'EURUSD'],['eurusd_m1',0,'EURUSD'],['eurusd_m1_bar_spread',0,'EURUSD']] },
+    ];
+    const on = 'background:var(--surface2);font-weight:500';
+    const types = defs.map((d) => {
+      const tySel = sel.type === d.name && !sel.name;
+      return {
+        name: d.name, ver: d.ver, count: d.s.reduce((a, x) => a + x[1], 0), selected: tySel,
+        rowStyle: tySel ? on : '', pick: () => this.setState({ sel: { type: d.name, name: null } }),
+        strategies: d.s.map(([n, c]) => {
+          const isSel = sel.type === d.name && sel.name === n;
+          return { name: n, tier: tierShort(c), tierStyle: tierStyle(c), selected: isSel, rowStyle: isSel ? on : '', pick: () => this.setState({ sel: { type: d.name, name: n } }) };
+        }),
+      };
+    });
+    const P = 'color:var(--profit)', N = 'color:var(--loss)', M = 'color:var(--muted)';
+    const all = [
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-11 14:05', kind: 'backtest', status: '◌ Running · 42%', statusStyle: M, sym: 'EURUSD H4', period: '2020-10-01 – 2026-09-30', req: 'assistant · t_042', trades: '—', net: '—', netStyle: M, id: '01JG2A7C…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_a', created: '2026-12-10 20:12', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H4', period: '2020-10-01 – 2026-09-30', req: 'admin', trades: '51', net: '+6,140.20', netStyle: P, id: '01JG03R1…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-10 18:42', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H4', period: '2020-10-01 – 2026-09-30', req: 'admin', trades: '42', net: '+4,872.60', netStyle: P, id: '01JFZ8M3…', href: 'RunViewer.dc.html' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-10 16:20', kind: 'backtest', status: '✕ Failed', statusStyle: 'color:var(--err)', sym: 'EURUSD H4', period: '2015-01-01 – 2019-12-31', req: 'admin', trades: '—', net: '—', netStyle: M, id: '01JFYZ0D…', href: 'RunViewerFailed.dc.html' },
+      { t: 'margin_zone_e50', s: 'gbpusd_a', created: '2026-12-09 15:02', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'GBPUSD H4', period: '2020-10-01 – 2026-09-30', req: 'admin', trades: '38', net: '+2,288.90', netStyle: P, id: '01JFX4K8…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-09 11:05', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H4', period: '2020-10-01 – 2026-09-30', req: 'admin', trades: '41', net: '+4,611.20', netStyle: P, id: '01JFWQ2B…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-08 09:12', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H4', period: '2023-01-02 – 2023-12-29', req: 'assistant · t_017', trades: '9', net: '+1,204.30', netStyle: P, id: '01JFTD6N…', href: '#' },
+      { t: 'margin_zone_e50', s: 'xauusd_a', created: '2026-12-07 08:41', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'XAUUSD H4', period: '2020-10-01 – 2026-09-30', req: 'assistant · t_042', trades: '29', net: '−1,032.50', netStyle: N, id: '01JFR8V5…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-12-01 18:00', kind: 'live', status: '■ Stopped', statusStyle: M, sym: 'EURUSD H4', period: '2026-11-03 – 2026-11-28', req: 'admin', trades: '5', net: '−188.40', netStyle: N, id: '01JF9E3H…', href: '#' },
+      { t: 'margin_zone_e50', s: 'eurusd_c', created: '2026-11-30 10:44', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H4', period: '2021-01-04 – 2021-12-31', req: 'admin', trades: '7', net: '−512.10', netStyle: N, id: '01JF6P9W…', href: '#' },
+      { t: 'sample_ma_cross', s: 'eurusd_h1', created: '2026-12-06 13:30', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H1', period: '2024-01-02 – 2024-12-31', req: 'admin', trades: '214', net: '−2,410.70', netStyle: N, id: '01JFP1C2…', href: '#' },
+      { t: 'sample_ma_cross', s: 'eurusd_h1_parts', created: '2026-12-05 10:02', kind: 'backtest', status: '✓ Completed', statusStyle: '', sym: 'EURUSD H1', period: '2024-01-02 – 2024-12-31', req: 'admin', trades: '187', net: '+318.40', netStyle: P, id: '01JFKX4T…', href: '#' },
+    ];
+    const liveAll = [
+      { t: 'margin_zone_e50', s: 'eurusd_c', status: '● Live · 14:32:05', kind: 'live', sym: 'EURUSD H4', started: '2026-10-26 09:00', req: 'admin', trades: '6 + 1 open', net: '+312.40', netStyle: P, open: '+528.70', openStyle: P, href: 'RunViewerLive.dc.html' },
+      { t: 'margin_zone_e50', s: 'gbpusd_a', status: '● Live · 14:30:00', kind: 'signal', sym: 'GBPUSD H4', started: '2026-12-08 00:00', req: 'admin', trades: '3 signals', net: '—', netStyle: M, open: '—', openStyle: M, href: '#' },
+    ];
+    const match = (r) => r.t === sel.type && (!sel.name || r.s === sel.name);
+    const runs = all.filter(match).map((r) => ({ ...r, strategy: r.s }));
+    const liveRows = liveAll.filter(match).map((r) => ({ ...r, strategy: r.s }));
+    const d = defs.find((x) => x.name === sel.type);
+    let head;
+    if (sel.name) {
+      const s = d.s.find((x) => x[0] === sel.name);
+      head = { title: d.name + ' / ' + s[0], isStrategy: true, tier: s[1] === 0 ? 'untested' : tierOf(s[1]) + ' · ' + s[1] + ' runs', tierStyle: tierStyle(s[1]), meta: d.name + ' ' + d.ver + ' · ' + s[2] + ' · config ' + d.file + '/' + s[0] + '.json' };
+    } else {
+      head = { title: d.name + ' · all strategies', isStrategy: false, tier: '', tierStyle: '', meta: d.ver + ' · ' + d.s.length + ' strategies · ' + d.s.reduce((a, x) => a + x[1], 0) + ' completed runs' };
+    }
+    return {
+      vars: theme === 'dark' ? D : L,
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      types, head, runs, liveRows,
+      hasLive: liveRows.length > 0, liveCount: liveRows.length,
+      hasRuns: runs.length > 0, runCount: runs.length,
+      runRange: runs.length ? '1–' + runs.length + ' of ' + runs.length : '',
+      empty: runs.length === 0,
+      emptyText: (sel.name || sel.type) + ' has never run. Start a backtest from Launch; its runs appear here, newest first.',
+    };
+  }
+}
+</script>
+</body>
+</html>

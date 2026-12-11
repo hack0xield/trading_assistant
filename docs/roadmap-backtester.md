@@ -104,8 +104,10 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B2.9** Data view: price data per instrument and timeframe with its range and gaps, ignoring normal market closures; reference datasets with their versions and ranges. View only (BTS-1.41, BTS-1.42).
 - **B2.10** The viewer works on phones; other parts are desktop-first (BTS-1.43).
 - **B2.11** The UI reads runs and data through REST endpoints that become part of the B4 API (ARCH-4.7).
+- **B2.12** Interface in English and Russian, with a switch in the top bar; a run link can name the language (BTS-1.45).
+- **B2.13** Run log in the viewer: each run records the warnings and errors it met, and the viewer shows them in a Log tab, filterable by level (BTS-1.46). Live runs add their order, terminal and restart events with B3.6 and B3.7.
 
-**Done when:** every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats; the data view shows coverage and gaps.
+**Done when:** every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps.
 
 ### Stage B3: Live modes
 
@@ -151,6 +153,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B5.2** Walk-forward and out-of-sample checks.
 - **B5.3** Tick-level backtests.
 - **B5.4** Monitoring and alerting for the service, including terminal health and demo account expiry.
+- **B5.10** Errors and warnings log in the web UI for the whole service: one list of recent errors and warnings from every source (failed runs, MT5 terminal and bridge, data fetches, backups and disk, live order rejects and reconnects), each with time, level, source and a link to its run, filterable to errors only. The service records these events where the API can read them (founder, 2026-12-11).
 - **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison, portfolio view, image cards for chat, notebook export.
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
 - **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
