@@ -29,17 +29,34 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.execution.broker import OrderEvent, Trade
-from backtester.domain.market.broker import Bar, from_ms, to_ms
+from backtester.domain.market.broker import (
+    Bar,
+    BrokerProfile,
+    ServerTimeRule,
+    from_ms,
+    to_ms,
+)
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint
+from backtester.domain.runs.chart import (
+    build_bars,
+    chart_timeframe,
+    last_per_bar,
+    merge_bars,
+    snap,
+)
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
 STAGING = ".partial"
+# Rows per Parquet row group of the bars and elements: a chart range reads whole row groups, so a
+# small one keeps `api` within its memory budget (B2-run-viewer AC-15, plan 1.2).
+ROW_GROUP_ROWS = 50_000
 TIME = pa.timestamp("ms", tz="UTC")
 # The columns of B1-walking-skeleton AC-36, which every run's `trades.parquet` holds.
 TRADES_READ_SCHEMA = pa.schema(
@@ -112,6 +129,15 @@ ELEMENTS_SCHEMA = pa.schema(
 )
 # Runs stored before B1-strategy-sdk (B1-minimal-chart AC-4).
 OLD_ELEMENTS_SCHEMA = pa.schema([("name", pa.string()), ("time", TIME), ("value", pa.float64())])
+
+
+class BadChartRange(ValueError):
+    """The chart range is empty or too long for one chart (B2-run-viewer AC-13); the message is
+    the answer's text."""
+
+
+class NoBrokerProfile(LookupError):
+    """A higher chart timeframe needs the run's broker profile, which is not loaded."""
 
 
 class RunExists(Exception):
@@ -265,8 +291,14 @@ class RunFiles:
             (staging / "metrics.json").write_text(json_text(metrics), encoding="utf-8")
             (staging / "quality.json").write_text(json_text(quality), encoding="utf-8")
             pq.write_table(trades_table(trades), staging / "trades.parquet")
-            pq.write_table(bars_table(bars), staging / "bars.parquet")
-            pq.write_table(elements_table(elements), staging / "elements.parquet")
+            pq.write_table(
+                bars_table(bars), staging / "bars.parquet", row_group_size=ROW_GROUP_ROWS
+            )
+            pq.write_table(
+                elements_table(elements),
+                staging / "elements.parquet",
+                row_group_size=ROW_GROUP_ROWS,
+            )
             pq.write_table(orders_table(orders), staging / "orders.parquet")
             pq.write_table(signals_table(signals), staging / "signals.parquet")
             pq.write_table(equity_table(equity), staging / "equity.parquet")
@@ -305,73 +337,248 @@ class RunReader:
         return json.loads((self._folder(run_id) / "metrics.json").read_text(encoding="utf-8"))
 
     def trades(self, run_id: str) -> list[dict]:
-        """Rows of `trades.parquet` in file order, with the columns of B1-walking-skeleton AC-36
-        only, for runs stored before B1-execution and after (AC-41); times are aware UTC
-        datetimes."""
+        """Rows of `trades.parquet` in file order: the columns of B1-walking-skeleton AC-36 and
+        `initial_sl` and `initial_tp`, which are None for a run stored before B1-execution
+        (B2-run-viewer AC-5); times are aware UTC datetimes."""
         path = self._folder(run_id) / "trades.parquet"
-        table = pq.read_table(path, columns=TRADES_READ_SCHEMA.names, schema=TRADES_READ_SCHEMA)
+        names = pq.ParquetFile(path).schema_arrow.names
+        extra = [TRADES_SCHEMA.field(n) for n in ("initial_sl", "initial_tp") if n in names]
+        schema = pa.schema(list(TRADES_READ_SCHEMA) + extra)
+        table = pq.read_table(path, columns=schema.names, schema=schema)
         rows = []
         for row in table.to_pylist():
             for key in ("entry_time", "exit_time"):
                 row[key] = _utc(row[key])
+            row.setdefault("initial_sl", None)
+            row.setdefault("initial_tp", None)
             rows.append(row)
         return rows
 
     def has_chart(self, run_id: str) -> bool:
         return (self._folder(run_id) / "bars.parquet").is_file()
 
-    def bar_count(self, run_id: str) -> int:
-        """The lowest timeframe's bars, from `record.json`, which every run holds
-        (B1-minimal-chart D-6; B1-strategy-sdk plan 1.10)."""
-        return int(self.record(run_id)["bars"]["count"])
+    def chart_json(
+        self, run_id: str, from_s: int | None, to_s: int | None, profile: BrokerProfile | None
+    ) -> bytes:
+        """`{"timeframe", "from", "to", "bars": {...}, "elements": [...]}` as JSON for the bars
+        whose open time is in `[from_s, to_s)` (B2-run-viewer AC-9–AC-14, D-1): columns, times in
+        Unix seconds, elements in declaration order. The range defaults to the run's first bar
+        and the end of its period (AC-12). A timeframe above the run's lowest is built from its
+        stored bars through the run's broker `profile` (AC-53). The files are read in batches and
+        the JSON encoded one column at a time, so no range holds more than one batch and the
+        answer in memory (plan 1.2).
 
-    def chart_json(self, run_id: str) -> bytes:
-        """`{"bars": {...}, "elements": [...]}` as JSON: columns, times in Unix seconds (D-3),
-        elements by name. Encoded one column at a time, so a run at the 200,000-bar cap keeps
-        `api` within its memory budget (spec 7.2).
-
-        A run stored by B1-strategy-sdk gives its lowest timeframe's bars and the `used` values of
-        its `line` and `level` elements, each at its step time minus that timeframe's length
-        (AC-41); an older run gives what it stored (AC-42)."""
+        A run stored before B1-strategy-sdk answers its elements as `line` elements with `used`
+        values only (AC-14)."""
+        record = self.record(run_id)
+        lowest = Timeframe(record["timeframe"])
+        if from_s is None:
+            from_s = _unix(record["bars"].get("first_utc") or record["period"]["start_utc"])
+        if to_s is None:
+            to_s = _unix(record["period"]["end_utc"])
+        if from_s >= to_s:
+            raise BadChartRange(f"bad range: {from_s}\u2013{to_s}")
+        tf = chart_timeframe(lowest, to_s - from_s)
+        if tf is None:
+            raise BadChartRange(f"range too long for one chart: {from_s}\u2013{to_s}")
+        rule = None
+        if tf is not lowest:
+            if profile is None:
+                raise NoBrokerProfile(f"no broker profile {record['broker_profile']['id']}")
+            rule = profile.server_time
+        lo, hi = from_s * 1000, to_s * 1000
+        ahead = 0 if tf is lowest else 2 * int(tf.bar.total_seconds()) * 1000
         folder = self._folder(run_id)
-        path = folder / "bars.parquet"
-        columns = ["time", "open", "high", "low", "close"]
-        shift = 0
-        if "timeframe" in pq.ParquetFile(path).schema_arrow.names:
-            lowest = Timeframe(self.record(run_id)["timeframe"])
-            shift = int(lowest.bar.total_seconds())
-            bars = pq.read_table(path, columns=columns, filters=[("timeframe", "=", str(lowest))])
-        else:
-            bars = pq.read_table(path, columns=columns)
-        parts = ['{"bars":{"time":', _json(_seconds(bars.column("time")))]
-        for key in ("open", "high", "low", "close"):
-            parts += [f',"{key}":', _json(bars.column(key))]
-        parts.append('},"elements":[')
+        bars = _bars(folder / "bars.parquet", lowest, tf, rule, lo, hi, hi + ahead)
+        head = f'{{"timeframe":"{tf}","from":{from_s},"to":{to_s},"bars":'
+        parts = [head, _columns_json(None, bars, ("time",)).decode(), ',"elements":[']
         del bars
-        path = folder / "elements.parquet"
-        if path.is_file():
-            if "view" in pq.ParquetFile(path).schema_arrow.names:
-                used = [("view", "=", "used"), ("kind", "in", ["line", "level"])]
-                table = pq.read_table(path, columns=["name", "time", "value"], filters=used)
-            else:
-                table = pq.read_table(path, schema=OLD_ELEMENTS_SCHEMA)
-            counts = pc.value_counts(table.column("name")).to_pylist()  # first-seen order
-            offset = 0
-            for i, entry in enumerate(counts):
-                part = table.slice(offset, entry["counts"])
-                offset += entry["counts"]
-                parts += [
-                    "," if i else "",
-                    '{"name":',
-                    json.dumps(entry["values"], ensure_ascii=False),
-                    ',"time":',
-                    _json(pc.subtract(_seconds(part.column("time")), shift)),
-                    ',"value":',
-                    _json(part.column("value")),
-                    "}",
-                ]
+        parts += _elements_json(folder, record, lowest, tf, rule, lo, hi, hi + ahead)
         parts.append("]}")
         return "".join(parts).encode()
+
+    def orders_json(self, run_id: str, types: list[str] | None = None) -> bytes:
+        """`{"orders": {<column>: [...]}}`: one list per column of `orders.parquet` in file order,
+        `time` and `expires` in Unix seconds, only the rows whose `type` is in `types` when given
+        (B2-run-viewer AC-7, D-5). A run without the file gets empty lists. Encoded one column at
+        a time (plan 1.2)."""
+        path = self._folder(run_id) / "orders.parquet"
+        if path.is_file():
+            filters = [("type", "in", types)] if types else None
+            table = pq.read_table(path, columns=ORDERS_SCHEMA.names, filters=filters)
+        else:
+            table = ORDERS_SCHEMA.empty_table()
+        return _columns_json("orders", table, ("time", "expires"))
+
+    def equity_json(self, run_id: str) -> bytes:
+        """`{"time": [...], "balance": [...], "drawdown_usd": [...]}` from `equity.parquet`, `time`
+        in Unix seconds; empty lists for a run stored without the file (AC-8)."""
+        path = self._folder(run_id) / "equity.parquet"
+        table = pq.read_table(path) if path.is_file() else equity_table(()).slice(0, 0)
+        return _columns_json(None, table, ("time",))
+
+
+def _unix(iso: str) -> int:
+    return int(datetime.fromisoformat(iso).timestamp())
+
+
+def _scan(
+    path: Path, columns: list[str], where: pc.Expression | None, batch: int = 65_536
+) -> pa.RecordBatchReader:
+    """The rows of a Parquet file that meet `where`, one batch at a time."""
+    fmt = ds.ParquetFileFormat(
+        default_fragment_scan_options=ds.ParquetFragmentScanOptions(pre_buffer=False)
+    )
+    scanner = ds.dataset(path, format=fmt).scanner(
+        columns=columns,
+        filter=where,
+        batch_size=batch,
+        batch_readahead=1,
+        fragment_readahead=1,
+        use_threads=False,
+    )
+    return scanner.to_reader()
+
+
+def _between(lo: int, hi: int) -> pc.Expression:
+    return (pc.field("time") >= pa.scalar(lo, TIME)) & (pc.field("time") < pa.scalar(hi, TIME))
+
+
+BAR_COLUMNS = ["time", "open", "high", "low", "close"]
+
+
+def _bars(
+    path: Path, lowest: Timeframe, tf: Timeframe, rule: ServerTimeRule | None, lo: int, hi: int,
+    read_hi: int,
+) -> pa.Table:  # fmt: skip
+    """The `tf` bars with open time in `[lo, hi)` (ms): stored ones for the lowest timeframe,
+    else built batch by batch from the lowest bars read up to `read_hi` (AC-10, AC-53)."""
+    where = _between(lo, read_hi if rule else hi)
+    if "timeframe" in pq.ParquetFile(path).schema_arrow.names:
+        where = where & (pc.field("timeframe") == str(lowest))
+    reader = _scan(path, BAR_COLUMNS, where)
+    if rule is None:
+        return reader.read_all().cast(
+            pa.schema([("time", pa.int64())] + [(c, pa.float64()) for c in BAR_COLUMNS[1:]])
+        )
+    parts = [build_bars(pa.Table.from_batches([batch]), tf, rule) for batch in reader]
+    if not parts:
+        return build_bars(reader.schema.empty_table(), tf, rule)
+    merged = merge_bars(pa.concat_tables(parts))
+    inside = pc.and_(
+        pc.greater_equal(merged.column("time"), lo), pc.less(merged.column("time"), hi)
+    )
+    return merged.filter(inside)
+
+
+VALUE_COLUMNS = {
+    "line": ["value"],
+    "level": ["value"],
+    "zone": ["low", "high"],
+    "marker": ["value", "text"],
+}
+_ELEMENT_FIELDS = ["name", "kind", "time", "view", "value", "low", "high", "text"]
+
+
+def _elements_json(
+    folder: Path, record: dict, lowest: Timeframe, tf: Timeframe, rule: ServerTimeRule | None,
+    lo: int, hi: int, read_hi: int,
+) -> list[str]:  # fmt: skip
+    """The `elements` entries of the chart answer, each as JSON text (AC-11, AC-14)."""
+    path = folder / "elements.parquet"
+    has_file = path.is_file()
+    new = has_file and "view" in pq.ParquetFile(path).schema_arrow.names
+    declared = record.get("chart_elements")
+    shift = int(lowest.bar.total_seconds()) * 1000 if new else 0
+    rest: list[pa.Table] = []
+    marks: list[pa.Table] = []
+    has_final: set[str] = set()
+    if new:
+        where = _between(lo + shift, read_hi + shift)
+        for batch in _scan(path, _ELEMENT_FIELDS, where):
+            table = pa.Table.from_batches([batch])
+            time = pc.subtract(table.column("time").cast(pa.int64()), shift)
+            kept, markers = _snapped(table.set_column(2, "time", time), tf, rule, True)
+            rest.append(kept)
+            marks.append(markers)
+        for batch in _scan(path, ["name"], pc.field("view") == "final"):
+            has_final.update(pc.unique(batch.column("name")).to_pylist())
+    elif has_file:
+        for batch in _scan(path, ["name", "time", "value"], _between(lo, read_hi)):
+            table = pa.Table.from_batches([batch])
+            table = table.set_column(1, "time", table.column("time").cast(pa.int64()))
+            kept, _ = _snapped(table, tf, rule, False)
+            rest.append(kept)
+    merged = None
+    if rest:
+        merged = pa.concat_tables(rest)
+        if rule is not None:
+            # Values of one bar may come from several batches: keep the last of them.
+            merged = pa.concat_tables([last_per_bar(merged), *marks])
+            time = merged.column("time")
+            merged = merged.filter(pc.and_(pc.greater_equal(time, lo), pc.less(time, hi)))
+    if declared is None:
+        # Every name of the file, not only those with a value in range, so a legend row does
+        # not come and go while panning (AC-14).
+        names: dict[str, None] = {}
+        if has_file:
+            for batch in _scan(path, ["name"], None):
+                names.update(dict.fromkeys(pc.unique(batch.column("name")).to_pylist()))
+        declared = [{"name": n, "kind": "line"} for n in names]
+    out = []
+    for i, element in enumerate(declared):
+        mine = None
+        if merged is not None:
+            mine = merged.filter(pc.equal(merged.column("name"), element["name"]))
+        columns = ["time"] + VALUE_COLUMNS[element["kind"]]
+        used = _element_columns(mine, columns, "used" if new else None)
+        final = _element_columns(mine, columns, "final" if new else "none")
+        out.append(
+            ("," if i else "")
+            + '{"name":'
+            + json.dumps(element["name"], ensure_ascii=False)
+            + f',"kind":"{element["kind"]}","has_final":'
+            + ("true" if element["name"] in has_final else "false")
+            + ',"used":'
+            + used
+            + ',"final":'
+            + final
+            + "}"
+        )
+    return out
+
+
+def _element_columns(table: pa.Table | None, columns: list[str], view: str | None) -> str:
+    """The columns of one element's rows of `view` as JSON; empty lists when it has none."""
+    schema = {"time": pa.int64(), "text": pa.string()}
+    if table is not None and view is not None and view != "none":
+        if "view" in table.column_names:
+            table = table.filter(pc.equal(table.column("view"), view))
+    elif view == "none":
+        table = None
+    empty = pa.schema([(c, schema.get(c, pa.float64())) for c in columns]).empty_table()
+    if table is None:
+        table = empty
+    return _columns_json(None, table.select(columns), ("time",)).decode()
+
+
+def _snapped(
+    table: pa.Table, tf: Timeframe, rule: ServerTimeRule | None, kinds: bool
+) -> tuple[pa.Table, pa.Table]:
+    """The batch's rows with `time` at the chart bar, as (lines, levels and zones, markers): the
+    last row per bar of the first and every row of the second on a timeframe above the lowest
+    (AC-11); unchanged on the lowest. `kinds` says whether the table has a `kind` column."""
+    if rule is None:
+        return table, table.schema.empty_table()
+    if not kinds:
+        return snap(table, tf, rule, True), table.schema.empty_table()
+    is_marker = pc.equal(table.column("kind"), "marker")
+    if not pc.any(is_marker).as_py():
+        return snap(table, tf, rule, True), table.schema.empty_table()
+    return (
+        snap(table.filter(pc.invert(is_marker)), tf, rule, True),
+        snap(table.filter(is_marker), tf, rule, False),
+    )
 
 
 def _json(column: pa.ChunkedArray) -> str:
@@ -384,3 +591,17 @@ def _seconds(column: pa.ChunkedArray) -> pa.ChunkedArray:
 
 def _utc(t: datetime) -> datetime:
     return from_ms(to_ms(t))
+
+
+def _columns_json(key: str | None, table: pa.Table, seconds: tuple[str, ...]) -> bytes:
+    """The table as `{<column>: [...]}`, inside `{<key>: ...}` when `key` is given; the columns in
+    `seconds` as Unix seconds. One column's text exists at a time besides the output."""
+    out = bytearray(b'{"' + key.encode() + b'":' if key else b"")
+    out += b"{"
+    for i, name in enumerate(table.column_names):
+        column = table.column(name)
+        if name in seconds:
+            column = _seconds(column)
+        out += (("," if i else "") + json.dumps(name) + ":" + _json(column)).encode()
+    out += b"}" + (b"}" if key else b"")
+    return bytes(out)

@@ -336,6 +336,28 @@ def test_ac14_status_exits_1_unless_every_service_is_healthy(
     assert result.returncode == 1, result.stdout + result.stderr
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(("health", "code"), [("healthy", 0), ("unhealthy", 1)])
+def test_status_shows_the_proxy_with_public_host(tmp_path: Path, health: str, code: int) -> None:
+    """B2-run-viewer 6.14: without a certificate the proxy is unhealthy and status says so."""
+    copy = project_copy(tmp_path)
+    target = copy / "deploy/targets/local.env"
+    target.write_text(target.read_text() + "PUBLIC_HOST=203.0.113.7.sslip.io\n")
+    proxy = service(
+        "proxy",
+        "backtester-proxy-1",
+        "cid-proxy",
+        "sha256:caddyimage",
+        ["caddy:2.10.2-alpine"],
+        "running",
+        health,
+        API_STARTED,
+    )
+    result, _calls = run_script(copy, "status.sh", "local", scenario=status_scenario() + proxy)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert f"proxy running {health} started" in result.stdout
+
+
 # logs.sh (AC-15)
 
 

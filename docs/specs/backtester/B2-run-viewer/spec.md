@@ -1,0 +1,202 @@
+# B2: Run viewer: strategy and run lists, full chart with range loading, legend, languages, public read-only links
+
+- Status: done
+- Stage: `B2.1`, `B2.2`, `B2.4`, `B2.6`, `B2.12` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
+- Supersedes: `B1-minimal-chart` D-6 (D-1)
+
+## 1. Problem and motivation
+
+- 1.1 A run opens only from the link `bt run` prints (`B1-minimal-chart`). Nothing lists strategies or runs, so the admin (the founder) can't find an older run (BTS-1.31).
+- 1.2 The chart draws candles, entry and exit markers and `line`/`level` values only. Zones, markers, final values (`B1-strategy-sdk` D-9–D-11), pending orders and stops (`B1-execution` AC-34) are stored but not drawn. Nothing can hide a crowded element (BTS-1.34), and there is no equity curve (BTS-1.8).
+- 1.3 A run over 200,000 bars is refused (`B1-minimal-chart` D-6), so a 5-year M1 run (about 1.8 M bars) has no chart at all (B2.4).
+- 1.4 `GET /api/v1/runs/{id}/trades` answers 500 for any run with a `stop_loss` or `take_profit` exit: its response model still allows only `signal` and `end_of_run` (found 2026-12-11). Every run of a strategy with stops fails to open.
+- 1.5 The server is reached only through the SSH tunnel (ARCH-6.10). Links don't open on a phone or for anyone the assistant sends them to (BTS-1.43, ARCH-5.4); `main-spec` 6.7 leaves the choice to this spec.
+- 1.6 The interface is English only; traders read Russian (BTS-1.45).
+
+## 2. Goals
+
+- 2.1 A Runs page: strategy types → their strategies with tiers → the runs, each opening the viewer (B2.2, BTS-1.31).
+- 2.2 The run viewer's header and full chart: every element kind with used and final values, entries, exits, initial stops and targets, pending orders, equity and drawdown panes, and a legend that hides each of them (B2.2, B2.6).
+- 2.3 Range loading: the chart loads only the time range it shows, at a timeframe the server picks, so a 5-year M1 run stays responsive (B2.4, D-1).
+- 2.4 English and Russian, light and dark, switched in the top bar (B2.12).
+- 2.5 Run links that open read-only from anywhere over HTTPS, while writes and MCP stay behind the tunnel (D-2).
+- 2.6 Fix the trades endpoint (1.4).
+
+## 3. Non-goals
+
+- 3.1 `BTS-1.8` — the key stats and the trade list belong to `B2-run-panels` (B2.5, B2.8); this spec draws only the equity curve.
+- 3.2 The warning strip, the key-stats row, the Trades · Orders · Signals · Log · Run details tabs, the phone layout and the Data page — `B2-run-panels` (B2.5, B2.8–B2.10, B2.13). The viewer here still renders from 360 px wide without horizontal page scroll (skill `react-spa` rule 10); the designed phone layout comes there.
+- 3.3 Rerun, Save as config…, New backtest…, Start live… and the Launch page — B4 (B4.16, B4.17) and B3.
+- 3.4 Live now, the Kind and Status columns and run states other than completed — only completed historical runs are stored (`B1-run-store` 3.5); they come with B3 and B4.
+- 3.5 `BIZ-7.4` — unguessable links matter for pages with a trader's own data, which `agents` serves (A stages). Runs are visible to everyone (BTS-1.22) and listed on the public Runs page, so a run link needs only its run ID (AC-26).
+- 3.6 Later: the Symbol, Kind, Requester and Period filters on the Runs page; `?t=` to open a run at a time; highlighting an element on legend hover; a manual chart timeframe switch; saving legend choices; the drawer behind the viewer's left rail (`DESIGN.md` Known Gaps).
+
+## 4. User stories
+
+- 4.1 As the admin, I open `https://<server-ip>.sslip.io/` on my phone, pick `margin_zone_e50`, then `eurusd_c` (rare · 4), then its newest run, and see its zones, E50 levels, ZigZag with the dashed final ZigZag where the candidate moved, and the limit orders it placed.
+- 4.2 As the admin, I open a 5-year M1 run, press Whole run and see D1 candles; I zoom into one week and the chart turns to M5, then M1, without a reload.
+- 4.3 As a trader, I open the run link the assistant sent with `?lang=ru` and read the interface in Russian.
+
+## 5. Acceptance criteria
+
+### API: lists
+
+- **AC-1** WHEN `GET /api/v1/strategies` is called, the API shall answer 200 with `{"types": [...]}`: one entry per strategy type in the registry or the run index, sorted by type, with `type`, `version` (null for a type no longer in the registry), `runs` (its indexed runs) and `strategies`, sorted by name: each with `name` (`-` for an empty name, `B1-run-store` AC-55), `config` (`strategies/<type>/<name>.json`, or null when no such file exists), `runs` (distinct `record_sha256`) and `tier` (`untested`, `rare` or `popular`), counted as `bt tiers` counts them with the same `BT_TIER_N` (`B1-run-store` AC-36, AC-37). (covers `B2.2`, `BTS-1.31`, `BTS-1.21`)
+- **AC-2** WHEN `GET /api/v1/runs` is called with any of `type`, `strategy` (a name), `limit` (1–200, default 50) and `offset` (default 0), the API shall answer 200 with `{"runs": [...], "total": <n>}`: the indexed runs matching every filter given, newest first, each with `run_id`, `created_utc`, `type`, `strategy` (`-` for an empty name, as in AC-1; the filter `strategy=-` selects those runs), `symbol`, `timeframe`, `first_day`, `last_day`, `requester`, `trades` and `net_usd`, and `total` the number matching before paging. (covers `B2.2`, `BTS-1.31`)
+- **AC-3** IF the run index can't be opened or read, THEN `GET /api/v1/strategies` and `GET /api/v1/runs` shall answer 503 with `run index unavailable`, and the run endpoints of AC-5–AC-15 shall answer as they do with it. (covers `B2.2`)
+- **AC-4** The `api` service shall mount the `runs` volume read-only, open the run index only as a read-only SQLite connection (D-4), and read the strategy configs from the image, and no endpoint shall write to the run index, a run folder or a config. (covers `B2.2`, `ARCH-6.6`)
+
+### API: one run
+
+- **AC-5** WHEN `GET /api/v1/runs/{run_id}/trades` names a run with any stored exit reason (`signal`, `stop_loss`, `take_profit`, `end_of_run`), the API shall answer 200 with every trade, each with the keys of `B1-minimal-chart` AC-13 plus `initial_sl` and `initial_tp` (null where the trade had none or the run was stored before `B1-execution`). (covers `B2.2`, `BTS-1.32`)
+- **AC-6** WHEN `GET /api/v1/runs/{run_id}` names a run whose `record.json` holds `strategy.name` and `requester`, the answer's `record` shall hold them too. (covers `B2.2`)
+- **AC-7** WHEN `GET /api/v1/runs/{run_id}/orders` names a stored run, with `type` given zero or more times, the API shall answer 200 with `{"orders": {...}}`: one list per column of `orders.parquet` (`B1-execution` AC-34), all of equal length, holding the rows in file order whose `type` is one of those given (every row without `type`), with `time` and `expires` as integer Unix seconds (UTC) or null; a run without `orders.parquet` gets empty lists (D-5). (covers `B2.2`, `BTS-1.32`)
+- **AC-59** The orders endpoint shall answer every row of a 5-year M1 run's `orders.parquet` (166,874 rows for `strategies/sample_ma_cross/eurusd_m1.json` 2021–2025) and keep `api` within its 300 MiB budget (`B0-deploy-skeleton` 7.5) while it does (D-5). (covers `B2.4`)
+- **AC-60** IF a `type` value of the orders endpoint is not `market`, `limit`, `stop`, `close` or `position`, THEN the API shall answer 422 with `unknown order type: <value>`. (covers `B2.2`)
+- **AC-8** WHEN `GET /api/v1/runs/{run_id}/equity` names a stored run, the API shall answer 200 with `{"time": [...], "balance": [...], "drawdown_usd": [...]}` from `equity.parquet` in file order, times as integer Unix seconds (UTC); a run without `equity.parquet` gets empty lists. (covers `B2.2`, `BTS-1.8`)
+
+### API: chart by range
+
+- **AC-9** WHEN `GET /api/v1/runs/{run_id}/chart` is called with `from` and `to` (integer Unix seconds), the API shall answer with the chart `timeframe`: the run's lowest timeframe if `(to − from)` is at most 20,000 of its bars, else the lowest of `M5`, `M15`, `M30`, `H1`, `H4`, `D1` above it for which `(to − from) / <its length>` is at most 20,000 (D-1). (covers `B2.4`)
+- **AC-10** WHEN the chart timeframe is the run's lowest, the chart endpoint shall answer the stored bars of that timeframe whose open time is in `[from, to)`. (covers `B2.4`)
+- **AC-53** WHEN the chart timeframe is above the run's lowest, the chart endpoint shall answer the bars of that timeframe whose open time is in `[from, to)`, built from the run's stored lowest-timeframe bars in broker server time through the run's broker profile, by the rule the price cache uses (`B1-market-data` D-2) with one exception: at a DST fall-back, an `M5`, `M15` or `M30` chart timeframe merges the repeated server hour into one bar per open time (the first open, the highest high, the lowest low, the last close), where `BarBuilder` starts a second bar with the same open time, because the chart takes only strictly rising bar times. (covers `B2.4`)
+- **AC-11** WHEN the chart endpoint answers, each entry of `elements` shall hold the element's `name`, `kind`, `has_final` (whether the run has any `final` row for it) and its `used` and `final` values in the range, as columns `time` plus `value` (`line`, `level`), `low` and `high` (`zone`), or `value` and `text` (`marker`), with a removed final value as null. Each value's time is its step time minus the run's lowest timeframe's length (`B1-strategy-sdk` AC-41), and on a higher chart timeframe it is the open time of the chart bar holding that time, keeping only the last value per bar for `line`, `level` and `zone` and every `marker` (D-1). Elements come in declaration order. (covers `B2.2`, `BTS-1.32`, `BTS-1.33`)
+- **AC-12** WHEN the chart endpoint is called without `from` or `to`, it shall use the run's first bar's open time or the end of its period in their place. (covers `B2.4`)
+- **AC-13** IF `from` is not below `to`, or no timeframe up to `D1` meets AC-9, THEN the chart endpoint shall answer 422 with `bad range: <from>–<to>` or `range too long for one chart: <from>–<to>`. (covers `B2.4`)
+- **AC-72** IF the chart timeframe is above the run's lowest and no loaded broker profile has the run's `broker_profile.id` (profiles match by id only), THEN the chart endpoint shall answer 503 with `no broker profile <id>`. (covers `B2.4`)
+- **AC-14** WHEN the chart endpoint names a run stored before `B1-strategy-sdk`, it shall answer its elements as `line` elements with `used` values only and `has_final` false. (covers `ARCH-5.4`)
+- **AC-15** The chart endpoint shall answer any range of a 5-year M1 run with at most 20,000 bars and keep `api` within its 300 MiB budget (`B0-deploy-skeleton` 7.5) while it does. (covers `B2.4`)
+
+### App shell, languages and theme
+
+- **AC-16** The web UI shall show a top bar with `backtester`, the Runs link, a language switch `EN · RU` and a theme toggle on every page. (covers `B2.1`, `B2.12`)
+- **AC-17** WHEN a page opens, the web UI shall use the language of `?lang=en|ru` if present, else the one saved in the browser, else Russian when the browser's first language starts with `ru`, else English. (covers `B2.12`, `BTS-1.45`)
+- **AC-18** WHEN the admin switches the language, the web UI shall show every interface text in that language without a reload and save the choice in the browser. (covers `B2.12`, `BTS-1.45`)
+- **AC-19** The web UI shall translate only its own texts: numbers, times, symbols, strategy, element and parameter names, and texts from the API shall be shown as they come in both languages. (covers `B2.12`, `BTS-1.45`)
+- **AC-20** IF the Russian dictionary lacks a key the English one has, THEN `./check.sh` shall fail (`backtester/main-spec` 4.7.6). (covers `B2.12`)
+- **AC-21** WHEN a page opens, the web UI shall use the theme saved in the browser, else the device's `prefers-color-scheme`. (covers `B2.1`)
+- **AC-54** WHEN the admin presses the theme toggle, the web UI shall switch between light and dark, chart colours included, and save the choice in the browser. (covers `B2.1`)
+
+### Runs page
+
+- **AC-22** WHEN `/` opens, the web UI shall open `/strategies`. (covers `B2.1`, `BTS-1.31`)
+- **AC-23** WHEN `/strategies`, `/strategies/<type>` or `/strategies/<type>/<name>` opens, the Runs page shall list on the left each type of AC-1 with `v<version> · <runs> runs` and its strategies with a tier badge `untested`, `rare · <n>` or `popular · <n>`, mark the one the path names, and filter the list by a text box on type and strategy names. (covers `B2.2`, `BTS-1.31`, `BTS-1.21`)
+- **AC-24** WHEN the Runs page opens, it shall show a History table of the runs of AC-2 for the type and strategy the path names (all runs for `/strategies`), with the columns Created, Strategy, Symbol · TF, Period, Requester, Trades, Net, USD and Run, 50 per page, newest first, and each run ID linking to `/runs/<run_id>`. (covers `B2.2`, `BTS-1.31`)
+- **AC-25** IF the History table has no runs, THEN the Runs page shall show `No runs yet` and `bt run prints a link to each new run.` in its place. (covers `B2.2`)
+
+### Run viewer
+
+- **AC-26** WHEN `/runs/<run_id>` opens for a stored run, the run viewer shall show the breadcrumb `Runs / <type> / <name>` linking to the Runs page, the title `<type> v<version> · <symbol> · <name>` with the strategy's tier badge and `✓ Completed`, and a meta line with `Backtest · ` and the run's timeframes from `record.timeframes`, comma-separated (`record.timeframe` for a run stored without them), the period of `B1-minimal-chart` AC-23, `Times in <zone>`, the run ID and `Requested by <requester> · <created, local>`. (covers `B2.1`, `B2.2`, `BTS-1.11`, `BTS-1.21`)
+- **AC-27** WHEN the run viewer opens a run, the chart shall show the whole period, loaded through AC-9 with `from` and `to` one visible width before and after the visible range. (covers `B2.2`, `B2.4`)
+- **AC-28** WHEN the visible range changes by pan or zoom and leaves the loaded range or would change the chart timeframe of AC-9, the run viewer shall load the new range and redraw, keeping the bars it shows until the answer arrives. (covers `B2.4`)
+- **AC-29** The chart header shall show `<symbol> · <chart timeframe>` and the visible range's first and last day, with buttons ‹ and › that move the view to the previous or next trade (AC-61–AC-64), − that doubles the visible span (zooms out) and + that halves it (zooms in) around its centre (AC-65–AC-69), and Whole run, which shows the whole period. (covers `B2.2`, `B2.4`)
+- **AC-61** WHEN ‹ or › moves the view to a trade, the chart shall show the trade's entry to its exit with half that span, and at least 10 chart bars, on each side. (covers `B2.2`)
+- **AC-62** WHEN ‹ or › is pressed and the view is not one a ‹ or › press set with no pan or zoom since, the run viewer shall count from the visible range's centre: › goes to the first trade whose entry is after the centre (of equal entries, the first in the trades' order), ‹ to the last trade whose exit is before it (of equal exits, the last). (covers `B2.2`)
+- **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`)
+- **AC-64** IF no trade meets AC-62 or AC-63 for ‹ or ›, THEN the chart header shall disable that button. (covers `B2.2`)
+- **AC-65** WHEN − is pressed, the run viewer shall double the visible span around its centre, or show the whole period if the doubled span would reach the whole period's length; Whole run is the widest view. (covers `B2.4`)
+- **AC-66** WHILE the visible span is the whole period's, the chart header shall disable −. (covers `B2.4`)
+- **AC-67** IF a wheel or pinch zoom-out makes the visible range wider than the whole period, THEN the chart shall show the whole period. (covers `B2.4`)
+- **AC-68** WHEN + is pressed, the run viewer shall halve the visible span around its centre. (covers `B2.4`)
+- **AC-69** IF halving the visible span would leave fewer than 10 bars of the run's lowest timeframe, THEN the chart header shall disable +. (covers `B2.4`)
+- **AC-30** WHEN the chart has loaded, it shall draw candles (up hollow, down filled), each trade's entry (▲ `buy` below the bar for a long, ▼ `short` above it for a short) and its exit (● `exit` at the exit price, joined to the entry by a thin solid line), on the chart bar holding each time. (covers `B2.2`, `BTS-1.32`)
+- **AC-31** WHEN a trade has an initial stop loss or take profit, the chart shall draw it as a dashed line in `loss` or `profit` from the trade's entry to its exit. (covers `B2.2`, `BTS-1.32`)
+- **AC-32** WHEN a limit or stop order is placed, the chart shall draw its price as a dashed line in `buy` or `short` by side, from `placed` to its `filled`, `cancelled`, `expired` or `rejected` event (a new segment from each `changed` price), labelled `BUY LMT`, `BUY STP`, `SELL LMT` or `SELL STP` and the price in the instrument's digits. (covers `B2.2`, `BTS-1.32`)
+- **AC-33** WHEN the chart has loaded, it shall draw each element's used values by kind with colour `element <n>` by declaration order, wrapping after 5: `line` solid 1.5 px, `level` solid 1 px in steps, `zone` a fill at 12 % with a 1 px edge, `marker` ● at its value with its text on hover (`DESIGN.md` Chart). (covers `B2.2`, `B1.34`, `BTS-1.32`)
+- **AC-34** WHERE an element has `final` values, the chart shall draw them in the element's colour by kind: `line` and `level` dashed 1 px with a removed final value as a break in that line, `zone` a dashed 1 px edge with no fill and a removed final value as a gap, and `marker` a hollow 1 px ring with no text on hover and a removed final value as nothing. (covers `B2.2`, `B1.35`, `BTS-1.33`)
+- **AC-35** WHEN the run's equity has loaded, the run viewer shall show the panes `Equity, USD` (a step line of `balance`) and `Drawdown, USD` (an area of `−drawdown_usd` in `loss`) below the price chart, on its time axis, each point on the chart bar holding its time. (covers `B2.2`, `BTS-1.8`)
+- **AC-36** IF a run has no equity curve, THEN the run viewer shall show `No equity curve stored for this run.` in place of the panes. (covers `B2.2`)
+
+### Legend
+
+- **AC-37** The legend beside the chart shall list with a checkbox and a sample of its line or shape: under Trades, Buy entries, Short entries and Exits with their counts, Stop loss, take profit, and Pending orders with the number of limit and stop orders placed; under the type's name, each declared element in declaration order, with `has final` where `has_final` is true; under Panes, Equity and Drawdown. (covers `B2.6`, `BTS-1.34`)
+- **AC-38** WHEN a legend row is unchecked or checked, the run viewer shall hide or show that item (for a pane, the whole pane) without loading data again. (covers `B2.6`, `BTS-1.34`)
+- **AC-55** WHEN the run viewer opens, the legend shall have every row checked. (covers `B2.6`, `BTS-1.34`)
+- **AC-56** WHEN the admin presses Show all, the legend shall check every row. (covers `B2.6`)
+- **AC-39** WHILE a legend row is unchecked, its label shall be shown in `muted-foreground`. (covers `B2.6`)
+
+### Viewer states
+
+- **AC-40** WHILE the run or its first chart range is loading, the run viewer shall show skeletons in the shape of its layout, with no spinner. (covers `B2.2`)
+- **AC-41** IF an endpoint gives no answer or answers 5xx, THEN the page shall keep its layout and show an error strip with `Could not load <what>: <HTTP status or "no answer">` and Retry, which repeats the failed requests. (covers `B2.1`, `B2.2`)
+- **AC-70** IF a chart range after the first loaded one answers 422 or 404, THEN the run viewer shall keep the chart, its view and the legend, and show the error strip of AC-41, `Could not load chart: <status>`, with Retry. (covers `B2.2`, `B2.4`)
+- **AC-71** IF the first chart range of a run answers 422 or 404, THEN the run viewer shall show the header and the answer's `detail` text in place of the chart and the legend, with no error strip. (covers `B2.2`)
+- **AC-42** IF the path's run ID is not 26 characters of Crockford base32, THEN the run viewer shall show the Not found page with the ID, `This is not a run ID: a run link ends with 26 letters and digits. It may be cut off.` and a link Open Runs, with no API request. (covers `B2.1`, `BTS-1.11`)
+- **AC-43** IF the run endpoint answers 404, THEN the run viewer shall show the Not found page with the ID, `No run has this ID on this server.` and a link Open Runs. (covers `B2.1`, `BTS-1.11`)
+- **AC-44** IF the run endpoint answers `"chart": false`, THEN the run viewer shall show the header and the text of `B1-minimal-chart` AC-27, in the page's language, in place of the chart and the legend. (covers `B2.2`)
+- **AC-58** IF the run has no trades, THEN the run viewer shall draw the chart with no trade markers and show the text of `B1-minimal-chart` AC-28 in the page's language. (covers `B2.2`)
+
+### Public read-only access
+
+- **AC-45** WHERE the target file sets `PUBLIC_HOST`, `./deploy.sh <target>` shall run a `proxy` service (Caddy) that publishes ports 80 and 443 on all interfaces, gets a Let's Encrypt certificate for `PUBLIC_HOST` and redirects HTTP to HTTPS (D-2). (covers `B2.1`, `BIZ-7.1`)
+- **AC-46** WHEN a `GET` or `HEAD` request reaches the proxy for `/api/v1/runs`, `/api/v1/runs/…`, `/api/v1/strategies`, `/api/v1/strategy-types`, a built UI file or any other path outside `/api/` and `/mcp`, FastAPI's `/docs` and `/openapi.json` included as public read-only pages (founder, 2026-12-11), the proxy shall pass it to `api` (D-2). (covers `B2.1`, `BTS-1.11`, `BTS-1.29`, `BTS-1.30`, `BIZ-7.3`)
+- **AC-47** IF a request reaches the proxy with a method other than `GET` or `HEAD`, THEN the proxy shall answer 405 without passing it to `api` (D-2). (covers `B2.1`, `ARCH-5.2`)
+- **AC-57** IF a request reaches the proxy for `/mcp`, `/mcp/…` or a path under `/api/` outside the list of AC-46, THEN the proxy shall answer 404 without passing it to `api` (D-2). (covers `B2.1`, `ARCH-5.2`)
+- **AC-48** WHERE the target file does not set `PUBLIC_HOST`, `./deploy.sh <target>` shall run no `proxy` service and publish no port on an interface other than `127.0.0.1`. (covers `ARCH-6.10`)
+- **AC-49** The file `deploy/targets/server.env.example` shall set `PUBLIC_HOST=<server-ip>.sslip.io` and `WEB_BASE_URL=https://<server-ip>.sslip.io` as placeholders, and the server bootstrap script shall allow 80 and 443 in ufw. (covers `B2.1`, `ARCH-6.2`)
+
+### Deploy
+
+- **AC-50** WHEN `./deploy.sh server` has exited 0, the link that `./bt.sh server run strategies/margin_zone_e50/eurusd_c.json --from 2022-02-02 --to 2022-04-29` prints shall open over HTTPS without the SSH tunnel, on a desktop browser and on a phone, showing the run's zones, levels, ZigZag with its final values, markers, stops and pending orders, and the legend, in English and with `?lang=ru` in Russian. (covers `B2.1`, `B2.2`, `B2.6`, `B2.12`, `ARCH-2.5`)
+- **AC-51** WHEN `./deploy.sh server` has exited 0, the server's 5-year `strategies/sample_ma_cross/eurusd_m1.json` run (`B1-execution` AC-58) shall show its first chart within 3 s of opening its link, and a pan or zoom shall show the new range within 1 s **[P]**. (covers `B2.4`, `ARCH-2.5`)
+- **AC-52** WHEN `./deploy.sh server` has exited 0, `POST https://<PUBLIC_HOST>/api/v1/runs` shall answer 405 and `GET https://<PUBLIC_HOST>/api/v1/health` and `/mcp` 404, from outside the server. (covers `B2.1`, `ARCH-5.2`)
+
+## 6. Edge cases
+
+- 6.1 A run stored but not indexed (`B1-run-store` AC-29) → not listed; its link opens it (AC-26).
+- 6.2 A run of a deleted or renamed config → listed under its old name with `config` null (AC-1; `B1-run-store` 6.7).
+- 6.3 A type removed from the code with runs in the index → listed with `version` null; its runs open.
+- 6.4 A range across a weekend or a data gap → fewer bars than the span allows; the timeframe still follows AC-9 by span.
+- 6.5 A range outside the run's period → only the bars inside it, possibly none.
+- 6.6 A DST change in the range → higher-timeframe bars follow the broker's server-time periods (AC-53); at a fall-back, an `M5`, `M15` or `M30` chart timeframe has one bar per open time for the repeated server hour, so these bars differ there from what `BarBuilder` builds (AC-53); the time axis follows the browser zone (`B1-minimal-chart` 6.6).
+- 6.7 An element declared but never recorded → its legend row with nothing drawn (`B1-strategy-sdk` 6.5).
+- 6.8 Several markers or values in one chart bar → markers all drawn on that bar; lines, levels and zones keep the last (AC-11).
+- 6.9 A reversal, or an exit and entry in one bar → both markers on that bar (`B1-minimal-chart` 6.4).
+- 6.10 A pending order with no end event → `B1-execution` AC-33 always writes one (`expired` or `cancelled` `end_of_run`).
+- 6.11 A run of runs stored before `B1-execution` or `B1-run-store` → no orders, no initial stops, no equity panes (AC-5, AC-7, AC-36).
+- 6.12 `?lang=de` → ignored; AC-17 goes on to the saved choice.
+- 6.13 More than 5 elements → colours wrap from `element 1` (AC-33).
+- 6.14 Let's Encrypt can't issue (port 80 blocked, sslip.io down) → Caddy keeps retrying and `./status.sh server` shows `proxy` unhealthy; the tunnel still works.
+- 6.15 A run stored before this spec → its `bars.parquet` and `elements.parquet` have pyarrow's default 1 M-row row groups, so its chart ranges are slower and use more memory until it is re-run; the 5-year run of AC-51 is re-run on the server before AC-51 is checked. New runs use 50,000-row groups.
+- 6.16 A loaded range with no bars → a pan or zoom inside it loads nothing (no `[0, 0]` request); ‹, ›, −, + and Whole run still move the view and load its range.
+- 6.17 A trade whose entry or exit is outside the loaded bars → its entry-to-exit line (keeping its slope) and its stop loss and take profit lines are clipped at the first or last loaded bar; a trade wholly outside them draws nothing.
+- 6.18 A run's broker profile is not loaded → its chart opens at the lowest timeframe and a range that needs a higher one gets the error strip `Could not load chart: 503` (AC-72, AC-41).
+
+## 7. Non-functional requirements
+
+- 7.1 Performance: AC-15, AC-51, AC-59. The run list and strategies endpoints answer within 1 s with 10,000 indexed runs **[P]** (`B1-run-store` 7.1).
+- 7.2 Security: the public entry is read-only by method and by an allowlist of paths (AC-46, AC-47, AC-57), so an endpoint a later spec adds stays private until that spec opens it; FastAPI's `/docs` and `/openapi.json` are public, and a write tried from `/docs` gets the proxy's 405 (AC-46, AC-47); `api` mounts `runs` read-only and opens the run index read-only (AC-4, D-4); run IDs and query values are checked before any filesystem or SQL use (9.1).
+- 7.3 Load on the terminal: none added. Public paths reach no endpoint that calls the bridge (AC-57).
+- 7.4 Accessibility: every colour on the chart and legend pairs with a shape or word (`DESIGN.md`); legend checkboxes and chart buttons work from the keyboard with the 2 px focus outline.
+- 7.5 Observability: every new endpoint gets the request log line of `B0-deploy-skeleton` AC-24; the proxy logs each request as JSON.
+- 7.6 Design: screens match the Runs and RunViewer artboards (`backtester/web/design/screens/`) for what this spec covers, checked with screenshots (skill `ui-design`).
+
+## 8. Inputs (provenance)
+
+- 8.1 Run folders: `record.json`, `trades.parquet`, `orders.parquet`, `equity.parquet`, `bars.parquet`, `elements.parquet` — [deterministic: the `runs` volume]
+- 8.2 Run index and tiers — [deterministic: the SQLite `runs` table, `B1-run-store` AC-28, AC-37]
+- 8.3 Strategy types and configs — [deterministic: the type registry and `strategies/` in the image]
+- 8.4 Higher-timeframe chart bars — [deterministic: built from the run's stored bars and its broker profile]
+- 8.5 Browser language, theme and time zone — [deterministic: the browser's `navigator.languages`, `prefers-color-scheme`, `Intl`]
+- 8.6 UI design — [reused: `backtester/web/DESIGN.md`, the Runs and RunViewer artboards]
+- 8.7 TLS certificate — [external: Let's Encrypt and sslip.io DNS, one issue per 60–90 days by Caddy] **[P]**
+- 8.8 Russian interface texts — [deterministic: the dictionary in `web/`, written with the code]
+
+## 9. Untrusted inputs
+
+- 9.1 Path and query values from anyone on the internet (`run_id`, `type`, `strategy`, `limit`, `offset`, `from`, `to`, `lang`, the orders endpoint's `type`) → the run ID checked against the ULID pattern before any path (`B1-minimal-chart` AC-17), list filters bound as SQL parameters, numbers parsed as integers in range, `lang` only `en` or `ru`, an order `type` only one of AC-60; data, never instructions: never run, followed or shown unescaped.
+- 9.2 Broker strings, element names, marker texts, order reasons and requester IDs in run files and the index → rendered as text by React, never as HTML; data, never instructions: never run, followed or shown unescaped.
+- 9.3 HTTP methods and paths at the public entry → only the allowlist of AC-46 passes; data, never instructions: never run, followed or shown unescaped.
+
+## 10. Decisions
+
+- **D-1** **[P]** The chart loads by range, and the server picks the chart timeframe from the range's span: the run's lowest timeframe, or the lowest standard one above it that keeps the answer at 20,000 bars or fewer; higher-timeframe bars are built from the run's stored bars in broker server time, and line, level and zone values keep the last value per chart bar (founder, 2026-12-11). The UI loads one visible width either side of the view. This replaces `B1-minimal-chart` D-6 and settles `backtester/main-spec` 4.7.2. Why: a 5-year M1 run is about 1.8 M bars, too many for the browser and for the 300 MiB `api` budget, while 20,000 bars keep both light; one rule on the server keeps the UI free of sizing logic. Rejected: a manual timeframe switch with a zoom-out limit — the whole run could never be seen; whole-run loading up to a cap — 5-year M1 runs never open.
+- **D-2** **[P]** On the server, a Caddy `proxy` service publishes 80 and 443 for `PUBLIC_HOST` (`<server-ip>.sslip.io` for now) with a Let's Encrypt certificate, and passes only `GET` and `HEAD` for an allowlist of paths: the UI, the run and strategy read endpoints and `strategy-types`. Every write, MCP, health and the `mt5` endpoints stay behind the SSH tunnel (founder, 2026-12-11). `WEB_BASE_URL` becomes `https://<PUBLIC_HOST>`. This changes ARCH-6.10 (published ports bind to `127.0.0.1` except the proxy's 80 and 443 where `PUBLIC_HOST` is set) and settles `backtester/main-spec` 6.7 and `B1-minimal-chart` D-5's open choice. Why: run links must open on phones and for traders (ARCH-5.4, BTS-1.43), the founder judges public read-only access low-risk, and an allowlist keeps the B3 live controls and B4 jobs private with no new decision. Rejected: Tailscale — traders' links would not open; the whole API public — anyone could start runs and load the terminal; a bought domain now — sslip.io needs none, and changing `PUBLIC_HOST` later needs no code.
+- **D-3** **[P]** The Runs page and `GET /api/v1/runs` read the SQLite run index, which `api` opens read-only (D-4); strategies come from the registry, the configs in the image and the index. Why: the index exists to find runs (`B1-run-store` D-1) and counts tiers as `bt tiers` does; scanning every `record.json` would grow with the runs. Rejected: listing run folders — slow at thousands of runs and no tier counts.
+
+- **D-4** `api` mounts the `db` volume read-write and opens the run index only as a read-only SQLite connection (`file:<path>?mode=ro`), so any write fails in SQLite itself (founder, 2026-12-11). Why: the index is in WAL mode, and SQLite refuses `mode=ro` on a database in a read-only folder (`attempt to write a readonly database`, reproduced 2026-12-11), as the `backup` service already found; read-only data stays enforced, by the connection instead of the mount. Rejected: a read-only mount with `immutable=1` — it skips locking and the WAL, so `api` would miss or misread rows while `bt run` or `refdata` writes; leaving WAL mode — `bt run` and `refdata` write at the same time and need it.
+- **D-5** **[P]** The orders endpoint answers columns, encoded one column at a time with times as integer Unix seconds as the chart's (`B1-minimal-chart` D-3), and takes an optional repeatable `type` filter; the chart asks only for `limit` and `stop` (founder, 2026-12-11). Why: the 5-year `sample_ma_cross/eurusd_m1` run stores 166,874 order rows and none of them `limit` or `stop`; as one object per row that is 40 MB of JSON and a 326 MiB peak before validation (measured 2026-12-11), over the 300 MiB `api` budget and the 3 s of AC-51, all for rows the chart doesn't draw. Rejected: pending-order lines inside the chart's range answer — mixes two resources, and the Orders tab (`B2-run-panels`) still needs the raw rows; paging only — the chart would loop over pages and the whole list stays costly; a larger budget — longer or busier runs break it again.
+
+## 11. Open questions
+
+_None._

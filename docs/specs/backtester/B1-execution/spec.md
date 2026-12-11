@@ -5,6 +5,7 @@
 - Supersedes: `B1-strategy-sdk` D-4 (D-1)
 - Changed later: B1-costs-margin (2026-12-09, after this spec was done): AC-10, AC-12, AC-13, AC-19, AC-44, AC-46, AC-48, D-10
 - Changed later: B1-shared-parts (2026-12-11, after this spec was done): AC-3
+- Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-41
 
 ## 1. Problem and motivation
 
@@ -104,7 +105,7 @@
 - **AC-38** WHEN a run finishes, `bt run` shall write `signals.parquet` with one row per signal: the step time (UTC), the name, the price and the text, sorted by step time, then by the order recorded. (covers `B1.36`, `BTS-1.35`)
 - **AC-39** WHEN a run finishes, `trades.parquet` shall hold, besides the columns of `B1-walking-skeleton` AC-36, `initial_sl` and `initial_tp` (the position's stops right after its first fill, null when none) and `ambiguous`, with exit reasons `signal`, `stop_loss`, `take_profit` or `end_of_run` (D-4). (covers `B1.36`, `BTS-1.8`)
 - **AC-40** WHEN a trade had several entry or exit fills, its row shall hold the first entry time, the volume-weighted average entry price, the last exit time, the volume-weighted average exit price, the total entered volume, the exit reason of the last exit, the result in USD summed over its exits, and the result in points `Σ (exit − average entry) × direction / point × exit volume / total volume` (D-4). (covers `B1.20`, `BTS-1.8`)
-- **AC-41** WHEN `GET /api/v1/runs/{run_id}/trades` or the chart endpoint names a run stored before this spec, the API shall answer as it did before. (covers `ARCH-5.4`)
+- **AC-41** WHEN `GET /api/v1/runs/{run_id}/trades` or the chart endpoint names a run stored before this spec, the API shall answer as it did before. (covers `ARCH-5.4`) *Changed after this spec was done, by B2-run-viewer AC-5, 2026-12-11: the trades answer adds `initial_sl` and `initial_tp`, null for runs stored before this spec.*
 
 ### `sample_ma_cross`
 

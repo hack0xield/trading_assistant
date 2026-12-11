@@ -82,3 +82,51 @@ class SqliteRunIndex:
             "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs GROUP BY type, name"
         )
         return {(t, n): c for t, n, c in rows}
+
+
+class ReadOnlyRunIndex:
+    """The `runs` table through a read-only SQLite connection, for the API (B2-run-viewer D-4,
+    plan 1.4). It never creates the file, the schema or the WAL, so a write fails in SQLite."""
+
+    def __init__(self, path: Path) -> None:
+        self._db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+        self._db.execute("PRAGMA busy_timeout = 5000")
+
+    def close(self) -> None:
+        self._db.close()
+
+    @staticmethod
+    def _where(type: str | None, name: str | None) -> tuple[str, list[str]]:
+        clauses, args = [], []
+        for column, value in (("type", type), ("name", name)):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                args.append(value)
+        return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), args
+
+    def find(
+        self, type: str | None = None, name: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[IndexRow]:
+        """Rows matching the filters given, newest first, `limit` of them from `offset`."""
+        where, args = self._where(type, name)
+        rows = self._db.execute(
+            f"SELECT {COLUMNS} FROM runs {where} "
+            "ORDER BY created_utc DESC, run_id DESC LIMIT ? OFFSET ?",
+            [*args, limit, offset],
+        )
+        return [IndexRow(*r) for r in rows]
+
+    def total(self, type: str | None = None, name: str | None = None) -> int:
+        where, args = self._where(type, name)
+        return self._db.execute(f"SELECT COUNT(*) FROM runs {where}", args).fetchone()[0]
+
+    def counts(self) -> dict[tuple[str, str], int]:
+        """Distinct `record_sha256` per (type, name) (B1-run-store AC-37)."""
+        rows = self._db.execute(
+            "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs GROUP BY type, name"
+        )
+        return {(t, n): c for t, n, c in rows}
+
+    def type_runs(self) -> dict[str, int]:
+        """Indexed rows per type."""
+        return dict(self._db.execute("SELECT type, COUNT(*) FROM runs GROUP BY type"))

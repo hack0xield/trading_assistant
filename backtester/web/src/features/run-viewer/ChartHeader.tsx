@@ -1,0 +1,122 @@
+import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { Trade } from "@/api/queries";
+import { type Range, type Step, stepTrade, TIMEFRAME_SECONDS, unmoved } from "@/chart/range";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
+import { localParts } from "@/lib/time";
+
+type Props = {
+  symbol: string;
+  timeframe: string;
+  visible: Range;
+  whole: Range;
+  zone: string;
+  trades: Trade[];
+  /** The run's timeframes. */
+  timeframes: string[];
+  onView: (range: Range) => void;
+  onWhole: () => void;
+};
+
+const TARGET = "max-md:size-11";
+/** A view this close to the whole period counts as spanning it. */
+const WHOLE_TOLERANCE = 0.99;
+const MIN_VIEW_BARS = 10;
+
+/** `<symbol> · <chart timeframe>`, the visible days, ‹ › between trades, − + and Whole run
+ * (AC-29). */
+export function ChartHeader({
+  symbol,
+  timeframe,
+  visible,
+  whole,
+  zone,
+  trades,
+  timeframes,
+  onView,
+  onWhole,
+}: Props) {
+  const t = useT();
+  const bar = TIMEFRAME_SECONDS[timeframe] ?? 60;
+  const lowestBar = Math.min(
+    ...timeframes.map((tf) => TIMEFRAME_SECONDS[tf] ?? Number.POSITIVE_INFINITY),
+    bar,
+  );
+  const centre = (visible[0] + visible[1]) / 2;
+  // The trade the last ‹ or › went to and the view it set; a pan or zoom forgets it.
+  const [stepped, setStepped] = useState<Step | null>(null);
+  useEffect(() => {
+    if (stepped && !unmoved(stepped, visible)) setStepped(null);
+  }, [stepped, visible]);
+  const previous = stepTrade(trades, visible, -1, bar, stepped);
+  const next = stepTrade(trades, visible, 1, bar, stepped);
+  const go = (step: Step | null) => {
+    if (!step) return;
+    setStepped(step);
+    onView(step.view);
+  };
+  const width = visible[1] - visible[0];
+  const wholeWidth = whole[1] - whole[0];
+  // The whole period is the widest view (AC-28, AC-29); the API's range limit stays on the server.
+  const atWhole = width >= wholeWidth * WHOLE_TOLERANCE;
+  // + stops at 10 bars of the run's lowest timeframe (founder, 2026-12-11).
+  const atFloor = width / 2 < MIN_VIEW_BARS * lowestBar;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
+        <span translate="no" className="font-medium">
+          {symbol} · {timeframe}
+        </span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {localParts(visible[0], zone).date} – {localParts(visible[1], zone).date}
+        </span>
+      </div>
+      <div role="toolbar" aria-label={t("chart_controls")} className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          className={TARGET}
+          aria-label={t("chart_previous_trade")}
+          disabled={previous === null}
+          onClick={() => go(previous)}
+        >
+          <ChevronLeft />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={TARGET}
+          aria-label={t("chart_next_trade")}
+          disabled={next === null}
+          onClick={() => go(next)}
+        >
+          <ChevronRight />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={TARGET}
+          aria-label={t("chart_zoom_out")}
+          disabled={atWhole}
+          onClick={() => onView(width * 2 >= wholeWidth ? whole : [centre - width, centre + width])}
+        >
+          <Minus />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={TARGET}
+          aria-label={t("chart_zoom_in")}
+          disabled={atFloor}
+          onClick={() => onView([centre - width / 4, centre + width / 4])}
+        >
+          <Plus />
+        </Button>
+        <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onWhole}>
+          {t("chart_whole_run")}
+        </Button>
+      </div>
+    </div>
+  );
+}

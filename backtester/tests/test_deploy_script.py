@@ -388,3 +388,26 @@ def test_ac18_password_in_no_output(project: Path, target: str, outcome: str) ->
     assert PASSWORD not in result.stdout + result.stderr
     assert compose_calls(calls, "config") == []
     assert all(PASSWORD not in " ".join(c) for c in calls)
+
+
+def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(project: Path) -> None:
+    """B2-run-viewer AC-45: a deploy that can't get a certificate fails with the proxy's logs."""
+    target = project / "deploy" / "targets" / "local.env"
+    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
+    scenario = [
+        {"match": ["compose", "up"], "exit": 1},
+        {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
+        {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
+        {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
+        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
+        {"match": ["inspect", "cid-proxy"], "stdout": "starting\n"},
+        *[
+            {"match": ["inspect", f"cid-{name}"], "stdout": "healthy\n"}
+            for name in ("mt5", "api", "refdata")
+        ],
+        {"match": ["compose", "logs", "proxy"], "stdout": "proxy log line\n"},
+    ]
+    result, calls = deploy(project, "local", scenario)
+    assert result.returncode == 1
+    assert compose_calls(calls, "logs") == [["logs", "--no-color", "--tail", "100", "proxy"]]
+    assert "proxy log line" in result.stdout

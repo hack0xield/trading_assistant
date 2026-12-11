@@ -1,20 +1,62 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createChart, createSeriesMarkers, type SeriesMarker, type Time } from "lightweight-charts";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Chart, Run, Trade } from "@/api/queries";
+import type { Chart, Run, Strategies, Trade } from "@/api/queries";
+import { I18nProvider } from "@/lib/i18n";
 import { routes } from "@/routes";
 
-const RUN_ID = "01JFZ0000000000000000000AB";
+// The chart library needs a canvas; this recorder keeps what the viewer asked of it (plan 1.15).
+const lw = vi.hoisted(() => ({
+  onRange: null as null | ((r: { from: number; to: number } | null) => void),
+  visible: vi.fn(),
+}));
+vi.mock("lightweight-charts", () => {
+  const series = (type: string, options: unknown) => ({
+    type,
+    options,
+    setData: vi.fn(),
+    applyOptions: vi.fn(),
+    attachPrimitive: vi.fn(),
+    detachPrimitive: vi.fn(),
+  });
+  return {
+    CandlestickSeries: "Candlestick",
+    LineSeries: "Line",
+    AreaSeries: "Area",
+    createChart: vi.fn(() => ({
+      panes: () => [],
+      subscribeCrosshairMove: vi.fn(),
+      addSeries: vi.fn(series),
+      removeSeries: vi.fn(),
+      applyOptions: vi.fn(),
+      timeScale: () => ({
+        subscribeVisibleLogicalRangeChange: (cb: typeof lw.onRange) => {
+          lw.onRange = cb;
+        },
+        setVisibleRange: lw.visible,
+        getVisibleLogicalRange: () => ({ from: 0, to: 1 }),
+      }),
+      remove: vi.fn(),
+    })),
+    createSeriesMarkers: vi.fn(() => ({ setMarkers: vi.fn() })),
+  };
+});
 
-// B1-minimal-chart plan 2.6: a 2025-03-01..2025-06-30 run on MetaQuotes-Demo.
+const RUN_ID = "01JFZ8M3QK7T2V9C4XWB6N5RDX";
+const START = Date.parse("2025-02-28T22:00:00Z") / 1000;
+const END = Date.parse("2025-06-30T21:00:00Z") / 1000;
+const T0 = 1740960000; // 2025-03-03 00:00 UTC
+
+// A 2025-03-01..2025-06-30 run on MetaQuotes-Demo.
 const RUN: Run = {
   record: {
     run_id: RUN_ID,
     created_utc: "2026-12-07T10:00:00Z",
-    strategy: { type: "sample_ma_cross", version: "1" },
+    strategy: { type: "sample_ma_cross", version: 1, name: "eurusd_h1" },
+    requester: "admin",
     engine_version: "1",
     app_version: "1a2b3c4",
     account: { login: 5012345, server: "MetaQuotes-Demo" },
@@ -50,9 +92,22 @@ const RUN: Run = {
   },
   chart: true,
 };
+const STRATEGIES: Strategies = {
+  types: [
+    {
+      type: "sample_ma_cross",
+      version: 1,
+      runs: 4,
+      strategies: [{ name: "eurusd_h1", config: null, runs: 4, tier: "rare" }],
+    },
+  ],
+};
 const CHART: Chart = {
+  timeframe: "H1",
+  from: T0,
+  to: T0 + 7200,
   bars: {
-    time: [1740960000, 1740963600],
+    time: [T0, T0 + 3600],
     open: [1.04, 1.041],
     high: [1.042, 1.043],
     low: [1.039, 1.04],
@@ -60,11 +115,62 @@ const CHART: Chart = {
   },
   elements: [],
 };
-const TRADES: { trades: Trade[] } = { trades: [] };
+const line = (name: string, value: number) => ({
+  name,
+  kind: "line" as const,
+  has_final: false,
+  used: { time: [T0 + 3600], value: [value] },
+  final: { time: [] },
+});
+const LONG_THEN_SHORT: Trade[] = [
+  {
+    direction: "long",
+    entry_time: "2025-03-03T00:00:00Z",
+    entry_price: 1.04,
+    exit_time: "2025-03-03T01:00:00Z",
+    exit_price: 1.041,
+    volume: 1,
+    points: 10,
+    usd: 100,
+    exit_reason: "signal",
+    initial_sl: null,
+    initial_tp: null,
+  },
+  {
+    direction: "short",
+    entry_time: "2025-03-03T01:00:00Z",
+    entry_price: 1.041,
+    exit_time: "2025-03-03T01:00:00Z",
+    exit_price: 1.042,
+    volume: 1,
+    points: -10,
+    usd: -100,
+    exit_reason: "end_of_run",
+    initial_sl: null,
+    initial_tp: null,
+  },
+];
+
+const ORDERS = {
+  order_id: [],
+  time: [],
+  event: [],
+  type: [],
+  side: [],
+  volume: [],
+  price: [],
+  sl: [],
+  tp: [],
+  expires: [],
+  oco: [],
+  fill_price: [],
+  reason: [],
+};
 
 type Reply = { status: number; body?: unknown } | "no answer" | "pending";
 let replies: Record<string, Reply[]>;
 let calls: string[];
+let chartQueries: URLSearchParams[];
 
 function reply(endpoint: string): Reply {
   const queue = replies[endpoint] ?? [];
@@ -73,10 +179,16 @@ function reply(endpoint: string): Reply {
 
 beforeEach(() => {
   calls = [];
+  chartQueries = [];
+  lw.onRange = null;
+  lw.visible.mockClear();
   replies = {
     run: [{ status: 200, body: RUN }],
+    strategies: [{ status: 200, body: STRATEGIES }],
     chart: [{ status: 200, body: CHART }],
-    trades: [{ status: 200, body: TRADES }],
+    trades: [{ status: 200, body: { trades: [] } }],
+    orders: [{ status: 200, body: { orders: ORDERS } }],
+    equity: [{ status: 200, body: { time: [], balance: [], drawdown_usd: [] } }],
   };
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     ...new Intl.DateTimeFormat().resolvedOptions(),
@@ -85,13 +197,20 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
-      const path = new URL(request.url).pathname;
-      const endpoint = path.endsWith("/chart")
+      const url = new URL(request.url);
+      const endpoint = url.pathname.endsWith("/chart")
         ? "chart"
-        : path.endsWith("/trades")
+        : url.pathname.endsWith("/trades")
           ? "trades"
-          : "run";
+          : url.pathname.endsWith("/orders")
+            ? "orders"
+            : url.pathname.endsWith("/equity")
+              ? "equity"
+              : url.pathname.endsWith("/strategies")
+                ? "strategies"
+                : "run";
       calls.push(endpoint);
+      if (endpoint === "chart") chartQueries.push(url.searchParams);
       const r = reply(endpoint);
       if (r === "no answer") throw new TypeError("Failed to fetch");
       if (r === "pending") return new Promise<Response>(() => {});
@@ -108,46 +227,49 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(createChart).mockClear();
   vi.mocked(createSeriesMarkers).mockClear();
+  localStorage.clear();
+  document.documentElement.classList.remove("dark");
 });
-
-const LONG_THEN_SHORT: Trade[] = [
-  {
-    direction: "long",
-    entry_time: "2025-03-03T00:00:00Z",
-    entry_price: 1.04,
-    exit_time: "2025-03-03T01:00:00Z",
-    exit_price: 1.041,
-    volume: 1,
-    points: 10,
-    usd: 100,
-    exit_reason: "signal",
-  },
-  {
-    direction: "short",
-    entry_time: "2025-03-03T01:00:00Z",
-    entry_price: 1.041,
-    exit_time: "2025-03-03T01:00:00Z",
-    exit_price: 1.042,
-    volume: 1,
-    points: -10,
-    usd: -100,
-    exit_reason: "end_of_run",
-  },
-];
 
 function open(runId = RUN_ID) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={createMemoryRouter(routes, { initialEntries: [`/runs/${runId}`] })} />
-    </QueryClientProvider>,
+    <I18nProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider
+          router={createMemoryRouter(routes, { initialEntries: [`/runs/${runId}`] })}
+        />
+      </QueryClientProvider>
+    </I18nProvider>,
   );
 }
 
-describe("run viewer", () => {
-  it("AC-23: header with strategy, symbol, timeframe, zone and both periods", async () => {
+const TITLE = "sample_ma_cross v1 · EURUSD · eurusd_h1";
+const chartApi = () => vi.mocked(createChart).mock.results[0]?.value;
+// The chart ignores the events of its own redraw for a moment, so the user's move comes after it.
+const emit = async (from: number, to: number) => {
+  await new Promise((r) => setTimeout(r, 100));
+  fireEvent.wheel(screen.getByTestId("run-chart"));
+  await act(async () => lw.onRange?.({ from, to }));
+};
+
+describe("run viewer header", () => {
+  it("AC-26: breadcrumb, title, tier, status and the meta line", async () => {
     open();
-    expect(await screen.findByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/strategies");
+    expect(crumbs.getByRole("link", { name: "sample_ma_cross" })).toHaveAttribute(
+      "href",
+      "/strategies/sample_ma_cross",
+    );
+    expect(crumbs.getByRole("link", { name: "eurusd_h1" })).toHaveAttribute(
+      "href",
+      "/strategies/sample_ma_cross/eurusd_h1",
+    );
+    expect(await screen.findByText("rare · 4")).toBeInTheDocument();
+    expect(screen.getByText("✓ Completed")).toBeInTheDocument();
+    expect(screen.getByText("Backtest · H1")).toBeInTheDocument();
     expect(screen.getByText("Times in America/New_York")).toBeInTheDocument();
     expect(
       screen.getByText("2025-03-01 00:00 server – 2025-07-01 00:00 server"),
@@ -155,10 +277,66 @@ describe("run viewer", () => {
     expect(
       screen.getByText("2025-02-28 17:00 -05:00 – 2025-06-30 17:00 -04:00"),
     ).toBeInTheDocument();
-    expect(await screen.findByTestId("chart-area")).toBeInTheDocument();
+    expect(screen.getByText(RUN_ID)).toBeInTheDocument();
+    expect(screen.getByText("Requested by admin · 2026-12-07 05:00 -05:00")).toBeInTheDocument();
   });
 
-  it("AC-23, 6.7: UTC when the browser reports no zone", async () => {
+  it("AC-26: the meta line lists every timeframe of the run, in both languages", async () => {
+    const info = (timeframe: string) => ({
+      timeframe,
+      count: 2,
+      first_utc: null,
+      last_utc: null,
+      sha256: "d".repeat(64),
+    });
+    replies.run = [
+      {
+        status: 200,
+        body: {
+          ...RUN,
+          record: { ...RUN.record, timeframes: [info("M1"), info("M5"), info("H1")] },
+        },
+      },
+    ];
+    open();
+    expect(await screen.findByText("Backtest · M1, M5, H1")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "RU" }));
+    expect(await screen.findByText("Бэктест · M1, M5, H1")).toBeInTheDocument();
+  });
+
+  it("AC-1, AC-26: the empty strategy name shows as -, with its tier", async () => {
+    replies.run = [
+      {
+        status: 200,
+        body: { ...RUN, record: { ...RUN.record, strategy: { ...RUN.record.strategy, name: "" } } },
+      },
+    ];
+    replies.strategies = [
+      {
+        status: 200,
+        body: {
+          types: [
+            {
+              type: "sample_ma_cross",
+              version: 1,
+              runs: 4,
+              strategies: [{ name: "-", config: null, runs: 4, tier: "rare" }],
+            },
+          ],
+        },
+      },
+    ];
+    open();
+    expect(await screen.findByText("sample_ma_cross v1 · EURUSD · -")).toBeInTheDocument();
+    expect(await screen.findByText("rare · 4")).toBeInTheDocument();
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs.getByRole("link", { name: "-" })).toHaveAttribute(
+      "href",
+      "/strategies/sample_ma_cross/-",
+    );
+  });
+
+  it("AC-26, 6.7: UTC when the browser reports no zone", async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
       ...new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).resolvedOptions(),
       timeZone: undefined as unknown as string,
@@ -170,92 +348,189 @@ describe("run viewer", () => {
     ).toBeInTheDocument();
   });
 
-  it("AC-27: a run stored before charts says so and fetches no chart data", async () => {
+  it("AC-26: the tier badge comes from the strategies, and its failure is named", async () => {
+    replies.strategies = [{ status: 503 }];
+    open();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(await screen.findByText("Could not load strategies: 503")).toBeInTheDocument();
+    expect(screen.queryByText("rare · 4")).not.toBeInTheDocument();
+  });
+});
+
+describe("run viewer states", () => {
+  it("AC-44: a run stored before charts says so, in the page's language, with no chart request", async () => {
     replies.run = [{ status: 200, body: { ...RUN, chart: false } }];
     open();
     expect(
       await screen.findByText("This run was stored before charts; run it again to chart it."),
     ).toBeInTheDocument();
-    expect(screen.getByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
-    expect(calls).toEqual(["run"]);
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    expect(calls).not.toContain("chart");
+    expect(calls).not.toContain("trades");
   });
 
-  it("AC-29: a 422 from the chart endpoint shows its text with the header", async () => {
-    const detail = "run has 250000 bars; charts above 200,000 bars come with range loading";
+  it("AC-44: the same text in Russian", async () => {
+    localStorage.setItem("bt.lang", "ru");
+    replies.run = [{ status: 200, body: { ...RUN, chart: false } }];
+    open();
+    expect(
+      await screen.findByText(
+        "Этот запуск сохранён до появления графиков; запустите его снова, чтобы построить график.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("✓ Завершён")).toBeInTheDocument();
+  });
+
+  it("AC-58: no trades draws the chart without markers and says so, in both languages", async () => {
+    open();
+    expect(await screen.findByText("No trades in this run.")).toBeInTheDocument();
+    const el = screen.getByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.bars).toBe("2"));
+    expect(el.dataset.markers).toBe("0");
+  });
+
+  it("AC-58: Russian", async () => {
+    localStorage.setItem("bt.lang", "ru");
+    open();
+    expect(await screen.findByText("В этом запуске нет сделок.")).toBeInTheDocument();
+  });
+
+  it("a 422 from the chart endpoint shows its text with the header", async () => {
+    const detail = "chart range too long: spans beyond D1";
     replies.chart = [{ status: 422, body: { detail } }];
     open();
     expect(await screen.findByText(detail)).toBeInTheDocument();
-    expect(screen.getByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
     expect(screen.queryByTestId("chart-area")).not.toBeInTheDocument();
   });
 
-  it("AC-30: an unknown run is not found", async () => {
+  it("AC-43: an unknown run is the Not found page, with a link to Runs", async () => {
     replies.run = [{ status: 404, body: { detail: `run not found: ${RUN_ID}` } }];
     open();
-    expect(await screen.findByText(`Run ${RUN_ID} not found.`)).toBeInTheDocument();
-    expect(calls).toEqual(["run"]);
+    expect(await screen.findByText("No run has this ID on this server.")).toBeInTheDocument();
+    expect(screen.getByText(RUN_ID)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Runs" })).toHaveAttribute("href", "/strategies");
+    expect(calls).not.toContain("chart");
+    expect(calls).not.toContain("trades");
   });
 
-  it("AC-30: untrusted IDs render as text", async () => {
+  it("AC-42: a cut-off ID is Not found with no request, and renders as text", async () => {
     const id = "<img src=x onerror=alert(1)>";
-    replies.run = [{ status: 404 }];
     open(encodeURIComponent(id));
-    expect(await screen.findByText(`Run ${id} not found.`)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "This is not a run ID: a run link ends with 26 letters and digits. It may be cut off.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(id)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Runs" })).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("AC-42: a lower-case ID is not a run ID", async () => {
+    open(RUN_ID.toLowerCase());
+    expect(await screen.findByText(/This is not a run ID/)).toBeInTheDocument();
+    expect(calls).toEqual([]);
   });
 
   it.each([
     [500, "500"],
     [503, "503"],
-  ])("AC-31: a %i shows the status and Retry repeats the request", async (status, shown) => {
-    replies.run = [{ status }, { status: 200, body: RUN }];
-    open();
-    expect(await screen.findByText(`Could not load run ${RUN_ID}: ${shown}`)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
-  });
+  ])(
+    "AC-41: a %i keeps the layout, shows the status and Retry repeats the request",
+    async (status, shown) => {
+      replies.run = [{ status }, { status: 200, body: RUN }];
+      open();
+      expect(await screen.findByText(`Could not load run: ${shown}`)).toBeInTheDocument();
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    },
+  );
 
-  it("AC-31: no answer says so", async () => {
+  it("AC-41: no answer says so", async () => {
     replies.run = ["no answer"];
     open();
-    expect(await screen.findByText(`Could not load run ${RUN_ID}: no answer`)).toBeInTheDocument();
+    expect(await screen.findByText("Could not load run: no answer")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
-  it("AC-31: Retry repeats only the failed requests", async () => {
+  it("AC-41: the strip names the chart and Retry repeats only it", async () => {
     replies.chart = [{ status: 502 }, { status: 200, body: CHART }];
     open();
-    expect(await screen.findByText(`Could not load run ${RUN_ID}: 502`)).toBeInTheDocument();
-    expect(screen.getByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
-    expect([...calls].sort()).toEqual(["chart", "run", "trades"]);
+    expect(await screen.findByText("Could not load chart: 502")).toBeInTheDocument();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    const before = [...calls].sort();
+    expect(before).toEqual(["chart", "equity", "orders", "run", "strategies", "trades"]);
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByTestId("chart-area")).toBeInTheDocument();
-    expect([...calls].sort()).toEqual(["chart", "chart", "run", "trades"]);
+    expect([...calls].sort()).toEqual([
+      "chart",
+      "chart",
+      "equity",
+      "orders",
+      "run",
+      "strategies",
+      "trades",
+    ]);
   });
 
-  it("AC-24: candlesticks, with the axis and crosshair in the browser's zone", async () => {
+  it("AC-41: the Russian strip", async () => {
+    localStorage.setItem("bt.lang", "ru");
+    replies.run = [{ status: 500 }];
+    open();
+    expect(await screen.findByText("Не удалось загрузить запуск: 500")).toBeInTheDocument();
+  });
+
+  it("AC-40: skeletons while the run loads, no loading text", async () => {
+    replies.run = ["pending"];
+    open();
+    expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.queryByText(/Loading run/)).not.toBeInTheDocument();
+  });
+
+  it("AC-40: skeletons while the first chart range loads, under the header", async () => {
+    replies.chart = ["pending"];
+    open();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.queryByTestId("chart-area")).not.toBeInTheDocument();
+  });
+});
+
+describe("run viewer chart", () => {
+  it("AC-27: the first request is the whole period with one width either side", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    const width = END - START;
+    expect(chartQueries).toHaveLength(1);
+    expect(Number(chartQueries[0]?.get("from"))).toBe(START - width);
+    expect(Number(chartQueries[0]?.get("to"))).toBe(END + width);
+  });
+
+  it("AC-30: candlesticks, with the axis and crosshair in the browser's zone", async () => {
     open();
     const el = await screen.findByTestId("run-chart");
     await waitFor(() => expect(el.dataset.bars).toBe("2"));
     expect(createChart).toHaveBeenCalledTimes(1);
-    const chart = vi.mocked(createChart).mock.results[0]?.value;
-    const [type] = chart.addSeries.mock.calls[0];
-    expect(type).toBe("Candlestick");
-    const candles = chart.addSeries.mock.results[0]?.value;
-    expect(candles.setData).toHaveBeenCalledWith([
-      { time: 1740960000, open: 1.04, high: 1.042, low: 1.039, close: 1.041 },
-      { time: 1740963600, open: 1.041, high: 1.043, low: 1.04, close: 1.042 },
+    const chart = chartApi();
+    expect(chart.addSeries.mock.calls[0][0]).toBe("Candlestick");
+    expect(chart.addSeries.mock.results[0]?.value.setData).toHaveBeenCalledWith([
+      { time: T0, open: 1.04, high: 1.042, low: 1.039, close: 1.041 },
+      { time: T0 + 3600, open: 1.041, high: 1.043, low: 1.04, close: 1.042 },
     ]);
+    expect(chart.addSeries.mock.results[0]?.value.attachPrimitive).toHaveBeenCalledTimes(3);
     const options = vi.mocked(createChart).mock.calls[0]?.[1] as {
       localization: { timeFormatter: (t: number) => string };
       timeScale: { tickMarkFormatter: (t: number, kind: number, locale: string) => string };
     };
     // 2025-03-03 00:00 UTC is 2025-03-02 19:00 EST.
-    expect(options.localization.timeFormatter(1740960000)).toBe("2025-03-02 19:00 -05:00");
-    expect(options.timeScale.tickMarkFormatter(1740960000, 3, "en-US")).toBe("19:00");
+    expect(options.localization.timeFormatter(T0)).toBe("2025-03-02 19:00 -05:00");
+    expect(options.timeScale.tickMarkFormatter(T0, 3, "en-US")).toBe("19:00");
   });
 
-  it("AC-25, 6.4: a marker at each entry and exit", async () => {
+  it("AC-30: a marker at each entry and exit, on the bars holding them", async () => {
     replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
     open();
     const el = await screen.findByTestId("run-chart");
@@ -264,53 +539,473 @@ describe("run viewer", () => {
       setMarkers: { mock: { calls: [SeriesMarker<Time>[]][] } };
     };
     const drawn = plugin.setMarkers.mock.calls.at(-1)?.[0] ?? [];
-    expect(drawn.map((m) => [m.time, m.shape, m.position])).toEqual([
-      [1740960000, "arrowUp", "belowBar"],
-      [1740963600, "circle", "atPriceMiddle"],
-      [1740963600, "arrowDown", "aboveBar"],
-      [1740963600, "circle", "atPriceMiddle"],
+    expect(drawn.map((m) => [m.time, m.shape, m.position, m.text])).toEqual([
+      [T0, "arrowUp", "belowBar", "buy"],
+      [T0 + 3600, "circle", "atPriceMiddle", "exit"],
+      [T0 + 3600, "arrowDown", "aboveBar", "short"],
+      [T0 + 3600, "circle", "atPriceMiddle", "exit"],
     ]);
     expect(screen.queryByText("No trades in this run.")).not.toBeInTheDocument();
   });
 
-  it("AC-26: each element is a line titled with its name", async () => {
-    const elements = [
-      { name: "SMA 10", time: [1740963600], value: [1.0415] },
-      { name: "SMA 30", time: [1740963600], value: [1.041] },
-    ];
+  it("each line element is a Line series titled with its name", async () => {
+    const elements = [line("SMA 10", 1.0415), line("SMA 30", 1.041)];
     replies.chart = [{ status: 200, body: { ...CHART, elements } }];
     open();
     const el = await screen.findByTestId("run-chart");
     await waitFor(() => expect(el.dataset.lines).toBe("2"));
-    const chart = vi.mocked(createChart).mock.results[0]?.value;
-    const added = chart.addSeries.mock.calls.slice(1);
+    const added = chartApi().addSeries.mock.calls.slice(1);
     expect(added.map(([type, o]: [string, { title: string }]) => [type, o.title])).toEqual([
       ["Line", "SMA 10"],
       ["Line", "SMA 30"],
     ]);
-    const sma10 = chart.addSeries.mock.results[1]?.value;
-    expect(sma10.setData).toHaveBeenCalledWith([{ time: 1740963600, value: 1.0415 }]);
   });
 
-  it("AC-28: no trades draws the chart without markers and says so", async () => {
+  it("AC-28, plan 1.7: a pan inside the loaded range loads nothing", async () => {
     open();
-    expect(await screen.findByText("No trades in this run.")).toBeInTheDocument();
-    const el = screen.getByTestId("run-chart");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await screen.findByTestId("chart-area");
+    await emit(0.2, 1.2);
+    await new Promise((r) => setTimeout(r, 350));
+    expect(chartQueries).toHaveLength(1);
+  });
+
+  it("AC-28: a range change the user didn't make puts the view back and loads nothing", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 100));
+    lw.visible.mockClear();
+    await act(async () => lw.onRange?.({ from: -100, to: 1 }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
+    await new Promise((r) => setTimeout(r, 350));
+    expect(chartQueries).toHaveLength(1);
+  });
+
+  it("AC-28: a pan out of the loaded range loads the new range and keeps the bars meanwhile", async () => {
+    open();
+    const el = await screen.findByTestId("run-chart");
     await waitFor(() => expect(el.dataset.bars).toBe("2"));
-    expect(el.dataset.markers).toBe("0");
+    replies.chart = [{ status: 200, body: CHART }, "pending"];
+    await emit(-100, 1);
+    await waitFor(() => expect(chartQueries).toHaveLength(2));
+    const first = T0 - 100 * 3600;
+    const width = T0 + 3600 - first;
+    expect(Number(chartQueries[1]?.get("from"))).toBe(first - width);
+    expect(Number(chartQueries[1]?.get("to"))).toBe(T0 + 3600 + width);
+    expect(screen.getByTestId("chart-area")).toBeInTheDocument();
+    expect(el.dataset.bars).toBe("2");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("AC-32: loading the run", async () => {
-    replies.run = ["pending"];
+  it("AC-28: a zoom loads again, once for a burst of changes (200 ms debounce)", async () => {
     open();
-    expect(await screen.findByText(`Loading run ${RUN_ID}…`)).toBeInTheDocument();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await emit(0, 0.8);
+    await emit(0, 0.6);
+    await emit(0, 0.5);
+    expect(chartQueries).toHaveLength(1);
+    await waitFor(() => expect(chartQueries).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(chartQueries).toHaveLength(2);
   });
 
-  it("AC-32: loading the chart data shows the header and the loading text", async () => {
-    replies.chart = ["pending"];
+  it("AC-28: after a load the same visible time range is restored", async () => {
     open();
-    expect(await screen.findByText("sample_ma_cross 1 · EURUSD H1")).toBeInTheDocument();
-    expect(screen.getByText(`Loading run ${RUN_ID}…`)).toBeInTheDocument();
-    expect(screen.queryByTestId("chart-area")).not.toBeInTheDocument();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await emit(-100, 1);
+    const range = { from: T0 - 100 * 3600, to: T0 + 3600 };
+    replies.chart = [{ status: 200, body: { ...CHART, from: range.from - 400000 } }];
+    await waitFor(() => expect(chartQueries).toHaveLength(2));
+    await waitFor(() => expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual(range));
+  });
+});
+
+describe("run viewer chart header", () => {
+  it("AC-29: symbol, chart timeframe and the visible days", async () => {
+    open();
+    expect(await screen.findByText("EURUSD · H1")).toBeInTheDocument();
+    expect(screen.getByText("2025-02-28 – 2025-06-30")).toBeInTheDocument();
+  });
+
+  it("AC-29: ‹ is disabled before the first trade, › goes to the next trade's span", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    await screen.findByTestId("chart-area");
+    await emit(0, 1);
+    await waitFor(() => expect(next).toBeEnabled());
+    // The view's centre is 00:30, so the first trade is behind it and the short at 01:00 ahead.
+    expect(screen.getByRole("button", { name: "Previous trade" })).toBeDisabled();
+    await userEvent.click(next);
+    // Entry and exit 01:00: no span, so 10 bars of H1 either side.
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: T0 + 3600 - 36000,
+      to: T0 + 3600 + 36000,
+    });
+  });
+
+  it("AC-29: a trade view outside the loaded range loads it", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    await screen.findByTestId("chart-area");
+    await emit(0, 1);
+    await waitFor(() => expect(next).toBeEnabled());
+    await userEvent.click(next);
+    await waitFor(() => expect(chartQueries.length).toBeGreaterThanOrEqual(2));
+    expect(Number(chartQueries.at(-1)?.get("from"))).toBe(T0 + 3600 - 36000 - 72000);
+  });
+
+  it("AC-29: − and + double and halve the span around its centre, Whole run restores it", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await emit(0, 40);
+    const centre = T0 + 20 * 3600;
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: centre - 40 * 3600,
+      to: centre + 40 * 3600,
+    });
+    await emit(0, 40);
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: centre - 10 * 3600,
+      to: centre + 10 * 3600,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
+  });
+});
+
+describe("run viewer trade stepping", () => {
+  const trade = (from: number): Trade => ({
+    ...(LONG_THEN_SHORT[0] as Trade),
+    entry_time: `2025-06-10T${from}:00:00Z`,
+    exit_time: `2025-06-10T${from + 1}:00:00Z`,
+  });
+  const secs = (h: number) => Date.parse(`2025-06-10T${h}:00:00Z`) / 1000;
+
+  it("AC-29: pressing › and ‹ several times steps through consecutive close trades one at a time", async () => {
+    replies.trades = [{ status: 200, body: { trades: [10, 12, 14, 16].map(trade) } }];
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    const previous = screen.getByRole("button", { name: "Previous trade" });
+    await waitFor(() => expect(next).toBeEnabled());
+    const centre = () => {
+      const v = lw.visible.mock.calls.at(-1)?.[0] as { from: number; to: number };
+      return (v.from + v.to) / 2;
+    };
+    for (const h of [10, 12, 14, 16]) {
+      await userEvent.click(next);
+      expect(centre()).toBe(secs(h) + 1800);
+    }
+    expect(next).toBeDisabled();
+    for (const h of [14, 12, 10]) {
+      await userEvent.click(previous);
+      expect(centre()).toBe(secs(h) + 1800);
+    }
+    expect(previous).toBeDisabled();
+  });
+});
+
+describe("run viewer equal-time trades", () => {
+  const mk = (a: string, b: string): Trade => ({
+    ...(LONG_THEN_SHORT[0] as Trade),
+    entry_time: `2025-06-10T${a}:00Z`,
+    exit_time: `2025-06-10T${b}:00Z`,
+  });
+  const secs = (h: number) => Date.parse(`2025-06-10T${String(h).padStart(2, "0")}:00:00Z`) / 1000;
+
+  it("AC-29: › steps A, B, C, D and ‹ steps C, B, A when trades share a time", async () => {
+    const trades = [
+      mk("08:00", "10:00"),
+      mk("10:00", "10:00"),
+      mk("10:00", "10:00"),
+      mk("14:00", "15:00"),
+    ];
+    replies.trades = [{ status: 200, body: { trades } }];
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    const previous = screen.getByRole("button", { name: "Previous trade" });
+    await waitFor(() => expect(next).toBeEnabled());
+    const centre = () => {
+      const v = lw.visible.mock.calls.at(-1)?.[0] as { from: number; to: number };
+      return (v.from + v.to) / 2;
+    };
+    const mids = [secs(9), secs(10), secs(10), secs(14) + 1800];
+    for (const m of mids) {
+      await userEvent.click(next);
+      expect(centre()).toBe(m);
+    }
+    expect(next).toBeDisabled();
+    for (const m of [mids[2], mids[1], mids[0]]) {
+      await userEvent.click(previous);
+      expect(centre()).toBe(m);
+    }
+    expect(previous).toBeDisabled();
+  });
+
+  it("AC-29: each trade once both ways while the load after each press changes the timeframe", async () => {
+    const trades = [
+      mk("08:00", "10:00"),
+      mk("10:00", "10:00"),
+      mk("10:00", "10:00"),
+      mk("14:00", "15:00"),
+    ];
+    replies.run = [{ status: 200, body: { ...RUN, record: { ...RUN.record, timeframe: "M1" } } }];
+    replies.trades = [{ status: 200, body: { trades } }];
+    // The first answer, then one per press, each with a timeframe other than the one before.
+    const timeframes = ["M1", "M5", "M15", "H1", "M1", "M5", "M15"];
+    replies.chart = ["H1", ...timeframes].map((timeframe) => ({
+      status: 200,
+      body: { ...CHART, timeframe },
+    }));
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    const previous = screen.getByRole("button", { name: "Previous trade" });
+    await waitFor(() => expect(next).toBeEnabled());
+    expect(screen.getByText("EURUSD · H1")).toBeInTheDocument();
+    const centre = () => {
+      const v = lw.visible.mock.calls.at(-1)?.[0] as { from: number; to: number };
+      return (v.from + v.to) / 2;
+    };
+    const mids = [secs(9), secs(10), secs(10), secs(14) + 1800];
+    const presses: [HTMLElement, number][] = [
+      ...mids.map((m): [HTMLElement, number] => [next, m]),
+      [previous, secs(10)],
+      [previous, secs(10)],
+      [previous, secs(9)],
+    ];
+    for (const [i, [button, m]] of presses.entries()) {
+      await userEvent.click(button);
+      expect(centre()).toBe(m);
+      // The load this press triggers answers with a new timeframe and restores the same view.
+      expect(await screen.findByText(`EURUSD · ${timeframes[i]}`)).toBeInTheDocument();
+      expect(centre()).toBe(m);
+    }
+    expect(previous).toBeDisabled();
+    expect(chartQueries).toHaveLength(8);
+  });
+});
+
+describe("run viewer empty range", () => {
+  it("a loaded range with no bars does not turn the logical range into times", async () => {
+    replies.chart = [
+      {
+        status: 200,
+        body: { ...CHART, bars: { time: [], open: [], high: [], low: [], close: [] } },
+      },
+    ];
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 100));
+    await emit(0, 1);
+    await new Promise((r) => setTimeout(r, 350));
+    expect(chartQueries.every((q) => Number(q.get("from")) > 0)).toBe(true);
+  });
+});
+
+describe("run viewer zoom in floor", () => {
+  it("+ is disabled when halving would leave fewer than 10 bars of the lowest timeframe", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    await emit(0, 19); // 19 H1 bars: half is 9.5 bars
+    await waitFor(() => expect(zoomIn).toBeDisabled());
+    await emit(0, 21);
+    await waitFor(() => expect(zoomIn).toBeEnabled());
+  });
+});
+
+describe("run viewer failed range", () => {
+  it("AC-41, AC-28: after a pan, a 5xx for the new range and Retry keep the chart and its view", async () => {
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.bars).toBe("2"));
+    replies.chart = [{ status: 503 }];
+    await emit(-100, 1);
+    expect(await screen.findByText("Could not load chart: 503")).toBeInTheDocument();
+    expect(screen.getByTestId("run-chart")).toBe(el);
+    replies.chart = [{ status: 200, body: CHART }];
+    const range = { from: T0 - 100 * 3600, to: T0 + 3600 };
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByTestId("run-chart")).toBe(el);
+    expect(vi.mocked(createChart)).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual(range));
+  });
+});
+
+describe("run viewer widest view", () => {
+  const idx = (t: number) => (t - T0) / 3600;
+  const zoomOut = () => screen.getByRole("button", { name: "Zoom out" });
+
+  it("AC-28, AC-29: − from half the period gives exactly the whole period, then is disabled", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    const quarter = (END - START) / 4;
+    await emit(idx(START + quarter), idx(END - quarter));
+    await waitFor(() => expect(zoomOut()).toBeEnabled());
+    await userEvent.click(zoomOut());
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
+    await waitFor(() => expect(zoomOut()).toBeDisabled());
+  });
+
+  it("AC-28: a view wider than the whole period is put back to it", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await emit(idx(START - 1000000), idx(END + 1000000));
+    await waitFor(() =>
+      expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END }),
+    );
+    expect(zoomOut()).toBeDisabled();
+  });
+
+  it("AC-41, AC-28: a 422 for a later range keeps the chart and shows the strip", async () => {
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.bars).toBe("2"));
+    replies.chart = [{ status: 422, body: { detail: "range too long for one chart: 1–2" } }];
+    await emit(-100, 1);
+    expect(await screen.findByText("Could not load chart: 422")).toBeInTheDocument();
+    expect(screen.getByTestId("run-chart")).toBe(el);
+    expect(vi.mocked(createChart)).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});
+
+describe("run viewer language", () => {
+  it("AC-18: the pane titles follow a language switch with the chart loaded", async () => {
+    replies.equity = [
+      {
+        status: 200,
+        body: { time: [T0, T0 + 3600], balance: [100000, 100010], drawdown_usd: [0, 5] },
+      },
+    ];
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    const drawn = (chartApi().addSeries.mock.results as { value: Record<string, unknown> }[]).map(
+      (r) => r.value as { options: { title?: string }; applyOptions: ReturnType<typeof vi.fn> },
+    );
+    const equity = drawn.find((x) => x.options.title === "Equity, USD");
+    const drawdown = drawn.find((x) => x.options.title === "Drawdown, USD");
+    expect(equity).toBeDefined();
+    expect(drawdown).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "RU" }));
+    await waitFor(() => {
+      expect(equity?.applyOptions).toHaveBeenLastCalledWith({ title: "Капитал, USD" });
+      expect(drawdown?.applyOptions).toHaveBeenLastCalledWith({ title: "Просадка, USD" });
+    });
+    await userEvent.click(screen.getByRole("button", { name: "EN" }));
+    await waitFor(() =>
+      expect(equity?.applyOptions).toHaveBeenLastCalledWith({ title: "Equity, USD" }),
+    );
+  });
+});
+
+describe("run viewer phone legend sheet", () => {
+  it("7.4: focus moves into the sheet, Tab stays inside, and Done returns it to the button", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    const opener = screen.getByRole("button", { name: "Legend" });
+    await userEvent.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "Legend" });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    const buttons = dialog.querySelectorAll<HTMLElement>('button, [role="checkbox"]');
+    const last = buttons[buttons.length - 1] as HTMLElement;
+    const first = buttons[0] as HTMLElement;
+    expect(first).toHaveFocus();
+    last.focus();
+    await userEvent.tab();
+    expect(first).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(last).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
+
+describe("run viewer theme", () => {
+  it("AC-54: the chart's colours follow the theme switch", async () => {
+    const root = document.documentElement;
+    const vars = {
+      "--surface": ["#ffffff", "#111316"],
+      "--foreground": ["#101010", "#f0f0f0"],
+      "--loss": ["#aa0000", "#ff5555"],
+      "--element-1": ["#0000aa", "#5555ff"],
+    } as const;
+    const set = (i: 0 | 1) => {
+      for (const [name, pair] of Object.entries(vars)) root.style.setProperty(name, pair[i]);
+    };
+    set(0);
+    replies.chart = [{ status: 200, body: { ...CHART, elements: [line("SMA 10", 1.0415)] } }];
+    replies.equity = [
+      {
+        status: 200,
+        body: { time: [T0, T0 + 3600], balance: [100000, 100010], drawdown_usd: [0, 5] },
+      },
+    ];
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    const chart = chartApi();
+    const last = () => chart.applyOptions.mock.calls.at(-1)[0].layout.background.color;
+    expect(last()).toBe("#ffffff");
+    type Drawn = {
+      options: { title?: string; color?: string };
+      applyOptions: ReturnType<typeof vi.fn>;
+    };
+    const drawn = () => (chart.addSeries.mock.results as { value: Drawn }[]).map((r) => r.value);
+    const find = (title: string) => drawn().filter((x) => x.options.title === title);
+    const equity = find("Equity, USD")[0] as Drawn;
+    const drawdown = find("Drawdown, USD")[0] as Drawn;
+    const lastOf = (x: Drawn) =>
+      x.applyOptions.mock.calls
+        .map((c) => c[0])
+        .filter((o) => !("title" in o))
+        .at(-1);
+    expect(lastOf(equity)).toMatchObject({ color: "#101010" });
+    expect(lastOf(drawdown)).toMatchObject({ lineColor: "#aa0000" });
+    expect(find("SMA 10").at(-1)?.options.color).toBe("#0000aa");
+    set(1);
+    root.classList.add("dark");
+    await waitFor(() => expect(last()).toBe("#111316"));
+    await waitFor(() => expect(lastOf(equity)).toMatchObject({ color: "#f0f0f0" }));
+    expect(lastOf(drawdown)).toMatchObject({ lineColor: "#ff5555" });
+    expect(find("SMA 10").at(-1)?.options.color).toBe("#5555ff");
+    for (const name of Object.keys(vars)) root.style.removeProperty(name);
+  });
+});
+
+describe("run viewer legend and panes", () => {
+  it("AC-36: no equity curve says so in place of the panes", async () => {
+    open();
+    expect(await screen.findByText("No equity curve stored for this run.")).toBeInTheDocument();
+  });
+
+  it("AC-38, AC-55, AC-56: rows start checked, hide and show without a request, Show all", async () => {
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.bars).toBe("2"));
+    expect(el.dataset.hidden).toBe("");
+    const asked = calls.length;
+    await userEvent.click(screen.getByRole("checkbox", { name: "Equity" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Exits" }));
+    expect(el.dataset.hidden).toBe("equity,exit");
+    expect(screen.getByRole("checkbox", { name: "Exits" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Exits" }));
+    expect(el.dataset.hidden).toBe("equity");
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(el.dataset.hidden).toBe("");
+    expect(
+      screen.getAllByRole("checkbox").every((b) => b.getAttribute("aria-checked") === "true"),
+    ).toBe(true);
+    expect(calls.length).toBe(asked);
   });
 });

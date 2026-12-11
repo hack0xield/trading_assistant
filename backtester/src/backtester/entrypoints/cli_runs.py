@@ -147,7 +147,8 @@ def tier_n() -> int:
     return int(value)
 
 
-def _configs(root: Path) -> set[tuple[str, str]]:
+def config_names(root: Path) -> set[tuple[str, str]]:
+    """(type, name) of every `<root>/<type>/<name>.json`."""
     found = set()
     if root.is_dir():
         for path in root.glob("*/*.json"):
@@ -162,7 +163,7 @@ def _tiers(ctx: RunsContext) -> int:
         counts = index.counts()
     finally:
         index.close()
-    for type_, name in sorted(_configs(ctx.strategies_dir) | set(counts)):
+    for type_, name in sorted(config_names(ctx.strategies_dir) | set(counts)):
         count = counts.get((type_, name), 0)
         valid = "validated" if count >= 1 else "not validated"
         print(

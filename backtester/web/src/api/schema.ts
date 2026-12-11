@@ -47,9 +47,51 @@ export interface paths {
         };
         /**
          * Get Chart
-         * @description JSON the reader encodes, so the bar arrays skip pydantic validation (spec 7.2).
+         * @description The bars with open time in `[from, to)` at the timeframe of AC-9, and the elements'
+         *     values; JSON the reader encodes, so the arrays skip pydantic validation (spec 7.2).
          */
         get: operations["get_chart_api_v1_runs__run_id__chart_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Orders
+         * @description The order events as columns, only the `type` values given; JSON the reader encodes
+         *     (B2-run-viewer D-5).
+         */
+        get: operations["get_orders_api_v1_runs__run_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/equity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Equity
+         * @description The balance and drawdown after each trade, as columns.
+         */
+        get: operations["get_equity_api_v1_runs__run_id__equity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -70,6 +112,46 @@ export interface paths {
          * @description Every strategy type, sorted by type id.
          */
         get: operations["strategy_types_api_v1_strategy_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strategies
+         * @description Every strategy type of the registry or the index, with its strategies and tiers.
+         */
+        get: operations["strategies_api_v1_strategies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Runs
+         * @description The indexed runs matching the filters, newest first; `strategy=-` is the empty name.
+         */
+        get: operations["runs_api_v1_runs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -192,24 +274,76 @@ export interface components {
         };
         /** ChartOut */
         ChartOut: {
+            /**
+             * Timeframe
+             * @description the chart timeframe the server picked (AC-9)
+             */
+            timeframe: string;
+            /**
+             * From
+             * @description Unix seconds (UTC), inclusive
+             */
+            from: number;
+            /**
+             * To
+             * @description Unix seconds (UTC), exclusive
+             */
+            to: number;
             bars: components["schemas"]["ChartBarsOut"];
             /**
              * Elements
-             * @description sorted by name
+             * @description in declaration order
              */
             elements: components["schemas"]["ElementOut"][];
+        };
+        /**
+         * ElementColumnsOut
+         * @description The columns of one element's values (B2-run-viewer AC-11): `value` for a line or level,
+         *     `low` and `high` for a zone, `value` and `text` for a marker; a removed final value is null.
+         */
+        ElementColumnsOut: {
+            /**
+             * Time
+             * @description chart bar open times, Unix seconds (UTC)
+             */
+            time: number[];
+            /** Value */
+            value?: (number | null)[] | null;
+            /** Low */
+            low?: (number | null)[] | null;
+            /** High */
+            high?: (number | null)[] | null;
+            /** Text */
+            text?: (string | null)[] | null;
         };
         /** ElementOut */
         ElementOut: {
             /** Name */
             name: string;
             /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "line" | "level" | "zone" | "marker";
+            /**
+             * Has Final
+             * @description whether the run has any final row for the element
+             */
+            has_final: boolean;
+            used: components["schemas"]["ElementColumnsOut"];
+            final: components["schemas"]["ElementColumnsOut"];
+        };
+        /** EquityOut */
+        EquityOut: {
+            /**
              * Time
              * @description Unix seconds (UTC)
              */
             time: number[];
-            /** Value */
-            value: number[];
+            /** Balance */
+            balance: number[];
+            /** Drawdown Usd */
+            drawdown_usd: number[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -251,6 +385,48 @@ export interface components {
             /** Max Drawdown Usd */
             max_drawdown_usd: number;
         };
+        /**
+         * OrdersColumnsOut
+         * @description One list per column of `orders.parquet`, rows in file order (B2-run-viewer AC-7).
+         */
+        OrdersColumnsOut: {
+            /** Order Id */
+            order_id: (number | null)[];
+            /**
+             * Time
+             * @description Unix seconds (UTC)
+             */
+            time: number[];
+            /** Event */
+            event: string[];
+            /** Type */
+            type: string[];
+            /** Side */
+            side: string[];
+            /** Volume */
+            volume: (number | null)[];
+            /** Price */
+            price: (number | null)[];
+            /** Sl */
+            sl: (number | null)[];
+            /** Tp */
+            tp: (number | null)[];
+            /**
+             * Expires
+             * @description Unix seconds (UTC)
+             */
+            expires: (number | null)[];
+            /** Oco */
+            oco: (string | null)[];
+            /** Fill Price */
+            fill_price: (number | null)[];
+            /** Reason */
+            reason: (string | null)[];
+        };
+        /** OrdersOut */
+        OrdersOut: {
+            orders: components["schemas"]["OrdersColumnsOut"];
+        };
         /** PeriodOut */
         PeriodOut: {
             /**
@@ -278,7 +454,7 @@ export interface components {
             run_id: string;
             /** Created Utc */
             created_utc: string;
-            strategy: components["schemas"]["StrategyOut"];
+            strategy: components["schemas"]["backtester__entrypoints__api_runs__StrategyOut"];
             /** Engine Version */
             engine_version: string;
             /** App Version */
@@ -308,6 +484,11 @@ export interface components {
              * @description in declared order
              */
             chart_elements?: components["schemas"]["ChartElementOut"][] | null;
+            /**
+             * Requester
+             * @description absent before B1-run-store
+             */
+            requester?: string | null;
         };
         /** RunOut */
         RunOut: {
@@ -319,15 +500,42 @@ export interface components {
              */
             chart: boolean;
         };
-        /** StrategyOut */
-        StrategyOut: {
+        /** RunRowOut */
+        RunRowOut: {
+            /** Run Id */
+            run_id: string;
+            /** Created Utc */
+            created_utc: string;
             /** Type */
             type: string;
-            /**
-             * Version
-             * @description an integer; a string in runs stored before B1
-             */
-            version: number | string;
+            /** Strategy */
+            strategy: string;
+            /** Symbol */
+            symbol: string;
+            /** Timeframe */
+            timeframe: string;
+            /** First Day */
+            first_day: string;
+            /** Last Day */
+            last_day: string;
+            /** Requester */
+            requester: string;
+            /** Trades */
+            trades: number;
+            /** Net Usd */
+            net_usd: number;
+        };
+        /** RunsOut */
+        RunsOut: {
+            /** Runs */
+            runs: components["schemas"]["RunRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /** StrategiesOut */
+        StrategiesOut: {
+            /** Types */
+            types: components["schemas"]["TypeOut"][];
         };
         /** StrategyTypeOut */
         StrategyTypeOut: {
@@ -394,12 +602,33 @@ export interface components {
              * Exit Reason
              * @enum {string}
              */
-            exit_reason: "signal" | "end_of_run";
+            exit_reason: "signal" | "stop_loss" | "take_profit" | "end_of_run";
+            /**
+             * Initial Sl
+             * @description null: no stop, or an old run
+             */
+            initial_sl: number | null;
+            /**
+             * Initial Tp
+             * @description null: no target, or an old run
+             */
+            initial_tp: number | null;
         };
         /** TradesOut */
         TradesOut: {
             /** Trades */
             trades: components["schemas"]["TradeOut"][];
+        };
+        /** TypeOut */
+        TypeOut: {
+            /** Type */
+            type: string;
+            /** Version */
+            version: number | null;
+            /** Runs */
+            runs: number;
+            /** Strategies */
+            strategies: components["schemas"]["backtester__entrypoints__api_lists__StrategyOut"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -413,6 +642,32 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** StrategyOut */
+        backtester__entrypoints__api_lists__StrategyOut: {
+            /** Name */
+            name: string;
+            /** Config */
+            config: string | null;
+            /** Runs */
+            runs: number;
+            /** Tier */
+            tier: string;
+        };
+        /** StrategyOut */
+        backtester__entrypoints__api_runs__StrategyOut: {
+            /** Type */
+            type: string;
+            /**
+             * Version
+             * @description an integer; a string in runs stored before B1
+             */
+            version: number | string;
+            /**
+             * Name
+             * @description the strategy's name; absent before B1-run-store
+             */
+            name?: string | null;
         };
     };
     responses: never;
@@ -487,7 +742,10 @@ export interface operations {
     };
     get_chart_api_v1_runs__run_id__chart_get: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: number | null;
+                to?: number | null;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -503,6 +761,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_orders_api_v1_runs__run_id__orders_get: {
+        parameters: {
+            query?: {
+                type?: string[] | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_equity_api_v1_runs__run_id__equity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquityOut"];
                 };
             };
             /** @description Validation Error */
@@ -532,6 +854,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StrategyTypesOut"];
+                };
+            };
+        };
+    };
+    strategies_api_v1_strategies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategiesOut"];
+                };
+            };
+        };
+    };
+    runs_api_v1_runs_get: {
+        parameters: {
+            query?: {
+                type?: string | null;
+                strategy?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

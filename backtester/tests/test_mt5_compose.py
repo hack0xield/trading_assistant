@@ -27,7 +27,7 @@ LIB_SETTINGS = ("DOCKER_CONTEXT", "SSH_TARGET", "WAIT_TIMEOUT", "API_PORT")
 
 
 def compose_config(
-    tmp_path: Path, values: dict[str, str], *services: str
+    tmp_path: Path, values: dict[str, str], *services: str, profiles: tuple[str, ...] = ("cli",)
 ) -> subprocess.CompletedProcess[str]:
     env_file = tmp_path / "target.env"
     env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
@@ -38,8 +38,7 @@ def compose_config(
             "compose",
             "--env-file",
             str(env_file),
-            "--profile",
-            "cli",
+            *[arg for profile in profiles for arg in ("--profile", profile)],
             "config",
             "--format",
             "json",
@@ -256,6 +255,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_SERVER": "MetaQuotes-Demo",
         "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
         "BACKUP_DIR": "",  # B1-run-store D-10
+        "PUBLIC_HOST": "",  # B2-run-viewer AC-48
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "8192",  # B1-run-memory-warning AC-3, D-3
     }
@@ -267,7 +267,8 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_LOGIN": "",
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
-        "WEB_BASE_URL": "http://localhost:8000",
+        "PUBLIC_HOST": "<server-ip>.sslip.io",  # B2-run-viewer AC-49
+        "WEB_BASE_URL": "https://<server-ip>.sslip.io",
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "2300",
@@ -340,11 +341,16 @@ def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
 @pytest.mark.slow
 def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app: dict) -> None:
     """B1-minimal-chart AC-19: the app service's `runs` mount is where `bt run` writes."""
-    assert api["volumes"] == [
-        {"type": "volume", "source": "runs", "target": "/app/runs", "read_only": True}
-    ]
+    runs = {"type": "volume", "source": "runs", "target": "/app/runs", "read_only": True}
+    assert runs in api["volumes"]
     [app_runs] = [v for v in app["volumes"] if v["source"] == "runs"]
-    assert app_runs["target"] == api["volumes"][0]["target"]
+    assert app_runs["target"] == runs["target"]
+
+
+@pytest.mark.slow
+def test_api_mounts_db_read_write_for_the_readonly_index(api: dict) -> None:
+    """B2-run-viewer AC-4, D-4: `db` is read-write; the read-only part is the connection."""
+    assert {"type": "volume", "source": "db", "target": "/app/data/db"} in api["volumes"]
 
 
 @pytest.mark.slow
@@ -487,3 +493,54 @@ def test_refdata_refused_without_login_or_server(tmp_path: Path, var: str) -> No
     result = compose_config(tmp_path, values, "refdata")
     assert result.returncode != 0
     assert f"{var} is missing or empty" in result.stderr
+
+
+# B2-run-viewer AC-45, AC-48, AC-49, plan 1.12
+
+
+@pytest.fixture
+def proxy(tmp_path: Path) -> dict:
+    result = compose_config(
+        tmp_path, {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io"}, profiles=("cli", "public")
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["services"]["proxy"]
+
+
+@pytest.mark.slow
+def test_proxy_publishes_80_and_443_on_every_interface(proxy: dict) -> None:
+    ports = [(p.get("host_ip"), p["published"], p["target"]) for p in proxy["ports"]]
+    assert ports == [(None, "80", 80), (None, "443", 443)]
+
+
+@pytest.mark.slow
+def test_proxy_is_pinned_caddy_with_the_public_host_and_the_api_upstream(proxy: dict) -> None:
+    assert re.fullmatch(r"caddy:\d+\.\d+\.\d+-alpine", proxy["image"])
+    assert proxy["environment"] == {
+        "TZ": "UTC",
+        "PUBLIC_HOST": "1.2.3.4.sslip.io",
+        "API_UPSTREAM": "api:8000",
+    }
+    assert proxy["restart"] == "unless-stopped"
+    assert proxy["depends_on"] == {"api": {"condition": "service_started", "required": True}}
+
+
+@pytest.mark.slow
+def test_proxy_keeps_certificates_in_a_named_volume_and_checks_for_one(proxy: dict) -> None:
+    assert proxy["volumes"] == [{"type": "volume", "source": "caddy-data", "target": "/data"}]
+    assert proxy["configs"][0]["target"] == "/etc/caddy/Caddyfile"
+    test = proxy["healthcheck"]["test"]
+    assert test[0] == "CMD-SHELL"
+    assert "/data/caddy/certificates" in test[1]
+    assert "$PUBLIC_HOST.crt" in test[1]  # compose escaped `$$`; the shell reads the variable
+
+
+@pytest.mark.slow
+def test_private_deploy_has_no_proxy_without_public_host_and_no_public_port(tmp_path: Path) -> None:
+    result = compose_config(tmp_path, DUMMY, profiles=("cli",))
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert "proxy" not in services
+    for service in services.values():
+        for port in service.get("ports", []):
+            assert port["host_ip"] == "127.0.0.1"

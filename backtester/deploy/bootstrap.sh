@@ -215,16 +215,20 @@ ufw_firewall() {
     local rules
     # `ufw show added` lists each rule as the command that added it, even while ufw is off.
     rules=$(ufw show added | sed -n 's/^ufw //p')
-    if sed 's/ comment .*//' <<<"$rules" | grep -qx 'allow 22/tcp'; then
-        ok ufw-allow-22/tcp
-    else
-        ufw allow 22/tcp >/dev/null
-        changed ufw-allow-22/tcp
-    fi
+    # 80 and 443 serve the public read-only proxy (B2-run-viewer AC-49).
+    local port
+    for port in 22 80 443; do
+        if sed 's/ comment .*//' <<<"$rules" | grep -qx "allow $port/tcp"; then
+            ok "ufw-allow-$port/tcp"
+        else
+            ufw allow "$port/tcp" >/dev/null
+            changed "ufw-allow-$port/tcp"
+        fi
+    done
     local rule words
     while IFS= read -r rule; do
         rule=${rule%% comment *}
-        [[ -z $rule || $rule == "allow 22/tcp" ]] && continue
+        [[ -z $rule || $rule == "allow 22/tcp" || $rule == "allow 80/tcp" || $rule == "allow 443/tcp" ]] && continue
         read -ra words <<<"$rule"
         ufw --force delete "${words[@]}" >/dev/null
         changed "ufw-delete $rule"

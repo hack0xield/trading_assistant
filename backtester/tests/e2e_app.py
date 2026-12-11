@@ -19,7 +19,9 @@ from pathlib import Path
 import uvicorn
 
 from backtester.adapters.storage.run_files import RunFiles
+from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.app.engine import run_engine
+from backtester.domain.execution.broker import OrderEvent
 from backtester.domain.execution.costs import CostSettings
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule, bars_sha256, iso_utc, run_range
@@ -27,7 +29,9 @@ from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.metrics.metrics import metrics
+from backtester.domain.metrics.metrics import equity_curve, metrics
+from backtester.domain.runs.index import index_row
+from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.parts.sizing import Sizing
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 from backtester.entrypoints.api import create_app
@@ -35,6 +39,7 @@ from backtester.entrypoints.api import create_app
 PROJECT = Path(__file__).resolve().parent.parent
 WITH_TRADES = "01JFZ00000000000000000E2E1"
 NO_TRADES = "01JFZ00000000000000000E2E2"
+RICH = "01JFZ00000000000000000E2E3"  # zones, levels, markers, final values, orders and equity
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -64,7 +69,59 @@ def hourly(n: int) -> list[Bar]:
     return bars
 
 
-def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> dict:
+# What `rich` adds to the run's declared elements, in declaration order (names and kinds).
+RICH_ELEMENTS = [
+    {"name": "Band", "kind": "zone"},
+    {"name": "Pivot", "kind": "level"},
+    {"name": "Peak", "kind": "marker"},
+]
+
+
+def rich_elements(bars: list[Bar]) -> list[ElementRow]:
+    """A zone every 12 bars (with a final value on every other), a level that is removed once,
+    and a marker every 37 bars; a value's time is its bar's close (B1-strategy-sdk AC-41)."""
+    h = Timeframe.H1.bar
+    out: list[ElementRow] = []
+    for i in range(0, len(bars), 12):
+        b, close = bars[i], bars[i].time_utc + h
+        used = ElementRow("Band", "zone", close, "used", low=b.low - 0.002, high=b.high + 0.002)
+        out.append(used)
+        if i % 24 == 0:
+            out.append(
+                ElementRow("Band", "zone", close, "final", low=b.low - 0.003, high=b.high + 0.001)
+            )
+    for i in range(0, len(bars), 24):
+        close = bars[i].time_utc + h
+        out.append(ElementRow("Pivot", "level", close, "used", value=bars[i].close))
+        out.append(
+            ElementRow(
+                "Pivot", "level", close, "final", value=None if i == 96 else bars[i].close + 0.001
+            )
+        )
+    for i in range(5, len(bars), 37):
+        close, high = bars[i].time_utc + h, bars[i].high
+        out.append(ElementRow("Peak", "marker", close, "used", value=high, text=f"peak {i}"))
+    return out
+
+
+def rich_orders(bars: list[Bar]) -> list[OrderEvent]:
+    """Two limit orders (one filled, one with a changed price then cancelled) and a stop order
+    that expires."""
+    t = [b.time_utc for b in bars]
+    off = timedelta(minutes=7)
+    low = bars[40].low - 0.001
+    return [
+        OrderEvent(1, t[40] + off, "placed", "limit", "buy", 1.0, price=low),
+        OrderEvent(1, t[48] + off, "filled", "limit", "buy", 1.0, price=low, fill_price=low),
+        OrderEvent(2, t[100] + off, "placed", "limit", "sell", 1.0, price=bars[100].high + 0.002),
+        OrderEvent(2, t[110] + off, "changed", "limit", "sell", 1.0, price=bars[100].high + 0.001),
+        OrderEvent(2, t[130] + off, "cancelled", "limit", "sell", 1.0, reason="cancel"),
+        OrderEvent(3, t[200] + off, "placed", "stop", "buy", 1.0, price=bars[200].high + 0.002),
+        OrderEvent(3, t[240] + off, "expired", "stop", "buy", 1.0, reason="expired"),
+    ]
+
+
+def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams, extra: list[dict]) -> dict:
     out = {
         "run_id": run_id,
         "created_utc": "2026-12-07T10:00:00Z",
@@ -99,11 +156,20 @@ def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> dict:
     out["timeframes"] = [out["bars"] | {"timeframe": "H1"}]
     out["chart_elements"] = [
         {"name": e.name, "kind": e.kind} for e in SampleMaCross.chart_elements(params)
-    ]
+    ] + extra
+    out["requester"] = "admin"
+    out["strategy"]["name"] = "e2e"
     return out
 
 
-def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossParams) -> None:
+def write_run(
+    root: Path,
+    run_id: str,
+    bars: list[Bar],
+    params: SampleMaCrossParams,
+    index: SqliteRunIndex,
+    rich: bool = False,
+) -> None:
     h1 = Timeframe.H1
     closed = [ClosedBar(h1, b, b.time_utc + h1.bar) for b in bars]
     kept, run_steps = steps({h1: closed}, closed[-1].close_utc)
@@ -128,30 +194,40 @@ def write_run(root: Path, run_id: str, bars: list[Bar], params: SampleMaCrossPar
         m1=m1,
         period_end=period_end,
     )
+    rec = record(run_id, bars, params, RICH_ELEMENTS if rich else [])
+    stats = metrics(result.trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
     RunFiles(root).write(
         run_id,
-        record(run_id, bars, params),
-        metrics(result.trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict(),
+        rec,
+        stats,
         result.trades,
         {h1: bars},
-        result.elements,
+        [*result.elements, *(rich_elements(bars) if rich else [])],
         QUALITY,
-        result.orders,
+        [*result.orders, *(rich_orders(bars) if rich else [])],
         result.signals,
+        equity_curve(result.trades, bars[0].time_utc) if rich else (),
     )
+    index.add(index_row(run_id, rec, stats))
 
 
-def write_runs(root: Path) -> None:
-    write_run(root, WITH_TRADES, hourly(400), SampleMaCrossParams(fast=10, slow=30))
-    write_run(root, NO_TRADES, hourly(20), SampleMaCrossParams(fast=10, slow=30))
+def write_runs(root: Path, db: Path) -> None:
+    index = SqliteRunIndex(db)
+    params = SampleMaCrossParams(fast=10, slow=30)
+    write_run(root, WITH_TRADES, hourly(400), params, index)
+    write_run(root, NO_TRADES, hourly(20), params, index)
+    write_run(root, RICH, hourly(400), params, index, rich=True)
+    index.close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    runs = Path(tempfile.mkdtemp(prefix="bt-e2e-")) / "runs"
-    write_runs(runs)
+    base = Path(tempfile.mkdtemp(prefix="bt-e2e-"))
+    runs = base / "runs"
+    db = base / "db" / "backtester.sqlite3"
+    write_runs(runs, db)
     with socket.socket() as s:  # a bridge URL nobody listens at: the UI never needs it
         s.bind(("127.0.0.1", 0))
         bridge = f"http://127.0.0.1:{s.getsockname()[1]}"
@@ -159,6 +235,8 @@ def main() -> None:
         bridge_url=bridge,
         brokers_dir=PROJECT / "brokers",
         runs_dir=runs,
+        db_path=db,
+        strategies_dir=PROJECT / "strategies",
         web_dist=PROJECT / "web" / "dist",
         version="e2e",
     )

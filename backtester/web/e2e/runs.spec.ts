@@ -1,0 +1,23 @@
+import { expect, test } from "@playwright/test";
+
+const RICH = "01JFZ00000000000000000E2E3";
+const SHOTS = process.env.BT_SHOTS ?? "e2e/screenshots";
+
+test("the Runs page lists the strategy and its runs, and a run ID opens the run (AC-21, AC-24)", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/strategies");
+  await expect(page.getByRole("heading", { name: "Strategy types" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /sample_ma_cross/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: RICH })).toBeVisible();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(isMobile ? 390 : 1440);
+  await page.screenshot({
+    path: `${SHOTS}/${isMobile ? "RunsPhone" : "Runs"}.png`,
+    fullPage: true,
+  });
+  await page.getByRole("link", { name: RICH }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${RICH}$`));
+  await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
+});

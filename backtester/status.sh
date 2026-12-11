@@ -13,6 +13,7 @@ load_target "${1:-}"
 
 SERVICES=(mt5 api refdata)
 [[ -n $BACKUP_DIR ]] && SERVICES+=(backup)
+[[ -n $PUBLIC_HOST ]] && SERVICES+=(proxy)
 INSPECT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}} {{.Image}}'
 # Prints the body even on a 503; exits 1 unless the status is 200.
 HEALTH_PY='import sys, http.client as h; c = h.HTTPConnection("127.0.0.1", 8000, timeout=12); c.request("GET", "/api/v1/health"); r = c.getresponse(); print(r.read().decode()); sys.exit(r.status != 200)'
