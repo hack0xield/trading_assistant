@@ -143,3 +143,16 @@ def test_a_folder_with_no_project_readme_passes(tmp_path: Path) -> None:
     folder = tmp_path / "agent-workflow" / "x"
     folder.mkdir(parents=True)
     assert cs.check_readme(folder) == []
+
+
+CHUNK_STEPS = "### 2.1 [ ] One\n- Check: `true`\n\n### 2.2 [ ] Two\n- Check: `true`\n"
+
+
+def test_a_chunk_marked_opus_or_sonnet_passes() -> None:
+    assert cs.check_chunks("2.1 opus | 2.2 sonnet", CHUNK_STEPS) == []
+
+
+def test_a_chunk_naming_another_model_is_refused() -> None:
+    found = cs.check_chunks("2.1 | 2.2 haiku", CHUNK_STEPS)
+
+    assert found == ["plan.md: Chunks: '2.2 haiku' names model 'haiku'; a chunk names only `opus` (docs/README.md 8.11)"]

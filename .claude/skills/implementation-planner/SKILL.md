@@ -74,7 +74,7 @@ Write the plan's header line `Chunks:` (`docs/README.md` 8.11). `implement` runs
 - At most: one large step, or about 12 files. Split only at an interface boundary, where the earlier step's `Do:` fixes the names, signatures and shapes the next one builds on; a step that can't be split cleanly stays whole. Why: cost grows with turns × context; on B1-execution one chunk of two large steps (22 files) ran 86 turns at about 196k context each, 28 % of the session's cost.
 - The agent may read the whole plan to see the scope; it carries only its own steps' code.
 - A step likely to raise a question for the founder ends its chunk, so the answer doesn't restart much work.
-- Chunks name no model: every chunk runs on Sonnet, and `implement` escalates a chunk to Opus on fixed triggers. Don't predict which steps need Opus: every sizeable step would get marked.
+- A chunk runs on Sonnet unless its range ends with `opus`: `Chunks: 2.1–2.2 | 2.3–2.4 opus`. Mark it `opus` when one of its steps fixes something broken (a bug or wrong behaviour in existing code), has a performance criterion (a time or memory budget, e.g. within 1 s or 300 MiB) or has heavy algorithmic work, and for no other reason (founder, 2026-12-11). `implement` also runs every review fix round on Opus and escalates Sonnet chunks on fixed triggers.
 - `Chunks: main` means the main session does every step itself. Write it only when the whole plan is small (about 2 short steps), where a subagent is pure overhead.
 - Under `multi-agent`, the waves stay as they are: `Chunks:` covers only the steps that run alone, never a step in a wave of 2 or 3. `check-spec.py` checks the line.
 
