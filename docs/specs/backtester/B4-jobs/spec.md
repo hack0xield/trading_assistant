@@ -3,7 +3,7 @@
 - Status: done
 - Stage: `B4.6`, `B4.8`, `B4.9`, `B4.10`, `B4.12` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B1-run-memory-warning` D-3, in part (D-3)
-- Changed later: B4-api (2026-12-13, after this spec was done): AC-1, AC-3, AC-34, D-6
+- Changed later: B4-api (2026-12-13, after this spec was done): AC-1, AC-3, AC-34, 3.8, 6.15, D-6
 
 ## 1. Problem and motivation
 
@@ -32,6 +32,7 @@
 - 3.6 Run reuse for `bt run` and `bt rerun` — they always compute (`B1-run-store` 3.4); only jobs reuse.
 - 3.7 Live and signal runs holding memory in the budget — `B3-live-runner` decides it.
 - 3.8 A `bt jobs` CLI, a job list endpoint, a job's warnings beside its last progress line, signed webhooks, webhook retries that survive a restart, and a callback URL per request — later, when a user needs them.
+  - *Changed after this spec was done, by B4-api AC-22, AC-26 (D-2), 2026-12-13: the job list endpoint comes with B4-api, and every job end is stored in the event feed, so one the webhook missed can be read back.*
 - 3.9 A more accurate memory estimate for `margin_zone_e50` (estimated about 3,620 MiB for 6 years, measured 1.77 GiB on `local`) — the constants are measured again by `B1-run-memory-warning` 6.7; until a bigger server comes, server tests use shorter periods (founder, 2026-12-12).
 
 ## 4. User stories
@@ -136,6 +137,7 @@
 - 6.13 A config file deleted after its job was queued → the job runs from its stored config (AC-2).
 - 6.14 Clock or DST changes → all job times are UTC; runs keep the period rules of `B1-walking-skeleton` D-2.
 - 6.15 The `agents` webhook receiver is down for longer than 70 s → the webhook is dropped after three tries (AC-35); `agents` reads `GET /api/v1/jobs/{job_id}`.
+  - *Changed after this spec was done, by B4-api AC-26, AC-30 (D-2), 2026-12-13: the event stays in `GET /api/v1/events`, where `agents` reads it from its last handled event ID.*
 
 ## 7. Non-functional requirements
 

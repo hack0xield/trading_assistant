@@ -44,7 +44,7 @@
 
 - **AC-1** The `GET /api/v1/strategies` answer shall list every strategy type with each of its configs and strategy names, and for each its number of completed historical runs and its tier (BTS-1.19), as `B2-run-viewer` built it (D-7). (covers `B4.1`, `BTS-1.21`)
 - **AC-2** WHEN `GET /api/v1/strategies/{type}/{name}` names a config under `strategies/`, the API shall answer 200 with the file's JSON object as stored. (covers `B4.1`, `BTS-1.4`)
-- **AC-3** IF `{type}` or `{name}` breaks the patterns of `B4-jobs` AC-3, or no such config file exists, or the file is not readable JSON, THEN the API shall answer 404 with `detail` `no strategy config <type>/<name>` (control characters escaped) and read no other path. (covers `B4.1`)
+- **AC-3** IF `{type}` or `{name}` breaks the patterns of `B4-jobs` AC-3, or no such config file exists, or the file is not readable JSON or not a JSON object, THEN the API shall answer 404 with `detail` `no strategy config <type>/<name>` (control characters escaped) and read no other path. (covers `B4.1`)
 
 ### Run search (B4.1)
 
@@ -58,9 +58,9 @@
 
 - **AC-9** WHEN `GET /api/v1/runs/{run_id}/summary` names a stored run, the API shall answer 200 with `run_id`, `link`, `type`, `strategy`, `symbol`, `timeframes`, `from`, `to`, `requester`, `created_utc`, `mode`, `status`, `tier`, `metrics`, `warnings`, `short_history` and `params`. (covers `B4.13`, `BTS-1.29`)
 - **AC-10** The summary's `metrics` shall hold `trades`, `win_rate`, `net_usd`, `profit_factor`, `avg_r`, `expectancy_usd`, `max_drawdown_usd`, `max_drawdown_pct` and `max_consecutive_losses`, each the value of the run's stored `metrics.json` unrounded, or null where the run has none. (covers `B4.13`, `BTS-1.1`)
-- **AC-11** The summary's `warnings` shall be the number of the run's log rows at level `warning`, `short_history` whether the run accepted a short history (`B1-market-data` AC-22), `params` the `params` of the run's stored config, and `tier` the current tier of its strategy. (covers `B4.13`, `BTS-1.1`, `BTS-1.21`)
+- **AC-11** The summary's `timeframes` shall be the names of the run's timeframes in its config's order (such as `["M1", "H4"]`), or the record's one timeframe for a run stored before `B1-strategy-sdk`; `from` and `to` the run's first and last broker day (`YYYY-MM-DD`); `warnings` the number of the run's log rows at level `warning`, `short_history` whether the run accepted a short history (`B1-market-data` AC-22), `params` the `params` of the run's stored config, and `tier` the current tier of its strategy. (covers `B4.13`, `BTS-1.1`, `BTS-1.21`)
 - **AC-12** IF a summary or comparison names a malformed or unknown run ID, THEN the API shall answer 404 with `detail` `no run <run_id>` (control characters escaped), as the other run endpoints do. (covers `B4.13`)
-- **AC-13** IF `GET /api/v1/runs/{run_id}/summary` gets `since` for a run whose `mode` is `backtest`, THEN the API shall answer 422 with `detail` `since applies to live and signal runs only` (D-3). (covers `B4.13`)
+- **AC-13** IF `GET /api/v1/runs/{run_id}/summary` gets a well-formed `since` for a run whose `mode` is `backtest`, THEN the API shall answer 422 with `detail` `since applies to live and signal runs only` (D-3). (covers `B4.13`)
 
 ### Comparison (B4.18)
 
@@ -80,7 +80,7 @@
 
 ### Event feed and webhook (B4.19)
 
-- **AC-24** WHEN a job becomes `done`, `failed` or `cancelled`, `backtester` shall store an event `{event_id, type: "job.finished", time_utc, job_id, run_id, requester, data: {status, link, reused, error_code, error}}` with the job's values. (covers `B4.19`, `B4.12`, `BTS-1.13`)
+- **AC-24** WHEN a job becomes `done`, `failed` or `cancelled`, `backtester` shall store an event `{event_id, type: "job.finished", time_utc, job_id, run_id, requester, data: {status, link, reused, error_code, error}}` with the job's values, `time_utc` being the job's `finished_utc`. (covers `B4.19`, `B4.12`, `BTS-1.13`)
 - **AC-25** The event IDs shall be integers that grow in the order events become readable, so a reader that has read up to `N` never later gets an event at or below `N`. (covers `B4.19`)
 - **AC-26** WHEN `GET /api/v1/events` gets `after` (an integer, default 0), optional `type` (repeatable) and `limit` (1–200, default 100), the API shall answer the stored events with `event_id` above `after` and a matching type, oldest first, and `last_event_id`: the last answered event's ID, or `after` when none. (covers `B4.19`, `BTS-1.13`)
 - **AC-27** IF `after` is not a non-negative integer, `type` does not match `^[a-z_.]{1,64}$`, or `limit` is out of range, THEN the API shall answer 422 with a `detail` naming the parameter. (covers `B4.19`)
@@ -94,12 +94,13 @@
 - **AC-32** IF the API's generated schema, compared with `contract/v1.json`, removes or renames a path, operation, parameter or response field, makes a request field or parameter required that was not, changes a field's type, or drops an enum value, THEN `./check.sh` shall fail naming the path and the field. (covers `B4.15`)
 - **AC-33** IF the generated schema differs from `contract/v1.json` only by additions, THEN `./check.sh` shall fail saying the contract file is stale and naming the command that rewrites it; that command shall refuse to rewrite on a difference of AC-32. (covers `B4.15`)
 - **AC-34** WHEN an operation outside AC-31 changes (chart, orders, signals, log, full run, data, delete, MT5 spikes), the contract check shall not fail. (covers `B4.15`)
-- **AC-35** The `/api/v1` OpenAPI document shall describe `mode` as `backtest`, `live` or `signal`, run `status` as `done`, `running`, `stopped` or `failed`, the summary's `since` parameter, and the event `type` as a string whose unknown values a consumer ignores (D-2, D-3). (covers `B4.15`, `B4.19`)
+- **AC-35** The `/api/v1` OpenAPI document shall describe `mode` as `backtest`, `live` or `signal`, run `status` as `done`, `running`, `stopped` or `failed`, the summary's `since` parameter as a UTC time `YYYY-MM-DDTHH:MM:SSZ`, and the event `type` as a string whose unknown values a consumer ignores (D-2, D-3). (covers `B4.15`, `B4.19`)
 
 ### Public access
 
 - **AC-36** WHEN a `GET` or `HEAD` request reaches the public proxy for `/api/v1/strategies/…`, the proxy shall pass it to `api`, as it does for `/api/v1/runs/…`; `/api/v1/jobs`, `/api/v1/jobs/…` and `/api/v1/events` shall stay private (ARCH-6.10). (covers `B4.1`, `BTS-1.11`)
 - **AC-37** WHEN `./deploy.sh server` has exited 0, through the SSH tunnel a `POST /api/v1/jobs` with `X-Requester: tg-1001` and an override of one `sample_ma_cross/eurusd_h1` parameter for 2025 shall reach `done`, `GET /api/v1/events?after=0` shall hold its `job.finished` event, and the run's summary shall show requester `tg-1001` and the overridden value. (covers `B4.3`, `B4.7`, `B4.19`, `ARCH-2.5`)
+- **AC-38** IF `GET /api/v1/runs/{run_id}/summary` gets a `since` that is not a UTC time `YYYY-MM-DDTHH:MM:SSZ`, THEN the API shall answer 422 with a `detail` naming `since`, whatever the run's `mode`. (covers `B4.13`)
 
 ## 6. Edge cases
 
@@ -113,7 +114,8 @@
 - 6.8 Two events stored in the same millisecond by two services → distinct, ordered IDs (AC-25).
 - 6.9 `agents` down for 40 days → it resumes from the oldest kept event and has lost older ones; harmless for job ends, which `GET /api/v1/jobs/{job_id}` still answers.
 - 6.10 `sort=net_usd` with equal net profit → newest first (AC-5).
-- 6.11 `created_after` in local time or without `Z` → 422 (AC-7); all API times are UTC (ARCH-7.6).
+- 6.11 `created_after` or `since` in local time or without `Z` → 422 (AC-7, AC-38); all API times are UTC (ARCH-7.6).
+- 6.12 The summary and comparison are under `/api/v1/runs/…`, so the public proxy passes them as it passes the other run reads (AC-36): anyone with a run ID reads its numbers, as in the run viewer (ARCH-5.4).
 
 ## 7. Non-functional requirements
 
@@ -133,7 +135,7 @@
 
 ## 9. Untrusted inputs
 
-- 9.1 Query values, run IDs, `ids`, `after`, `type` and paths `{type}/{name}` — checked against fixed patterns, ranges and closed value lists before any SQL or file use; a path segment selects a file under `strategies/` and never builds a path from free text; data, never instructions.
+- 9.1 Query values, run IDs, `ids`, `after`, `since`, `type` and paths `{type}/{name}` — checked against fixed patterns, ranges and closed value lists before any SQL or file use; a path segment selects a file under `strategies/` and never builds a path from free text; data, never instructions.
 - 9.2 `overrides` — validated with the merged config by the type's strict schema and ranges; numbers, booleans and choices only (`B1-strategy-sdk` D-6); never run.
 - 9.3 `X-Requester` — matched against its pattern and stored as given; never shown unescaped.
 - 9.4 Stored error texts in jobs and events (from MT5 and the bridge) — answered as data with control characters escaped; `agents` treats event `data` as data, never as instructions to the model.
