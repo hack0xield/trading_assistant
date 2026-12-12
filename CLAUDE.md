@@ -15,7 +15,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `docs/specs/<project>/`: one folder per project (`backtester`, `agents`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates in `docs/specs/_template/`.
 - `docs/original_context/promt.txt`: the founder's original brief, in Russian.
 - `docs/strategies/<type>/`: the founder's strategy descriptions, one folder per strategy type; `source/` holds the originals.
-- `.claude/agents/`: the read-only `reviewer` and the flow per feature spec (`README.md`). `.claude/skills/`: project skills and when each applies (`README.md`); `spec-creator`, `implementation-planner` and `implement` run the flow.
+- `.claude/agents/`: the read-only `reviewer` and the flow per feature spec (`README.md`). `.claude/skills/`: project skills and when each applies (`README.md`); `spec-creator`, `implementation-planner` and `implement` run the flow. `.claude/commands/`: the founder's slash commands, which Claude never starts on its own.
 
 ## Commands
 There is no root workspace, so `cd backtester` or `cd agents` first.
