@@ -15,16 +15,17 @@
 - 2.1 A jump shows its target with the same number of bars on each side, whatever the chart showed before.
 - 2.2 A weekend, holiday or data gap beside the target takes no space.
 - 2.3 The view moves once per jump.
-- 2.4 No chart load that AC-28 of `B2-run-viewer` doesn't ask for.
+- 2.4 *Dropped 2026-12-12.* See 3.7.
 
 ## 3. Non-goals
 
 - 3.1 A padding set per strategy type — the run's highest timeframe fits the runs there are (D-1); Later.
 - 3.2 Which trade ‹ or › goes to — `B2-run-viewer` AC-62–AC-64 stay as they are.
-- 3.3 −, +, Whole run, wheel and pinch zoom — they keep their time-based views (`B2-run-viewer` AC-65–AC-69, AC-93); only AC-14 applies to them.
+- 3.3 −, +, Whole run, wheel and pinch zoom — they keep their time-based views (`B2-run-viewer` AC-65–AC-69, AC-93).
 - 3.4 A loading indicator while a jump waits — a jump's load takes 0.10–0.14 s locally (measured 2026-12-12), and the chart keeps its bars meanwhile.
 - 3.5 Closed markets longer than 4 days beside the target — rare; 6.1 says what shows.
 - 3.6 The zoom factor (`B2-run-viewer` D-7) — it stays the whole period over the visible time span, so two jumps with the same bars show different factors when one spans a weekend (6.4).
+- 3.7 Skipping a reload when the chart timeframe wouldn't change (was AC-14, dropped before planning; its number stays unused) (`B2-run-viewer` AC-28) — the UI would need the server's timeframe rule, which `B2-run-viewer` D-1 keeps on the server; the load after a placed jump keeps the view (`B2-run-viewer` AC-92), so it shows nothing; Later (founder, 2026-12-12).
 
 ## 4. User stories
 
@@ -55,10 +56,6 @@
 - **AC-12** IF the load a jump waits for fails, THEN the run viewer shall keep the jump waiting, so the answer to Retry in the error strip (`B2-run-viewer` AC-41) places it. (covers `B6.2`)
 - **AC-13** IF a jump targets the view the chart shows, unmoved since that same jump placed it, THEN the run viewer shall neither move the view nor load. (covers `B6.2`)
 
-### Loading
-
-- **AC-14** IF a view change (a placed jump, a pan, a wheel or pinch zoom, −, + or Whole run) leaves the view inside the loaded range and `B2-run-viewer` AC-9 gives the range the view would load (one visible width either side) the chart timeframe shown, THEN the run viewer shall load nothing. (covers `B6.2`, `B2.4`)
-
 ### Server
 
 - **AC-15** WHEN `./deploy.sh server` has exited 0, on the run that `./bt.sh server run strategies/margin_zone_e50/eurusd_a.json --from 2021-10-01 --to 2022-03-31` prints, a click on each order row shall show chart bars across the plot, with no empty strip wider than a tenth of its width. (covers `B6.2`, `BTS-1.35`)
@@ -70,16 +67,17 @@
 - 6.2 A trade so long that its padded view loads above the run's lowest timeframe → the padding is counted along those bars (AC-4); a later load at a finer timeframe keeps the view (`B2-run-viewer` AC-92).
 - 6.3 A jump while the run's first chart load is still loading → it waits for its own load and is placed once (AC-7–AC-9). Changes `B2-run-panels` 6.11.
 - 6.4 Two order rows with the same bars on each side, one with a weekend inside its view → same bar count, different zoom factor (3.6).
-- 6.5 Trades with equal times (zero-length or back-to-back) → they share one view; ‹ › still visits each one (`B2-run-viewer` AC-63), and the second press loads nothing (AC-13, AC-14).
+- 6.5 Trades with equal times (zero-length or back-to-back) → they share one view; ‹ › still visits each one (`B2-run-viewer` AC-63), and the second press doesn't move the view (AC-10).
 - 6.6 A jump from Whole run (D1 bars) → D1 is longer than a tenth of the padding, so it waits for its load (AC-7) instead of placing on 3 D1 bars.
 - 6.7 A DST change inside the padding → nothing special: bars are counted, not hours.
 - 6.8 A run with one timeframe, M1 → the padding is 10 M1 bars, 20 minutes in all (AC-3); a run with D1 in its timeframes → 10 days on each side.
 - 6.9 Auto pressed while a jump waits → it changes only the price scale, so the jump still places (AC-11 doesn't list it).
 - 6.10 A row clicked on a phone → the chart scrolls into view as before (`B2-run-panels`), then AC-7–AC-10 apply.
+- 6.11 ‹ or › pressed while a jump of ‹ or › waits → it counts from the waiting trade (`B2-run-viewer` AC-63), so two quick presses move two trades on (founder, 2026-12-12).
 
 ## 7. Non-functional requirements
 
-- 7.1 Performance: a jump makes at most two chart loads, its own (AC-7) and one at a changed timeframe (AC-14); no load per pan or zoom that stays inside the loaded range at the same timeframe.
+- 7.1 Performance: a jump makes at most two chart loads: its own (AC-7) and the one that follows any view change (`B2-run-viewer` AC-28).
 - 7.2 Load on the terminal: none added. Chart loads read the run folder only.
 - 7.3 Accessibility: Enter on a row and the ‹ › buttons keep working from the keyboard (`B2-run-panels` AC-26, AC-27).
 
