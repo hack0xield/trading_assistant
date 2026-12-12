@@ -32,6 +32,9 @@ START_MS = int(START.timestamp()) * 1000
 FIVE_YEARS_M1 = 1_860_000  # about 5 years of M1 bars of a week-day market
 ORDER_ROWS = 166_874  # the rows of `sample_ma_cross/eurusd_m1` 2021-2025 (B2-run-viewer AC-59)
 ORDER_TYPES = ("market", "close", "position")  # none of them `limit` or `stop` (D-5)
+# The `rejected` rows of the same run (B6-crowded-markers 1.4); here their reasons cycle.
+REFUSED_ROWS = 65_917
+REFUSED_REASONS = ("insufficient_margin", "invalid_stops", "no_position", None)  # cycled
 # About one trade per three order rows, and one signal per trade, of the same run.
 TRADE_ROWS = ORDER_ROWS // 3
 SIGNAL_ROWS = TRADE_ROWS
@@ -126,10 +129,13 @@ def _sparse(bars: int) -> pa.Table:
     )  # fmt: skip
 
 
-def _orders(n: int) -> pa.Table:
-    """`n` events of types that are not `limit` or `stop`, one per minute."""
+def _orders(n: int, rejected: int = 0) -> pa.Table:
+    """`n` events of types that are not `limit` or `stop`, one per minute; the last `rejected` of
+    them are `rejected` events with reasons cycling through `REFUSED_REASONS`."""
     kinds = [ORDER_TYPES[i % 3] for i in range(n)]
-    events = [("placed", "filled", "filled")[i % 3] for i in range(n)]
+    first = n - rejected
+    events = [("placed", "filled", "filled")[i % 3] if i < first else "rejected" for i in range(n)]
+    reasons = [None] * first + [REFUSED_REASONS[k % 4] for k in range(rejected)]
     return pa.table(
         [
             pa.array([None if k == "position" else i // 3 for i, k in enumerate(kinds)]),
@@ -139,7 +145,7 @@ def _orders(n: int) -> pa.Table:
             _column(1.05, n, pa.float64()), _column(1.15, n, pa.float64()),
             _column(None, n, TIME), _column(None, n, pa.string()),
             pa.array([1.1 if e == "filled" else None for e in events], pa.float64()),
-            _column(None, n, pa.string()),
+            pa.array(reasons, pa.string()),
         ],
         schema=ORDERS_SCHEMA,
     )  # fmt: skip
@@ -237,8 +243,10 @@ def write_big_run(
     trades: int = 0,
     signals: int = 0,
     log: int = 0,
+    rejected: int = 0,
 ) -> Path:
-    """`<root>/<run_id>/` with `bars` M1 bars, `orders` order events, two line elements of
+    """`<root>/<run_id>/` with `bars` M1 bars, `orders` order events (the last `rejected` of them
+    refused), two line elements of
     `elements` values each, `trades` trades, `signals` signals and `log` log rows, plus an empty
     equity file. With `sparse`, a third line, `SPARSE`, has one value every 30 days
     (B2-run-viewer AC-95)."""
@@ -254,7 +262,7 @@ def write_big_run(
     (folder / "quality.json").write_text("{}", encoding="utf-8")
     pq.write_table(_bars(bars), folder / "bars.parquet", row_group_size=ROW_GROUP_ROWS)
     pq.write_table(table, folder / "elements.parquet", row_group_size=ROW_GROUP_ROWS)
-    pq.write_table(_orders(orders), folder / "orders.parquet")
+    pq.write_table(_orders(orders, rejected), folder / "orders.parquet")
     pq.write_table(_trades(trades), folder / "trades.parquet")
     pq.write_table(_signals(signals), folder / "signals.parquet")
     pq.write_table(equity_table(()), folder / "equity.parquet")

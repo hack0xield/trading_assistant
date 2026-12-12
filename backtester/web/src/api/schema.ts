@@ -806,6 +806,19 @@ export interface components {
              */
             record_sha256?: string | null;
         };
+        /** RefusedOrderOut */
+        RefusedOrderOut: {
+            /**
+             * Reason
+             * @description the broker's reason; a null reason is `unknown`
+             */
+            reason: string;
+            /**
+             * Count
+             * @description the run's `rejected` order events with this reason
+             */
+            count: number;
+        };
         /** RunOut */
         RunOut: {
             record: components["schemas"]["RecordOut"];
@@ -817,6 +830,11 @@ export interface components {
             chart: boolean;
             /** @description absent for a run without quality.json */
             quality?: components["schemas"]["QualityOut"] | null;
+            /**
+             * Refused Orders
+             * @description refused orders per reason, by count then reason; empty without any
+             */
+            refused_orders: components["schemas"]["RefusedOrderOut"][];
         };
         /** RunRowOut */
         RunRowOut: {

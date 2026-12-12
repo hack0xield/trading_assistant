@@ -172,7 +172,7 @@ def test_ac1_ac2_ac51_run_answers_every_metric_record_key_and_its_quality(
 
 def test_ac51_a_run_without_quality_answers_without_it(api: TestClient) -> None:
     body = get(api, f"/api/v1/runs/{OLD}")  # 6.3
-    assert set(body) == {"record", "metrics", "chart"}
+    assert set(body) == {"record", "metrics", "chart", "refused_orders"}
     assert body["metrics"] == METRICS
 
 

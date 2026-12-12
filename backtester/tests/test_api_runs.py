@@ -10,6 +10,8 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +21,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from api_server import api_client, running_api
-from big_run import ORDER_ROWS, write_big_run
+from big_run import ORDER_ROWS, REFUSED_ROWS, write_big_run
 from conftest import RunningBridge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -240,7 +242,8 @@ def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}")
     assert r.status_code == 200
     assert r.json() == {
-        "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY
+        "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY,
+        "refused_orders": [],
     }  # fmt: skip
 
 
@@ -523,7 +526,8 @@ def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) 
     r = api.get(f"/api/v1/runs/{TWO_FRAMES}")
     assert r.status_code == 200
     assert r.json() == {
-        "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY
+        "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY,
+        "refused_orders": [],
     }  # fmt: skip
 
 
@@ -583,7 +587,9 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
     metrics = METRICS | {"losses": 1, "gross_profit_usd": 150.0, "worst_day": None}
     RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
     body = api.get(f"/api/v1/runs/{new}").json()
-    assert body == {"record": rec, "metrics": metrics, "chart": True, "quality": QUALITY}
+    assert body == {
+        "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": []
+    }  # fmt: skip
 
 
 # B2-run-viewer AC-5–AC-8, AC-59, AC-60: trades with four reasons, orders and equity columns
@@ -717,11 +723,10 @@ def test_equity_of_a_run_without_the_file_is_empty_lists(runs: Path, api: TestCl
     }  # fmt: skip
 
 
-@pytest.mark.slow
-@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
-def test_api_serves_all_orders_of_a_5_year_run_within_300_mib(tmp_path: Path) -> None:
-    root = tmp_path / "runs"
-    write_big_run(root, ORDERS_RUN, orders=ORDER_ROWS)
+@contextmanager
+def api_process(tmp_path: Path, root: Path) -> Iterator[tuple[httpx.Client, int]]:
+    """The API under uvicorn in its own process on the runs in `root`, once it answers: a client
+    for it and its PID, so a test reads the process's `VmHWM`."""
     port = free_port()
     env = os.environ | {
         "BT_RUNS_DIR": str(root),
@@ -744,14 +749,97 @@ def test_api_serves_all_orders_of_a_5_year_run_within_300_mib(tmp_path: Path) ->
                     if time.monotonic() > end or proc.poll() is not None:
                         raise
                     time.sleep(0.1)
-            for _ in range(2):
-                r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
-                assert r.status_code == 200
-                assert len(r.json()["orders"]["order_id"]) == ORDER_ROWS
-            r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit")])
-            assert r.json()["orders"]["order_id"] == []
-        assert vm_hwm_kib(proc.pid) < 300 * 1024
+            yield c, proc.pid
     finally:
         proc.terminate()
         proc.wait(15)
         log.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
+def test_api_serves_all_orders_of_a_5_year_run_within_300_mib(tmp_path: Path) -> None:
+    root = tmp_path / "runs"
+    write_big_run(root, ORDERS_RUN, orders=ORDER_ROWS)
+    with api_process(tmp_path, root) as (c, pid):
+        for _ in range(2):
+            r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
+            assert r.status_code == 200
+            assert len(r.json()["orders"]["order_id"]) == ORDER_ROWS
+        r = c.get(f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit")])
+        assert r.json()["orders"]["order_id"] == []
+        assert vm_hwm_kib(pid) < 300 * 1024
+
+
+# B6-crowded-markers AC-10, AC-11, 6.9, 6.10, 7.1: refused orders on the run endpoint
+
+
+def test_refused_orders_counted_per_reason_by_count_then_reason(
+    runs: Path, api: TestClient
+) -> None:
+    def refused(i: int, reason: str | None, kind: str = "market") -> OrderEvent:
+        return order(i, kind, "rejected", reason=reason)
+
+    position_change = OrderEvent(
+        None, T + timedelta(minutes=9), "rejected", "position", "buy", 1.0, sl=1.09,
+        reason="invalid_stops",
+    )  # fmt: skip
+    write_orders_run(
+        runs,
+        [
+            refused(1, "insufficient_margin"),
+            order(2, "market", "filled", fill_price=1.08),
+            refused(3, None),  # null: counted as `unknown`
+            refused(4, "no_position", "close"),
+            refused(5, "insufficient_margin"),
+            refused(6, "unknown"),  # merges with the null one
+            refused(7, "opposite_position"),
+            refused(8, "insufficient_margin"),
+            position_change,  # 6.10
+            order(10, "close", "placed", reason="signal"),
+            order(11, "market", "cancelled", reason="insufficient_margin"),
+        ],
+    )
+    r = api.get(f"/api/v1/runs/{ORDERS_RUN}")
+    assert r.status_code == 200
+    assert r.json()["refused_orders"] == [
+        {"reason": "insufficient_margin", "count": 3},
+        {"reason": "unknown", "count": 2},
+        {"reason": "invalid_stops", "count": 1},
+        {"reason": "no_position", "count": 1},
+        {"reason": "opposite_position", "count": 1},
+    ]
+
+
+def test_refused_orders_empty_for_a_run_without_orders_file(api: TestClient) -> None:
+    r = api.get(f"/api/v1/runs/{FULL}")
+    assert r.status_code == 200
+    assert r.json()["refused_orders"] == []
+
+
+def test_refused_orders_empty_for_a_run_without_rejected_rows(runs: Path, api: TestClient) -> None:
+    write_orders_run(runs, [order(1, "market"), order(2, "market", "filled", fill_price=1.08)])
+    assert api.get(f"/api/v1/runs/{ORDERS_RUN}").json()["refused_orders"] == []
+    assert api.get(f"/api/v1/runs/{EXECUTION}").json()["refused_orders"] == []
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
+def test_refused_orders_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: Path) -> None:
+    root = tmp_path / "runs"
+    write_big_run(root, ORDERS_RUN, orders=ORDER_ROWS, rejected=REFUSED_ROWS)
+    with api_process(tmp_path, root) as (c, pid):
+        assert c.get(f"/api/v1/runs/{ORDERS_RUN}").status_code == 200  # warm-up
+        start = time.monotonic()
+        r = c.get(f"/api/v1/runs/{ORDERS_RUN}")
+        elapsed = time.monotonic() - start
+        assert r.status_code == 200
+        # 65,917 rows cycling through 4 reasons: 16,480 + 3 × 16,479.
+        assert r.json()["refused_orders"] == [
+            {"reason": "insufficient_margin", "count": 16_480},
+            {"reason": "invalid_stops", "count": 16_479},
+            {"reason": "no_position", "count": 16_479},
+            {"reason": "unknown", "count": 16_479},
+        ]
+        assert elapsed < 1.0
+        assert vm_hwm_kib(pid) < 300 * 1024

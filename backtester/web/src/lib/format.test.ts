@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   gapLength,
+  grouped,
   orDash,
   pct,
   plain2,
@@ -22,6 +23,13 @@ describe("gapLength", () => {
 });
 
 describe("number formats", () => {
+  it("B6-crowded-markers AC-12: counts group thousands with a comma and carry no sign", () => {
+    expect(grouped(65917)).toBe("65,917");
+    expect(grouped(1234567)).toBe("1,234,567");
+    expect(grouped(7)).toBe("7");
+    expect(grouped(0)).toBe("0");
+  });
+
   it("signs USD and points, with grouped thousands and a real minus", () => {
     expect(signedUsd(4872.6)).toBe("+4,872.60");
     expect(signedUsd(-1184.2)).toBe("−1,184.20");

@@ -35,6 +35,9 @@ export const signedPct = (v: number) => `${signed(v, 1)}%`;
 /** `+0.21R`, two decimals. */
 export const signedR = (v: number) => `${signed(v, 2)}R`;
 
+/** `65,917`: a count with a comma between thousands, in every language. */
+export const grouped = (n: number) => fixed(n, 0);
+
 /** `1.37`, two decimals, no sign. */
 export const plain2 = (v: number) => fixed(v, 2);
 

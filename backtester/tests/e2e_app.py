@@ -45,6 +45,7 @@ RICH = "01JFZ00000000000000000E2E3"  # zones, levels, markers, final values, ord
 PANELS = "01JFZ00000000000000000E2E5"  # 60 trades, a log and gaps (B2-run-panels)
 DELETE_DESKTOP = "01JFZ00000000000000000E2E6"  # runs the panels spec deletes, one per project
 DELETE_PHONE = "01JFZ00000000000000000E2E7"
+CROWDED = "01JFZ00000000000000000E2E8"  # 48 H1 bars, crowded entries, refused orders (B6)
 LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
@@ -374,6 +375,79 @@ def write_panels(root: Path, index: SqliteRunIndex) -> None:
     index.add(index_row(PANELS, rec, stats))
 
 
+def crowded_trades(bars: list[Bar]) -> list[Trade]:
+    """Bar 10 holds 3 long and 2 short entries (in the order buy, short, buy, short, buy), all
+    exiting on bar 12 at different prices; bar 30 holds 12 zero-length longs; bar 46 one zero-length
+    short, for a tooltip at the chart's right edge (B6)."""
+    out: list[Trade] = []
+    a, c = bars[10].time_utc, bars[30].time_utc
+    for k in range(5):
+        d = 1 if k % 2 == 0 else -1
+        entry, exit_ = bars[10].open, round(bars[12].low + 0.0001 * k, 5)
+        points = round(d * (exit_ - entry) / EURUSD.point, 1)
+        out.append(
+            Trade(
+                d,
+                a + timedelta(minutes=5 + 10 * k),
+                entry,
+                bars[12].time_utc + timedelta(minutes=5 + 10 * k),
+                exit_,
+                1.0,
+                points,
+                round(points * 0.1, 2),
+                "signal",
+            )
+        )
+    for k in range(12):
+        when = c + timedelta(minutes=k)
+        px = round(bars[30].open + 0.0001 * k, 5)
+        out.append(Trade(1, when, px, when, px, 1.0, 0.0, 0.0, "signal"))
+    when, px = bars[46].time_utc + timedelta(minutes=7), bars[46].open
+    out.append(Trade(-1, when, px, when, px, 1.0, 0.0, 0.0, "signal"))
+    return out
+
+
+def write_crowded(root: Path, index: SqliteRunIndex) -> None:
+    """The run of the B6 spec: merged markers, the trade tooltip, and the refused-orders strip
+    (3 insufficient_margin, 1 invalid_stops, 1 null reason) under a warning strip."""
+    bars = hourly(48)
+    params = SampleMaCrossParams(fast=10, slow=30)
+    trades = crowded_trades(bars)
+    rec = record(CROWDED, bars, params, [])
+    # The period is the 48 bars: the whole-period view fills the chart, bar 46 at its right edge.
+    rec["period"] = {
+        "from": "2025-03-03",
+        "to": "2025-03-04",
+        "start_utc": iso_utc(bars[0].time_utc),
+        "end_utc": iso_utc(bars[-1].time_utc + timedelta(hours=1)),
+    }
+    stats = metrics(trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
+    t = [b.time_utc for b in bars]
+    off = timedelta(minutes=3)
+    orders = [
+        OrderEvent(1, t[5] + off, "rejected", "market", "buy", 1.0, reason="insufficient_margin"),
+        OrderEvent(2, t[6] + off, "rejected", "market", "buy", 1.0, reason="insufficient_margin"),
+        OrderEvent(3, t[7] + off, "rejected", "market", "sell", 1.0, reason="insufficient_margin"),
+        OrderEvent(None, t[8] + off, "rejected", "position", "buy", None, reason="invalid_stops"),
+        OrderEvent(4, t[9] + off, "rejected", "market", "buy", 1.0),
+    ]
+    log = [LogRow(t[20], "warning", "execution", "Orders were refused.", None, None, None)]
+    RunFiles(root).write(
+        CROWDED,
+        rec,
+        stats,
+        trades,
+        {Timeframe.H1: bars},
+        [],
+        QUALITY,
+        orders,
+        [],
+        equity_curve(trades, bars[0].time_utc),
+        log,
+    )
+    index.add(index_row(CROWDED, rec, stats))
+
+
 def write_runs(root: Path, db: Path) -> None:
     index = SqliteRunIndex(db)
     params = SampleMaCrossParams(fast=10, slow=30)
@@ -382,6 +456,7 @@ def write_runs(root: Path, db: Path) -> None:
     write_run(root, RICH, hourly(400), params, index, rich=True)
     write_long(root, index)
     write_panels(root, index)
+    write_crowded(root, index)
     for run_id in (DELETE_DESKTOP, DELETE_PHONE):
         write_run(root, run_id, hourly(20), params, index)
     index.close()
