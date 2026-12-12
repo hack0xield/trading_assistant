@@ -96,6 +96,7 @@ def status_scenario(
     api: tuple[str | None, str] = ("running", "healthy"),
     body: str = HEALTH_OK,
     refdata: tuple[str | None, str] = ("running", "healthy"),
+    worker: tuple[str | None, str] = ("running", "healthy"),
     body_exit: int = 0,
 ) -> list[dict]:
     return [
@@ -127,6 +128,15 @@ def status_scenario(
             "sha256:appimage",
             ["backtester-app:current", "backtester-app:1a2b3c4"],
             *refdata,
+            API_STARTED,
+        ),
+        *service(
+            "worker",
+            "backtester-worker-1",
+            "cid-worker",
+            "sha256:appimage",
+            ["backtester-app:current", "backtester-app:1a2b3c4"],
+            *worker,
             API_STARTED,
         ),
     ]
@@ -301,6 +311,19 @@ def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple)
     """B1-reference-data AC-52, plan 1.18."""
     scenario = status_scenario(refdata=refdata)
     result, _calls = run_script(project, "status.sh", "local", scenario=scenario)
+    assert result.returncode == 1, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("worker", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+def test_status_lists_worker_and_exits_1_unless_it_is_healthy(project: Path, worker: tuple) -> None:
+    """B4-jobs AC-40."""
+    ok, _ = run_script(project, "status.sh", "local", scenario=status_scenario())
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "worker running healthy" in ok.stdout
+    result, _calls = run_script(
+        project, "status.sh", "local", scenario=status_scenario(worker=worker)
+    )
     assert result.returncode == 1, result.stdout + result.stderr
 
 

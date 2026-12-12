@@ -24,6 +24,11 @@ def healthy_status() -> list[dict]:
             "match": ["inspect", "cid-refdata"],
             "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
         },
+        {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
+        {
+            "match": ["inspect", "cid-worker"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
         {
             "match": ["inspect", "cid-mt5"],
             "stdout": "running healthy 2026-12-07T10:02:11Z sha256:m\n",
@@ -379,6 +384,8 @@ def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
         {"match": ["inspect", "cid-api"], "stdout": "unhealthy\n"},
         {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
         {"match": ["inspect", "cid-refdata"], "stdout": "healthy\n"},
+        {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
+        {"match": ["inspect", "cid-worker"], "stdout": "healthy\n"},
         {"match": ["compose", "logs", "api"], "stdout": "api log line\n"},
     ]
     result, calls = deploy(project, "server", scenario)
@@ -404,6 +411,7 @@ def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
         ["logs", "--no-color", "--tail", "100", "mt5"],
         ["logs", "--no-color", "--tail", "100", "api"],
         ["logs", "--no-color", "--tail", "100", "refdata"],
+        ["logs", "--no-color", "--tail", "100", "worker"],
     ]
 
 
@@ -452,11 +460,12 @@ def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(proje
         {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
         {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
         {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
+        {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
         {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
         {"match": ["inspect", "cid-proxy"], "stdout": "starting\n"},
         *[
             {"match": ["inspect", f"cid-{name}"], "stdout": "healthy\n"}
-            for name in ("mt5", "api", "refdata")
+            for name in ("mt5", "api", "refdata", "worker")
         ],
         {"match": ["compose", "logs", "proxy"], "stdout": "proxy log line\n"},
     ]

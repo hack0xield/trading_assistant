@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.38` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: —
+- Changed later: B4-jobs (2026-12-12, after this spec was done): AC-8, AC-9, D-3
 
 ## 1. Problem and motivation
 
@@ -48,8 +49,8 @@
 
 ### Warning
 
-- **AC-8** WHERE `RUN_MEMORY_MIB` is set, WHEN a run's estimate is above it, `bt run` shall print to stderr `warning: this run may need about <est> MiB for <n> M1 bars; RUN_MEMORY_MIB on this target is <limit> MiB, so it may run out of memory` and go on with the run. (covers `B1.38`)
-- **AC-9** WHERE `RUN_MEMORY_MIB` is set, WHEN a run's estimate is at or below it, `bt run` shall print nothing for the memory check. (covers `B1.38`)
+- **AC-8** WHERE `RUN_MEMORY_MIB` is set, WHEN a run's estimate is above it, `bt run` shall print to stderr `warning: this run may need about <est> MiB for <n> M1 bars; RUN_MEMORY_MIB on this target is <limit> MiB, so it may run out of memory` and go on with the run. (covers `B1.38`) *Changed after this spec was done, by B4-jobs AC-17, AC-21 (D-3), 2026-12-12: after the warning, `bt run` waits until no other run holds memory, then runs.*
+- **AC-9** WHERE `RUN_MEMORY_MIB` is set, WHEN a run's estimate is at or below it, `bt run` shall print nothing for the memory check. (covers `B1.38`) *Changed after this spec was done, by B4-jobs AC-17 (D-3), 2026-12-12: when the estimates held by other runs plus this one are above `RUN_MEMORY_MIB`, `bt run` prints `waiting for memory: …` and waits.*
 - **AC-10** WHEN `bt run` prints the AC-8 warning, it shall print it after the short-history check and the dataset coverage notes, and before it sends the run's first bridge request. (covers `B1.38`)
 - **AC-11** WHEN `bt rerun` runs, it shall apply AC-6–AC-10 to the period and config it reruns. (covers `B1.38`)
 - **AC-12** The run's stored files and its exit code shall be the same whether or not the AC-8 warning was printed. (covers `B1.38`)
@@ -95,7 +96,7 @@
 
 - **D-1** The limit is a memory budget per deploy target, `RUN_MEMORY_MIB` in `deploy/targets/<target>.env`, and the cost per M1 bar is an engine constant in code (founder, 2026-12-10). Why: host size belongs to the target and cost per bar to the engine; an engine change then needs no edit of the target files, and B4.9 can reuse both. Rejected: `RUN_MAX_M1_BARS` in the target file — mixes host and engine, and warns H1 configs about 25 times too early (1.3); a limit per config — configs share one `period` across targets.
 - **D-2** The estimate is linear in the M1 bar count, with one `base` and two `per_bar` values: lowest timeframe M1, and any other (founder, 2026-12-10). Bars are counted from `trading_calendar`, an upper bound with no bridge request. Why: memory per M1 bar differs by a factor of about 25 between the two (1.3), and the calendar is read before the first bridge request already. Rejected: one `per_bar` — wrong for H1 configs; counting calendar days only — ignores breaks and closed days, off by about 30 % for FX.
-- **D-3** `RUN_MEMORY_MIB` on `server` is the host's total memory minus 1 GiB for `mt5` (750 MiB while it syncs), `api`, `refdata` and the OS, about 2300 MiB on the 3.3 GiB host, checked against AC-15; on `local` 8192 MiB of 31 GiB (founder, 2026-12-10). The founder adds the line to the real target files, which no session edits. Why: the budget is what the host has left for one run. Rejected: deriving it at run time from `/proc/meminfo` — the container sees the host, not what `mt5` will take while syncing.
+- **D-3** `RUN_MEMORY_MIB` on `server` is the host's total memory minus 1 GiB for `mt5` (750 MiB while it syncs), `api`, `refdata` and the OS, about 2300 MiB on the 3.3 GiB host, checked against AC-15; on `local` 8192 MiB of 31 GiB (founder, 2026-12-10). The founder adds the line to the real target files, which no session edits. Why: the budget is what the host has left for one run. Rejected: deriving it at run time from `/proc/meminfo` — the container sees the host, not what `mt5` will take while syncing. *Replaced in part by B4-jobs D-3, 2026-12-12: `RUN_MEMORY_MIB` is the memory all runs on the host may hold together.*
 - **D-4** The warning is printed, never stored, and never changes the exit code (founder, 2026-12-10). Why: it describes the host, not the run's result; storing it would change records and golden results. Rejected: a field in `quality.json` — the same run on `local` and `server` would differ.
 
 - **D-5** AC-15 is one-sided: the server peak must not exceed the estimate and must reach at least 85 % of it (founder, 2026-12-10). Why: the warning fails only when the estimate is too low; a too-high estimate warns early, on the safe side. The floor keeps the estimate from drifting so high that it warns about runs that fit. Measured at 763e33c, `eurusd_m1.json` 2021–2025, warm cache, 8,877 trades on both targets: `server` (2 CPUs) 2,719.0 MiB, `local` 3,025.4 MiB, estimate 3,067 MiB (89 % and 99 %). Rejected: within 10 % both ways — fails on the server's lower peak (−11.3 %), which is harmless; separate constants per target — the estimate is an engine constant (D-1), and `local`'s higher peak already bounds `server`.

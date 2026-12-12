@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -46,7 +46,65 @@ CREATE INDEX IF NOT EXISTS runs_type_name ON runs (type, name);
 CREATE INDEX IF NOT EXISTS runs_symbol ON runs (symbol);
 CREATE INDEX IF NOT EXISTS runs_requester ON runs (requester);
 CREATE INDEX IF NOT EXISTS runs_created ON runs (created_utc);
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    from_day TEXT NOT NULL,
+    to_day TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    accept_short_history INTEGER NOT NULL,
+    requester TEXT NOT NULL,
+    request_sha256 TEXT NOT NULL,
+    created_utc TEXT NOT NULL,
+    started_utc TEXT,
+    finished_utc TEXT,
+    progress TEXT,
+    run_id TEXT,
+    link TEXT,
+    reused INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT,
+    error TEXT,
+    available_from TEXT,
+    attempt_run_id TEXT,
+    requeued INTEGER NOT NULL DEFAULT 0,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    loaded_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, created_utc);
+CREATE INDEX IF NOT EXISTS jobs_request ON jobs (request_sha256);
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key TEXT PRIMARY KEY,
+    request_sha256 TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    stored_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memory_holds (
+    hold_id TEXT PRIMARY KEY,
+    estimate_mib INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    since_utc TEXT NOT NULL,
+    renewed_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worker_heartbeat (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    utc TEXT NOT NULL
+);
 """
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """A connection for the job tables: WAL, a 5 s busy timeout, manual transactions; the schema
+    is created when missing. One per thread."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=5.0, isolation_level=None)
+    db.execute("PRAGMA busy_timeout = 5000")
+    db.execute("PRAGMA journal_mode = WAL")
+    db.executescript(SCHEMA)
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    return db
 
 
 class SqliteCatalog:

@@ -11,7 +11,8 @@ import pytest
 
 PROJECT = Path(__file__).resolve().parent.parent
 MT5_VARS = ("MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER")
-VARS = (*MT5_VARS, "WEB_BASE_URL")  # never taken from the host's environment
+# never taken from the host's environment
+VARS = (*MT5_VARS, "WEB_BASE_URL", "JOB_WORKERS", "JOB_TIMEOUT_S", "AGENTS_WEBHOOK_URL")
 DUMMY = {
     "MT5_LOGIN": "5012345",
     "MT5_PASSWORD": "dummy-pw",
@@ -57,7 +58,7 @@ def services(tmp_path: Path) -> dict:
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["name"] == "backtester"
-    assert sorted(config["services"]) == ["api", "app", "mt5", "refdata"]
+    assert sorted(config["services"]) == ["api", "app", "mt5", "refdata", "worker"]
     return config["services"]
 
 
@@ -79,6 +80,11 @@ def api(services: dict) -> dict:
 @pytest.fixture
 def refdata(services: dict) -> dict:
     return services["refdata"]
+
+
+@pytest.fixture
+def worker(services: dict) -> dict:
+    return services["worker"]
 
 
 @pytest.mark.slow
@@ -258,6 +264,9 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "PUBLIC_HOST": "",  # B2-run-viewer AC-48
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "8192",  # B1-run-memory-warning AC-3, D-3
+        "JOB_WORKERS": "4",  # B4-jobs AC-39
+        "JOB_TIMEOUT_S": "900",
+        "AGENTS_WEBHOOK_URL": "",
     }
     assert example_values("server") == {
         "DOCKER_CONTEXT": "server",
@@ -272,6 +281,9 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "2300",
+        "JOB_WORKERS": "2",
+        "JOB_TIMEOUT_S": "900",
+        "AGENTS_WEBHOOK_URL": "",
     }
     assert int(example_values("local")["RUN_MEMORY_MIB"]) > int(
         example_values("server")["RUN_MEMORY_MIB"]
@@ -291,7 +303,7 @@ def test_ac19_example_files_cover_compose_and_script_variables() -> None:
 def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> None:
     assert services["mt5"]["image"] == "backtester-mt5:current"
     assert services["mt5"]["build"]["tags"] == ["backtester-mt5:dev"]
-    for name in ("api", "app", "refdata"):
+    for name in ("api", "app", "refdata", "worker"):
         assert services[name]["image"] == "backtester-app:current"
         assert services[name]["build"]["tags"] == ["backtester-app:dev"]
         assert services[name]["build"]["args"] == {"APP_VERSION": "dev"}
@@ -438,6 +450,7 @@ def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(service
         "api": [("127.0.0.1", "8000", 8000)],
         "app": [],
         "refdata": [],
+        "worker": [],
     }
 
 
@@ -509,6 +522,77 @@ def test_refdata_health_check_reads_the_last_snapshot(refdata: dict) -> None:
 def test_refdata_refused_without_login_or_server(tmp_path: Path, var: str) -> None:
     values = {k: v for k, v in DUMMY.items() if k != var}
     result = compose_config(tmp_path, values, "refdata")
+    assert result.returncode != 0
+    assert f"{var} is missing or empty" in result.stderr
+
+
+# B4-jobs AC-40, AC-43
+
+
+@pytest.mark.slow
+def test_worker_is_a_long_running_service(worker: dict) -> None:
+    assert worker["command"] == ["python", "-m", "backtester.entrypoints.worker"]
+    assert worker["restart"] == "unless-stopped"
+    assert worker["init"] is True
+    assert worker["stop_grace_period"] == "30s"
+    assert "profiles" not in worker
+    assert "env_file" not in worker
+    assert DUMMY["MT5_PASSWORD"] not in json.dumps(worker)
+
+
+@pytest.mark.slow
+def test_worker_environment_comes_from_the_target_file(tmp_path: Path) -> None:
+    values = {
+        **DUMMY,
+        "RUN_MEMORY_MIB": "8192",
+        "JOB_WORKERS": "4",
+        "JOB_TIMEOUT_S": "900",
+        "AGENTS_WEBHOOK_URL": "http://agents:9/hook",
+    }
+    result = compose_config(tmp_path, values, "worker")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["services"]["worker"]["environment"] == {
+        "TZ": "UTC",
+        "MT5_BRIDGE_URL": "http://mt5:8100",
+        "MT5_LOGIN": DUMMY["MT5_LOGIN"],
+        "MT5_SERVER": DUMMY["MT5_SERVER"],
+        "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
+        "RUN_MEMORY_MIB": "8192",
+        "JOB_WORKERS": "4",
+        "JOB_TIMEOUT_S": "900",
+        "AGENTS_WEBHOOK_URL": "http://agents:9/hook",
+    }
+
+
+@pytest.mark.slow
+def test_worker_mounts_the_app_volumes_read_write(worker: dict, services: dict) -> None:
+    assert worker["volumes"] == services["app"]["volumes"]
+    assert not any(v.get("read_only") for v in worker["volumes"])
+
+
+@pytest.mark.slow
+def test_worker_waits_for_mt5_but_does_not_restart_with_it(worker: dict) -> None:
+    mt5_dep = worker["depends_on"]["mt5"]
+    assert mt5_dep["condition"] == "service_healthy"
+    assert mt5_dep.get("restart") is not True
+
+
+@pytest.mark.slow
+def test_worker_health_check_reads_the_heartbeat(worker: dict) -> None:
+    health = worker["healthcheck"]
+    assert health["test"] == ["CMD", "python", "-m", "backtester.entrypoints.worker", "--health"]
+    assert (health["interval"], health["start_period"], health["start_interval"]) == (
+        "30s",
+        "30s",
+        "2s",
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER", "WEB_BASE_URL"])
+def test_worker_refused_without_a_required_variable(tmp_path: Path, var: str) -> None:
+    values = {k: v for k, v in DUMMY.items() if k != var}
+    result = compose_config(tmp_path, values, "worker")
     assert result.returncode != 0
     assert f"{var} is missing or empty" in result.stderr
 

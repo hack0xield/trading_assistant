@@ -53,7 +53,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 | B1 | in progress | [B1-walking-skeleton](specs/backtester/B1-walking-skeleton/spec.md) (B1.25), [B1-minimal-chart](specs/backtester/B1-minimal-chart/spec.md) (B2.7, B2.11), [B1-reference-data](specs/backtester/B1-reference-data/spec.md) (B1.7–B1.11), [B1-market-data](specs/backtester/B1-market-data/spec.md) (B1.1–B1.6, B1.31), [B1-strategy-sdk](specs/backtester/B1-strategy-sdk/spec.md) (B1.13, B1.15–B1.18, B1.34, B1.35), [B1-execution](specs/backtester/B1-execution/spec.md) (B1.20, B1.24, B1.33, B1.36), [B1-costs-margin](specs/backtester/B1-costs-margin/spec.md) (B1.21, B1.22), [B1-run-store](specs/backtester/B1-run-store/spec.md) (B1.26, B1.27, B1.29, B1.30), [B1-mz-e50-core](specs/backtester/B1-mz-e50-core/spec.md) (B1.37; starts B1.32), [B1-run-memory-warning](specs/backtester/B1-run-memory-warning/spec.md) (B1.38), [B1-mz-e50-chain](specs/backtester/B1-mz-e50-chain/spec.md) (B1.32), [B1-shared-parts](specs/backtester/B1-shared-parts/spec.md) (B1.14, B1.19) |
 | B2 | in progress | [B2-run-viewer](specs/backtester/B2-run-viewer/spec.md) (B2.1, B2.2, B2.4, B2.6, B2.12), [B2-run-panels](specs/backtester/B2-run-panels/spec.md) (B2.5, B2.8, B2.10, B2.13, B2.14), [B2-data-view](specs/backtester/B2-data-view/spec.md) (B2.9) |
 | B3 | not started | — |
-| B4 | not started | — |
+| B4 | in progress | [B4-jobs](specs/backtester/B4-jobs/spec.md) (B4.6, B4.8, B4.9, B4.10, B4.12) |
 | B6 | in progress | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2), [B6-table-navigation](specs/backtester/B6-table-navigation/spec.md) (B6.3, B6.4, B6.5) |
 | B5 | later | — |
 | A0 | not started | — |

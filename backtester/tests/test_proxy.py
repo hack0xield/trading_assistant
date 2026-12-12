@@ -71,6 +71,8 @@ REFUSED_404 = [
     "/api/./v1/health",
     "/api%2Fv1%2Fhealth",
     "/api/v1/access",  # the write probe (B2-run-panels AC-42)
+    "/api/v1/jobs",  # B4-jobs plan 7.3: never reaches `api`
+    "/api/v1/jobs/01JFZ0000000000000000000AB",
 ]
 METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 WRITE_PATHS = [
@@ -78,6 +80,8 @@ WRITE_PATHS = [
     "/api/v1/runs/abc",
     "/api/v1/runs/01JFZ0000000000000000000AB",
     "/api/v1/health",
+    "/api/v1/jobs",
+    "/api/v1/jobs/01JFZ0000000000000000000AB",
     "/api/v1/data/prices",
     "/api/v1/data/datasets",
     "/mcp",

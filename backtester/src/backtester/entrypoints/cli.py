@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import random
 import re
 import signal
-import sqlite3
 import sys
 import time
 import unicodedata
@@ -24,52 +22,31 @@ from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, clean
 from backtester.adapters.mt5.profiles import (
     ProfileError,
     find_profile,
-    load_profile_files,
     load_profiles,
 )
-from backtester.adapters.mt5.terminal import BadBar, Mt5Terminal
-from backtester.adapters.storage.catalog import SqliteCatalog
-from backtester.adapters.storage.dataset_store import FileDatasetStore
-from backtester.adapters.storage.price_cache import ParquetPriceCache
-from backtester.adapters.storage.run_files import RunFiles, RunReader
-from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.adapters.mt5.terminal import BadBar
+from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
+from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.ulid import is_run_id, new_run_id
-from backtester.app.backtest import (
-    FILL_MODEL,
-    RunError,
-    RunRequest,
-    RunResult,
-    ShortHistory,
-    run_backtest,
-)
+from backtester.app.backtest import FILL_MODEL, RunError, RunRequest, RunResult, ShortHistory
 from backtester.app.engine import ENGINE_VERSION, StrategyFailed
-from backtester.domain.market.broker import BrokerProfile, format_time
+from backtester.domain.market.broker import format_time
 from backtester.domain.market.quality import quality_line
-from backtester.domain.runs.index import NotIndexable, index_row
+from backtester.domain.runs.memory import memory_warning
 from backtester.domain.runs.record import SetError, apply_sets, pins_from_record, version_changes
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import ConfigError, ParsedConfig, UnknownType, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
-from backtester.entrypoints import cli_data, cli_runs, new_type
+from backtester.entrypoints import cli_data, cli_runs, new_type, run_exec
 from backtester.entrypoints.cli_runs import UsageError
 
 SIGTERM_EXIT = 143
 SHORT_HISTORY_EXIT = 3
 
 
-def settings() -> tuple[str, Path]:
-    """`MT5_BRIDGE_URL` and `BT_BROKERS_DIR`, with their defaults (plan 1.11)."""
-    url = os.environ.get("MT5_BRIDGE_URL") or "http://mt5:8100"
-    brokers = Path(os.environ.get("BT_BROKERS_DIR") or "brokers")
-    return url, brokers
-
-
-def _env_path(name: str, default: str) -> Path:
-    return Path(os.environ.get(name) or default)
-
-
-def _db_path() -> Path:
-    return _env_path("BT_DB_PATH", "data/db/backtester.sqlite3")
+settings = run_exec.settings
+_env_path = run_exec.env_path
+_db_path = run_exec.db_path
 
 
 class SettingsError(Exception):
@@ -85,6 +62,13 @@ def display_zone() -> ZoneInfo | None:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError) as e:
         raise SettingsError(f"unknown time zone in BT_TIMEZONE: {clean(name)}") from e
+
+
+def _error_zone() -> ZoneInfo | None:
+    try:
+        return display_zone()
+    except SettingsError:
+        return None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -285,6 +269,7 @@ def _bound(value: str | None, period: date | None, option: str) -> date:
 def _run(
     args: argparse.Namespace,
     now: Callable[[], datetime],
+    sleep: Callable[[float], None],
     out: TextIO,
     types: Mapping[str, type[Strategy]],
 ) -> int:
@@ -312,57 +297,54 @@ def _run(
         name=Path(args.config).name.removesuffix(".json"),
         requester=args.requester,
     )
-    return _execute(request, now, out, zone)
+    return _execute(request, now, sleep, out, zone)
 
 
 def _execute(
-    request: RunRequest, now: Callable[[], datetime], out: TextIO, zone: ZoneInfo | None
+    request: RunRequest,
+    now: Callable[[], datetime],
+    sleep: Callable[[float], None],
+    out: TextIO,
+    zone: ZoneInfo | None,
 ) -> int:
-    """The part `bt run` and `bt rerun` share: run, store, index and print."""
+    """The part `bt run` and `bt rerun` share: run, store, index and print. `bt` always computes;
+    it passes no `reuse` (B4-jobs spec 3.6)."""
     memory_limit = _memory_limit()
     base_url = _web_base_url()
-
-    url, brokers = settings()
-    profiles = load_profile_files(brokers)
-    definitions = cli_data.load_definitions(cli_data.definitions_dir())
-    catalog = SqliteCatalog(_db_path())
-
-    def terminal_for(profile: BrokerProfile) -> Mt5Terminal:
-        return Mt5Terminal(Mt5(BridgeClient(url), profile))
+    run_id = new_run_id()
 
     def progress(line: str) -> None:
         print(clean(line), file=sys.stderr, flush=True)
 
+    budget = None if memory_limit is None else SqliteMemoryBudget(_db_path(), now, sleep)
+    hold_id = f"bt-{run_id}"
+
+    def admit(estimate: int, n: int) -> None:
+        assert memory_limit is not None and budget is not None
+        warning = memory_warning(estimate, n, memory_limit)
+        if warning is not None:  # B1-run-memory-warning AC-8
+            progress(warning)
+        budget.acquire(hold_id, estimate, memory_limit, progress)  # B4-jobs AC-17, AC-21
+
     try:
         with _sigterm_exits():
-            result = run_backtest(
+            result = run_exec.execute(
                 request,
-                profiles=profiles,
-                catalog=catalog,
-                cache=ParquetPriceCache(_env_path("BT_CACHE_DIR", "data/price-cache")),
-                terminal_for=terminal_for,
-                runs=RunFiles(_env_path("BT_RUNS_DIR", "runs")),
-                now=now(),
-                run_id=new_run_id(),
-                make_rng=random.Random,
-                app_version=os.environ.get("APP_VERSION") or "dev",
+                admit=None if budget is None else admit,
+                loaded=None,
+                reuse=None,
                 progress=progress,
-                definitions=definitions,
-                datasets=FileDatasetStore(cli_data.datasets_dir()),
-                show_time=lambda t: format_time(t, zone),
-                memory_limit_mib=memory_limit,
+                zone=zone,
+                now=now,
+                run_id=run_id,
             )
-    except StrategyFailed as e:  # B1-strategy-sdk AC-12, AC-13
-        if e.time_utc is None:
-            raise RunError(f"strategy {e.type_id} failed in setup: {e.error}") from e
-        when = format_time(e.time_utc, zone, seconds=False)
-        raise RunError(f"strategy {e.type_id} failed at {when}: {e.error}") from e
-    except BadBar as e:
-        when = format_time(e.time_utc, zone, seconds=False)
-        raise RunError(f"bad bar from MT5: {e.symbol} {e.tf} {when}") from e
     finally:
-        catalog.close()
-    _add_to_index(result.run_id)
+        if budget is not None:  # also on SIGTERM and errors (AC-18)
+            budget.release(hold_id)
+            budget.close()
+    if not isinstance(result, RunResult):
+        raise AssertionError("bt never reuses a run")
+    run_exec.add_to_index(result.run_id)
     line = quality_line(result.quality, lambda t: format_time(t, zone, seconds=False))
     if line is not None:  # B1-market-data AC-31
         print(line, file=sys.stderr, flush=True)
@@ -375,23 +357,10 @@ def _execute(
     return 0
 
 
-def _add_to_index(run_id: str) -> None:
-    """The run's `runs` row; a failure leaves the folder and says how to repair (AC-28, AC-29)."""
-    reader = RunReader(_env_path("BT_RUNS_DIR", "runs"))
-    try:
-        row = index_row(run_id, reader.record(run_id), reader.metrics(run_id))
-        index = SqliteRunIndex(_db_path())
-        try:
-            index.add(row)
-        finally:
-            index.close()
-    except (sqlite3.Error, OSError, ValueError, NotIndexable):
-        print("run stored but not indexed; run bt runs reindex", file=sys.stderr, flush=True)
-
-
 def _rerun(
     args: argparse.Namespace,
     now: Callable[[], datetime],
+    sleep: Callable[[float], None],
     out: TextIO,
     types: Mapping[str, type[Strategy]],
 ) -> int:
@@ -462,7 +431,7 @@ def _rerun(
         pins=pins_from_record(record),
         warnings=tuple(changes),
     )
-    return _execute(request, now, out, zone)
+    return _execute(request, now, sleep, out, zone)
 
 
 # bt mt5
@@ -503,9 +472,9 @@ def main(
     out = out or sys.stdout
     try:
         if args.group == "run":
-            return _run(args, now, out, types)
+            return _run(args, now, sleep, out, types)
         if args.group == "rerun":
-            return _rerun(args, now, out, types)
+            return _rerun(args, now, sleep, out, types)
         if args.group in ("runs", "tiers"):
             ctx = cli_runs.RunsContext(
                 out=out,
@@ -546,10 +515,12 @@ def main(
         ProfileError,
         SettingsError,
         RunError,
+        StrategyFailed,
+        BadBar,
         cli_data.DataError,
         new_type.NewTypeError,
     ) as e:
-        for line in str(e).splitlines() or [""]:
+        for line in (run_exec.error_text(e, _error_zone()) or str(e)).splitlines() or [""]:
             print(clean(line), file=sys.stderr)
         return 1
 

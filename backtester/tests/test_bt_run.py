@@ -26,6 +26,7 @@ from fakes import calendar_rows, store_calendar
 from test_run_config import DEFAULT_PARAMS
 
 from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_files import json_text
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import ServerTimeRule
@@ -1222,6 +1223,90 @@ def test_ac12_the_warning_changes_neither_files_nor_exit_code(
     names = ("trades.parquet", "metrics.json", "bars.parquet", "elements.parquet", "quality.json")
     for name in names + ("orders.parquet", "signals.parquet", "equity.parquet"):
         assert (first / name).read_bytes() == (second / name).read_bytes(), name
+
+
+# B4-jobs AC-17, AC-18, AC-21: one budget for `bt run` and the jobs
+
+
+def other_hold(paths: Paths, estimate: int) -> SqliteMemoryBudget:
+    """A live run of another process: holds `estimate` MiB in the same database."""
+    other = SqliteMemoryBudget(paths.db, lambda: NOW, lambda s: None)
+    other.acquire("other", estimate, 10**9, lambda line: None)
+    return other
+
+
+def bt_run_waiting(paths: Paths, other: SqliteMemoryBudget) -> tuple[int, list[float]]:
+    """`bt run` whose sleep releases `other` on the first poll; returns the exit code and sleeps."""
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        other.release("other")
+
+    code = cli.main(["run", str(paths.config), *ARGS], now=lambda: NOW, sleep=sleep)
+    return code, sleeps
+
+
+def holds(paths: Paths) -> list[str]:
+    other = SqliteMemoryBudget(paths.db, lambda: NOW, lambda s: None)
+    try:
+        return [h.hold_id for h in other.holds()]
+    finally:
+        other.close()
+
+
+@pytest.mark.slow
+def test_b4_bt_run_waits_beside_a_live_hold_and_runs_after_it_ends(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    limit = MEMORY_ESTIMATE + 100
+    monkeypatch.setenv("RUN_MEMORY_MIB", str(limit))
+    other = other_hold(paths, MEMORY_ESTIMATE)
+    code, sleeps = bt_run_waiting(paths, other)
+    assert code == 0
+    assert sleeps == [1.0]
+    err = capsys.readouterr().err.splitlines()
+    line = (
+        f"waiting for memory: this run needs about {MEMORY_ESTIMATE} MiB; "
+        f"{MEMORY_ESTIMATE} of {limit} MiB held by 1 other runs"
+    )
+    assert err.count(line) == 1
+    assert len(paths.run_folders()) == 1
+    assert bridge_ops(bridge)  # it did run, after the wait
+    assert holds(paths) == []  # released when it ended (AC-18)
+    other.close()
+
+
+@pytest.mark.slow
+def test_b4_an_over_budget_bt_run_warns_then_waits_until_it_is_alone(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1")
+    other = other_hold(paths, 1)
+    code, sleeps = bt_run_waiting(paths, other)
+    assert code == 0
+    assert sleeps == [1.0]
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == memory_line(1)
+    assert err[1] == (
+        f"waiting for memory: this run needs about {MEMORY_ESTIMATE} MiB; "
+        "1 of 1 MiB held by 1 other runs"
+    )
+    assert holds(paths) == []
+    other.close()
+
+
+@pytest.mark.slow
+def test_b4_a_failed_bt_run_releases_its_hold(
+    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RUN_MEMORY_MIB", "1000000")
+    bridge.fake.rates["EURUSD"] = []  # no bars: the run fails after the hold
+    assert bt_run(str(paths.config), *ARGS) == 1
+    assert "bars" in bridge_ops(bridge)  # past the check of AC-17: the hold was taken
+    assert holds(paths) == []
 
 
 # B1-mz-e50-core AC-30, AC-31, AC-32, AC-33, D-10

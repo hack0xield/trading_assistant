@@ -198,3 +198,12 @@ def test_public_host_with_odd_characters_refused(project: Path) -> None:
     result = lib(project, "load_target local")
     assert result.returncode != 0
     assert "PUBLIC_HOST" in result.stderr
+
+
+@pytest.mark.parametrize(("target", "workers"), [("local", "4"), ("server", "2")])
+def test_b4_examples_hold_the_worker_settings(target: str, workers: str) -> None:
+    """B4-jobs AC-39: each setting has a one-line comment above it."""
+    lines = (PROJECT / "deploy" / "targets" / f"{target}.env.example").read_text().splitlines()
+    for line in (f"JOB_WORKERS={workers}", "JOB_TIMEOUT_S=900", "AGENTS_WEBHOOK_URL="):
+        assert lines.count(line) == 1
+        assert lines[lines.index(line) - 1].startswith("# ")

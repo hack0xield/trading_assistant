@@ -11,7 +11,7 @@ source deploy/lib.sh
 load_target "${1:-}"
 [[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
 
-SERVICES=(mt5 api refdata)
+SERVICES=(mt5 api refdata worker)
 [[ -n $BACKUP_DIR ]] && SERVICES+=(backup)
 [[ -n $PUBLIC_HOST ]] && SERVICES+=(proxy)
 INSPECT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}} {{.Image}}'
