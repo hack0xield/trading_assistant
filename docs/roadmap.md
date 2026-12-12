@@ -54,7 +54,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 | B2 | in progress | [B2-run-viewer](specs/backtester/B2-run-viewer/spec.md) (B2.1, B2.2, B2.4, B2.6, B2.12), [B2-run-panels](specs/backtester/B2-run-panels/spec.md) (B2.5, B2.8, B2.10, B2.13, B2.14), [B2-data-view](specs/backtester/B2-data-view/spec.md) (B2.9) |
 | B3 | not started | — |
 | B4 | not started | — |
-| B6 | not started | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2) |
+| B6 | in progress | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2) |
 | B5 | later | — |
 | A0 | not started | — |
 | A1 | not started | — |
