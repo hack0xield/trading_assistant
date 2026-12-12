@@ -16,7 +16,7 @@
 - 2.1 **One engine, three modes.** The same event loop, strategy class and config run historical, live and signal runs. Only the feed of events and the broker change (ARCH-4.4, B1.13, B3.1).
 - 2.2 **Causality by construction.** A strategy sees the world only through its context: closed bars and reference data as of the current time. It never holds an array it could index into the future (ARCH-7.5, B1.11, B1.15).
 - 2.3 **Determinism.** The core reads no clock, file, network or global random state. Time comes from events; randomness from a seed stored with the run (ARCH-7.4, B1.25).
-- 2.4 **Immutable inputs and outputs.** Data snapshots, dataset versions and finished runs are never rewritten. A change makes a new version (B1.6, B1.9, B1.27).
+- 2.4 **Immutable inputs and outputs.** Data snapshots, dataset versions and finished runs are never rewritten. A change makes a new version (B1.6, B1.9, B1.27). A run is deleted only whole (B2.14; `B2-run-panels` D-5).
 - 2.5 **Walking skeleton, then widen.** A thin end-to-end path runs and is deployed first, then each part is widened (D-3).
 - 2.6 **Minimal first.** A shared part is built when the first strategy type needs it, in shared code from day one (BTS-1.44), and generalised when a second type needs more.
 - 2.7 **Deep modules, few seams.** Few modules with small interfaces (skill `codebase-design`). A port exists only where two real adapters exist; an in-memory test fake counts (skill `onion-architecture`).

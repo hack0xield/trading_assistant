@@ -1,6 +1,6 @@
 # B2: Run panels: key stats, tables, run log, Run details, phone layout, deleting a run
 
-- Status: draft
+- Status: done
 - Stage: `B2.5`, `B2.8`, `B2.10`, `B2.13`, `B2.14` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: `B2-run-viewer` D-4, for deleting a run only (D-5)
 
@@ -118,6 +118,10 @@
 - **AC-51** WHEN `GET /api/v1/runs/{run_id}` names a run whose folder holds `quality.json`, the answer shall hold `quality`, the file's content unchanged; a run stored without it shall answer without `quality`. (covers `B2.5`, `BTS-1.46`)
 - **AC-52** WHEN `DELETE /api/v1/runs/{run_id}` names an ID whose folder an earlier failed `DELETE` left in `runs/.partial/`, the API shall remove that folder and answer 404 (D-5). (covers `B2.14`)
 
+### Added in implementation (2026-12-12)
+
+- **AC-53** IF the log is recorded and has rows but none at the selected level, THEN the Log tab shall show `No rows at this level.` (Russian `На этом уровне записей нет.`) instead of AC-33's text, which stays for a log with no rows at all (founder, 2026-12-12, review finding R1.1). (covers `B2.13`, `BTS-1.46`)
+
 ## 6. Edge cases
 
 - 6.1 A run with no trades → every trade metric shows `—`, trades `0`, no strip unless the log or quality says so (AC-17, AC-30).
@@ -131,6 +135,7 @@
 - 6.9 A run another run names in `rerun_of` is deleted → the other run is unchanged; its Run details still names the deleted ID.
 - 6.10 Two `DELETE` requests for one run at once → one answers 204, the other 204 or 404; nothing else is removed.
 - 6.13 A delete that removed the index row and moved the folder but failed to remove it → the run answers 404 and is in no list; the next `DELETE` of that ID removes the leftover (AC-52).
+- 6.14 A log of only Info rows with ⚠ Warning or ✕ Error selected → `No rows at this level.`, not `Nothing logged…` (AC-53).
 - 6.11 A row clicked while the chart's range is still loading → the view moves and the range loads as for ‹ › (`B2-run-viewer` AC-28).
 - 6.12 Russian labels run 20–30% longer → tabs and stats wrap or scroll; nothing clips (`DESIGN.md` Overview).
 
