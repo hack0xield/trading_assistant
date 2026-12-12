@@ -8,7 +8,7 @@ argument-hint: <stage item IDs, e.g. B1.3> | <spec folder>
 
 Input: `$ARGUMENTS`, either stage item IDs for a new spec or a spec folder to change. The result is a `spec.md` that says what the feature does and why, precisely enough that `implementation-planner` can plan it and a test can check every criterion. Rules: `docs/README.md` §5 and §7. Template: `docs/specs/_template/spec.md`.
 
-A spec is not a design doc written alone. It comes out of the interview: each question you have to ask the founder is a hole the spec would otherwise have, and an implementer would fill it with a guess.
+A spec is not a design doc written alone. It comes out of the interview: each open point about what the user or a contract sees is a hole the spec would otherwise have, and an implementer would fill it with a guess. An open point about how to build it is not a hole: don't ask it, the planner or the implementer decides (`docs/README.md` 7.13).
 
 ## Limits
 
@@ -20,13 +20,16 @@ A spec is not a design doc written alone. It comes out of the interview: each qu
 
 ## Method
 
-1. **Existing spec.** Look in `docs/specs/` for a spec of the same items. If there is one, edit it in place (`docs/README.md` 7.8): the spec describes the target, not its history. Keep its `AC-n` and `D-n` numbers; add new ones at the end.
+1. **Existing spec.** Look in `docs/specs/` for a spec of the same items. If there is one, edit it in place (`docs/README.md` 7.8): the spec describes the target, not its history. Keep its `AC-n` and `D-n` numbers; add new ones at the end. The criteria you write or rewrite follow `docs/README.md` 7.12; leave the others as written.
 2. **Sources.** Read the stage item, its "Done when", every BTS/BIZ item it cites, `docs/architecture.md` (boundaries, contracts, invariants), the decisions of related specs, the glossary terms that apply, the root and project `CLAUDE.md`, and the `INSIGHTS.md` of the folder the spec works in (`engineering-insights` skill, Read). For a spec with UI, also the approved design: `backtester/web/DESIGN.md`, or the Design artifact while there is none yet (`ui-design` skill). Cite it as an input; a screen it doesn't cover is a question for the founder.
-3. **Actual state.** Read the code, config, data formats and scripts the feature touches, so that the spec's facts come from the repo and not from memory. Note what exists and what is missing. Use a built-in read-only agent only if the reading would flood the context.
+3. **Actual state.** Read the code, config, data formats and scripts the feature touches, so that the spec's facts come from the repo and not from memory. Note what exists and what is missing. Code facts show what exists: cite them as inputs, but criteria don't name internals (modules, functions, tables, process model). Use a built-in read-only agent only if the reading would flood the context.
 4. **Interview** (below). Ask the founder everything the sources leave open, in one batch.
 5. **Map.** List every ID on the `Stage:` line and every BTS/BIZ item those stage items cite. Each gets an acceptance criterion `(covers …)` or its own Non-goals entry with a reason after `—`.
-6. **Write** the spec from the template (Writing rules, below). No file lists, steps or order of work unless they are part of the external contract (API, MCP tools, CLI, file or config format).
-7. **Self-check** every criterion: one EARS pattern, one trigger and one response, nothing a reader could argue about, a test or command could fail it. Every edge case is a criterion, a Non-goals entry, or obviously harmless.
+6. **Write** the spec from the template (Writing rules, below). No file lists, steps or order of work unless they are part of the contract (`docs/README.md` 7.12).
+7. **Self-check** every criterion: one EARS pattern, one trigger and one response, nothing a reader could argue about, a test or command could fail it. Every edge case is a criterion, a Non-goals entry, or obviously harmless. Then ask of each:
+   - Would an implementation that gives the same observable result by another mechanism fail it? Then rewrite it as the result.
+   - Does it list values or actions? If no outside source closes the list, write the rule.
+   - Does it quote exact text? If nothing parses that text, name what it must contain instead.
 8. **Check.** `python3 .claude/hooks/check-spec.py docs/specs/<folder>` until it passes, or fails only on `[NEEDS CLARIFICATION]` items with no answer. For a new spec, list it in its stage's row in `roadmap.md` §7.
 9. **Stop** and reply: the spec folder, the number of criteria, open questions, **[P]** assumptions, decisions, what is a non-goal and why, and the input provenance in one line (what the feature pays for: LLM calls, MT5 requests). Then: "Say *commit* to commit the spec, then *plan it* to approve it; `implementation-planner` writes the plan."
 10. **Commit** the spec before planning, when the founder says *commit*. From `main`, create the branch `docs/<folder, lower case>-spec` (e.g. `docs/b1-walking-skeleton-spec`) unless it is already the current branch. Commit `spec.md` and every file this session changed for it (the `roadmap.md` row, change notes in older specs, `main-spec`, the edits the founder approved), message `Spec <folder>: <title>`. Merging and pushing wait for the founder. Why: the plan is written against a committed spec, so a later spec change shows in the diff.
@@ -41,7 +44,7 @@ Go through the six categories. Skip a question the sources already answer and ci
 | **Display & sorting** | What is shown or returned, and in what order | Report, API or MCP response, chat message, CLI output; units, rounding, sort order; every number comes from a backtest result |
 | **Interactions** | What each user can do: trader, admin, the assistant acting for a trader | Who may do it: starting or stopping live runs never reaches the `agents` MCP access; one trader never sees another's data |
 | **State & persistence** | What is kept between runs and sessions, and where | `runs/<run_id>/` is never rewritten; SQLite indexes runs; per-trader isolation; what survives a restart or redeploy |
-| **Feedback** | How the system answers each action | Progress, success, error text, exit codes, logs; what the trader or admin reads, word for word when it matters |
+| **Feedback** | How the system answers each action | Progress, success, error text, exit codes, logs; what the trader or admin reads, word for word only where something parses it (`docs/README.md` 7.12) |
 | **Edge cases** | Empty states, errors, limits | No data or gaps, weekends and holidays, DST, MT5 or bridge down, non-demo account, huge range, concurrent runs, bad config, untrusted text |
 
 - Put the questions in one message, numbered and grouped by category, each with a recommended answer marked **[P]**, so the founder can reply "accept all" or change single answers.
@@ -69,11 +72,28 @@ Each criterion is one testable statement in one of five patterns (EARS, Mavin et
 | Vague | EARS |
 |---|---|
 | "Should work for long date ranges" | WHEN a run needs bars outside the Parquet cache, `bt run` shall request only the missing bars from MT5 and read the rest from the cache. |
-| "Mustn't crash if MT5 is down" | IF the MT5 bridge does not answer within 10 s, THEN `bt run` shall exit 1 with `MT5 unavailable` and write no run record. |
+| "Mustn't crash if MT5 is down" | IF the MT5 bridge does not answer within 10 s, THEN `bt run` shall exit 1 with a message that names MT5 as unavailable, and write no run record. |
 | "Show useful stats" | The run viewer shall show net profit, maximum drawdown and win rate, each computed from the run's trades. |
 
 - Numbers in a criterion (timeouts, limits, thresholds) come from the founder or a source. An invented one is marked **[P]**.
 - An edge case that needs a guaranteed behaviour becomes an `IF … THEN` criterion. The Edge cases section lists the rest as `<input or state> → <expected behaviour>`.
+
+### What a criterion pins
+
+The contract and its observable results, nothing below them (`docs/README.md` 7.12):
+
+- The result as the contract shows it; where a mechanism matters to the business, its property, not the mechanism.
+- Exact text only where something parses it (`error_code`, exit codes, parsed CLI lines); otherwise what the text names.
+- A rule for a kind of input or action; a list only when an outside source closes it, with what happens to a value not on it.
+- A number the founder set. An invented one is **[P]**, and only where the user sees it; internal intervals are the plan's.
+
+A pinned criterion and its outcome form:
+
+| Pinned | Outcome |
+|---|---|
+| A run shall renew its entry every 10 s, and entries not renewed for 60 s are ignored (B4-jobs AC-19) | IF a run is killed by the kernel, THEN its memory shall stop counting within 60 s **[P]**. |
+| The request hash shall be the SHA-256 of the canonical JSON of … (B4-jobs AC-27) | WHEN a request matches a queued or running job in every resolved field but `requester`, the API shall answer it with that job. And a second criterion: WHEN it differs from every such job in a resolved field, the API shall create a new job. |
+| … answer 422 with `detail` `no strategy config <type>/<name>`, `…: not a readable JSON file: <error>`, … (B4-jobs AC-4) | IF the strategy config is missing or invalid, THEN the API shall answer 422 with a `detail` that names the config path and what is wrong with it, and store no job. |
 
 ### Inputs (provenance)
 
@@ -92,6 +112,6 @@ Name every source of text the feature did not write itself: trader messages, bro
 
 - **Header.** `Stage:` quotes the roadmap's "Done when". `Supersedes:` names an older spec decision this one replaces, or `—`.
 - **Non-goals.** One entry per reason; an entry that leaves out an ID in scope names it before `—` and gives the reason after it.
-- **Decisions** (`docs/README.md` 5.1–5.4): `**D-n** <decision>. Why: <reason>. Rejected: <option> — <why not>.` Only for what is hard to reverse, spans modules or picks between real options.
+- **Decisions** (`docs/README.md` 5.1–5.4): `**D-n** <decision>. Why: <reason>. Rejected: <option> — <why not>.` Only for what is hard to reverse, spans modules or picks between real options. A mechanism enters the spec only this way, and only when it is hard to reverse or spans services (a new service, a storage choice); every other mechanism is the plan's.
 - **Proposals.** Mark every assumption the founder hasn't confirmed **[P]**. Saying *plan it* accepts them.
 - Short numbered items, no intros, English (root `CLAUDE.md`). A few pages is a guide; if the spec keeps growing, it mixes features (split it) or the plan (move it).
