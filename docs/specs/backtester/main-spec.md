@@ -60,10 +60,10 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 ### 3.5 Runs
 
 - 3.5.1 **Run**, its kinds (historical, live, signal), **run record**: as in the glossary (B1.27).
-- 3.5.2 **Run status** *(new)*: historical `queued → running → done | failed | cancelled`; live and signal `starting → running → stopping → stopped | error`.
+- 3.5.2 **Run status** *(new)*: historical `queued → running → done | failed | cancelled`; live and signal `starting → running → stopping → stopped | error`. *Changed by B4-jobs D-1, 2026-12-12: the historical statuses belong to the job (3.5.5); a historical run exists only once stored.*
 - 3.5.3 **Run artifacts** *(new)*: trades, orders, signals, event log, equity curve, chart-element series, data quality summary, warnings, metrics (B1.26, B1.35, B1.36, B1.4).
 - 3.5.4 **Metrics** are computed only from a run's trades and equity curve (B1.26), in points and in the account currency (`B1-walking-skeleton` D-5). **Tier** is computed only from stored runs (B1.29).
-- 3.5.5 **Job** *(new)*: a request to compute a historical run, queued with limits (B4.6, B4.9).
+- 3.5.5 **Job** *(new)*: a request to compute a historical run, queued with limits (B4.6, B4.9). Status `queued → running → done | failed | cancelled`; a `done` job names the run it stored or reused (`B4-jobs` D-1, D-4).
 - 3.5.6 **Signal** and **requester**: as in the glossary (B3.8, B4.7).
 - 3.5.7 **Run period** *(new)*: a range of broker trading days in broker server time, so the same request picks the same bars whoever sends it (`B1-walking-skeleton` D-2).
 
@@ -123,7 +123,7 @@ flowchart LR
     AG --> API
 ```
 
-- 4.2.1 **[P]** Services in one compose project: `mt5` (terminal and bridge), `api` (REST, UI, MCP; `B0-deploy-skeleton` D-1), `app` (`bt` commands on demand, ARCH-6.9), `refdata` (the daily instrument specs snapshot, from B1, `B1-reference-data` D-7; then the `trading_calendar` rebuild once the last ended month is not covered, `B1-market-data` D-10), `worker` (historical jobs in a process pool, from B4), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
+- 4.2.1 **[P]** Services in one compose project: `mt5` (terminal and bridge), `api` (REST, UI, MCP; `B0-deploy-skeleton` D-1), `app` (`bt` commands on demand, ARCH-6.9), `refdata` (the daily instrument specs snapshot, from B1, `B1-reference-data` D-7; then the `trading_calendar` rebuild once the last ended month is not covered, `B1-market-data` D-10), `worker` (historical jobs, one child process each, from B4, `B4-jobs` D-1), `live` (live and signal runs, from B3). Until B4, `bt run` and the UI read path run without `worker` (D-7).
 - 4.2.2 Only the bridge talks to the terminal, and it passes calls to it one at a time (`B0-mt5-bridge` D-9). Clients use timeouts; live-run requests get priority over history downloads, which go in chunks **[P]** (ARCH-3.1).
 - 4.2.3 SQLite in WAL mode is shared by `api`, `app`, `refdata`, `worker` and `live` for small writes; bulk data goes to files (4.3).
 - 4.2.4 The image records the code commit at build time, so a run record can name it (B1.27).
@@ -135,7 +135,7 @@ B1.28 left the run storage layout to B1 planning; `B1-run-store` D-1 and D-2 set
 - 4.3.1 **Price cache** (B1.1, B1.6): Parquet, M1 bars only, one immutable file per broker profile, plain symbol, ended UTC month and version (`v1`, `v2`, …). Higher timeframes are built from M1 on each run and not stored. A re-download (`bt data refetch`) that changes a month's bars stores its next version; old versions stay. A run's **data snapshot** is the list of month versions it read with their hashes, kept in its `record.json`; its ID is the hash of that list. There is no snapshot catalogue (`B1-market-data` D-1, D-3, D-4, D-5).
 - 4.3.2 **Reference datasets** (B1.9): each import is an immutable version folder: Parquet data plus metadata (schema, source, import time, hash).
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
-- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, status, record hash, metric summary), jobs, live run state, signals, the dataset catalogue, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
+- 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, record hash, metric summary; stored runs only, `B4-jobs` D-1), jobs and idempotency keys, memory holds of running runs (`B4-jobs` D-3), live run state, signals, the dataset catalogue, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
 - 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30); on the server's own disk until an off-server destination is chosen (`B1-run-store` D-7).
 
