@@ -5,6 +5,7 @@
 - Supersedes: `B1-minimal-chart` D-6 (D-1)
 - Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-90, AC-91, 6.8, 6.9
 - Changed later: B6-chart-jumps (2026-12-12, after this spec was done): AC-28, AC-61, D-1
+- Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-63
 
 ## 1. Problem and motivation
 
@@ -102,7 +103,7 @@
 - **AC-29** The chart header shall show `<symbol> · <chart timeframe>` and the visible range's first and last day, with buttons ‹ and › that move the view to the previous or next trade (AC-61–AC-64), − that doubles the visible span (zooms out) and + that halves it (zooms in) around its centre (AC-65–AC-69), and Whole run, which shows the whole period. (covers `B2.2`, `B2.4`)
 - **AC-61** WHEN ‹ or › moves the view to a trade, the chart shall show the trade's entry to its exit with half that span, and at least 10 chart bars, on each side. (covers `B2.2`) *Changed after this spec was done, by B6-chart-jumps AC-2, AC-4 (D-1, D-2), 2026-12-12: the padding is at least 10 bars of the run's highest timeframe, not of the chart timeframe, counted along the bars.*
 - **AC-62** WHEN ‹ or › is pressed and the view is not one a ‹ or › press set with no pan or zoom since, the run viewer shall count from the visible range's centre: › goes to the first trade whose entry is after the centre (of equal entries, the first in the trades' order), ‹ to the last trade whose exit is before it (of equal exits, the last). (covers `B2.2`)
-- **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`)
+- **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`) *Changed after this spec was done, by B6-table-navigation AC-16, 2026-12-12: after a click on a trade's chart bar selects trade n, with no pan or zoom since, ‹ and › also go to the previous or next trade from n.*
 - **AC-64** IF no trade meets AC-62 or AC-63 for ‹ or ›, THEN the chart header shall disable that button. (covers `B2.2`)
 - **AC-65** WHEN − is pressed, the run viewer shall double the visible span around its centre, or show the whole period if the doubled span would reach the whole period's length; Whole run is the widest view. (covers `B2.4`)
 - **AC-66** WHILE the visible span is the whole period's, the chart header shall disable −. (covers `B2.4`)

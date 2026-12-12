@@ -36,12 +36,12 @@
 
 - **AC-1** WHEN `GET /api/v1/data/prices` is called with an optional `profile`, the API shall answer 200 with `{"profiles": [...], "profile": <id or null>, "calendar": {"version": <n>, "last_day": "YYYY-MM-DD"} or null, "symbols": [...]}`: `profiles` the broker profiles with a `brokers/<id>.json` file or a folder in the price cache, sorted; `profile` the one given, or else the first of `profiles`; `calendar` that profile's latest `trading_calendar` version. (covers `B2.9`, `BTS-1.41`)
 - **AC-2** WHEN `GET /api/v1/data/prices` answers for a profile, `symbols` shall hold one entry per symbol in the profile's symbol map or in its cache folder, sorted by symbol, each with `symbol`, `cached_from` and `cached_to` (`YYYY-MM`, null when none is cached), `months` (cached months), `history_from` (the history start of `B1-market-data` D-7 for timeframes below D1, or null), `gaps`, `longest_gap` (`start`, `end`, `minutes`, or null), `closed_weekdays` and `outliers` (counts). (covers `B2.9`, `BTS-1.41`)
-- **AC-3** The data view shall find a symbol's gaps, closed weekdays and outlier bars as the quality check of `B1-market-data` AC-26–AC-29 finds them, run over the M1 bars of the latest version of every cached month, from the first cached month's start to the last one's end, against the profile's latest `trading_calendar` version (D-1). (covers `B2.9`, `BTS-1.41`)
-- **AC-4** WHEN `GET /api/v1/data/prices/{profile}/{symbol}` names a profile and symbol of AC-1 and AC-2, the API shall answer 200 with `months`: one entry per month from January of the year of the earlier of `history_from` and `cached_from` to the current UTC month, each with `month` (`YYYY-MM`), `status` (`cached`, `not_cached`, `current` or `before_history`), `version` (the latest cached version, or null) and `gaps` (gaps that start in that month), and `closed_weekdays`, the list of broker dates. (covers `B2.9`, `BTS-1.41`)
+- **AC-3** The data view shall find a symbol's gaps, closed weekdays and outlier bars as the quality check of `B1-market-data` AC-26–AC-29 finds them, run over the M1 bars of the latest version of every cached month, once per run of consecutive cached months, from its first month's start to its last month's end, against the profile's latest `trading_calendar` version (D-1, D-3). (covers `B2.9`, `BTS-1.41`)
+- **AC-4** WHEN `GET /api/v1/data/prices/{profile}/{symbol}` names a profile and symbol of AC-1 and AC-2, the API shall answer 200 with `months`: one entry per month from January of the year of the earlier of `history_from` and `cached_from`, or of the current UTC year when both are null, to the current UTC month, each with `month` (`YYYY-MM`), `status` (`cached`, `not_cached`, `current` or `before_history`), `version` (the latest cached version, or null) and `gaps` (gaps that start in that month), and `closed_weekdays`, the list of broker dates. (covers `B2.9`, `BTS-1.41`)
 - **AC-5** The month status shall be `current` for the current UTC month, `before_history` for a month that ends before `history_from`, `cached` for a month with a cache file, and `not_cached` for every other month. (covers `B2.9`, `BTS-1.41`)
 - **AC-6** WHEN `GET /api/v1/data/prices/{profile}/{symbol}/gaps` is called with `limit` (1–500, default 10) and `offset` (default 0), the API shall answer 200 with `{"gaps": [...], "total": <n>}`: the symbol's gaps, longest first and the earlier of equal ones first, each with `start`, `end` (UTC) and `minutes`. (covers `B2.9`, `BTS-1.41`)
 - **AC-7** WHEN `GET /api/v1/data/prices/{profile}/{symbol}/outliers` is called with `limit` (1–500, default 10) and `offset` (default 0), the API shall answer 200 with `{"outliers": [...], "total": <n>}`: the symbol's outlier bars in time order, each with `time` (UTC) and `reason` (`invalid` or `range`). (covers `B2.9`, `BTS-1.41`)
-- **AC-8** IF the profile has no `trading_calendar` version, THEN the price-data endpoints shall answer `calendar` null, `history_from`, `gaps`, `longest_gap`, `closed_weekdays` and `outliers` null, every month either `cached`, `not_cached` or `current`, and empty gap and outlier lists. (covers `B2.9`, `BTS-1.41`)
+- **AC-8** IF the profile has no `trading_calendar` version or no `brokers/<id>.json` file, THEN the price-data endpoints shall answer `calendar` null, `history_from`, `gaps`, `longest_gap`, `closed_weekdays` and `outliers` null, every month either `cached`, `not_cached` or `current`, and empty gap and outlier lists. (covers `B2.9`, `BTS-1.41`)
 
 ### API: reference datasets
 
@@ -71,6 +71,7 @@
 ### States
 
 - **AC-24** IF the profile has no `trading_calendar` version, THEN the Data page shall show a warning strip `No trading calendar for <profile>: gaps can't be checked. Run bt data infer-calendar.` and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
+- **AC-33** IF the profile has no `brokers/<id>.json` file, THEN the Data page shall show the warning strip `No broker profile file for <profile>: gaps can't be checked.` in place of AC-24's, and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
 - **AC-25** IF no profile is found, THEN the Data page shall show `No price data yet` and `bt run fetches the months a run needs; bt data refetch fetches more.` (covers `B2.9`)
 - **AC-26** IF no dataset is stored, THEN the Reference datasets section shall show `No reference datasets yet` and `Import one with bt data import.` (covers `B2.9`, `BTS-1.42`)
 - **AC-27** IF a data request fails, THEN its section shall show an error strip with the reason, the HTTP status and Retry, and the other sections shall stay as they are. (covers `B2.9`)
@@ -85,18 +86,18 @@
 ## 6. Edge cases
 
 - 6.1 A month with several versions → only the latest counts, and the grid shows its number on hover (`v3`).
-- 6.2 A gap that crosses a month boundary → one gap (the check runs over the whole cached range, AC-3), counted in the month it starts.
-- 6.3 A hole between two cached months with a `not_cached` month between → no gap counted inside the uncached month; the hole's minutes inside cached months count as AC-26 of `B1-market-data` says for the period's bounds.
+- 6.2 A gap that crosses a month boundary between two cached months → one gap (the check runs over each run of consecutive cached months, AC-3), counted in the month it starts.
+- 6.3 A `not_cached` month between two cached months → the months on each side are checked apart, so nothing inside the uncached month is a gap; each side's end is a range bound, and a hole it cuts is a gap when 30 min or more of it lie inside the cached months (`B1-market-data` AC-48).
 - 6.4 Days after the calendar's last day → not checked for gaps (`B1-market-data` AC-27); the note under the table names the calendar's last day.
 - 6.5 A symbol in the cache but not in the profile's symbol map → it still has a row (AC-2).
-- 6.6 A profile folder in the cache with no `brokers/<id>.json` → listed; its symbol map is empty, so only cached symbols show.
+- 6.6 A profile folder in the cache with no `brokers/<id>.json` → listed; its symbol map is empty, so only cached symbols show; with no server time rule there are no broker days, so it reads as AC-8 and shows the strip of AC-33.
 - 6.7 FX history with holes on most days (`docs/guides/data-sources.md` 1.6) → thousands of gaps; the counts stay exact and the lists page.
 - 6.8 A refetch or a run writes a new month version while the page is open → a reload shows it; the open page keeps what it read.
 - 6.9 A dataset name used in two scopes (`global` and a profile) → two rows.
 
 ## 7. Non-functional requirements
 
-- 7.1 Performance: on the server, `GET /api/v1/data/prices` answers within 3 s **[P]** for 4 symbols of 144 cached months each the first time, and within 0.5 s while no month file or calendar version has changed, within the `api` service's 300 MiB memory budget (`B2-run-viewer`).
+- 7.1 Performance: on the server, `GET /api/v1/data/prices` answers within 60 s for 4 symbols of 144 cached months each the first time after an `api` start or a month change, and within 0.5 s while no month version or calendar version has changed, within the `api` service's 300 MiB memory budget (`B2-run-viewer`) (founder, 2026-12-12). `api` starts the check of every profile's symbols in the background when it starts, and a change rechecks only the symbol whose month versions changed (D-1). Measured 2026-12-12 on `local`: the check fed `Bar` objects costs about 3.5 µs a bar (about 60 s for 18 M bars), reading the month files as Arrow columns about 0.2 µs a bar; the local cache holds 23 M M1 bars, EURUSD from 1971 (671 months).
 - 7.2 Load: no MT5 request (AC-11).
 - 7.3 Accessibility: grid cells carry their status and gap count as text (title and screen-reader label), never colour alone; Details and Versions work from the keyboard.
 
@@ -115,8 +116,10 @@
 
 ## 10. Decisions
 
-- **D-1** **[P]** The data view checks gaps over the whole cached range of a symbol in one pass with the run's quality check, and `api` keeps the result in memory until a month file or the calendar version changes. Why: the same rules as a run's `quality.json`, so a number on the Data page and in a run agree; one pass finds gaps across month ends. Rejected: storing a per-month quality file when a month is cached — a second writer path, and months cached before it would have none; checking each month alone — misses gaps across month ends.
+- **D-1** **[P]** The data view checks a symbol's cached months with the run's quality check, one pass per run of consecutive cached months, and `api` keeps each symbol's result in memory, keyed by its months' latest versions and the calendar version, until one of them changes; it computes them in the background when it starts (founder, 2026-12-12). Why: the same rules as a run's `quality.json`, so a number on the Data page and in a run agree; one pass finds gaps across month ends; a check of the whole cache takes tens of seconds (7.1), so the first visit after a deploy should not pay it. Rejected: storing a per-month quality file when a month is cached — a second writer path, and months cached before it would have none; checking each month alone — misses gaps across month ends; one pass over the whole range, uncached months included — an uncached month would read as one long gap.
 - **D-2** **[P]** The Data page is public read-only, like run links: the proxy allowlist of `B2-run-viewer` D-2 gains `/api/v1/data` and `/api/v1/data/*`. Why: it holds symbols, months and dataset versions, nothing secret, and the founder reads it on the public host too. Rejected: Data behind the tunnel only — the top bar link would fail on the public host.
+
+- **D-3** The quality check of `B1-market-data` gains a column input: a month's times and prices as Arrow columns. Only holes of 30 min or more between bars go through the calendar logic, and each broker day's median range comes from the columns; its result equals that of the check fed `Bar` objects for the same bars, and `bt run` uses the same input (founder, 2026-12-12). Why: fed `Bar` objects the check takes about 3.5 µs a bar, so 18 M bars take about 60 s (7.1); a shorter hole can never be a gap (`B1-market-data` AC-26). Rejected: a second gap check for the data view — two sets of rules that could drift apart; the `Bar` path as it is — misses 7.1.
 
 ## 11. Open questions
 
