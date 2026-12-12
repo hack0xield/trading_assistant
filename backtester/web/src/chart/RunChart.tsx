@@ -588,7 +588,6 @@ export function RunChart({
     const h = handles.current;
     if (!h) return;
     const hid = hidden.current;
-    h.markers.setMarkers(h.marks.filter((m) => !hid.has(m.id ?? "")));
     h.connectors.setSegments(hid.has("exit") ? [] : h.tradeSegs.filter((s) => !s.dashed));
     h.sltp.setSegments(hid.has("sltp") ? [] : h.tradeSegs.filter((s) => s.dashed));
     h.orders.setSegments(hid.has("orders") ? [] : h.orderSegs);
@@ -657,6 +656,10 @@ export function RunChart({
       h.equity?.setData(pts.balance);
       h.drawdown?.setData(pts.drawdown);
     }
+    // Last: the markers plugin keeps each marker as an index on the shared time scale and
+    // re-reads it only when the candles change, so the panes' series must hold their final
+    // points first; otherwise points of the previous load move the markers by as many bars.
+    h.markers.setMarkers(h.marks.filter((m) => !hid.has(m.id ?? "")));
     const el = container.current;
     if (el) el.dataset.hidden = [...hid].sort().join(",");
     requestAnimationFrame(probe);

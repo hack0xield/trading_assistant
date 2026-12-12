@@ -657,6 +657,25 @@ describe("run viewer chart", () => {
     expect(screen.queryByText("No trades in this run.")).not.toBeInTheDocument();
   });
 
+  it("AC-30: markers are set after every other series' data, so the library's marker indexes hold", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    const equity = { time: [T0, T0 + 3600], balance: [1e5, 99_900], drawdown_usd: [0, 100] };
+    replies.equity = [{ status: 200, body: equity }];
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    const chart = chartApi();
+    const others = chart.addSeries.mock.results.slice(1).map((r: { value: unknown }) => r.value);
+    const plugin = vi.mocked(createSeriesMarkers).mock.results[0]?.value as {
+      setMarkers: { mock: { invocationCallOrder: number[] } };
+    };
+    const last = (f: { mock: { invocationCallOrder: number[] } }) =>
+      Math.max(0, ...f.mock.invocationCallOrder);
+    const changes = [chart.removeSeries, ...others.map((s: { setData: never }) => s.setData)];
+    expect(others.length).toBeGreaterThanOrEqual(2);
+    expect(last(plugin.setMarkers)).toBeGreaterThan(Math.max(...changes.map(last)));
+  });
+
   it("each line element is a Line series titled with its name", async () => {
     const elements = [line("SMA 10", 1.0415), line("SMA 30", 1.041)];
     replies.chart = [{ status: 200, body: { ...CHART, elements } }];
