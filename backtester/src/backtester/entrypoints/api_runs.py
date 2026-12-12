@@ -157,12 +157,25 @@ class ElementColumnsOut(_Out):
     text: list[str | None] | None = None
 
 
+class ElementEdgeOut(_Out):
+    """An element's values at one edge of the range, at most one row per view (AC-95)."""
+
+    used: ElementColumnsOut
+    final: ElementColumnsOut
+
+
 class ElementOut(_Out):
     name: str
     kind: Literal["line", "level", "zone", "marker"]
     has_final: bool = Field(description="whether the run has any final row for the element")
     used: ElementColumnsOut
     final: ElementColumnsOut
+    before: ElementEdgeOut | None = Field(
+        None, description="the last value before `from`; absent for a marker (AC-95)"
+    )
+    after: ElementEdgeOut | None = Field(
+        None, description="the first value at or after `to`; absent for a marker (AC-95)"
+    )
 
 
 class ChartOut(_Out):

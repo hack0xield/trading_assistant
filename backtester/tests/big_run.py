@@ -89,6 +89,34 @@ def _elements(n: int, names: tuple[str, ...]) -> pa.Table:
     return pa.concat_tables(blocks) if blocks else ELEMENTS_SCHEMA.empty_table()
 
 
+SPARSE = "ZigZag"  # sorts after the SMA names, so the file stays sorted by name
+SPARSE_FIRST_DAY, SPARSE_EVERY_DAYS = 15, 30
+DAY_MS = 86_400_000
+
+
+def sparse_value(k: int) -> float:
+    """The sparse line's `k`-th value, at day `SPARSE_FIRST_DAY + k * SPARSE_EVERY_DAYS`."""
+    return 1.0 + k / 1000
+
+
+def _sparse(bars: int) -> pa.Table:
+    """`used` values of the `SPARSE` line, one every 30 days within the run's bars."""
+    last_ms = START_MS + max(bars - 1, 0) * 60_000
+    days = range(SPARSE_FIRST_DAY, (last_ms - START_MS) // DAY_MS + 1, SPARSE_EVERY_DAYS)
+    times = [START_MS + d * DAY_MS + 60_000 for d in days]  # step time: the bar's close
+    n = len(times)
+    return pa.table(
+        [
+            _column(SPARSE, n, pa.string()), _column("line", n, pa.string()),
+            pa.array(times, pa.int64()).cast(TIME), _column("used", n, pa.string()),
+            pa.array([sparse_value(k) for k in range(n)], pa.float64()),
+            _column(None, n, pa.float64()), _column(None, n, pa.float64()),
+            _column(None, n, pa.string()),
+        ],
+        schema=ELEMENTS_SCHEMA,
+    )  # fmt: skip
+
+
 def _orders(n: int) -> pa.Table:
     """`n` events of types that are not `limit` or `stop`, one per minute."""
     kinds = [ORDER_TYPES[i % 3] for i in range(n)]
@@ -149,21 +177,29 @@ def record(run_id: str, bars: int) -> dict:
 
 
 def write_big_run(
-    root: Path, run_id: str, *, bars: int = 0, orders: int = 0, elements: int = 0
+    root: Path,
+    run_id: str,
+    *,
+    bars: int = 0,
+    orders: int = 0,
+    elements: int = 0,
+    sparse: bool = False,
 ) -> Path:
     """`<root>/<run_id>/` with `bars` M1 bars, `orders` order events and two line elements of
-    `elements` values each, plus the empty trades, signals and equity files."""
+    `elements` values each, plus the empty trades, signals and equity files. With `sparse`, a
+    third line, `SPARSE`, has one value every 30 days (B2-run-viewer AC-95)."""
     folder = root / run_id
     folder.mkdir(parents=True)
-    (folder / "record.json").write_text(json.dumps(record(run_id, bars)), encoding="utf-8")
+    rec = record(run_id, bars)
+    table = _elements(elements, ("SMA 10", "SMA 30"))
+    if sparse:
+        rec["chart_elements"].append({"name": SPARSE, "kind": "line"})
+        table = pa.concat_tables([table, _sparse(bars)])
+    (folder / "record.json").write_text(json.dumps(rec), encoding="utf-8")
     (folder / "metrics.json").write_text(json.dumps(METRICS), encoding="utf-8")
     (folder / "quality.json").write_text("{}", encoding="utf-8")
     pq.write_table(_bars(bars), folder / "bars.parquet", row_group_size=ROW_GROUP_ROWS)
-    pq.write_table(
-        _elements(elements, ("SMA 10", "SMA 30")),
-        folder / "elements.parquet",
-        row_group_size=ROW_GROUP_ROWS,
-    )
+    pq.write_table(table, folder / "elements.parquet", row_group_size=ROW_GROUP_ROWS)
     pq.write_table(_orders(orders), folder / "orders.parquet")
     pq.write_table(TRADES_SCHEMA.empty_table(), folder / "trades.parquet")
     pq.write_table(SIGNALS_SCHEMA.empty_table(), folder / "signals.parquet")

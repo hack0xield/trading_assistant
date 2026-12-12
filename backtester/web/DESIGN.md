@@ -212,4 +212,5 @@ Every data view designs these; mock numbers appear only in mockups.
 - A live run that ends in error (`backtester/main-spec` 3.5.2) reuses the failed-run strip on the live viewer.
 - The service-wide errors and warnings log (B5.10).
 - Launch: a config JSON preview; Data: which configs use a dataset; Data on phones (desktop-first).
+- Run viewer chart header and legend, added without a canvas round (`B2-run-viewer` plan 1.5 (f)): `Zoom <f>× · Price auto|<f>×` as muted 12 px text after the visible days, Auto as a ghost button before Whole run, and Hide all beside Show all. On phones the header takes three rows (‹ › − +, then Auto and Whole run). The History row's focus outline is inset, because the table's scroll box clips an outward one. The Runs artboard still says "click a run ID to open it"; the whole row opens the run now.
 - Per-element chart colours stay a Later item (`B1-strategy-sdk` 3.7); colours follow declaration order.

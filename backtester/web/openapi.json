@@ -740,6 +740,23 @@
         "title": "ElementColumnsOut",
         "description": "The columns of one element's values (B2-run-viewer AC-11): `value` for a line or level,\n`low` and `high` for a zone, `value` and `text` for a marker; a removed final value is null."
       },
+      "ElementEdgeOut": {
+        "properties": {
+          "used": {
+            "$ref": "#/components/schemas/ElementColumnsOut"
+          },
+          "final": {
+            "$ref": "#/components/schemas/ElementColumnsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "final"
+        ],
+        "title": "ElementEdgeOut",
+        "description": "An element's values at one edge of the range, at most one row per view (AC-95)."
+      },
       "ElementOut": {
         "properties": {
           "name": {
@@ -766,6 +783,28 @@
           },
           "final": {
             "$ref": "#/components/schemas/ElementColumnsOut"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementEdgeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the last value before `from`; absent for a marker (AC-95)"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementEdgeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the first value at or after `to`; absent for a marker (AC-95)"
           }
         },
         "type": "object",

@@ -368,14 +368,19 @@ class RunReader:
         the JSON encoded one column at a time, so no range holds more than one batch and the
         answer in memory (plan 1.2).
 
+        Each `line`, `level` and `zone` element also gets its `before` and `after` values
+        (AC-95, D-8), searched in windows widening from the range's edges (plan 1.2).
+
         A run stored before B1-strategy-sdk answers its elements as `line` elements with `used`
         values only (AC-14)."""
         record = self.record(run_id)
         lowest = Timeframe(record["timeframe"])
+        first_s = _unix(record["bars"].get("first_utc") or record["period"]["start_utc"])
+        end_s = _unix(record["period"]["end_utc"])
         if from_s is None:
-            from_s = _unix(record["bars"].get("first_utc") or record["period"]["start_utc"])
+            from_s = first_s
         if to_s is None:
-            to_s = _unix(record["period"]["end_utc"])
+            to_s = end_s
         if from_s >= to_s:
             raise BadChartRange(f"bad range: {from_s}\u2013{to_s}")
         tf = chart_timeframe(lowest, to_s - from_s)
@@ -393,7 +398,8 @@ class RunReader:
         head = f'{{"timeframe":"{tf}","from":{from_s},"to":{to_s},"bars":'
         parts = [head, _columns_json(None, bars, ("time",)).decode(), ',"elements":[']
         del bars
-        parts += _elements_json(folder, record, lowest, tf, rule, lo, hi, hi + ahead)
+        bounds = (first_s * 1000, end_s * 1000)
+        parts += _elements_json(folder, record, lowest, tf, rule, lo, hi, hi + ahead, bounds)
         parts.append("]}")
         return "".join(parts).encode()
 
@@ -482,9 +488,10 @@ _ELEMENT_FIELDS = ["name", "kind", "time", "view", "value", "low", "high", "text
 
 def _elements_json(
     folder: Path, record: dict, lowest: Timeframe, tf: Timeframe, rule: ServerTimeRule | None,
-    lo: int, hi: int, read_hi: int,
+    lo: int, hi: int, read_hi: int, bounds: tuple[int, int],
 ) -> list[str]:  # fmt: skip
-    """The `elements` entries of the chart answer, each as JSON text (AC-11, AC-14)."""
+    """The `elements` entries of the chart answer, each as JSON text (AC-11, AC-14, AC-95).
+    `bounds` are the run's first bar and the end of its period (ms), where edge searches stop."""
     path = folder / "elements.parquet"
     has_file = path.is_file()
     new = has_file and "view" in pq.ParquetFile(path).schema_arrow.names
@@ -525,27 +532,156 @@ def _elements_json(
             for batch in _scan(path, ["name"], None):
                 names.update(dict.fromkeys(pc.unique(batch.column("name")).to_pylist()))
         declared = [{"name": n, "kind": "line"} for n in names]
+    edges = None
+    if has_file:
+        # The (name, view) pairs to search; a final view only where the run has final rows.
+        pairs: set[tuple[str, str | None]] = set()
+        for e in declared:
+            if e["kind"] != "marker":
+                pairs.add((e["name"], "used" if new else None))
+                if e["name"] in has_final:
+                    pairs.add((e["name"], "final"))
+        edge = _EdgeSearch(path, new, shift, tf, rule)
+        edges = (
+            edge.rows(pairs, lo, hi - lo, bounds[0], after=False),
+            edge.rows(pairs, hi, hi - lo, bounds[1], after=True),
+        )
     out = []
     for i, element in enumerate(declared):
-        mine = None
-        if merged is not None:
-            mine = merged.filter(pc.equal(merged.column("name"), element["name"]))
         columns = ["time"] + VALUE_COLUMNS[element["kind"]]
-        used = _element_columns(mine, columns, "used" if new else None)
-        final = _element_columns(mine, columns, "final" if new else "none")
-        out.append(
+        text = (
             ("," if i else "")
             + '{"name":'
             + json.dumps(element["name"], ensure_ascii=False)
             + f',"kind":"{element["kind"]}","has_final":'
             + ("true" if element["name"] in has_final else "false")
-            + ',"used":'
-            + used
-            + ',"final":'
-            + final
-            + "}"
+            + _views_json(merged, element["name"], columns, new)
         )
+        if element["kind"] != "marker":
+            for key, table in zip(("before", "after"), edges or (None, None), strict=True):
+                text += f',"{key}":{{' + _views_json(table, element["name"], columns, new)[1:] + "}"
+        out.append(text + "}")
     return out
+
+
+def _views_json(table: pa.Table | None, name: str, columns: list[str], new: bool) -> str:
+    """`,"used":{...},"final":{...}` for the rows of element `name` in `table`."""
+    mine = None if table is None else table.filter(pc.equal(table.column("name"), name))
+    used = _element_columns(mine, columns, "used" if new else None)
+    final = _element_columns(mine, columns, "final" if new else "none")
+    return ',"used":' + used + ',"final":' + final
+
+
+# Each edge search window is this many times wider than the one before (plan 1.2).
+_WIDEN = 4
+# The most a chart bar's rows can reach past its open: one bar and a DST shift.
+_DST_MS = 3_600_000
+
+
+class _EdgeSearch:
+    """The values of elements at a chart range's edges (AC-95, D-8): per name and view, the last
+    row whose chart time is before the range, or the last row of the first chart bar at or after
+    its end. Searched in windows widening from the edge, by the range's width and then
+    `_WIDEN` times more each step, up to the run's bound, reading only the names still missing
+    (plan 1.2). A row's chart time is its step time minus `shift`, snapped to the chart bar
+    through `rule` above the lowest timeframe (AC-11)."""
+
+    def __init__(
+        self, path: Path, new: bool, shift: int, tf: Timeframe, rule: ServerTimeRule | None
+    ) -> None:
+        self.path, self.new, self.shift, self.tf, self.rule = path, new, shift, tf, rule
+        self.columns = _ELEMENT_FIELDS if new else ["name", "time", "value"]
+        # Rows read past the edge, so the chart bar holding the edge is read whole.
+        self.pad = 0 if rule is None else int(tf.bar.total_seconds()) * 1000 + _DST_MS
+
+    def rows(
+        self, pairs: set[tuple[str, str | None]], edge: int, width: int, bound: int, after: bool
+    ) -> pa.Table:
+        """The edge row of each (name, view) of `pairs` that has one: after `edge` (ms) when
+        `after`, else before it. A view of None means the file has no `view` column."""
+        found: list[pa.Table] = []
+        pending = set(pairs)
+        reach = max(width, 1)
+        while pending:
+            far = edge + reach if after else edge - reach
+            last = far >= bound if after else far <= bound
+            if after:
+                window = (edge, None if last else far + self.pad)
+            else:
+                window = (None if last else far, edge + self.pad)
+            table = self._window(pending, window, edge, None if last else far, after)
+            if table.num_rows:
+                found.append(table)
+                names = table.column("name").to_pylist()
+                views = table.column("view").to_pylist() if self.new else [None] * len(names)
+                pending -= set(zip(names, views, strict=True))
+            if last:
+                break
+            reach *= _WIDEN
+        if not found:
+            return self._empty()
+        return pa.concat_tables(found)
+
+    def _empty(self) -> pa.Table:
+        table = ELEMENTS_SCHEMA.empty_table() if self.new else OLD_ELEMENTS_SCHEMA.empty_table()
+        index = table.column_names.index("time")
+        return table.set_column(index, "time", pa.array([], pa.int64()))
+
+    def _window(
+        self,
+        pairs: set[tuple[str, str | None]],
+        window: tuple[int | None, int | None],
+        edge: int,
+        far: int | None,
+        after: bool,
+    ) -> pa.Table:
+        """The edge rows of `pairs` found among the rows whose time is in `window`. After the
+        edge, only a chart bar opening before `far` counts, as only it is read whole."""
+        where = None
+        for name, view in pairs:
+            match = pc.field("name") == name
+            if view is not None:
+                match = match & (pc.field("view") == view)
+            where = match if where is None else where | match
+        start, stop = window
+        if start is not None:
+            where = where & (pc.field("time") >= pa.scalar(start + self.shift, TIME))
+        if stop is not None:
+            where = where & (pc.field("time") < pa.scalar(stop + self.shift, TIME))
+        parts = []
+        for batch in _scan(self.path, self.columns, where):
+            table = pa.Table.from_batches([batch])
+            index = table.column_names.index("time")
+            time = pc.subtract(table.column("time").cast(pa.int64()), self.shift)
+            table = table.set_column(index, "time", time)
+            if self.rule is not None:
+                table = snap(table, self.tf, self.rule, False)
+            time = table.column("time")
+            if after:
+                keep = pc.greater_equal(time, edge)
+                if far is not None:
+                    keep = pc.and_(keep, pc.less(time, far))
+                parts.append(_per_key(last_per_bar(table.filter(keep)), "min"))
+            else:
+                parts.append(_per_key(table.filter(pc.less(time, edge)), "max"))
+        if not parts:
+            return self._empty()
+        table = pa.concat_tables(parts)
+        # A chart bar's rows may come in several batches: keep the last of them.
+        return _per_key(last_per_bar(table), "min") if after else _per_key(table, "max")
+
+
+def _per_key(table: pa.Table, how: str) -> pa.Table:
+    """The first (`how` "min") or the last ("max") row of each name and view, in table order."""
+    count = table.num_rows
+    if count == 0:
+        return table
+    keys = [k for k in ("name", "view") if k in table.column_names]
+    position = pc.subtract(pc.cumulative_sum(pa.repeat(1, count)), 1)
+    work = pa.table([table.column(k) for k in keys] + [position], names=[*keys, "row"])
+    picked = work.group_by(keys, use_threads=False).aggregate([("row", how)])
+    rows = picked.column(f"row_{how}")
+    return table.take(pc.take(rows, pc.sort_indices(rows)))
 
 
 def _element_columns(table: pa.Table | None, columns: list[str], view: str | None) -> str:

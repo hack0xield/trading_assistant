@@ -1,6 +1,6 @@
 # B2: Run viewer: strategy and run lists, full chart with range loading, legend, languages, public read-only links
 
-- Status: in progress
+- Status: done
 - Stage: `B2.1`, `B2.2`, `B2.4`, `B2.6`, `B2.12` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: `B1-minimal-chart` D-6 (D-1)
 

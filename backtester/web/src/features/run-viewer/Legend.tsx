@@ -17,6 +17,8 @@ type Props = {
   hidden: ReadonlySet<string>;
   onToggle: (id: string, visible: boolean) => void;
   onShowAll: () => void;
+  /** Gets the id of every row: trades, elements and panes (AC-76). */
+  onHideAll: (ids: string[]) => void;
   /** Set in the phone sheet: shows the Done button. */
   onDone?: () => void;
   className?: string;
@@ -159,6 +161,7 @@ export function Legend({
   hidden,
   onToggle,
   onShowAll,
+  onHideAll,
   onDone,
   className,
 }: Props) {
@@ -203,16 +206,32 @@ export function Legend({
       ],
     },
   ];
+  const ids = groups.flatMap((g) => g.rows.map((row) => row.id));
   return (
     <section
       aria-label={t("legend")}
       className={cn("flex flex-col gap-2 rounded-md border bg-surface p-3", className)}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h2 className="text-sm font-semibold">{t("legend")}</h2>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onShowAll}>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-md:h-11"
+            disabled={hidden.size === 0}
+            onClick={onShowAll}
+          >
             {t("show_all")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-md:h-11"
+            disabled={ids.every((id) => hidden.has(id))}
+            onClick={() => onHideAll(ids)}
+          >
+            {t("hide_all")}
           </Button>
           {onDone && (
             <Button size="sm" className="max-md:h-11" onClick={onDone}>

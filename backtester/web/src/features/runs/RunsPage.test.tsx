@@ -75,9 +75,13 @@ function open(path: string) {
       </QueryClientProvider>
     </I18nProvider>,
   );
+  return router;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 // B2-run-viewer AC-23
 describe("Runs page strategies list", () => {
@@ -168,6 +172,63 @@ describe("Runs page history", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     await screen.findByText(/101–101 of 120/);
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+});
+
+// B2-run-viewer AC-73, AC-74, AC-75
+describe("Runs page history row", () => {
+  const RUN = row(1).run_id;
+
+  async function history() {
+    serve(() => json({ runs: [row(1)], total: 1 }));
+    const router = open("/strategies");
+    const link = await screen.findByRole("link", { name: RUN });
+    const windowOpen = vi.spyOn(window, "open").mockReturnValue(null);
+    return { router, tr: link.closest("tr") as HTMLElement, link, open: windowOpen };
+  }
+
+  it("is a focusable pointer row with the surface-2 hover", async () => {
+    const { tr } = await history();
+    expect(tr).toHaveAttribute("tabindex", "0");
+    expect(tr).toHaveClass("cursor-pointer", "hover:bg-surface-2");
+  });
+
+  it("opens the run in this tab on a click anywhere in it", async () => {
+    const { router, tr, open } = await history();
+    await userEvent.click(within(tr).getByText("admin"));
+    expect(router.state.location.pathname).toBe(`/runs/${RUN}`);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("opens the run in a new tab on a Ctrl, Cmd or middle click", async () => {
+    const { router, tr, open } = await history();
+    const user = userEvent.setup();
+    const cell = within(tr).getByText("admin");
+    for (const key of ["Control", "Meta"]) {
+      await user.keyboard(`{${key}>}`);
+      await user.click(cell);
+      await user.keyboard(`{/${key}}`);
+    }
+    await user.pointer({ keys: "[MouseMiddle]", target: cell });
+    expect(open.mock.calls).toEqual([
+      [`/runs/${RUN}`, "_blank", "noopener"],
+      [`/runs/${RUN}`, "_blank", "noopener"],
+      [`/runs/${RUN}`, "_blank", "noopener"],
+    ]);
+    expect(router.state.location.pathname).toBe("/strategies");
+  });
+
+  it("opens the run on Enter when the row has focus", async () => {
+    const { router, tr } = await history();
+    tr.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(router.state.location.pathname).toBe(`/runs/${RUN}`);
+  });
+
+  it("leaves a middle click on the Run link to the link", async () => {
+    const { link, open } = await history();
+    await userEvent.pointer({ keys: "[MouseMiddle]", target: link });
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
