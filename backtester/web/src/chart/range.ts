@@ -57,6 +57,11 @@ export function tradeView(trade: Span, barSeconds: number): Range {
   return [entry - pad, exit + pad];
 }
 
+/** The view of an order, signal or log row: its time with 10 chart bars either side (AC-27). */
+export function viewAround(time: number, barSeconds: number): Range {
+  return [time - MIN_PAD_BARS * barSeconds, time + MIN_PAD_BARS * barSeconds];
+}
+
 /** What a ‹ or › press set: the index of the trade it went to and the exact view it set. */
 export type Step = { index: number; view: Range };
 

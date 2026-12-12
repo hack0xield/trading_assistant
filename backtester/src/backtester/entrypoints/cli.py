@@ -442,7 +442,8 @@ def _rerun(
         "fill_model_version": FILL_MODEL["version"],
         "app_version": os.environ.get("APP_VERSION") or "dev",
     }
-    for line in version_changes(record, current):
+    changes = version_changes(record, current)
+    for line in changes:
         print(clean(line), file=sys.stderr, flush=True)
     strategy = record.get("strategy")
     request = RunRequest(
@@ -459,6 +460,7 @@ def _rerun(
         requester=args.requester,
         rerun_of=run_id,
         pins=pins_from_record(record),
+        warnings=tuple(changes),
     )
     return _execute(request, now, out, zone)
 

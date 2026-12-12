@@ -1,0 +1,94 @@
+import type { Signal, useSignalsPage } from "@/api/queries";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { DASH } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { isoSeconds } from "@/lib/time";
+import { ClickRow, clock, PagedPanel, PhoneRow, priceText } from "./Pager";
+
+export const signalKey = (x: Pick<Signal, "number">) => `signal:${x.number}`;
+
+/** Signals, 50 a page (AC-23, AC-31, AC-37). */
+export function SignalsTable({
+  page,
+  offset,
+  onPage,
+  zone,
+  digits,
+  narrow,
+  onSelect,
+  selected,
+}: {
+  page: ReturnType<typeof useSignalsPage>;
+  offset: number;
+  onPage: (offset: number) => void;
+  zone: string;
+  digits: number;
+  narrow: boolean;
+  onSelect: (row: Signal) => void;
+  selected?: string | null;
+}) {
+  const t = useT();
+  const list = page.data?.signals ?? [];
+  const when = (x: Signal) => clock(isoSeconds(x.time), zone);
+  return (
+    <PagedPanel
+      query={page}
+      total={page.data?.total}
+      what="what_signals"
+      offset={offset}
+      onPage={onPage}
+      zone={zone}
+      empty={t("no_signals")}
+    >
+      {narrow ? (
+        <ul>
+          {list.map((x) => (
+            <PhoneRow
+              key={x.number}
+              selected={selected === signalKey(x)}
+              onSelect={() => onSelect(x)}
+              left1={x.name}
+              right1={priceText(x.price, digits)}
+              left2={when(x)}
+              right2={x.text ?? DASH}
+            />
+          ))}
+        </ul>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="text-right">{t("col_num")}</TableHead>
+              <TableHead>{t("col_time")}</TableHead>
+              <TableHead>{t("col_name")}</TableHead>
+              <TableHead className="text-right">{t("col_price")}</TableHead>
+              <TableHead>{t("col_text")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="tabular-nums">
+            {list.map((x) => (
+              <ClickRow
+                key={x.number}
+                selected={selected === signalKey(x)}
+                onSelect={() => onSelect(x)}
+              >
+                <TableCell className="text-right">{x.number}</TableCell>
+                <TableCell>{when(x)}</TableCell>
+                <TableCell>{x.name}</TableCell>
+                <TableCell className="text-right">{priceText(x.price, digits)}</TableCell>
+                <TableCell className="whitespace-normal">{x.text ?? DASH}</TableCell>
+              </ClickRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </PagedPanel>
+  );
+}

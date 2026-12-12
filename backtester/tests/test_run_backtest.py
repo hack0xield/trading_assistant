@@ -6,12 +6,14 @@ The terminal serves one M1 bar an hour, at minute 0, so the built H1 bars equal 
 import hashlib
 import json
 import random
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 from fakes import (
     CALENDAR_D,
@@ -27,6 +29,7 @@ from fakes import (
 from test_run_config import DEFAULT_PARAMS
 
 from backtester.adapters.mt5.client import Mt5Error
+from backtester.adapters.storage.run_files import ROW_GROUP_ROWS, RunFiles, log_table
 from backtester.app.backtest import (
     ProfileFile,
     RunCounts,
@@ -45,6 +48,7 @@ from backtester.domain.market.broker import Bar, BrokerProfile, bars_sha256
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition, parse_definition
 from backtester.domain.refdata.rows import rows_sha256
+from backtester.domain.runs.log import run_log
 from backtester.domain.runs.record import record_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
@@ -1711,3 +1715,196 @@ def test_the_config_account_reaches_the_margin_check(env: Env, account: dict) ->
     assert result.metrics.trades == 0
     assert [e.reason for e in stored.orders if e.event == "rejected"] != []
     assert {e.reason for e in stored.orders if e.event == "rejected"} == {"insufficient_margin"}
+
+
+# B2-run-panels AC-9–AC-15: the run log
+
+
+class EnterBoth(Strategy):
+    """At its first step a market buy whose stop loss and take profit both lie inside the flat
+    bars' range, so its entry bar reaches both."""
+
+    type_id = "enter_both"
+    version = 1
+    Params = NoParams
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if len(ctx.bars(ctx.timeframes[0])) == 1:
+            ctx.buy(sl=1.0997, tp=1.1003)
+
+
+def flat_minutes(first: datetime, last: datetime, step: int = 1) -> list[Bar]:
+    """Flat M1 bars (1.1, range 0.001) every `step` minutes from `first` to `last` inclusive."""
+    out, t = [], first
+    while t <= last:
+        out.append(Bar(t, 1.1, 1.1005, 1.0995, 1.1, 10, 1))
+        t += timedelta(minutes=step)
+    return out
+
+
+def log_request(strategy: type[Strategy], from_day: date, to_day: date, **kw) -> RunRequest:
+    data = {
+        "type": strategy.type_id,
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "costs": {"spread_points": "bar"},
+        "params": {},
+    }
+    parsed = parse_config(data, {strategy.type_id: strategy})
+    return RunRequest(
+        parsed.config, parsed.params, strategy, from_day, to_day, 0, LOGIN, SERVER, True, **kw
+    )
+
+
+def run_request(env: Env, request: RunRequest, runs=None, run_id: str = RUN_ID):
+    return run_backtest(
+        request,
+        profiles=PROFILES,
+        catalog=env.catalog,
+        cache=env.cache,
+        terminal_for=env.terminal_for,
+        runs=env.runs if runs is None else runs,
+        now=NOW,
+        run_id=run_id,
+        make_rng=env.make_rng,
+        app_version="dev",
+        progress=env.progress.append,
+        definitions=env.definitions,
+        datasets=env.datasets,
+    )
+
+
+def log_env() -> Env:
+    """History known from 2025-01-06 (Monday), Wednesday 2025-01-08 closed and without bars, an
+    hour of bars missing on 2025-01-07 from 10:00 UTC, an invalid bar at 12:00 UTC that day and
+    spread 0 on every bar after 2025-01-09 00:00 UTC."""
+    env = Env()
+    unknown = {CALENDAR_FIRST + timedelta(days=i): "unknown" for i in range(5000)}
+    status = {d: s for d, s in unknown.items() if d < date(2025, 1, 6)} | {
+        date(2025, 1, 8): "closed"
+    }
+    rows = calendar_rows(["EURUSD"], DEMO.server_time, CALENDAR_FIRST, CALENDAR_LAST, status)
+    store_calendar(env.datasets, "metaquotes-demo", rows, NOW)
+    closed = (utc(2025, 1, 7, 22), utc(2025, 1, 8, 22))
+    hole = (utc(2025, 1, 7, 10), utc(2025, 1, 7, 11))
+    bars = []
+    for b in flat_minutes(utc(2025, 1, 5, 22), utc(2025, 1, 9, 21, 59)):
+        if closed[0] <= b.time_utc < closed[1] or hole[0] <= b.time_utc < hole[1]:
+            continue
+        if b.time_utc == utc(2025, 1, 7, 12):
+            b = Bar(b.time_utc, 1.1, 1.1005, 1.1001, 1.1, 10, 1)  # low above the close
+        if b.time_utc >= utc(2025, 1, 9):
+            b = replace(b, spread=0)
+        bars.append(b)
+    env.terminal.series[("EURUSD", M1)] = bars
+    return env
+
+
+def test_the_run_stores_its_log_sorted_by_time() -> None:
+    # AC-9–AC-14. The run starts at the history start, 2025-01-05 22:00 UTC (server midnight).
+    env = log_env()
+    result = run_request(env, log_request(EnterBoth, date(2025, 1, 1), date(2025, 1, 9)))
+    stored = env.runs.runs[RUN_ID]
+    start = utc(2025, 1, 5, 22)
+    assert result.start_utc == start
+    zeros = sum(1 for b in env.terminal.series[("EURUSD", M1)] if b.spread == 0)
+    total = len(env.terminal.series[("EURUSD", M1)])
+    shown = [(r.time_utc, r.level, r.source, r.message, r.trade) for r in stored.log]
+    assert shown == [
+        (start, "warning", "price_data", "short history accepted: running from 2025-01-06", None),
+        (
+            start,
+            "warning",
+            "costs",
+            f"{zeros} of {total} M1 bars have spread 0; set costs.min_spread_points",
+            None,
+        ),
+        (
+            utc(2025, 1, 5, 23),  # the M1 bar after the first step, 23:00, enters and exits
+            "warning",
+            "execution",
+            "Stop loss and take profit were both inside one M1 bar; the worse outcome counts.",
+            1,
+        ),
+        (
+            utc(2025, 1, 7, 10),
+            "warning",
+            "price_data",
+            "No EURUSD M1 bars for 1 h 00 m on an open day.",
+            None,
+        ),
+        (
+            utc(2025, 1, 7, 12),
+            "warning",
+            "price_data",
+            "Outlier EURUSD M1 bar: invalid prices.",
+            None,
+        ),
+        (
+            utc(2025, 1, 7, 22),
+            "info",
+            "price_data",
+            "No session: the trading calendar marks this weekday closed.",
+            None,
+        ),
+    ]
+    assert [t.ambiguous for t in stored.trades] == [True]
+    assert all(r.order_id is None and r.signal is None for r in stored.log)
+    # The warning lines were printed too, in that order.
+    assert [line for line in env.progress if line.startswith("warning: ")] == [
+        f"warning: {m}" for _, level, source, m, _ in shown[:2]
+    ]
+
+
+def test_request_warnings_come_first_and_change_no_other_output(env: Env) -> None:
+    # AC-14, AC-15: a rerun's version lines are rows from `run`, before the run's own lines.
+    request = log_request(EnterBoth, date(2025, 1, 6), date(2025, 1, 7))
+    run_request(env, request)
+    lines = ("warning: engine version 3, now 4", "warning: app_version x, now dev")
+    run_request(env, replace(request, warnings=lines), run_id="01JFZ0000000000000000000AC")
+    without, with_lines = env.runs.runs[RUN_ID], env.runs.runs["01JFZ0000000000000000000AC"]
+    start = utc(2025, 1, 5, 22)
+    assert [(r.time_utc, r.source, r.message) for r in with_lines.log[:2]] == [
+        (start, "run", "engine version 3, now 4"),
+        (start, "run", "app_version x, now dev"),
+    ]
+    assert with_lines.log[2:] == without.log
+    record = dict(with_lines.record, run_id=RUN_ID)
+    assert record == without.record
+    assert record["record_sha256"] == record_sha256(record)
+    for name in ("metrics", "trades", "bars", "elements", "quality", "by_tf", "orders",
+                 "signals", "equity"):  # fmt: skip
+        assert getattr(with_lines, name) == getattr(without, name), name
+
+
+@pytest.mark.slow
+def test_the_log_adds_at_most_2_percent_to_a_run_with_2000_gaps(tmp_path: Path) -> None:
+    # Spec 7.2: M1 bars for 34 minutes, then a 30-minute hole, over three months: one gap every
+    # 64 minutes. The share is the log's own work (`run_log` and the `log.parquet` write) over
+    # the whole `run_backtest` that stores the run as files.
+    bars = [
+        b
+        for b in flat_minutes(utc(2024, 12, 31, 22), utc(2025, 3, 31, 20, 59))
+        if (b.time_utc - utc(2024, 12, 31, 22)) // timedelta(minutes=1) % 64 < 34
+    ]
+    env = Env()
+    env.terminal.series[("EURUSD", M1)] = bars
+    request = log_request(EnterBoth, date(2025, 1, 1), date(2025, 3, 31))
+    started = time.perf_counter()
+    result = run_request(env, request, runs=RunFiles(tmp_path))
+    whole = time.perf_counter() - started
+    assert len(result.quality["gaps"]) >= 2_000
+    folder = Path(result.folder)
+    t = utc(2025, 1, 1)
+    trades = [Trade(1, t, 1.1, t, 1.1, 1.0, 0.0, 0.0, "stop_loss", ambiguous=True)]
+    assert result.counts.ambiguous == len(trades)
+    best = float("inf")
+    for n in range(3):
+        started = time.perf_counter()
+        rows = run_log(
+            [], result.quality, trades, "EURUSD", result.start_utc, lambda d: result.start_utc
+        )
+        pq.write_table(log_table(rows), tmp_path / f"log{n}.parquet", row_group_size=ROW_GROUP_ROWS)
+        best = min(best, time.perf_counter() - started)
+    assert len(rows) == pq.read_table(folder / "log.parquet").num_rows
+    assert best <= 0.02 * whole, (best, whole)

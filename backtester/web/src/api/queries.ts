@@ -1,4 +1,11 @@
-import { keepPreviousData, type UseQueryResult, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import { api } from "./client";
 import type { components } from "./schema";
 
@@ -7,6 +14,9 @@ export type Trade = components["schemas"]["TradeOut"];
 export type Strategies = components["schemas"]["StrategiesOut"];
 export type RunRow = components["schemas"]["RunRowOut"];
 export type Chart = components["schemas"]["ChartOut"];
+export type LogPage = components["schemas"]["LogOut"];
+export type Signal = components["schemas"]["SignalOut"];
+export type LogLevel = "info" | "warning" | "error";
 
 /** An answer that is not 2xx (`status`), or no answer at all (`status` null). */
 export class ApiError extends Error {
@@ -117,6 +127,107 @@ export function useRunList(
         api.GET("/api/v1/runs", { params: { query: { type, strategy, offset, limit } } }),
       ),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Whether this host may delete runs; a failed or non-2xx answer means it may not (AC-43). */
+export function useAccess() {
+  return useQuery({
+    queryKey: ["access"],
+    queryFn: async () => {
+      try {
+        const r = await api.GET("/api/v1/access");
+        return r.response.ok && r.data?.writes === true;
+      } catch {
+        return false;
+      }
+    },
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+export const LOG_PAGE = 50;
+
+/** One page of the log at `level` or above; its `counts` cover the whole log (AC-6, AC-16). */
+export function useLogPage(runId: string, level: LogLevel, offset: number) {
+  return useQuery({
+    queryKey: ["log", runId, level, offset],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/log", {
+          params: { path: { run_id: runId }, query: { level, limit: LOG_PAGE, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export const TABLE_PAGE = 50;
+
+/** One page of trades (AC-21); `total` counts the whole run. */
+export function useTradesPage(runId: string, offset: number) {
+  return useQuery({
+    queryKey: ["trades-page", runId, offset],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/trades", {
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One page of order events (AC-22). */
+export function useOrdersPage(runId: string, offset: number) {
+  return useQuery({
+    queryKey: ["orders-page", runId, offset],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/orders", {
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One page of signals (AC-23). */
+export function useSignalsPage(runId: string, offset: number) {
+  return useQuery({
+    queryKey: ["signals-page", runId, offset],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/runs/{run_id}/signals", {
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Deletes a run; on 204 forgets its queries, refreshes the lists and opens the Runs page of its
+ * strategy type (AC-45). A failure throws an `ApiError` for the dialog (AC-46). */
+export function useDeleteRun() {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: async ({ runId }: { runId: string; type: string }) => {
+      const r = await api.DELETE("/api/v1/runs/{run_id}", path(runId)).catch(() => {
+        throw new ApiError(null, null);
+      });
+      if (!r.response.ok) {
+        const detail = (r.error as { detail?: unknown } | undefined)?.detail;
+        throw new ApiError(r.response.status, typeof detail === "string" ? detail : null);
+      }
+    },
+    onSuccess: (_, { runId, type }) => {
+      navigate(`/strategies/${encodeURIComponent(type)}`);
+      client.removeQueries({ predicate: (q) => q.queryKey[1] === runId });
+      void client.invalidateQueries({ queryKey: ["run-list"] });
+      void client.invalidateQueries({ queryKey: ["strategies"] });
+    },
   });
 }
 

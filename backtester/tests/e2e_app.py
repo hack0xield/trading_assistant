@@ -21,7 +21,7 @@ import uvicorn
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.app.engine import run_engine
-from backtester.domain.execution.broker import OrderEvent
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.execution.costs import CostSettings
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule, bars_sha256, iso_utc, run_range
@@ -31,15 +31,20 @@ from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import equity_curve, metrics
 from backtester.domain.runs.index import index_row
+from backtester.domain.runs.log import LogRow
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.parts.sizing import Sizing
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
+from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints.api import create_app
 
 PROJECT = Path(__file__).resolve().parent.parent
 WITH_TRADES = "01JFZ00000000000000000E2E1"
 NO_TRADES = "01JFZ00000000000000000E2E2"
 RICH = "01JFZ00000000000000000E2E3"  # zones, levels, markers, final values, orders and equity
+PANELS = "01JFZ00000000000000000E2E5"  # 60 trades, a log and gaps (B2-run-panels)
+DELETE_DESKTOP = "01JFZ00000000000000000E2E6"  # runs the panels spec deletes, one per project
+DELETE_PHONE = "01JFZ00000000000000000E2E7"
 LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
@@ -295,6 +300,80 @@ def write_long(root: Path, index: SqliteRunIndex) -> None:
     index.add(index_row(LONG, rec, stats))
 
 
+def panels_trades(bars: list[Bar]) -> list[Trade]:
+    """60 trades, one every 6 bars, 3 bars long; the ninth is ambiguous (B2-run-panels AC-13)."""
+    out = []
+    for n in range(60):
+        i = 6 * n + 2
+        d = 1 if n % 2 == 0 else -1
+        entry, exit_ = bars[i].open, bars[i + 3].close
+        points = round(d * (exit_ - entry) / EURUSD.point, 1)
+        out.append(
+            Trade(
+                d,
+                bars[i].time_utc,
+                entry,
+                bars[i + 3].time_utc,
+                exit_,
+                1.0,
+                points,
+                round(points * 0.1, 2),
+                "stop_loss" if points < 0 else "take_profit",
+                initial_sl=None if n % 7 == 3 else round(entry - d * 0.002, 5),
+                ambiguous=n == 8,
+            )
+        )
+    return out
+
+
+def write_panels(root: Path, index: SqliteRunIndex) -> None:
+    """The run the panels spec reads: 60 trades over 2 pages, orders, signals, a data-quality
+    file with two gaps and a log with every level."""
+    bars = hourly(400)
+    params = SampleMaCrossParams(fast=10, slow=30)
+    trades = panels_trades(bars)
+    rec = record(PANELS, bars, params, [])
+    stats = metrics(trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
+    quality = QUALITY | {
+        "gaps": [
+            {"start_utc": "2025-03-05T10:12:00Z", "end_utc": "2025-03-05T10:58:00Z", "minutes": 46},
+            {
+                "start_utc": "2025-03-10T14:20:00Z",
+                "end_utc": "2025-03-10T16:25:00Z",
+                "minutes": 125,
+            },
+        ]
+    }
+    t = [b.time_utc for b in bars]
+    signals = [
+        Signal(t[10 * k + 1], "cross", bars[10 * k + 1].close, f"cross {k}") for k in range(8)
+    ]
+    spread = "The bar spread was below 4 points on 1,912 bars."
+    both = "Stop loss and take profit were both inside one M1 bar."
+    log = [
+        LogRow(t[0], "info", "costs", spread, None, None, None),
+        LogRow(t[24], "warning", "price_data", "No EURUSD M1 bars for 46 m.", None, None, None),
+        LogRow(t[30], "warning", "price_data", "No EURUSD M1 bars for 2 h 05 m.", None, None, None),
+        LogRow(t[40], "warning", "execution", both, 9, None, None),
+        LogRow(t[60], "info", "run", "Signal fired", None, None, 3),
+        LogRow(t[100], "error", "execution", "Order rejected by the broker.", None, 2, None),
+    ]
+    RunFiles(root).write(
+        PANELS,
+        rec,
+        stats,
+        trades,
+        {Timeframe.H1: bars},
+        [],
+        quality,
+        rich_orders(bars),
+        signals,
+        equity_curve(trades, bars[0].time_utc),
+        log,
+    )
+    index.add(index_row(PANELS, rec, stats))
+
+
 def write_runs(root: Path, db: Path) -> None:
     index = SqliteRunIndex(db)
     params = SampleMaCrossParams(fast=10, slow=30)
@@ -302,6 +381,9 @@ def write_runs(root: Path, db: Path) -> None:
     write_run(root, NO_TRADES, hourly(20), params, index)
     write_run(root, RICH, hourly(400), params, index, rich=True)
     write_long(root, index)
+    write_panels(root, index)
+    for run_id in (DELETE_DESKTOP, DELETE_PHONE):
+        write_run(root, run_id, hourly(20), params, index)
     index.close()
 
 

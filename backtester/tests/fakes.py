@@ -21,6 +21,7 @@ from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.refdata.definition import parse_definition
 from backtester.domain.refdata.rows import Row
+from backtester.domain.runs.log import LogRow
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints import cli
@@ -122,6 +123,7 @@ class StoredRun:
     orders: list[OrderEvent]
     signals: list[Signal]
     equity: list[EquityPoint]
+    log: list[LogRow]
 
 
 @dataclass
@@ -140,6 +142,7 @@ class FakeRunStore:
         orders: list[OrderEvent],
         signals: list[Signal],
         equity: Sequence[EquityPoint] = (),
+        log: Sequence[LogRow] = (),
     ) -> str:
         assert run_id not in self.runs
         by_tf = {tf: list(b) for tf, b in bars.items()}
@@ -155,6 +158,7 @@ class FakeRunStore:
             list(orders),
             list(signals),
             list(equity),
+            list(log),
         )
         return f"runs/{run_id}"
 

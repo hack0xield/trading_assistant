@@ -185,6 +185,7 @@ def test_first_run_fetches_stores_and_prints_the_summary(
         "bars.parquet",
         "elements.parquet",
         "equity.parquet",  # B1-run-store AC-9
+        "log.parquet",  # B2-run-panels AC-9
         "metrics.json",
         "orders.parquet",  # B1-execution AC-34
         "quality.json",

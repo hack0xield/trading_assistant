@@ -4,7 +4,9 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
+from conftest import RunningBridge
 from test_bt_run import (  # noqa: F401
     ARGS,
     NOW,
@@ -13,6 +15,7 @@ from test_bt_run import (  # noqa: F401
     memory_line,
     offline,
     paths,
+    rates,
 )
 
 from backtester.domain.runs.record import record_sha256
@@ -65,6 +68,57 @@ def test_ac22_a_changed_version_warns_and_goes_on(
     capsys.readouterr()
     assert bt_rerun(original.name) == 0
     assert "warning: app_version 1a2b3c4, now newer" in capsys.readouterr().err
+    # B2-run-panels AC-14: the line is also a `run` row of the new run's log, at the period start
+    new = next(f for f in stored.run_folders() if f != original)
+    log = pq.read_table(new / "log.parquet").to_pylist()
+    start = datetime.fromisoformat(record(new)["period"]["start_utc"])
+    row = {
+        "time": start,
+        "level": "warning",
+        "source": "run",
+        "message": "app_version 1a2b3c4, now newer",
+        "trade": None,
+        "order_id": None,
+        "signal": None,
+    }
+    assert row in log
+
+
+@pytest.mark.slow
+def test_b2_the_logs_of_a_run_and_its_rerun_skip_the_summary_line(
+    paths: Paths,  # noqa: F811
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # B2-run-panels AC-9, AC-10, AC-14: 45 minutes missing on 2025-01-15 from 10:00 server time
+    # (bridge times are server time) = 08:00 UTC.
+    hole = (datetime(2025, 1, 15, 10, tzinfo=UTC), datetime(2025, 1, 15, 10, 45, tzinfo=UTC))
+    lo, hi = (int(t.timestamp()) for t in hole)
+    bridge.fake.rates["EURUSD"] = [r for r in rates() if not lo <= r["time"] < hi]
+    assert bt_run(str(paths.config), *ARGS) == 0
+    (original,) = paths.run_folders()
+    monkeypatch.setenv("APP_VERSION", "newer")
+    capsys.readouterr()
+    assert bt_rerun(original.name) == 0
+    err = capsys.readouterr().err
+    assert "warning: data quality: 1 gaps" in err  # printed, but never a row
+    new = next(f for f in paths.run_folders() if f != original)
+    start = datetime.fromisoformat(record(new)["period"]["start_utc"])
+    gap = (
+        datetime(2025, 1, 15, 8, tzinfo=UTC),
+        "warning",
+        "price_data",
+        "No EURUSD M1 bars for 45 m on an open day.",
+    )
+    assert [
+        (r["time"], r["level"], r["source"], r["message"])
+        for r in pq.read_table(original / "log.parquet").to_pylist()
+    ] == [gap]
+    assert [
+        (r["time"], r["level"], r["source"], r["message"])
+        for r in pq.read_table(new / "log.parquet").to_pylist()
+    ] == [(start, "warning", "run", "app_version 1a2b3c4, now newer"), gap]
 
 
 @pytest.mark.slow

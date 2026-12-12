@@ -83,12 +83,22 @@ def _max_drawdown_pct(curve: list[EquityPoint]) -> float:
     return worst
 
 
+def trade_r(
+    points: float, entry_price: float, initial_sl: float | None, point: float
+) -> float | None:
+    """A trade's points over its initial stop distance in points, unrounded; None without a stop
+    or with a stop at the entry (B2-run-panels AC-3)."""
+    if initial_sl is None or not abs(entry_price - initial_sl) > 0:
+        return None
+    return points / (abs(entry_price - initial_sl) / point)
+
+
 def _avg_r(trades: list[Trade], point: float) -> tuple[float | None, int]:
     """Mean of points over the initial stop distance in points, for trades that have one."""
     rs = [
-        t.points / (abs(t.entry_price - t.initial_sl) / point)
+        r
         for t in trades
-        if t.initial_sl is not None and abs(t.entry_price - t.initial_sl) > 0
+        if (r := trade_r(t.points, t.entry_price, t.initial_sl, point)) is not None
     ]
     return (round(sum(rs) / len(rs), 2) + 0.0 if rs else None), len(rs)
 

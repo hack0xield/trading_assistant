@@ -125,7 +125,7 @@ def test_fast_tier_passes_on_a_clean_copy_and_skips_slow_tests(project: Path) ->
     assert result.returncode == 0, result.stdout + result.stderr
     assert_ok_lines(lines[:-1], CHECKS)
     assert len(lines) == len(CHECKS) + 1
-    assert re.fullmatch(LAST_LINE.format("fast", 30), lines[-1]), lines[-1]
+    assert re.fullmatch(LAST_LINE.format("fast", 50), lines[-1]), lines[-1]
 
 
 def test_full_tier_adds_the_slow_stage_and_counts_no_slow_test_as_passed(project: Path) -> None:
@@ -137,7 +137,7 @@ def test_full_tier_adds_the_slow_stage_and_counts_no_slow_test_as_passed(project
     assert result.returncode == 0, result.stdout + result.stderr
     assert_ok_lines(lines[:-1], [*CHECKS, "pytest-slow"])
     assert len(lines) == len(CHECKS) + 2
-    assert re.fullmatch(LAST_LINE.format("full", 300), lines[-1]), lines[-1]
+    assert re.fullmatch(LAST_LINE.format("full", 500), lines[-1]), lines[-1]
 
 
 def test_full_tier_runs_slow_tests_after_web(project: Path) -> None:
@@ -185,7 +185,7 @@ def test_a_passing_unmarked_slow_test_warns_and_still_passes(project: Path) -> N
     assert re.fullmatch(
         r"WARN unmarked slow: tests/test_sleepy\.py::test_sleepy call \d\.\d s", warnings[0]
     )
-    assert re.fullmatch(LAST_LINE.format("fast", 30), lines[-1])
+    assert re.fullmatch(LAST_LINE.format("fast", 50), lines[-1])
 
 
 def test_a_tier_over_its_budget_warns_with_the_slowest_phases_and_exits_zero(

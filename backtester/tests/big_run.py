@@ -1,7 +1,8 @@
 """A run folder as big as a 5-year M1 run, written column by column (B2-run-viewer plan 1.2).
 
-Tests of the chart, orders and equity endpoints use it under pytest's basetemp. It writes the
-files `RunFiles` writes, with the bars, elements and orders a test asks for and nothing else.
+Tests of the chart, table and equity endpoints use it under pytest's basetemp. It writes the
+files `RunFiles` writes, with the bars, elements, orders, trades, signals and log rows a test asks
+for and nothing else.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import pyarrow.parquet as pq
 from backtester.adapters.storage.run_files import (
     BARS_SCHEMA,
     ELEMENTS_SCHEMA,
+    LOG_SCHEMA,
     ORDERS_SCHEMA,
     ROW_GROUP_ROWS,
     SIGNALS_SCHEMA,
@@ -30,6 +32,13 @@ START_MS = int(START.timestamp()) * 1000
 FIVE_YEARS_M1 = 1_860_000  # about 5 years of M1 bars of a week-day market
 ORDER_ROWS = 166_874  # the rows of `sample_ma_cross/eurusd_m1` 2021-2025 (B2-run-viewer AC-59)
 ORDER_TYPES = ("market", "close", "position")  # none of them `limit` or `stop` (D-5)
+# About one trade per three order rows, and one signal per trade, of the same run.
+TRADE_ROWS = ORDER_ROWS // 3
+SIGNAL_ROWS = TRADE_ROWS
+# A gap row on most of 1,300 broker days, several a day (B2-run-panels 6.6), and every trade's
+# ambiguity: 100,000 log rows.
+LOG_ROWS = 100_000
+LOG_LEVELS = ("info", "warning", "warning", "error")  # cycled over the log rows
 METRICS = {
     "trades": 0, "wins": 0, "win_rate": None, "net_points": 0.0, "net_usd": 0.0,
     "starting_balance": 100000.0, "final_balance": 100000.0, "max_drawdown_points": 0.0,
@@ -136,6 +145,47 @@ def _orders(n: int) -> pa.Table:
     )  # fmt: skip
 
 
+def _trades(n: int) -> pa.Table:
+    """`n` long trades of 1 lot, one every 47 minutes, each 20 points on a 20-point stop."""
+    entry = _times(n, 47 * 60_000)
+    return pa.table(
+        [
+            _column("long", n, pa.string()), entry, _column(1.1, n, pa.float64()),
+            pc.add(entry.cast(pa.int64()), 60_000).cast(TIME), _column(1.1002, n, pa.float64()),
+            _column(1.0, n, pa.float64()), _column(20.0, n, pa.float64()),
+            _column(20.0, n, pa.float64()), _column("take_profit", n, pa.string()),
+            _column(1.0998, n, pa.float64()), _column(1.1002, n, pa.float64()),
+            _column(False, n, pa.bool_()), _column(0.0, n, pa.float64()),
+            _column(0.0, n, pa.float64()),
+        ],
+        schema=TRADES_SCHEMA,
+    )  # fmt: skip
+
+
+def _signals(n: int) -> pa.Table:
+    return pa.table(
+        [
+            _times(n, 47 * 60_000), _column("cross up", n, pa.string()),
+            _column(1.1, n, pa.float64()), _column("SMA 10 crossed SMA 30", n, pa.string()),
+        ],
+        schema=SIGNALS_SCHEMA,
+    )  # fmt: skip
+
+
+def _log(n: int) -> pa.Table:
+    """`n` rows, levels cycling through `LOG_LEVELS`, one every 26 minutes."""
+    levels = pa.array([LOG_LEVELS[i % len(LOG_LEVELS)] for i in range(n)], pa.string())
+    return pa.table(
+        [
+            _times(n, 26 * 60_000), levels, _column("price_data", n, pa.string()),
+            _column("No EURUSD M1 bars for 46 m on an open day.", n, pa.string()),
+            _column(None, n, pa.int64()), _column(None, n, pa.int64()),
+            _column(None, n, pa.int64()),
+        ],
+        schema=LOG_SCHEMA,
+    )  # fmt: skip
+
+
 def record(run_id: str, bars: int) -> dict:
     last = datetime.fromtimestamp((START_MS + max(bars - 1, 0) * 60_000) / 1000, UTC)
     return {
@@ -184,10 +234,14 @@ def write_big_run(
     orders: int = 0,
     elements: int = 0,
     sparse: bool = False,
+    trades: int = 0,
+    signals: int = 0,
+    log: int = 0,
 ) -> Path:
-    """`<root>/<run_id>/` with `bars` M1 bars, `orders` order events and two line elements of
-    `elements` values each, plus the empty trades, signals and equity files. With `sparse`, a
-    third line, `SPARSE`, has one value every 30 days (B2-run-viewer AC-95)."""
+    """`<root>/<run_id>/` with `bars` M1 bars, `orders` order events, two line elements of
+    `elements` values each, `trades` trades, `signals` signals and `log` log rows, plus an empty
+    equity file. With `sparse`, a third line, `SPARSE`, has one value every 30 days
+    (B2-run-viewer AC-95)."""
     folder = root / run_id
     folder.mkdir(parents=True)
     rec = record(run_id, bars)
@@ -201,7 +255,8 @@ def write_big_run(
     pq.write_table(_bars(bars), folder / "bars.parquet", row_group_size=ROW_GROUP_ROWS)
     pq.write_table(table, folder / "elements.parquet", row_group_size=ROW_GROUP_ROWS)
     pq.write_table(_orders(orders), folder / "orders.parquet")
-    pq.write_table(TRADES_SCHEMA.empty_table(), folder / "trades.parquet")
-    pq.write_table(SIGNALS_SCHEMA.empty_table(), folder / "signals.parquet")
+    pq.write_table(_trades(trades), folder / "trades.parquet")
+    pq.write_table(_signals(signals), folder / "signals.parquet")
     pq.write_table(equity_table(()), folder / "equity.parquet")
+    pq.write_table(_log(log), folder / "log.parquet", row_group_size=ROW_GROUP_ROWS)
     return folder

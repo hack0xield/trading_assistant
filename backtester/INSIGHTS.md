@@ -21,6 +21,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-11**: `table.slice(0, 0)` kept in a list holds its whole parent batch alive: the chart endpoint's peak rose from 260 to 535 MiB; use `table.schema.empty_table()`. `ds.ParquetFragmentScanOptions(pre_buffer=False)` cut about 35 MiB of RSS from a 32 k-row scan at no time cost. Ref: `run_files.py` `_snapped`, `_scan`
 - **2026-12-10**: A host probe through `docker run -v /:/host:ro backtester-app:current` runs as uid 10001, so a path under a 0700 parent looks absent (`[ -e ]` false) and a full folder passed `restore.sh`'s AC-46 check; probe with `--user 0`. Ref: `restore.sh`, `tests/test_backup_local.py`
 - **2026-12-11**: A WAL-mode SQLite file in a read-only folder (a `read_only` volume) refuses `file:…?mode=ro` (`attempt to write a readonly database`); `immutable=1` opens but skips locking and the WAL, so it misreads during writes. A reader mounts `db` read-write and opens with `mode=ro`. Ref: B2-run-viewer D-4, `compose.yaml` `backup`
+- **2026-12-12**: A page of a single-row-group Parquet (old runs' `orders.parquet`, 167 k rows) read with `ParquetFile.read_row_groups` pushed the API's 5-year table peak to about 315 MiB; `iter_batches(use_threads=False)` with slicing keeps it at 220 MiB. Ref: `run_files.py` `_page`
 
 ## Codebase Patterns
 
@@ -40,6 +41,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 
 - **2026-12-11**: ‹ › trade stepping relies on `RunChart.setVisibleRange` calling `onVisibleRangeChange` synchronously with the exact range, so React batches `setStepped` and `setVisible` in one render. Made async or debounced, the clearing effect in `ChartHeader` drops the step on every press and equal-time trades get skipped again, with no test failing. Ref: `web/src/features/run-viewer/ChartHeader.tsx`, B2-run-viewer R4.1
 - **2026-12-11**: The engine stamps an exit at its bar's own time, so zero-length trades (entry = exit) and back-to-back trades (exit A = entry B) are normal; UI rules comparing trade times strictly need a tie rule and a fixture with such trades. Ref: `broker.py` `_exits`, B2-run-viewer R3.1
+- **2026-12-12**: shadcn `Button` `size="sm"` is 28 px and `size="icon"` 32 px, so every phone-visible button needs `max-md:h-11` / `max-md:size-11` for the 44 px rule; the e2e height check measures only the buttons it names, and Retry in error strips slipped through (B2-run-panels R2.1). Ref: `web/src/components/ui/button.tsx`, `web/e2e/run-panels.spec.ts`
 
 ## Tool & Library Notes
 
@@ -77,6 +79,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-12**: `priceScale().getVisibleRange()` covers the range between the scale margins, not the whole pane; add the margins back to reason about what is inside the pane. Ref: `web/src/chart/scale.ts` `clampPan`
 - **2026-12-12**: In Lightweight Charts 5.3 the price-scale recalculation calls `visibleStrictRange()` before a series' `autoscaleInfoProvider`, which fires the lazy logical-range change first, so a provider reading state set in `subscribeVisibleLogicalRangeChange` sees the current range. Ref: `web/src/chart/scale.ts`, `_recalculatePriceScaleImpl`
 - **2026-12-12**: Playwright `test.fail()` also passes on a typo or a timeout. To prove a repro test fails on its assertion, run it once without `test.fail()`. Ref: `web/e2e/run-viewer-zoom.spec.ts`
+- **2026-12-12**: Starlette's 405 `Allow` header lists only the methods of the first route matching the path: a `DELETE` registered before the `GET` on `/api/v1/runs/{run_id}` turned `Allow: GET` into `Allow: DELETE` (`test_api_spa.py`). Register write routes last. Ref: `api_runs.py` `runs_router`
+- **2026-12-12**: Lightweight Charts' pane-separator div has `z-index: 50` and isn't isolated, so it covered the phone legend sheet (`z-30`) and Playwright reported "subtree intercepts pointer events" on its Done button. Keep `isolate` on the chart wrapper. Ref: `web/src/features/run-viewer/RunViewer.tsx` `ChartArea`
 
 ## Recurring Errors & Fixes
 

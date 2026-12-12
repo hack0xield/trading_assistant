@@ -31,6 +31,20 @@ def volume_runs() -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
+@pytest.fixture
+def root_cleanup(tmp_path: Path):
+    """`restore.sh` and the backup run write as root and uid 10001, which pytest's clean-up of
+    `tmp_path` cannot remove: each run left about 650 MB in `/dev/shm` (`conftest.py`)."""
+    yield
+    subprocess.run(
+        ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--user", "0", "-v",
+         f"{tmp_path}:/t", "--entrypoint", "sh", "backtester-app:current", "-c",
+         "rm -rf /t/backups /t/restored"],
+        capture_output=True, timeout=300, check=False,
+    )  # fmt: skip
+
+
+@pytest.mark.usefixtures("root_cleanup")
 def test_backup_then_restore_round_trip(tmp_path: Path) -> None:
     assert LOCAL_ENV.exists(), "needs deploy/targets/local.env"
     project = project_copy(tmp_path)

@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
 import { formatLocal, isoSeconds, nextDay } from "@/lib/time";
+import { DeleteRun } from "./DeleteRun";
 
 type Tier = Strategies["types"][number]["strategies"][number];
 
@@ -74,6 +75,9 @@ export function RunHeader({ run, zone, strategies }: Props) {
           strategies.isPending && <Skeleton className="h-5 w-16" />
         )}
         <span className="text-sm">{t("status_completed")}</span>
+        <div className="ml-auto">
+          <DeleteRun record={record} />
+        </div>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
         <span>{t("meta_backtest", { timeframe: timeframes })}</span>

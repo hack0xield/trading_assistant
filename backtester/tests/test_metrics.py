@@ -8,7 +8,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from backtester.domain.execution.broker import Trade
-from backtester.domain.metrics.metrics import EquityPoint, Metrics, equity_curve, metrics
+from backtester.domain.metrics.metrics import (
+    EquityPoint,
+    Metrics,
+    equity_curve,
+    metrics,
+    trade_r,
+)
 
 T = datetime(2025, 1, 6, tzinfo=UTC)
 START = 100_000.0
@@ -110,6 +116,27 @@ def test_average_r() -> None:
     r = m(trades)
     assert (r.avg_r, r.r_trades) == (0.5, 2)
     assert m([trade(1.0, 1.0)]).avg_r is None
+
+
+@pytest.mark.parametrize(
+    ("points", "entry", "sl", "r"),
+    [
+        (30.0, 1.1, 1.0998, 1.5),  # +30 points on a 20-point stop
+        (-20.0, 1.1, 1.1002, -1.0),  # a short's stop above the entry
+        (200.0, 1.1, 1.099, 2.0),
+        (50.0, 1.1, None, None),  # no stop
+        (50.0, 1.1, 1.1, None),  # a stop at the entry
+    ],
+)
+def test_trade_r(points: float, entry: float, sl: float | None, r: float | None) -> None:
+    got = trade_r(points, entry, sl, POINT)
+    assert got == (None if r is None else pytest.approx(r))
+
+
+def test_trade_r_is_unrounded() -> None:
+    # 10 points on a 30-point stop is 1/3 R, not 0.33
+    assert trade_r(10.0, 1.1, 1.0997, POINT) == pytest.approx(1 / 3, abs=1e-9)
+    assert trade_r(10.0, 1.1, 1.0997, POINT) != 0.33
 
 
 def test_max_consecutive_losses() -> None:

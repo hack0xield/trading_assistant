@@ -35,8 +35,8 @@ def test_module_prints_the_schema() -> None:
 
 def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
     paths = json.loads(schema_text())["paths"]
+    assert set(paths["/api/v1/runs/{run_id}"]) == {"get", "delete"}  # B2-run-panels AC-39
     for path in (
-        "/api/v1/runs/{run_id}",
         "/api/v1/runs/{run_id}/trades",
         "/api/v1/runs/{run_id}/chart",
         "/api/v1/strategy-types",  # B1-strategy-sdk AC-29
