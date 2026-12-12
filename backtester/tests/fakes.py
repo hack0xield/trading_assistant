@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import pyarrow as pa
 
 from backtester.adapters.mt5 import checks, depth
 from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
@@ -16,7 +18,7 @@ from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_pr
 from backtester.app.datasets import import_rows
 from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
 from backtester.domain.execution.broker import OrderEvent, Trade
-from backtester.domain.market.broker import Bar, ServerTimeRule
+from backtester.domain.market.broker import Bar, ServerTimeRule, to_ms
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint
 from backtester.domain.refdata.definition import parse_definition
@@ -64,26 +66,84 @@ class FakeTerminal:
         return [c[0] for c in self.calls]
 
 
+class MonthsView(MutableMapping):
+    """`FakeCache.months`: the stored months as a mapping, which is also the port's `months`
+    method, called as `cache.months(profile, symbol)`."""
+
+    def __init__(self, cache: FakeCache) -> None:
+        self.cache = cache
+
+    def __getitem__(self, key: tuple[str, str, str]) -> list[list[Bar]]:
+        return self.cache.stored[key]
+
+    def __setitem__(self, key: tuple[str, str, str], value: list[list[Bar]]) -> None:
+        self.cache.stored[key] = value
+
+    def __delitem__(self, key: tuple[str, str, str]) -> None:
+        del self.cache.stored[key]
+
+    def __iter__(self) -> Iterator[tuple[str, str, str]]:
+        return iter(self.cache.stored)
+
+    def __len__(self) -> int:
+        return len(self.cache.stored)
+
+    def __call__(self, profile_id: str, symbol: str) -> dict[str, int]:
+        found = {
+            m: len(v)
+            for (p, s, m), v in self.cache.stored.items()
+            if (p, s) == (profile_id, symbol) and v
+        }
+        return dict(sorted(found.items()))
+
+
 @dataclass
 class FakeCache:
     reads: list[tuple] = field(default_factory=list)
     # (profile, symbol, month) -> its M1 versions, v1 first
-    months: dict[tuple[str, str, str], list[list[Bar]]] = field(default_factory=dict)
+    stored: dict[tuple[str, str, str], list[list[Bar]]] = field(default_factory=dict)
+
+    @property
+    def months(self) -> MonthsView:
+        return MonthsView(self)
+
+    @months.setter
+    def months(self, value: Mapping[tuple[str, str, str], list[list[Bar]]]) -> None:
+        self.stored = dict(value)
+
+    def profiles(self) -> list[str]:
+        return sorted({p for p, _, _ in self.stored})
+
+    def symbols(self, profile_id: str) -> list[str]:
+        return sorted({s for p, s, _ in self.stored if p == profile_id})
+
+    def columns(self, profile_id: str, symbol: str, month: str, version: int) -> pa.Table:
+        self.reads.append(("columns", profile_id, symbol, month, version))
+        bars = self.stored[(profile_id, symbol, month)][version - 1]
+        return pa.table(
+            {
+                "time": pa.array([to_ms(b.time_utc) for b in bars], pa.timestamp("ms", "UTC")),
+                **{
+                    n: pa.array([getattr(b, n) for b in bars], pa.float64())
+                    for n in ("open", "high", "low", "close")
+                },
+            }
+        )
 
     def latest(self, profile_id: str, symbol: str, month: str) -> StoredMonth | None:
         self.reads.append((profile_id, symbol, month))
-        versions = self.months.get((profile_id, symbol, month))
+        versions = self.stored.get((profile_id, symbol, month))
         return StoredMonth(len(versions), list(versions[-1])) if versions else None
 
     def version(self, profile_id: str, symbol: str, month: str, version: int) -> StoredMonth | None:
-        versions = self.months.get((profile_id, symbol, month)) or []
+        versions = self.stored.get((profile_id, symbol, month)) or []
         if not 1 <= version <= len(versions):
             return None
         return StoredMonth(version, list(versions[version - 1]))
 
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         assert bars, "the cache refuses an empty month"
-        versions = self.months.setdefault((profile_id, symbol, month), [])
+        versions = self.stored.setdefault((profile_id, symbol, month), [])
         versions.append(list(bars))
         return len(versions)
 
@@ -172,6 +232,9 @@ class FakeDatasetStore:
 
     def scopes(self, name: str) -> list[str]:
         return sorted(scope for (n, scope), found in self.stored.items() if n == name and found)
+
+    def datasets(self) -> list[tuple[str, str]]:
+        return sorted(key for key, found in self.stored.items() if found)
 
     def rows(self, info: VersionInfo) -> list[Row]:
         found = self.stored[(info.name, info.scope)][info.number - 1]

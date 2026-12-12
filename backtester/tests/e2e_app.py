@@ -13,13 +13,17 @@ import math
 import random
 import socket
 import tempfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import uvicorn
+from fakes import calendar_rows, store_calendar
 
+from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunFiles
 from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.app.datasets import import_rows
 from backtester.app.engine import run_engine
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.execution.costs import CostSettings
@@ -37,6 +41,7 @@ from backtester.domain.strategy.parts.sizing import Sizing
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
 from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints.api import create_app
+from backtester.entrypoints.cli_data import load_definitions
 
 PROJECT = Path(__file__).resolve().parent.parent
 WITH_TRADES = "01JFZ00000000000000000E2E1"
@@ -466,6 +471,69 @@ def write_runs(root: Path, db: Path) -> None:
     index.close()
 
 
+PROFILE = "metaquotes-demo"  # `brokers/metaquotes-demo.json`: EURUSD, GBPUSD and XAUUSD
+ATHENS = ServerTimeRule(zone="Europe/Athens", shift_hours=0)
+
+
+def weekday_bars(since: datetime, until: datetime, holes=(), spiky=()) -> list[Bar]:
+    """M1 bars of every broker weekday from `since` (UTC) to `until`, less the UTC `holes`; a
+    `spiky` bar is a range outlier. Broker days are in `ATHENS`, so a month's file holds the
+    broker days' parts that fall inside its UTC month."""
+    bars: list[Bar] = []
+    day = since.date() - timedelta(days=1)
+    while day <= until.date():
+        if day.weekday() < 5:
+            start = ATHENS.to_utc(datetime.combine(day, time()))
+            for i in range(1440):
+                t = start + timedelta(minutes=i)
+                if since <= t < until and not any(a <= t < b for a, b in holes):
+                    high = 2.0 if t in spiky else 1.1001
+                    bars.append(Bar(t, 1.1, high, 1.1, 1.1, 1, 0))
+        day += timedelta(days=1)
+    return bars
+
+
+def write_data(cache_dir: Path, datasets_dir: Path) -> None:
+    """The Data page's fixtures (B2-data-view 2.8): EURUSD cached in 2026-03 and 2026-04 with a
+    2 h gap across the month end and one outlier bar, GBPUSD in 2026-03 and 2026-05 (April not
+    cached), XAUUSD only in the profile's symbol map; `trading_calendar` in two scopes."""
+    cache = ParquetPriceCache(cache_dir)
+    hole = (datetime(2026, 3, 31, 23, tzinfo=UTC), datetime(2026, 4, 1, 1, tzinfo=UTC))
+    spike = datetime(2026, 4, 8, 10, tzinfo=UTC)
+    month = lambda y, m: datetime(y, m, 1, tzinfo=UTC)  # noqa: E731
+    holiday = (datetime(2026, 4, 9, 21, tzinfo=UTC), datetime(2026, 4, 10, 21, tzinfo=UTC))
+    eur = weekday_bars(month(2026, 3), month(2026, 5), [hole, holiday], [spike])
+    gbp = weekday_bars(month(2026, 3), month(2026, 4)) + weekday_bars(
+        month(2026, 5), month(2026, 6)
+    )
+    for symbol, bars in (("EURUSD", eur), ("GBPUSD", gbp)):
+        months: dict[str, list[Bar]] = {}
+        for b in bars:
+            months.setdefault(b.time_utc.strftime("%Y-%m"), []).append(b)
+        for month, found in months.items():
+            cache.add(PROFILE, symbol, month, found)
+    store = FileDatasetStore(datasets_dir)
+    closed = {
+        d: "closed"
+        for d in (date(2026, 3, 1) + timedelta(days=i) for i in range(122))
+        if d.weekday() >= 5
+    }
+    closed[date(2026, 4, 10)] = "closed"  # a weekday with no bars: a holiday, not a gap
+    symbols = ["EURUSD", "GBPUSD", "XAUUSD"]
+    first, last = date(2026, 3, 1), date(2026, 6, 30)
+    rows = calendar_rows(symbols, ATHENS, first, last, closed)
+    now = datetime(2026, 12, 1, 3, tzinfo=UTC)
+    store_calendar(store, PROFILE, rows[:-3], now - timedelta(days=30))
+    store_calendar(store, PROFILE, rows, now)
+    store_calendar(store, "other-broker", rows[:30], now)
+    defs = load_definitions(PROJECT / "datasets")
+    margins = [
+        {"product": "EC", "valid_from": datetime(2026, 1, 2, 23, tzinfo=UTC), "margin": 2100.0}
+    ]
+    sha = "9f3c1e0a" + "0" * 52 + "41d2"
+    import_rows(defs["cme_margins"], margins, "stdin", sha, "global", now, store)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
@@ -474,6 +542,8 @@ def main() -> None:
     runs = base / "runs"
     db = base / "db" / "backtester.sqlite3"
     write_runs(runs, db)
+    cache, datasets = base / "cache", base / "datasets"
+    write_data(cache, datasets)
     with socket.socket() as s:  # a bridge URL nobody listens at: the UI never needs it
         s.bind(("127.0.0.1", 0))
         bridge = f"http://127.0.0.1:{s.getsockname()[1]}"
@@ -484,6 +554,8 @@ def main() -> None:
         db_path=db,
         strategies_dir=PROJECT / "strategies",
         web_dist=PROJECT / "web" / "dist",
+        cache_dir=cache,
+        datasets_dir=datasets,
         version="e2e",
     )
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_config=None, access_log=False)

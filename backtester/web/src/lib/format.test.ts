@@ -16,6 +16,7 @@ import {
 describe("gapLength", () => {
   it("words minutes, hours and past a day as AC-10 does", () => {
     expect(gapLength(46)).toBe("46 m");
+    expect(gapLength(48)).toBe("48 m");
     expect(gapLength(125)).toBe("2 h 05 m");
     expect(gapLength(1565)).toBe("26 h 05 m");
     expect(gapLength(60)).toBe("1 h 00 m");

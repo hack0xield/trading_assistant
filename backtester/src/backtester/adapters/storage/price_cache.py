@@ -33,6 +33,7 @@ SCHEMA = pa.schema(
     ]
 )
 _PART = re.compile(r"^[A-Za-z0-9_.-]+$")
+_MONTH_FILE = re.compile(r"([0-9]{4}-(?:0[1-9]|1[0-2]))(?:\.v([2-9]|[1-9][0-9]+))?\.parquet")
 
 
 def _part(text: str) -> str:
@@ -76,6 +77,41 @@ class ParquetPriceCache:
             return None
         path = self.month_path(profile_id, symbol, month, version)
         return StoredMonth(version, _read(path)) if path.is_file() else None
+
+    def profiles(self) -> list[str]:
+        if not self.root.is_dir():
+            return []
+        return sorted(p.name for p in self.root.iterdir() if p.is_dir() and _PART.match(p.name))
+
+    def symbols(self, profile_id: str) -> list[str]:
+        if not _PART.match(profile_id) or set(profile_id) == {"."}:
+            return []
+        folder = self.root / profile_id
+        if not folder.is_dir():
+            return []
+        return sorted(
+            p.name
+            for p in folder.iterdir()
+            if _PART.match(p.name) and (p / str(Timeframe.M1)).is_dir()
+        )
+
+    def months(self, profile_id: str, symbol: str) -> dict[str, int]:
+        if not all(_PART.match(p) and set(p) != {"."} for p in (profile_id, symbol)):
+            return {}
+        folder = self._dir(profile_id, symbol)
+        if not folder.is_dir():
+            return {}
+        found: dict[str, int] = {}
+        for p in folder.iterdir():
+            m = _MONTH_FILE.fullmatch(p.name)
+            if m and p.is_file():
+                version = int(m.group(2) or 1)
+                found[m.group(1)] = max(found.get(m.group(1), 0), version)
+        return dict(sorted(found.items()))
+
+    def columns(self, profile_id: str, symbol: str, month: str, version: int) -> pa.Table:
+        path = self.month_path(profile_id, symbol, month, version)
+        return pq.read_table(path, columns=list(SCHEMA.names[:5]), schema=SCHEMA)
 
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         if not bars:

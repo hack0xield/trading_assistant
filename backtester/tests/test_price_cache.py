@@ -87,6 +87,47 @@ def test_path_parts_are_checked(tmp_path: Path, bad: str) -> None:
         ParquetPriceCache(tmp_path).month_path("p", S, bad, 2)
 
 
+# B2-data-view: listings (plan 2.2, AC-12)
+
+
+def test_listings_take_the_latest_version_and_skip_other_names(tmp_path: Path) -> None:
+    cache = ParquetPriceCache(tmp_path)
+    cache.add("p", S, "2025-01", bars(2))
+    cache.add("p", S, "2025-01", bars(5))
+    cache.add("p", S, "2024-12", bars())
+    cache.add("q", "XAUUSD", "2025-02", bars())
+    m1 = tmp_path / "p" / S / "M1"
+    for name in [".2025-03.ab12.tmp", "2025-04.parquet.tmp", "2025-13.parquet", "notes.txt"]:
+        (m1 / name).write_bytes(b"x")
+    (m1 / "2025-05.parquet").mkdir()
+    (tmp_path / "p" / "GBPUSD" / "H1").mkdir(parents=True)  # no M1 folder: not a symbol
+    (tmp_path / "loose.parquet").write_bytes(b"x")  # a file, not a profile folder
+    assert cache.profiles() == ["p", "q"]
+    assert cache.symbols("p") == [S]
+    assert cache.months("p", S) == {"2024-12": 1, "2025-01": 2}
+    assert cache.months("q", "XAUUSD") == {"2025-02": 1}
+    table = cache.columns("p", S, "2025-01", 2)
+    assert table.column_names == ["time", "open", "high", "low", "close"]
+    assert table.num_rows == 5
+    assert table.column("time").type == pa.timestamp("ms", tz="UTC")
+    assert cache.columns("p", S, "2025-01", 1).num_rows == 2
+
+
+def test_listings_of_an_empty_or_unknown_cache_are_empty(tmp_path: Path) -> None:
+    cache = ParquetPriceCache(tmp_path / "none")
+    assert (cache.profiles(), cache.symbols("p"), cache.months("p", S)) == ([], [], {})
+
+
+@pytest.mark.parametrize("bad", ["..", ".", "../outside", "a/b", "", "EUR USD"])
+def test_listings_of_an_ill_formed_name_pattern_are_empty(tmp_path: Path, bad: str) -> None:
+    ParquetPriceCache(tmp_path).add("outside", S, "2025-01", bars())  # `../outside` from the root
+    cache = ParquetPriceCache(tmp_path / "cache")
+    cache.add("p", S, "2025-01", bars())
+    assert cache.symbols(bad) == []
+    assert cache.months(bad, S) == {}
+    assert cache.months("p", bad) == {}
+
+
 # B1-market-data: versioned M1 months (plan 1.3)
 
 M1_DIR = Path("p/EURUSD/M1")

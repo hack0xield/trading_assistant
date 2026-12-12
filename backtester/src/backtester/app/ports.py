@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+import pyarrow as pa
+
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
@@ -62,6 +64,25 @@ class PriceCache(Protocol):
     def add(self, profile_id: str, symbol: str, month: str, bars: list[Bar]) -> int:
         """Stores `bars` (not empty) as the month's next M1 version and returns its number; a
         version stored at the same time by another writer keeps its own number (AC-15)."""
+        ...
+
+    def profiles(self) -> list[str]:
+        """The profile folders, sorted (B2-data-view AC-1)."""
+        ...
+
+    def symbols(self, profile_id: str) -> list[str]:
+        """The profile's symbols that have an M1 folder, sorted; empty for a name that is not a
+        cache path part (B2-data-view AC-2, AC-12)."""
+        ...
+
+    def months(self, profile_id: str, symbol: str) -> dict[str, int]:
+        """Each cached month `YYYY-MM` with its latest version; empty for a name that is not a
+        cache path part (B2-data-view AC-4, AC-12)."""
+        ...
+
+    def columns(self, profile_id: str, symbol: str, month: str, version: int) -> pa.Table:
+        """The month version's `time`, `open`, `high`, `low`, `close` columns (B2-data-view
+        AC-3)."""
         ...
 
 
@@ -139,4 +160,8 @@ class DatasetStore(Protocol):
     def add(self, info: VersionInfo, rows: list[Row]) -> VersionInfo:
         """Stores `rows` as the next version of `info.name` in `info.scope`, ignoring
         `info.number`, and returns it numbered."""
+        ...
+
+    def datasets(self) -> list[tuple[str, str]]:
+        """Every `(name, scope)` holding at least one version, sorted (B2-data-view AC-9)."""
         ...

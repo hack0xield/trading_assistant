@@ -16,6 +16,8 @@ export type RunRow = components["schemas"]["RunRowOut"];
 export type Chart = components["schemas"]["ChartOut"];
 export type LogPage = components["schemas"]["LogOut"];
 export type Signal = components["schemas"]["SignalOut"];
+export type Prices = components["schemas"]["PricesOut"];
+export type PriceSymbol = components["schemas"]["SymbolOut"];
 export type LogLevel = "info" | "warning" | "error";
 
 /** An answer that is not 2xx (`status`), or no answer at all (`status` null). */
@@ -238,6 +240,85 @@ export function useDeleteRun() {
       void client.invalidateQueries({ queryKey: ["run-list"] });
       void client.invalidateQueries({ queryKey: ["strategies"] });
     },
+  });
+}
+
+// The Data page shows what it read when it opened: a new month version shows after a reload, not on
+// window focus or reconnect (B2-data-view 6.8). Retry still refetches.
+const STILL = Number.POSITIVE_INFINITY;
+
+/** The profiles and one row per symbol of `profile`, or of the first profile (B2-data-view AC-1). */
+export function usePrices(profile: string | undefined) {
+  return useQuery({
+    queryKey: ["data-prices", profile ?? null],
+    staleTime: STILL,
+    queryFn: () => answer(() => api.GET("/api/v1/data/prices", { params: { query: { profile } } })),
+  });
+}
+
+/** One symbol's months (AC-19). */
+export function useSymbolMonths(profile: string, symbol: string) {
+  return useQuery({
+    queryKey: ["data-months", profile, symbol],
+    staleTime: STILL,
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/data/prices/{profile}/{symbol}", {
+          params: { path: { profile, symbol } },
+        }),
+      ),
+  });
+}
+
+/** One page of a symbol's gaps, longest first (AC-20). */
+export function useSymbolGaps(profile: string, symbol: string, limit: number, offset: number) {
+  return useQuery({
+    queryKey: ["data-gaps", profile, symbol, limit, offset],
+    staleTime: STILL,
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/data/prices/{profile}/{symbol}/gaps", {
+          params: { path: { profile, symbol }, query: { limit, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One page of a symbol's outlier bars, in time order (AC-20). */
+export function useSymbolOutliers(profile: string, symbol: string, limit: number, offset: number) {
+  return useQuery({
+    queryKey: ["data-outliers", profile, symbol, limit, offset],
+    staleTime: STILL,
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/data/prices/{profile}/{symbol}/outliers", {
+          params: { path: { profile, symbol }, query: { limit, offset } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The stored reference datasets (AC-26). */
+export function useDatasets() {
+  return useQuery({
+    queryKey: ["data-datasets"],
+    staleTime: STILL,
+    queryFn: () => answer(() => api.GET("/api/v1/data/datasets")),
+  });
+}
+
+/** The versions of one dataset in one scope (AC-32). */
+export function useDatasetVersions(name: string, scope: string, enabled = true) {
+  return useQuery({
+    queryKey: ["data-versions", name, scope],
+    staleTime: STILL,
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/data/datasets/{name}/{scope}", { params: { path: { name, scope } } }),
+      ),
+    enabled,
   });
 }
 

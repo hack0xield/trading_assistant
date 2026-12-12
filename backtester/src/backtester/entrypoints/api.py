@@ -1,6 +1,6 @@
 """The `api` service: health, spike MT5 endpoints, MCP and the request log (B0-deploy-skeleton),
-the read endpoints for runs (B1-minimal-chart), and deleting a run with its access probe
-(B2-run-panels D-5).
+the read endpoints for runs (B1-minimal-chart), deleting a run with its access probe
+(B2-run-panels D-5), and the data view with its background warm-up (B2-data-view D-1).
 
 Composition root for the REST API; `uvicorn --factory` calls `create_app`. Handlers that call
 the bridge are plain `def`, so they run in the thread pool and a loopback request from an MCP
@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -28,7 +29,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
+from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunReader
+from backtester.app.data_view import DataView
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.terminal import (
     MARGIN_MODES,
@@ -38,6 +42,8 @@ from backtester.domain.market.terminal import (
     mode_name,
 )
 from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.entrypoints import cli_data
+from backtester.entrypoints.api_data import data_router
 from backtester.entrypoints.api_lists import lists_router
 from backtester.entrypoints.api_runs import runs_router
 from backtester.entrypoints.api_types import types_router
@@ -145,6 +151,8 @@ def create_app(
     db_path: Path | str | None = None,
     strategies_dir: Path | str | None = None,
     web_dist: Path | str | None = None,
+    cache_dir: Path | str | None = None,
+    datasets_dir: Path | str | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
     env_url, env_brokers = settings()
@@ -157,6 +165,8 @@ def create_app(
     index_path = Path(db_path or os.environ.get("BT_DB_PATH") or "data/db/backtester.sqlite3")
     configs_root = Path(strategies_dir or "strategies")
     dist = Path(web_dist or os.environ.get("BT_WEB_DIST") or "web/dist")
+    prices_root = Path(cache_dir or os.environ.get("BT_CACHE_DIR") or "data/price-cache")
+    datasets_root = Path(datasets_dir) if datasets_dir else cli_data.datasets_dir()
     json_logs()
 
     health_client = BridgeClient(
@@ -180,8 +190,16 @@ def create_app(
         streamable_http_path="/mcp", stateless_http=True, json_response=True
     )
 
+    view = DataView(
+        ParquetPriceCache(prices_root),
+        FileDatasetStore(datasets_root),
+        {p.id: p for p in profiles},
+    )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # The first Data page load then finds every symbol checked (B2-data-view D-1, 7.1).
+        threading.Thread(target=view.warm, args=(clock(),), name="data-warm", daemon=True).start()
         async with mcp.session_manager.run():
             yield
 
@@ -192,6 +210,7 @@ def create_app(
     app.include_router(runs_router(RunReader(runs_root), profiles, index_path))
     app.include_router(types_router(STRATEGY_TYPES))
     app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n()))
+    app.include_router(data_router(view, clock))
 
     @app.get("/api/v1/health")
     def health() -> Any:

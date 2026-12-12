@@ -80,6 +80,16 @@ services:
       - type: volume
         source: db
         target: /app/data/db
+      # The data view reads the cache and dataset versions at the image's default paths, never
+      # writes them (B2-data-view AC-14)
+      - type: volume
+        source: price-cache
+        target: /app/data/price-cache
+        read_only: true
+      - type: volume
+        source: datasets
+        target: /app/data/datasets
+        read_only: true
     depends_on:
       mt5:
         condition: service_healthy

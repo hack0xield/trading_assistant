@@ -657,6 +657,314 @@
         }
       }
     },
+    "/api/v1/data/prices": {
+      "get": {
+        "summary": "Prices",
+        "description": "The broker profiles, and one row per symbol of the given profile or else the first.",
+        "operationId": "prices_api_v1_data_prices_get",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data/prices/{profile}/{symbol}": {
+      "get": {
+        "summary": "Months",
+        "description": "The symbol's months from January of its first year to the current UTC month.",
+        "operationId": "months_api_v1_data_prices__profile___symbol__get",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile"
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data/prices/{profile}/{symbol}/gaps": {
+      "get": {
+        "summary": "Gaps",
+        "description": "The symbol's gaps, longest first and the earlier of equal ones first.",
+        "operationId": "gaps_api_v1_data_prices__profile___symbol__gaps_get",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile"
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data/prices/{profile}/{symbol}/outliers": {
+      "get": {
+        "summary": "Outliers",
+        "description": "The symbol's outlier bars in time order.",
+        "operationId": "outliers_api_v1_data_prices__profile___symbol__outliers_get",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile"
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutliersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data/datasets": {
+      "get": {
+        "summary": "Datasets",
+        "description": "Every stored dataset name and scope with its latest version.",
+        "operationId": "datasets_api_v1_data_datasets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data/datasets/{name}/{scope}": {
+      "get": {
+        "summary": "Versions",
+        "description": "Every version of the dataset, newest first.",
+        "operationId": "versions_api_v1_data_datasets__name___scope__get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -838,6 +1146,24 @@
         ],
         "title": "BrokerProfileOut"
       },
+      "CalendarOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "last_day": {
+            "type": "string",
+            "title": "Last Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "last_day"
+        ],
+        "title": "CalendarOut"
+      },
       "ChartBarsOut": {
         "properties": {
           "time": {
@@ -1007,6 +1333,22 @@
           "earliest_used"
         ],
         "title": "DatasetOut"
+      },
+      "DatasetsOut": {
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceDatasetOut"
+            },
+            "type": "array",
+            "title": "Datasets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "datasets"
+        ],
+        "title": "DatasetsOut"
       },
       "ElementColumnsOut": {
         "properties": {
@@ -1269,6 +1611,27 @@
         ],
         "title": "GapOut"
       },
+      "GapsOut": {
+        "properties": {
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/PriceGapOut"
+            },
+            "type": "array",
+            "title": "Gaps"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gaps",
+          "total"
+        ],
+        "title": "GapsOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1445,6 +1808,29 @@
           "signal"
         ],
         "title": "LogRowOut"
+      },
+      "LongestGapOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "minutes"
+        ],
+        "title": "LongestGapOut"
       },
       "MetricsOut": {
         "properties": {
@@ -1649,6 +2035,85 @@
         ],
         "title": "MetricsOut",
         "description": "`metrics.json` as stored, every key (B1-walking-skeleton AC-37, B2-run-panels AC-1);\nkeys added after B1-walking-skeleton are absent in runs stored before them."
+      },
+      "MonthOut": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "cached",
+              "not_cached",
+              "current",
+              "before_history"
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "gaps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "status",
+          "version",
+          "gaps"
+        ],
+        "title": "MonthOut"
+      },
+      "MonthsOut": {
+        "properties": {
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MonthOut"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "closed_weekdays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Weekdays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "months",
+          "closed_weekdays"
+        ],
+        "title": "MonthsOut"
       },
       "OrdersColumnsOut": {
         "properties": {
@@ -1866,6 +2331,27 @@
         ],
         "title": "OutlierOut"
       },
+      "OutliersOut": {
+        "properties": {
+          "outliers": {
+            "items": {
+              "$ref": "#/components/schemas/PriceOutlierOut"
+            },
+            "type": "array",
+            "title": "Outliers"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outliers",
+          "total"
+        ],
+        "title": "OutliersOut"
+      },
       "PeriodOut": {
         "properties": {
           "from": {
@@ -1895,6 +2381,103 @@
           "end_utc"
         ],
         "title": "PeriodOut"
+      },
+      "PriceGapOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "minutes"
+        ],
+        "title": "PriceGapOut"
+      },
+      "PriceOutlierOut": {
+        "properties": {
+          "time": {
+            "type": "string",
+            "title": "Time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "range"
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "reason"
+        ],
+        "title": "PriceOutlierOut"
+      },
+      "PricesOut": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "profile_file": {
+            "type": "boolean",
+            "title": "Profile File"
+          },
+          "calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array",
+            "title": "Symbols"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles",
+          "profile",
+          "profile_file",
+          "calendar",
+          "symbols"
+        ],
+        "title": "PricesOut"
       },
       "QualityDaysOut": {
         "properties": {
@@ -2211,6 +2794,64 @@
         ],
         "title": "RecordOut",
         "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of\nB1-run-store reach the answer when the record holds them (B2-run-panels AC-2)."
+      },
+      "ReferenceDatasetOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "latest": {
+            "type": "integer",
+            "title": "Latest"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "first_utc": {
+            "type": "string",
+            "title": "First Utc"
+          },
+          "last_utc": {
+            "type": "string",
+            "title": "Last Utc"
+          },
+          "imported_utc": {
+            "type": "string",
+            "title": "Imported Utc"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "scope",
+          "description",
+          "latest",
+          "rows",
+          "first_utc",
+          "last_utc",
+          "imported_utc",
+          "source"
+        ],
+        "title": "ReferenceDatasetOut"
       },
       "RefusedOrderOut": {
         "properties": {
@@ -2552,6 +3193,107 @@
         ],
         "title": "StrategyTypesOut"
       },
+      "SymbolOut": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "cached_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached From"
+          },
+          "cached_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached To"
+          },
+          "months": {
+            "type": "integer",
+            "title": "Months"
+          },
+          "history_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History From"
+          },
+          "gaps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gaps"
+          },
+          "longest_gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LongestGapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_weekdays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Weekdays"
+          },
+          "outliers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outliers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "cached_from",
+          "cached_to",
+          "months",
+          "history_from",
+          "gaps",
+          "longest_gap",
+          "closed_weekdays",
+          "outliers"
+        ],
+        "title": "SymbolOut"
+      },
       "TimeframeInfoOut": {
         "properties": {
           "timeframe": {
@@ -2833,6 +3575,65 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VersionOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "first_utc": {
+            "type": "string",
+            "title": "First Utc"
+          },
+          "last_utc": {
+            "type": "string",
+            "title": "Last Utc"
+          },
+          "imported_utc": {
+            "type": "string",
+            "title": "Imported Utc"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "rows_sha256": {
+            "type": "string",
+            "title": "Rows Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "rows",
+          "first_utc",
+          "last_utc",
+          "imported_utc",
+          "source",
+          "rows_sha256"
+        ],
+        "title": "VersionOut"
+      },
+      "VersionsOut": {
+        "properties": {
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "versions"
+        ],
+        "title": "VersionsOut"
       },
       "WorstDayOut": {
         "properties": {

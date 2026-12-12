@@ -30,6 +30,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Merged trade markers per bar, trade tooltip, refused-orders strip and `refused_orders` on the run answer | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
 | Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | Table pager above the rows, newest-first `sort` on trades, orders and signals, chart bar click to its Trades row, ‹ › moving the row highlight | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
+| Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -58,7 +59,7 @@ flowchart LR
   refdata["refdata: daily specs snapshot,<br/>calendar rebuild"] --> bridge
   backup["backup: daily restic"] --> vols
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
-  api -->|"runs read-only, db opened read-only"| vols
+  api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
   public["browser, phone"] -->|"HTTPS :443, GET and HEAD"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
   proxy -->|"allowlisted paths"| api
@@ -84,6 +85,7 @@ Read-only except deleting a run; full shapes and errors in the linked specs. The
 - `GET /api/v1/runs/{run_id}/chart?from&to`, `/orders?type=…`, `/equity`: chart bars and elements of a time range at a timeframe the server picks, order rows as columns, the equity curve ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
 - `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; `/trades`, `/orders` and `/signals` also take `sort=asc|desc` ([B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md)); the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)). It also adds `refused_orders`, the `rejected` order events counted per reason ([B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md)).
 - `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
+- `GET /api/v1/data/prices?profile`, `/api/v1/data/prices/{profile}/{symbol}`, `…/gaps` and `…/outliers` with `limit&offset`, `/api/v1/data/datasets`, `/api/v1/data/datasets/{name}/{scope}`: the price cache and reference datasets, read only, never from MT5; `api` checks every symbol in the background at start and keeps the results until a month or calendar version changes ([B2-data-view](../docs/specs/backtester/B2-data-view/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars

@@ -66,6 +66,8 @@ class FileDatasetStore:
         return self.root / name / scope
 
     def versions(self, name: str, scope: str) -> list[VersionInfo]:
+        if not NAME.fullmatch(name) or not _SCOPE.fullmatch(scope):
+            return []
         folder = self._folder(name, scope)
         if not folder.is_dir():
             return []
@@ -101,6 +103,16 @@ class FileDatasetStore:
             for c in folder.iterdir()
             if c.is_dir() and _SCOPE.fullmatch(c.name) and self.versions(name, c.name)
         )
+
+    def datasets(self) -> list[tuple[str, str]]:
+        if not self.root.is_dir():
+            return []
+        found = []
+        for folder in self.root.iterdir():
+            if folder.name == STAGING or not NAME.fullmatch(folder.name) or not folder.is_dir():
+                continue
+            found += [(folder.name, scope) for scope in self.scopes(folder.name)]
+        return sorted(found)
 
     def rows(self, info: VersionInfo) -> list[Row]:
         path = self._folder(info.name, info.scope) / f"v{info.number}" / "rows.parquet"

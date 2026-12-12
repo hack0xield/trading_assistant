@@ -356,6 +356,22 @@ def test_api_mounts_db_read_write_for_the_readonly_index(api: dict) -> None:
 
 
 @pytest.mark.slow
+def test_api_mounts_the_price_cache_and_datasets_read_only_where_app_writes_them(
+    api: dict, app: dict
+) -> None:
+    """B2-data-view AC-14: the data view reads both volumes at the paths `bt` writes them, which
+    are the API's default `BT_CACHE_DIR` and `BT_DATASETS_DIR` in the image's `/app`."""
+    for source, target in (
+        ("price-cache", "/app/data/price-cache"),
+        ("datasets", "/app/data/datasets"),
+    ):
+        mount = {"type": "volume", "source": source, "target": target, "read_only": True}
+        assert mount in api["volumes"]
+        [written] = [v for v in app["volumes"] if v["source"] == source]
+        assert written["target"] == target and not written.get("read_only")
+
+
+@pytest.mark.slow
 def test_api_gets_no_mt5_credentials(api: dict) -> None:
     assert api["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
     assert "env_file" not in api

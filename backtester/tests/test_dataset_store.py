@@ -1,6 +1,7 @@
 """Dataset versions as files (B1-reference-data AC-12, AC-13, AC-15, plan 1.3)."""
 
 import json
+import shutil
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -61,6 +62,12 @@ def info(scope: str = "metaquotes-demo") -> VersionInfo:
     )
 
 
+def named(name: str) -> VersionInfo:
+    """A global version of the dataset under another name."""
+    d = parse_definition({**definition_json(D), "name": name, "scope": "global"}, f"{name}.json")
+    return replace(info("global"), name=name, definition=d)
+
+
 def test_round_trip(tmp_path: Path) -> None:
     store = FileDatasetStore(tmp_path)
     stored = store.add(info(), rows())
@@ -105,6 +112,38 @@ def test_versions_newest_first_and_scopes(tmp_path: Path) -> None:
     assert store.scopes("specs") == ["metaquotes-demo", "other-broker"]
     assert store.scopes("nothing") == []
     assert store.versions("nothing", "global") == []
+
+
+# B2-data-view: listings (plan 2.2, AC-12)
+
+
+def test_datasets_list_name_and_scope_with_a_version(tmp_path: Path) -> None:
+    store = FileDatasetStore(tmp_path)
+    assert store.datasets() == []
+    store.add(info("other-broker"), rows())
+    store.add(info(), rows())
+    store.add(named("margins"), rows())
+    (tmp_path / "specs" / "empty-scope").mkdir()  # no version: skipped
+    version = tmp_path / "specs" / "other-broker" / "v1"
+    for where in ["specs/bad scope/v1", ".partial/global/v1", "Bad-Name/global/v1"]:
+        shutil.copytree(version, tmp_path / where)
+    (tmp_path / "loose.json").write_text("{}")
+    assert store.datasets() == [
+        ("margins", "global"),
+        ("specs", "metaquotes-demo"),
+        ("specs", "other-broker"),
+    ]
+
+
+def test_versions_of_an_ill_formed_name_pattern_are_empty(tmp_path: Path) -> None:
+    store = FileDatasetStore(tmp_path / "store")
+    FileDatasetStore(tmp_path).add(named("outside"), rows())
+    store.add(info(), rows())
+    escapes = [("../outside", "global"), ("..", "store"), ("specs", "../../outside/global")]
+    for name, scope in escapes:
+        assert store.versions(name, scope) == []
+    assert store.scopes("../outside") == []
+    assert store.versions("specs", ".hidden") == []
 
 
 def test_a_version_is_never_rewritten(tmp_path: Path) -> None:
