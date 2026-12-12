@@ -1,6 +1,6 @@
 # B2: Data view: price coverage, gaps and reference datasets
 
-- Status: approved
+- Status: in progress
 - Stage: `B2.9` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: —
 
@@ -34,7 +34,7 @@
 
 ### API: price data
 
-- **AC-1** WHEN `GET /api/v1/data/prices` is called with an optional `profile`, the API shall answer 200 with `{"profiles": [...], "profile": <id or null>, "calendar": {"version": <n>, "last_day": "YYYY-MM-DD"} or null, "symbols": [...]}`: `profiles` the broker profiles with a `brokers/<id>.json` file or a folder in the price cache, sorted; `profile` the one given, or else the first of `profiles`; `calendar` that profile's latest `trading_calendar` version. (covers `B2.9`, `BTS-1.41`)
+- **AC-1** WHEN `GET /api/v1/data/prices` is called with an optional `profile`, the API shall answer 200 with `{"profiles": [...], "profile": <id or null>, "profile_file": true|false, "calendar": {"version": <n>, "last_day": "YYYY-MM-DD"} or null, "symbols": [...]}`: `profiles` the broker profiles with a `brokers/<id>.json` file or a folder in the price cache, sorted; `profile` the one given, or else the first of `profiles`; `profile_file` true when that profile has a `brokers/<id>.json` file, else false (false too when `profile` is null); `calendar` that profile's latest `trading_calendar` version. (covers `B2.9`, `BTS-1.41`)
 - **AC-2** WHEN `GET /api/v1/data/prices` answers for a profile, `symbols` shall hold one entry per symbol in the profile's symbol map or in its cache folder, sorted by symbol, each with `symbol`, `cached_from` and `cached_to` (`YYYY-MM`, null when none is cached), `months` (cached months), `history_from` (the history start of `B1-market-data` D-7 for timeframes below D1, or null), `gaps`, `longest_gap` (`start`, `end`, `minutes`, or null), `closed_weekdays` and `outliers` (counts). (covers `B2.9`, `BTS-1.41`)
 - **AC-3** The data view shall find a symbol's gaps, closed weekdays and outlier bars as the quality check of `B1-market-data` AC-26–AC-29 finds them, run over the M1 bars of the latest version of every cached month, once per run of consecutive cached months, from its first month's start to its last month's end, against the profile's latest `trading_calendar` version (D-1, D-3). (covers `B2.9`, `BTS-1.41`)
 - **AC-4** WHEN `GET /api/v1/data/prices/{profile}/{symbol}` names a profile and symbol of AC-1 and AC-2, the API shall answer 200 with `months`: one entry per month from January of the year of the earlier of `history_from` and `cached_from`, or of the current UTC year when both are null, to the current UTC month, each with `month` (`YYYY-MM`), `status` (`cached`, `not_cached`, `current` or `before_history`), `version` (the latest cached version, or null) and `gaps` (gaps that start in that month), and `closed_weekdays`, the list of broker dates. (covers `B2.9`, `BTS-1.41`)
@@ -70,8 +70,8 @@
 
 ### States
 
-- **AC-24** IF the profile has no `trading_calendar` version, THEN the Data page shall show a warning strip `No trading calendar for <profile>: gaps can't be checked. Run bt data infer-calendar.` and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
-- **AC-33** IF the profile has no `brokers/<id>.json` file, THEN the Data page shall show the warning strip `No broker profile file for <profile>: gaps can't be checked.` in place of AC-24's, and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
+- **AC-24** IF the AC-1 answer has `profile_file` true and `calendar` null, THEN the Data page shall show a warning strip `No trading calendar for <profile>: gaps can't be checked. Run bt data infer-calendar.` and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
+- **AC-33** IF the AC-1 answer has `profile_file` false and `profile` not null, THEN the Data page shall show the warning strip `No broker profile file for <profile>: gaps can't be checked.` in place of AC-24's, and the table of AC-18's dashes for every symbol. (covers `B2.9`, `BTS-1.41`)
 - **AC-25** IF no profile is found, THEN the Data page shall show `No price data yet` and `bt run fetches the months a run needs; bt data refetch fetches more.` (covers `B2.9`)
 - **AC-26** IF no dataset is stored, THEN the Reference datasets section shall show `No reference datasets yet` and `Import one with bt data import.` (covers `B2.9`, `BTS-1.42`)
 - **AC-27** IF a data request fails, THEN its section shall show an error strip with the reason, the HTTP status and Retry, and the other sections shall stay as they are. (covers `B2.9`)
@@ -90,7 +90,7 @@
 - 6.3 A `not_cached` month between two cached months → the months on each side are checked apart, so nothing inside the uncached month is a gap; each side's end is a range bound, and a hole it cuts is a gap when 30 min or more of it lie inside the cached months (`B1-market-data` AC-48).
 - 6.4 Days after the calendar's last day → not checked for gaps (`B1-market-data` AC-27); the note under the table names the calendar's last day.
 - 6.5 A symbol in the cache but not in the profile's symbol map → it still has a row (AC-2).
-- 6.6 A profile folder in the cache with no `brokers/<id>.json` → listed; its symbol map is empty, so only cached symbols show; with no server time rule there are no broker days, so it reads as AC-8 and shows the strip of AC-33.
+- 6.6 A profile folder in the cache with no `brokers/<id>.json` → listed; its symbol map is empty, so only cached symbols show; with no server time rule there are no broker days, so it reads as AC-8, AC-1 answers `profile_file` false, and the page shows the strip of AC-33, not AC-24's.
 - 6.7 FX history with holes on most days (`docs/guides/data-sources.md` 1.6) → thousands of gaps; the counts stay exact and the lists page.
 - 6.8 A refetch or a run writes a new month version while the page is open → a reload shows it; the open page keeps what it read.
 - 6.9 A dataset name used in two scopes (`global` and a profile) → two rows.
