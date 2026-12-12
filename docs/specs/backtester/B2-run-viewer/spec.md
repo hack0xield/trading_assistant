@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B2.1`, `B2.2`, `B2.4`, `B2.6`, `B2.12` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: `B1-minimal-chart` D-6 (D-1)
+- Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-90, AC-91, 6.8, 6.9
 
 ## 1. Problem and motivation
 
@@ -168,8 +169,8 @@
 - **AC-87** IF a drag on the price axis would make the factor of AC-84 lower than 0.25 or higher than 10, THEN the chart shall hold the factor at that limit (D-6). (covers `B2.2`)
 - **AC-88** IF a vertical drag of the chart with a manual price scale would leave inside the price pane less of the visible bars' range, from their lowest low to their highest high, than the smaller of that range and 5 % of the pane's height, THEN the chart shall stop the drag at the last position where that much is inside (D-6); with no bars the drag is free (6.21). (covers `B2.2`)
 - **AC-89** WHEN the run viewer opens or the browser reloads it, the chart shall show the whole period with the price scale in auto-scale. (covers `B2.2`, `B2.4`)
-- **AC-90** WHILE the crosshair is on a chart bar holding a ● or ring of a shown `marker` element, the chart shall show a tooltip with one line per ● or ring: `<element name> · <value in the instrument's digits>` for a used value or `<element name> (final) · <value>` for a final one, followed by ` · <text>` when its text is not empty. (covers `B2.2`, `B1.34`, `BTS-1.33`)
-- **AC-91** IF the crosshair's chart bar holds no ● or ring of a shown `marker` element, THEN the chart shall show no tooltip. (covers `B2.2`)
+- **AC-90** WHILE the crosshair is on a chart bar holding a ● or ring of a shown `marker` element, the chart shall show a tooltip with one line per ● or ring: `<element name> · <value in the instrument's digits>` for a used value or `<element name> (final) · <value>` for a final one, followed by ` · <text>` when its text is not empty. (covers `B2.2`, `B1.34`, `BTS-1.33`) *Changed after this spec was done, by B6-crowded-markers AC-5, AC-7, 2026-12-12: trade lines come first in the same tooltip.*
+- **AC-91** IF the crosshair's chart bar holds no ● or ring of a shown `marker` element, THEN the chart shall show no tooltip. (covers `B2.2`) *Changed after this spec was done, by B6-crowded-markers AC-8, 2026-12-12: a shown trade marker on the bar also shows the tooltip.*
 - **AC-92** WHEN the chart loads a new range or changes its chart timeframe (AC-28), it shall keep the visible time range the admin set, each end within one bar of the new chart timeframe. (covers `B2.4`)
 - **AC-93** WHEN the admin zooms with the mouse wheel or a pinch, the chart shall keep the time under the pointer or the pinch centre at the same horizontal position, within one bar of the chart timeframe after the zoom. (covers `B2.4`)
 - **AC-94** WHEN the chart shows a range reached by any sequence of pans and zooms, it shall draw the same candles, trades, orders, elements and markers for it as when the run opens and the view is set to that range. (covers `B2.2`, `B2.4`, `BTS-1.32`)
@@ -186,8 +187,8 @@
 - 6.5 A range outside the run's period → only the bars inside it, possibly none.
 - 6.6 A DST change in the range → higher-timeframe bars follow the broker's server-time periods (AC-53); at a fall-back, an `M5`, `M15` or `M30` chart timeframe has one bar per open time for the repeated server hour, so these bars differ there from what `BarBuilder` builds (AC-53); the time axis follows the browser zone (`B1-minimal-chart` 6.6).
 - 6.7 An element declared but never recorded → its legend row with nothing drawn (`B1-strategy-sdk` 6.5).
-- 6.8 Several markers or values in one chart bar → markers all drawn on that bar; lines, levels and zones keep the last (AC-11).
-- 6.9 A reversal, or an exit and entry in one bar → both markers on that bar (`B1-minimal-chart` 6.4).
+- 6.8 Several markers or values in one chart bar → markers all drawn on that bar; lines, levels and zones keep the last (AC-11). *Changed after this spec was done, by B6-crowded-markers AC-1, AC-3 (D-2), 2026-12-12: entries of one side merge into one marker with a count; exits keep a ● each with one label.*
+- 6.9 A reversal, or an exit and entry in one bar → both markers on that bar (`B1-minimal-chart` 6.4). *Changed after this spec was done, by B6-crowded-markers 6.1, 2026-12-12: the tooltip lists both trades.*
 - 6.10 A pending order with no end event → `B1-execution` AC-33 always writes one (`expired` or `cancelled` `end_of_run`).
 - 6.11 A run of runs stored before `B1-execution` or `B1-run-store` → no orders, no initial stops, no equity panes (AC-5, AC-7, AC-36).
 - 6.12 `?lang=de` → ignored; AC-17 goes on to the saved choice.
