@@ -1,6 +1,6 @@
 # B6: Table navigation: pager on top, sort by #, chart to row
 
-- Status: draft
+- Status: in progress
 - Stage: `B6.3`, `B6.4`, `B6.5` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-panels` D-3, for sorting by # only (D-1)
 
@@ -81,6 +81,11 @@
 - **AC-25** WHEN AC-24 highlights trade `n`, the Trades table shall show the page that holds it in the table's current order, by the page rule of AC-14. (covers `B6.5`, `BTS-1.35`)
 - **AC-26** WHEN AC-24 highlights trade `n`, the run viewer shall keep the open tab and shall not scroll the page (D-3). (covers `B6.5`)
 
+### Bar click and a waiting jump
+
+- **AC-27** WHILE a jump of ‹ ›, a row click or any other cause waits for its load (`B6-chart-jumps` AC-7), WHEN AC-14 selects a trade, the run viewer shall drop the waiting jump as a pan does (`B6-chart-jumps` AC-11), so that when its load arrives the chart keeps the view and price scale of AC-15 (D-4). (covers `B6.5`)
+- **AC-28** WHILE a jump waits for its load, WHEN the admin clicks a bar for which AC-21 applies, the run viewer shall keep the jump waiting, so its load places it by `B6-chart-jumps` AC-9 **[P]** (D-4). (covers `B6.5`)
+
 ## 6. Edge cases
 
 - 6.1 A table with 50 rows or fewer → both bars show `1–<N> of <N>` with ‹ › disabled, as the bar under the rows does now; flipping reverses the one page.
@@ -99,6 +104,9 @@
 - 6.14 The page of the trade ‹ › goes to is still loading or fails → its skeleton or error strip shows, as in 6.7; the row is highlighted once its page arrives.
 - 6.15 An order, signal or log row is highlighted, then ‹ or › → that row loses its highlight and trade `n`'s row has it (AC-24), seen when the Trades tab is opened.
 - 6.16 ‹ or › disabled (`B2-run-viewer` AC-64) → nothing is pressed; the highlight and pages stay.
+- 6.17 › to a trade whose jump needs a load, then a bar click before the load answers → the jump is dropped (AC-27); when the load arrives the chart keeps the clicked view, and the highlight, the phone header `#<m> of <N>` and the next ‹ › follow the clicked trade `m` (AC-14, AC-16, AC-17).
+- 6.18 A bar click on a trade while the waiting jump's load has failed (`B6-chart-jumps` AC-12) → the jump is dropped as after a pan (AC-27); the error strip and its Retry behave as after a pan, and no jump lands.
+- 6.19 A bar click with no trade while a jump waits → the jump stays and lands (AC-28); the highlight is already on the jump's trade when ‹ › started it (AC-24), so table and chart agree.
 
 ## 7. Non-functional requirements
 
@@ -126,6 +134,7 @@
 - **D-2** **[P]** A click anywhere in a chart bar's column that the trade tooltip lists trades for selects the tooltip's first trade, and moves nothing on the chart. Why: the tooltip already tells which trades a bar holds, so the click opens exactly what the admin read; the trade is already in view, so a jump would only move the view. Rejected: a hit test on the marker glyph — markers are a few pixels and merged on crowded bars; moving the chart as a row click does — the view the admin clicked in would change under them.
 
 - **D-3** **[P]** ‹ and › move the row highlight and the Trades page with the trade they go to, but keep the open tab and never scroll the page (founder, 2026-12-12, for the highlight; the rest [P]). This changes `B2-run-panels` AC-26's "until another row is clicked". Why: the admin's eyes are on the chart while pressing; a tab switch or a scroll on every press would move it or replace what another tab shows, while the page turn keeps the highlight findable. Rejected: opening the Trades tab on each press — the admin may be reading the Log beside the chart; scrolling as a bar click does (AC-18) — the chart would leave the screen on each press; moving the highlight only when the view lands — a dropped jump would leave the table on the old trade though the next press counts from the new one.
+- **D-4** A chart-bar click that selects a trade (AC-14) drops a waiting jump, as a pan does (founder, 2026-12-12); a bar click with no trade (AC-21) leaves it waiting **[P]**. This adds the bar click to the list of `B6-chart-jumps` AC-11. Why: the click is the admin's latest choice of trade; a jump landing after it would move the chart off the clicked trade and turn auto-scale on, while the highlight and the next ‹ › stay on the clicked one, against AC-15, D-2 and goal 2.4. A bar click with no trade selects nothing, so the jump the admin started is still their latest choice. Rejected: letting the jump land and moving the highlight back to its trade — the click the admin made last would be undone by a load they can't see; dropping the jump on any bar click — a click on an empty bar would cancel a ‹ › press for no visible reason.
 
 ## 11. Open questions
 

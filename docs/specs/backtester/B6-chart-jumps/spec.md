@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B6.2` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-1, for the load of a jump only (D-4)
+- Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-11
 
 ## 1. Problem and motivation
 
@@ -52,7 +53,7 @@
 - **AC-8** WHILE a jump waits for its load, the chart shall keep the view and the price scale it had. (covers `B6.2`)
 - **AC-9** WHEN the load a jump waits for arrives, the chart shall move the view once, to the view of AC-1 or AC-2 counted by AC-4, and turn price auto-scale on (`B2-run-viewer` AC-85); later loads keep that view by `B2-run-viewer` AC-92. (covers `B6.2`, `B2.4`)
 - **AC-10** WHILE the loaded range reaches as far as AC-7 asks and its chart timeframe is at most a tenth of the padding, WHEN a jump starts, the chart shall move the view at once, with no load first. (covers `B6.2`)
-- **AC-11** WHEN the admin pans, zooms with the wheel or a pinch, presses −, + or Whole run, or starts another jump while a jump waits, the run viewer shall drop the waiting jump. (covers `B6.2`)
+- **AC-11** WHEN the admin pans, zooms with the wheel or a pinch, presses −, + or Whole run, or starts another jump while a jump waits, the run viewer shall drop the waiting jump. (covers `B6.2`) *Changed after this spec was done, by B6-table-navigation AC-27, AC-28 (D-4), 2026-12-12: a chart-bar click that selects a trade (B6-table-navigation AC-14) also drops a waiting jump; a bar click that selects no trade leaves it waiting.*
 - **AC-12** IF the load a jump waits for fails, THEN the run viewer shall keep the jump waiting, so the answer to Retry in the error strip (`B2-run-viewer` AC-41) places it. (covers `B6.2`)
 - **AC-13** IF a jump targets the view the chart shows, unmoved since that same jump placed it, THEN the run viewer shall neither move the view nor load. (covers `B6.2`)
 
