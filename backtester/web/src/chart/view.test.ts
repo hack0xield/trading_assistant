@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { indexTime } from "./range";
-import { type Bars, timeIndex, ViewTracker } from "./view";
+import { indexTime, rowTarget, tradeTarget } from "./range";
+import { type Bars, barView, timeIndex, ViewTracker } from "./view";
 
 const T0 = 1740960000; // 2025-03-03 00:00 UTC, a Monday
 const H = 3600;
@@ -38,6 +38,55 @@ describe("timeIndex", () => {
     for (const i of [-7.25, 0, 0.4, 1.5, 2.75, 3, 9.5]) {
       expect(timeIndex(gap, indexTime(gap, i, H), H)).toBeCloseTo(i, 12);
     }
+  });
+});
+
+describe("barView", () => {
+  // Two weeks of weekday H1 bars from Monday 2025-02-24 00:00 UTC; each Friday's last bar opens
+  // at 21:00, and the next bar is Monday's 00:00.
+  const MON = 1740355200;
+  const at = (day: number, hour: number) => MON + day * 86400 + hour * H;
+  const bars = Array.from({ length: 14 * 24 }, (_, i) => MON + i * H).filter((t) => {
+    const day = Math.floor((t - MON) / 86400) % 7;
+    const hour = ((t - MON) / H) % 24;
+    return day < 4 || (day === 4 && hour < 22);
+  });
+  // The run's bars (`runSpan`): the first bar's open to the last one's close, Friday 2025-03-07
+  // 22:00.
+  const span: [number, number] = [MON, at(11, 22)];
+  const view = (t: ReturnType<typeof rowTarget>) => barView(bars, H, t, span);
+
+  it("AC-4: a mid-week row shows 10 H1 bars on each side", () => {
+    // Wednesday 12:00: 02:00 to 22:00.
+    expect(view(rowTarget(at(2, 12), H))).toEqual([at(2, 2), at(2, 22)]);
+  });
+
+  it("AC-5: a row at Friday 22:00 counts back from Friday 21:00 and on from Monday 00:00", () => {
+    expect(view(rowTarget(at(4, 22), H))).toEqual([at(4, 11), at(7, 10)]);
+  });
+
+  it("AC-4: a row at Monday's first bar counts the bars before it on Friday", () => {
+    // Monday 00:00 back 10 bars: Friday 21:00 is 1, Friday 12:00 is 10.
+    expect(view(rowTarget(at(7, 0), H))).toEqual([at(4, 12), at(7, 10)]);
+  });
+
+  it("AC-4: a trade pads half its span along the bars, past the weekend", () => {
+    // Thursday 20:00 to Friday 20:00: half of 24 h is 12 bars. Right of Friday 20:00: Friday
+    // 21:00 is 1, Monday 00:00 is 2, Monday 10:00 is 12.
+    const trade = {
+      entry_time: new Date(at(3, 20) * 1000).toISOString(),
+      exit_time: new Date(at(4, 20) * 1000).toISOString(),
+    };
+    expect(view(tradeTarget(trade, H))).toEqual([at(3, 8), at(7, 10)]);
+  });
+
+  it("AC-6: a target 3 bars after the period start ends the view at the first bar", () => {
+    expect(view(rowTarget(at(0, 3), H))).toEqual([MON, at(0, 13)]);
+  });
+
+  it("AC-6: a target 3 bars before the last bar ends the view at the last bar's close", () => {
+    // Friday 2025-03-07 18:00; its last bar opens at 21:00.
+    expect(view(rowTarget(at(11, 18), H))).toEqual([at(11, 8), at(11, 22)]);
   });
 });
 
@@ -127,6 +176,41 @@ describe("ViewTracker", () => {
     view.input();
     expect(view.onLogical({ from: 0, to: 1 }, { times: [], seconds: H })).toBeNull();
     expect(view.wanted).toEqual(WHOLE);
+  });
+
+  const target = { from: T0 + 48 * H, to: T0 + 48 * H, pad: 10 * H };
+
+  it("AC-8, AC-12: a waiting jump stays through a reload and the layout's change after it", () => {
+    const view = new ViewTracker(WHOLE);
+    view.pending = target;
+    view.placed = target;
+    view.input();
+    view.programmatic(() => view.onLogical({ from: 10, to: 50 }, hours(96)));
+    expect(view.onLogical({ from: 12, to: 52 }, hours(96))).toEqual({ place: WHOLE });
+    expect(view.pending).toEqual(target);
+    expect(view.placed).toEqual(target);
+  });
+
+  it("AC-11: a pan after an input drops the waiting jump and ends the placed one", () => {
+    const view = new ViewTracker(WHOLE);
+    view.pending = target;
+    view.placed = target;
+    view.input();
+    expect(view.onLogical({ from: 10, to: 50 }, hours(96))).toMatchObject({ zoomed: false });
+    expect(view.pending).toBeNull();
+    expect(view.placed).toBeNull();
+  });
+
+  it("AC-11: a programmatic move drops the jump only when told", () => {
+    const view = new ViewTracker(WHOLE);
+    view.pending = target;
+    view.placed = target;
+    view.programmatic(() => "setVisibleLogicalRange");
+    expect(view.pending).toEqual(target);
+    expect(view.placed).toEqual(target);
+    view.drop();
+    expect(view.pending).toBeNull();
+    expect(view.placed).toBeNull();
   });
 
   it("a programmatic change that throws still ends the programmatic state", () => {

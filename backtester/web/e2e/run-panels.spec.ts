@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // `tests/e2e_app.py`: PANELS has 60 trades (the 9th ambiguous), 7 orders, 8 signals, 2 data gaps
-// and a 6-row log; each project deletes its own run.
+// and a 7-row log, one row in the weekend gap; each project deletes its own run.
 const PANELS = "01JFZ00000000000000000E2E5";
 const DELETE_DESKTOP = "01JFZ00000000000000000E2E6";
 const DELETE_PHONE = "01JFZ00000000000000000E2E7";
@@ -41,7 +41,7 @@ test("stats, strip, tab counts and paging (AC-16, AC-17, AC-19, AC-20, AC-21)", 
   else await expect(page.getByTestId("stats-row")).toContainText("Net P&L");
   await expect(tab(page, /^Trades\s*60/)).toBeVisible();
   await expect(tab(page, /^Orders/)).toBeVisible();
-  await expect(tab(page, /^Log\s*6/)).toBeVisible();
+  await expect(tab(page, /^Log\s*7/)).toBeVisible();
   await expect(page.getByText("1–50 of 60")).toBeVisible();
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(page.getByText("51–60 of 60")).toBeVisible();
@@ -80,7 +80,7 @@ test("the Log tab: level control and a log row moves the chart (AC-24, AC-25, AC
   await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
   await tab(page, /^Log/).click();
   const level = page.getByRole("group", { name: "Log level" });
-  await expect(level.getByRole("button", { name: /^Info\s*6/ })).toHaveAttribute(
+  await expect(level.getByRole("button", { name: /^Info\s*7/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -97,6 +97,30 @@ test("the Log tab: level control and a log row moves the chart (AC-24, AC-25, AC
   const at = Date.parse("2025-03-04T00:00:00Z") / 1000;
   expect(Math.abs(from - (at - 36000))).toBeLessThanOrEqual(3600);
   expect(Math.abs(to - (at + 36000))).toBeLessThanOrEqual(3600);
+});
+
+test("a log row in the weekend gap shows 10 bars of Friday and 10 of Monday (B6 AC-4, AC-5)", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(`/runs/${PANELS}`);
+  const chart = page.getByTestId("run-chart");
+  await expect(chart).toHaveAttribute("data-bars", "400");
+  await tab(page, /^Log/).click();
+  const before = await range(page);
+  // At Friday 2025-03-07 23:30, between Friday's last H1 bar (23:00) and Monday's first (00:00).
+  await logRow(page, isMobile, "Late on Friday").first().click();
+  await expect.poll(async () => (await range(page))[0]).not.toBe(before[0]);
+  const [from, to] = await range(page);
+  const fridayLast = Date.parse("2025-03-07T23:00:00Z") / 1000;
+  const mondayFirst = Date.parse("2025-03-10T00:00:00Z") / 1000;
+  // Counted along the bars, so the weekend takes no space: 10 bars back from Friday's last and
+  // 10 on from Monday's first, each within one bar.
+  expect(Math.abs(from - (fridayLast - 10 * 3600))).toBeLessThanOrEqual(3600);
+  expect(Math.abs(to - (mondayFirst + 10 * 3600))).toBeLessThanOrEqual(3600);
+  // The view's bars reach from the Friday to the Monday.
+  expect(new Date(from * 1000).getUTCDay()).toBe(5);
+  expect(new Date(to * 1000).getUTCDay()).toBe(1);
 });
 
 test("Run details, orders and signals tabs (AC-18, AC-22, AC-23)", async ({ page }) => {

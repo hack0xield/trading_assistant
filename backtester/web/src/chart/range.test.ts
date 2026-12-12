@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   barAt,
+  CLOSED_REACH,
+  fine,
+  highestSeconds,
   indexTime,
+  jumpLoad,
   needsLoad,
   type Range,
   requestRange,
+  rowTarget,
+  runSpan,
   type Step,
   stepTrade,
-  viewAround,
+  tradeTarget,
 } from "./range";
 
 type Span = { entry_time: string; exit_time: string };
@@ -188,9 +194,63 @@ describe("indexTime", () => {
   });
 });
 
-describe("viewAround", () => {
-  it("AC-27: 10 bars each side of the row's time", () => {
-    expect(viewAround(1_000_000, 3600)).toEqual([1_000_000 - 36_000, 1_000_000 + 36_000]);
-    expect(viewAround(1_000_000, 60)).toEqual([1_000_000 - 600, 1_000_000 + 600]);
+describe("highestSeconds", () => {
+  it("AC-3: the longest of the record's timeframes", () => {
+    const record = { timeframe: "M1", timeframes: [{ timeframe: "M1" }, { timeframe: "H4" }] };
+    expect(highestSeconds(record)).toBe(14_400);
+  });
+  it("AC-3: the record's timeframe when it has no timeframes", () => {
+    expect(highestSeconds({ timeframe: "H1" })).toBe(3600);
+    expect(highestSeconds({ timeframe: "M5", timeframes: null })).toBe(300);
+    expect(highestSeconds({ timeframe: "M15", timeframes: [] })).toBe(900);
+  });
+});
+
+describe("runSpan", () => {
+  // A 2025-03-01..2025-06-30 run whose period starts on Friday 22:00 UTC, a closed market.
+  const period = { start_utc: "2025-02-28T22:00:00Z", end_utc: "2025-06-30T21:00:00Z" };
+  const T0 = 1740960000; // 2025-03-03 00:00 UTC, the first bar
+  it("AC-6: the first bar's open to the last H1 bar's close, inside a period without bars at its ends", () => {
+    const bars = { first_utc: "2025-03-03T00:00:00Z", last_utc: "2025-03-03T01:00:00Z" };
+    expect(runSpan({ timeframe: "H1", period, bars })).toEqual([T0, T0 + 7200]);
+  });
+  it("AC-6: the last bar's close is of the record's lowest timeframe", () => {
+    const bars = { first_utc: "2025-03-03T00:00:00Z", last_utc: "2025-03-03T01:00:00Z" };
+    expect(runSpan({ timeframe: "M1", period, bars })).toEqual([T0, T0 + 3660]);
+  });
+  it("AC-6: a run with no bars spans its period", () => {
+    const bars = { first_utc: null, last_utc: null };
+    expect(runSpan({ timeframe: "H1", period, bars })).toEqual([
+      T0 - 2 * 3600 - 2 * 86400,
+      Date.parse(period.end_utc) / 1000,
+    ]);
+  });
+});
+
+describe("jump targets", () => {
+  const iso = (s: number) => new Date(s * 1000).toISOString();
+  it("AC-1: a row pads 10 bars of the highest timeframe", () => {
+    expect(rowTarget(1_000_000, 3600)).toEqual({ from: 1_000_000, to: 1_000_000, pad: 36_000 });
+    expect(rowTarget(1_000_000, 14_400).pad).toBe(144_000);
+  });
+  it("AC-2: a trade pads half its span, or 10 bars of the highest timeframe when longer", () => {
+    const short = { entry_time: iso(1_000_000), exit_time: iso(1_007_200) };
+    expect(tradeTarget(short, 3600)).toEqual({ from: 1_000_000, to: 1_007_200, pad: 36_000 });
+    const long = { entry_time: iso(1_000_000), exit_time: iso(1_100_000) };
+    expect(tradeTarget(long, 3600)).toEqual({ from: 1_000_000, to: 1_100_000, pad: 50_000 });
+  });
+  it("AC-7: a jump loads its padded target and 4 days more on each side, in whole seconds", () => {
+    expect(CLOSED_REACH).toBe(345_600);
+    expect(jumpLoad({ from: 1_000_000, to: 1_000_000, pad: 36_000 })).toEqual([
+      1_000_000 - 36_000 - 345_600,
+      1_000_000 + 36_000 + 345_600,
+    ]);
+    expect(jumpLoad({ from: 1_000_000, to: 1_000_001, pad: 0.5 })).toEqual([654_399, 1_345_602]);
+  });
+  it("AC-7, AC-10: bars are fine when 10 of them fit in the padding", () => {
+    expect(fine(3600, 36_000)).toBe(true);
+    expect(fine(3601, 36_000)).toBe(false);
+    expect(fine(14_400, 36_000)).toBe(false);
+    expect(fine(60, 600)).toBe(true);
   });
 });

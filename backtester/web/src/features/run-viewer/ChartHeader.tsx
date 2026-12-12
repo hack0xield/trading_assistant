@@ -19,11 +19,12 @@ type Props = {
   timeframes: string[];
   /** The trade the last ‹ › or trade row went to, while the view is still the one it set. */
   stepped: Step | null;
+  /** Jumps to the step's trade (B6-chart-jumps AC-2); the chart places its view. */
   onStep: (step: Step) => void;
   /** The price scale's state (AC-83, AC-84). */
   price: PriceState;
-  /** Moves the view; `resetPrice` turns the price auto-scale back on (AC-85, AC-86). */
-  onView: (range: Range, opts?: { resetPrice?: boolean }) => void;
+  /** Moves the view, − and + (AC-86). */
+  onView: (range: Range) => void;
   onWhole: () => void;
   onAuto: () => void;
   /** The phone's Legend button, shown after ‹ › below 768 px (AC-36). */
@@ -63,9 +64,7 @@ export function ChartHeader({
   const previous = stepTrade(trades, visible, -1, bar, stepped);
   const next = stepTrade(trades, visible, 1, bar, stepped);
   const go = (step: Step | null) => {
-    if (!step) return;
-    onStep(step);
-    onView(step.view, { resetPrice: true });
+    if (step) onStep(step);
   };
   const width = visible[1] - visible[0];
   const wholeWidth = whole[1] - whole[0];
