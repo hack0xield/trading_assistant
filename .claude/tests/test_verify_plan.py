@@ -1,7 +1,11 @@
-"""Tests of `.claude/hooks/verify-plan.py`: test-time-budgets AC-15 and AC-16."""
+"""Tests of `.claude/hooks/verify-plan.py`: test-time-budgets AC-15 and AC-16, and the reuse of
+a passing run (agent-workflow/review-round-time 2.1)."""
 
 import importlib.util
+import subprocess
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "hooks" / "verify-plan.py"
 spec = importlib.util.spec_from_file_location("verify_plan", SCRIPT)
@@ -81,7 +85,7 @@ def test_a_covered_command_collects_only_and_a_slow_selection_is_still_covered()
     assert vp.covered("uv run pytest -q -m slow tests/test_a.py") is None
 
 
-def make_project(tmp_path: Path, check_output: str) -> Path:
+def make_project(tmp_path: Path, check_output: str, *, in_git: bool = True) -> Path:
     """A repo copy whose backtester/check.sh prints `check_output` and exits 0."""
     plan_dir = tmp_path / "docs" / "specs" / "p" / "x-y"
     plan_dir.mkdir(parents=True)
@@ -94,12 +98,25 @@ def make_project(tmp_path: Path, check_output: str) -> Path:
     )
     script.chmod(0o755)
     (project / "marker").write_text("")
+    (project / "gone.py").write_text("")
+    if in_git:
+        git(tmp_path, "init", "-q")
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "-q", "--no-verify", "-m", "init")
     return plan_dir
 
 
-def run_main(plan_dir: Path, tmp_path: Path, monkeypatch, capsys) -> tuple[int, str]:
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+        cwd=repo,
+        check=True,
+    )
+
+
+def run_main(plan_dir: Path, tmp_path: Path, monkeypatch, capsys, *flags: str) -> tuple[int, str]:
     monkeypatch.setattr(vp, "ROOT", tmp_path)
-    monkeypatch.setattr(vp.sys, "argv", ["verify-plan.py", str(plan_dir)])
+    monkeypatch.setattr(vp.sys, "argv", ["verify-plan.py", *flags, str(plan_dir)])
     calls: list[object] = []
 
     def fake_run(command, cwd):
@@ -157,3 +174,192 @@ def test_main_shows_warn_lines_when_check_sh_fails(tmp_path: Path, monkeypatch, 
     assert code == 1
     assert lines[0].startswith("FAIL") and lines[0].endswith("./check.sh --full")
     assert lines[1] == "    WARN unmarked slow: tests/t.py::t call 0.4 s"
+
+
+def ran(out: str) -> bool:
+    """True when the run executed check.sh rather than reusing the stored output."""
+    return "'./check.sh --full'" in out
+
+
+def test_a_second_run_on_the_same_tree_reuses_the_output(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    code, first = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    code2, second = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert code == code2 == 0 and ran(first) and not ran(second)
+    header, *rest = second.splitlines()
+    assert header.startswith("verify-plan: same tree as the passing run of ")
+    assert "output reused (fingerprint " in header
+    assert "\n".join(rest).strip().removesuffix("[]").strip() == first.split("\n[")[0].strip()
+
+
+def test_a_marker_only_plan_edit_reuses(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    plan = plan_dir / "plan.md"
+    plan.write_text(plan.read_text().replace("### 2.1 [ ]", "### 2.1 [x]"))
+
+    _, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert "output reused" in out and not ran(out)
+
+
+def edit_tracked(root: Path) -> None:
+    (root / "backtester" / "marker").write_text("edited")
+
+
+def add_untracked(root: Path) -> None:
+    (root / "backtester" / "new.py").write_text("")
+
+
+def delete_tracked(root: Path) -> None:
+    (root / "backtester" / "marker").unlink()
+
+
+def change_command(root: Path) -> None:
+    plan = root / "docs" / "specs" / "p" / "x-y" / "plan.md"
+    plan.write_text(plan.read_text().replace("tests/test_slow.py", "tests/test_other.py"))
+
+
+def change_manual_line(root: Path) -> None:
+    plan = root / "docs" / "specs" / "p" / "x-y" / "plan.md"
+    plan.write_text(plan.read_text() + "- AC-2 — the chart looks right\n")
+
+
+@pytest.mark.parametrize(
+    "change", [edit_tracked, add_untracked, delete_tracked, change_command, change_manual_line]
+)
+def test_a_change_reruns(tmp_path: Path, monkeypatch, capsys, change) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    change(tmp_path)
+
+    _, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert ran(out) and "output reused" not in out
+
+
+def test_a_failing_run_is_not_stored(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    monkeypatch.setenv("FAKE_EXIT", "1")
+    code, _ = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    monkeypatch.delenv("FAKE_EXIT")
+
+    code2, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert code == 1 and code2 == 0 and ran(out)
+    assert (tmp_path / ".git" / "verify-plan-last.json").is_file()
+
+
+def test_fresh_reruns_and_stores(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    _, out = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--fresh")
+
+    assert ran(out) and "output reused" not in out
+
+
+def test_the_store_is_in_the_git_dir_and_not_listed(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert (tmp_path / ".git" / "verify-plan-last.json").is_file()
+    assert "verify-plan" not in status.stdout
+
+
+def test_changed_lists_edited_new_and_deleted_files_only(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    (tmp_path / "backtester" / "loose.py").write_text("")
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    edit_tracked(tmp_path)
+    add_untracked(tmp_path)
+    (tmp_path / "backtester" / "gone.py").unlink()
+    (tmp_path / "backtester" / "loose.py").unlink()
+    plan = plan_dir / "plan.md"
+    plan.write_text(plan.read_text().replace("### 2.1 [ ]", "### 2.1 [x]"))
+
+    code, out = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--changed")
+
+    assert code == 0
+    assert out.split("\n[")[0].split() == [
+        "backtester/gone.py",
+        "backtester/loose.py",
+        "backtester/marker",
+        "backtester/new.py",
+    ]
+    assert out.rstrip().endswith("[]")
+
+
+def test_changed_exits_2_with_no_store(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+
+    code, out = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--changed")
+
+    assert code == 2 and not ran(out)
+
+
+def test_changed_exits_2_when_the_stored_run_ran_other_commands(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    change_command(tmp_path)
+
+    code, out = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--changed")
+
+    assert code == 2 and "other commands" in out
+
+
+def test_a_failed_fresh_run_drops_the_stored_pass(tmp_path: Path, monkeypatch, capsys) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    monkeypatch.setenv("FAKE_EXIT", "1")
+    code, _ = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--fresh")
+    monkeypatch.delenv("FAKE_EXIT")
+
+    _, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert code == 1 and ran(out) and "output reused" not in out
+
+
+def test_a_tree_that_changed_during_the_run_is_not_stored(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH)
+    monkeypatch.setattr(vp, "ROOT", tmp_path)
+    monkeypatch.setattr(vp.sys, "argv", ["verify-plan.py", str(plan_dir)])
+
+    def editing_run(command, cwd):
+        edit_tracked(tmp_path)
+        return True, BOTH
+
+    monkeypatch.setattr(vp, "run", editing_run)
+    code = vp.main()
+
+    assert code == 0
+    assert "the tree changed during the run, result not stored" in capsys.readouterr().out
+    assert not (tmp_path / ".git" / "verify-plan-last.json").exists()
+
+
+def test_outside_git_it_runs_stores_nothing_and_changed_exits_2(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    plan_dir = make_project(tmp_path, BOTH, in_git=False)
+
+    code, first = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    code2, second = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+    code3, _ = run_main(plan_dir, tmp_path, monkeypatch, capsys, "--changed")
+
+    assert code == code2 == 0 and ran(first) and ran(second)
+    assert "not stored" not in first
+    assert code3 == 2

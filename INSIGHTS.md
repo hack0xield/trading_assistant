@@ -10,7 +10,7 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## What Works
 
-_None yet._
+- **2026-12-12**: A subagent waits for its own background job by running it as `<cmd>; echo "exit $?"` and then looping a foreground `timeout 170 bash -c 'until grep -q "^exit " <output file>; do sleep 5; done'` until it finds the line. Why: a completion notice reaches a subagent only when one of its own tool calls returns, and the harness moves any foreground call to the background after 180 s, whatever its timeout. Ref: review-round-time 3.2
 
 ## What Doesn't Work
 

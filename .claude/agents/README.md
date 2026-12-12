@@ -13,7 +13,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | 3 | Plan | skill [implementation-planner](../skills/implementation-planner/SKILL.md), session A or another | a requirements review and the founder's answers, the workflow (`single-agent`, or `multi-agent` when the founder accepts parallel steps), the `Chunks:` line, `plan.md`, an `approved` spec; `check-spec.py` passes |
 | — | Gate 1 | founder says implement | the plan and its **[P]** items are accepted |
 | 4 | Implement | skill [implement](../skills/implement/SKILL.md), new session B; each chunk of steps in a fresh [implementer](implementer.md) agent on Sonnet, or on Opus for chunks the plan marks `opus`, every fix round and an escalation on fixed triggers (`docs/README.md` 8.11) | every plan step `[x]` |
-| 5 | Checks | `python3 .claude/hooks/verify-plan.py <spec folder>` (run by `implement`): `./check.sh --full`, then the plan's other commands, once each; pytest commands `check.sh` covers are only collected, and a trailing `&& ./check.sh` in an older plan's step Check is dropped | all pass |
+| 5 | Checks | `python3 .claude/hooks/verify-plan.py <spec folder>` (run by `implement`): `./check.sh --full`, then the plan's other commands, once each; pytest commands `check.sh` covers are only collected, and a trailing `&& ./check.sh` in an older plan's step Check is dropped; a passing run is stored and reused while the tree and the commands stay the same | all pass |
 | 6 | Review | agent [reviewer](reviewer.md), fresh context (called by `implement`) | nothing blocks; at most 4 rounds (`docs/README.md` 8.6) |
 | 7 | `architecture.md` changes, result docs, `INSIGHTS.md`, plan deleted, spec `done` | `implement`, session B or a new one | the report |
 | — | Gate 2 | founder commits and merges | rejected findings (`[-]`) seen |
@@ -34,7 +34,7 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 | `session-review` | skill, fresh session after a run | a report in `docs/specs/agent-workflow/review-<spec>/` and a row in its `baselines.md`; proposals only |
 | `implementer` | agent, `sonnet` (`opus` for marked chunks, fix rounds and escalations, by `implement`) | its steps' `Files` and mechanical fallout, for a chunk, a fix round or a wave step |
 | `reviewer` | agent, `opus` | nothing; returns findings |
-| `check-spec.py`, `verify-plan.py`, `check.sh` | scripts | nothing tracked |
+| `check-spec.py`, `verify-plan.py`, `check.sh` | scripts | nothing tracked; `verify-plan.py` keeps its last passing run in the git dir |
 
 ## Rules for this folder
 
@@ -57,4 +57,6 @@ Skills do the work, one agent judges it. The skill and agent files are the sourc
 - Skills are split into project rules and references (`.claude/skills/README.md`), and a step names a reference only for its own subject: the B0.8 plan named every skill whose trigger matched, so four generic guides stayed loaded for the whole session (2026-12-04).
 - `implement` runs steps in chunks, each in a fresh subagent, and the planner picks the chunks: on B1-strategy-sdk one session did all 8 steps in about 470 tool calls, reached about 368k tokens and was compacted twice, and every call resent the whole context (2026-12-09). A subagent per step would add a cold start and reread the same files, so a chunk is consecutive steps on the same modules. Goal: the main session stays at about 50–100k tokens per spec.
 - `verify-plan.py` runs once before review round 1 and then only inside each reviewer, and implementers run on Opus for fix rounds and for chunks with a step that fixes something broken, has a performance criterion or has heavy algorithmic work: on B2-run-viewer the main session and the reviewer ran it on the same tree in rounds 2–4 (about 28 min of repeats), and a Sonnet fix round with a speed target ran out of turns (founder, 2026-12-11).
+- `verify-plan.py` reuses its last passing run when nothing it checks changed, and the reviewer starts it in the background and reads its output last: round 1 ran it twice on the same tree, and each round took about the run's time, 7.7–9.5 min against runs of 7.1–7.3 min, though reading didn't depend on it. The reviewer keeps its own run, so a fix round still ends with a full-tier run (review-round-time 1.1–1.6, 2026-12-12).
+- After the last review round, `implement` reruns only `./check.sh` and the changed test files when only tests changed: the full rerun cost about 7 min for test-only fixes (B6-crowded-markers, 2026-12-12).
 - Revisit when real feature work shows a gap this setup can't cover.

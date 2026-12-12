@@ -35,12 +35,22 @@ REDIRECT = re.compile(r"(?<![-=<>])\d?>[>|]?\s*(?!&\d?-?(?:\s|$)|/dev/null(?=[\s
 TEE = re.compile(r"(?:^|[\s|;&(])tee\s+(?:-\S+\s+)*(?!/dev/null(?=[\s;&|<>()]|$))[^\s|;&-]")
 SED_INPLACE = re.compile(r"\bsed\b[^|;&\n]*\s(?:-[a-zA-Z]*i\S*|--in-place\S*)(?:\s|$)")
 CATEGORIES = [
-    ("verify-plan", re.compile(r"python3?\s+\S*verify-plan\.py")),
+    ("verify-plan", re.compile(r"python3?\s+\S*verify-plan\.py(?!\s+--changed)")),
     ("check.sh", re.compile(r"(^|[\s;&|(])(\./|bash\s+\S*)check\.sh")),
     ("pytest", re.compile(r"\bpytest\b")),
     ("lint", re.compile(r"\b(ruff|biome|lint-imports)\b")),
     ("git", re.compile(r"\bgit\b")),
 ]
+# A verify-plan.py call that printed this ran nothing (review-round-time 2.1): it counts as
+# "verify-plan reused", so suite calls stay comparable with older rows; `--changed` runs nothing
+# and is "other". A background call's output shows in the first later tool result whose call
+# names its task ID (a read of its output file); a real run's summary line settles it as run.
+REUSED = "verify-plan reused"
+REUSED_OUTPUT = re.compile(
+    r"same tree as the passing run of [^\n]*?, output reused \(fingerprint [0-9a-f]{12}\)"
+)
+REAL_OUTPUT = re.compile(r"verify-plan: \d+ ok \(")
+BACKGROUND_ID = re.compile(r"running in background with ID: (\w+)")
 
 
 def unquoted(row):
@@ -157,6 +167,7 @@ def measure(name, kind, records, start, end, rates, details, seen):
     tools, cmd_n, cmd_min, cmd_fail = Counter(), Counter(), defaultdict(float), Counter()
     pending, times, first_edit_turn, last_text, handback = {}, [], None, "", None
     background, git_writes, approvals = 0, [], []
+    inputs, bg_verify, bg_jobs = {}, set(), set()
     for d in records:
         t = d.get("timestamp")
         if not t or not (start <= ts(t) <= end):
@@ -176,6 +187,7 @@ def measure(name, kind, records, start, end, rates, details, seen):
                 if c.get("type") != "tool_use":
                     continue
                 tools[c["name"]] += 1
+                inputs[c.get("id")] = json.dumps(c.get("input"))
                 if c["name"] == "SubagentHandback":
                     handback = (c.get("input") or {}).get("message") or ""
                 if c["name"] == "Monitor":
@@ -190,14 +202,31 @@ def measure(name, kind, records, start, end, rates, details, seen):
                     cmd_n[cat] += 1
                     if c["input"].get("run_in_background"):
                         background += 1
+                        if cat == "verify-plan":
+                            bg_verify.add(c["id"])
                     if GIT_WRITE.search(cmd):
                         git_writes.append((ts(t), cmd))
                     pending[c["id"]] = (ts(t), cat, cmd)
         elif d.get("type") == "user":
             for c in content_list(d):
-                if c.get("type") != "tool_result" or c.get("tool_use_id") not in pending:
+                if c.get("type") != "tool_result":
+                    continue
+                body = json.dumps(c.get("content"))
+                reused = bool(REUSED_OUTPUT.search(body))
+                if c.get("tool_use_id") in bg_verify:
+                    bg_jobs.update(BACKGROUND_ID.findall(body))
+                for job in [j for j in bg_jobs if j in inputs.get(c.get("tool_use_id"), "")]:
+                    if reused or REAL_OUTPUT.search(body):
+                        bg_jobs.discard(job)
+                        cmd_n["verify-plan"] -= reused
+                        cmd_n[REUSED] += reused
+                if c.get("tool_use_id") not in pending:
                     continue
                 t0, cat, cmd = pending.pop(c["tool_use_id"])
+                if reused and cat == "verify-plan" and c["tool_use_id"] not in bg_verify:
+                    cat = REUSED
+                    cmd_n["verify-plan"] -= 1
+                    cmd_n[REUSED] += 1
                 cmd_min[cat] += (ts(t) - t0).total_seconds() / 60
                 if c.get("is_error"):
                     cmd_fail[cat] += 1
@@ -400,7 +429,7 @@ def main():
             f"{r['cold_turns']} | {usd(r['cost'])} |"
         )
     print("\n## Commands (runs / minutes / failed)\n")
-    cats = [k for k, _ in CATEGORIES] + ["other"]
+    cats = [k for k, _ in CATEGORIES] + [REUSED, "other"]
     print("| Agent | " + " | ".join(cats) + " | Background | Git writes | Founder approvals |")
     print("|---|" + "---|" * (len(cats) + 3))
     for r in rows:
