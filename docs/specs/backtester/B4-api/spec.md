@@ -1,6 +1,6 @@
 # B4: Public API: run search, summaries and comparison, overrides, requester, event feed and the v1 contract
 
-- Status: draft
+- Status: done
 - Stage: `B4.1`, `B4.3`, `B4.7`, `B4.11`, `B4.13`, `B4.15`, `B4.18`, `B4.19` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B4-jobs` D-6, in part (D-2); `B1-strategy-sdk` D-7, in part (D-7)
 

@@ -1,5 +1,6 @@
 """Read endpoints for one stored run: record, metrics and quality, paged trades, orders, signals
-and log, chart data (B1-minimal-chart AC-12–AC-17, D-3, D-4, D-6; B2-run-panels AC-1–AC-8).
+and log, chart data (B1-minimal-chart AC-12–AC-17, D-3, D-4, D-6; B2-run-panels AC-1–AC-8); a
+run's summary and the comparison of runs (B4-api AC-9–AC-16).
 
 No endpoint here calls the bridge (AC-18). Only `DELETE` writes: it removes a run whole, one at
 a time in the process (B2-run-panels AC-39–AC-41, AC-52, D-5, plan 1.9). Every run ID is checked
@@ -10,11 +11,12 @@ by `is_run_id` before it reaches the reader or the delete, so a malformed one bu
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
@@ -23,8 +25,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from backtester.adapters.mt5.client import clean
 from backtester.adapters.storage.run_delete import DeleteFailed, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
+from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.ulid import is_run_id
+from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile
+from backtester.domain.runs.index import DEFAULT_TIER_N, tier
+from backtester.domain.runs.summary import config_diff, run_mode, run_summary
+from backtester.entrypoints.api_jobs import Detail
+from backtester.entrypoints.api_lists import TIME, UNAVAILABLE
 
 ORDER_TYPES = ("market", "limit", "stop", "close", "position")  # B2-run-viewer AC-60
 # One delete at a time in the process (B2-run-panels 6.10, plan 1.9).
@@ -379,6 +387,63 @@ class EquityOut(_Out):
     drawdown_usd: list[float]
 
 
+class SummaryMetricsOut(_Out):
+    """Values of the run's `metrics.json`, unrounded; null where the run has none (AC-10)."""
+
+    trades: int | None
+    win_rate: float | None
+    net_usd: float | None
+    profit_factor: float | None
+    avg_r: float | None
+    expectancy_usd: float | None
+    max_drawdown_usd: float | None
+    max_drawdown_pct: float | None
+    max_consecutive_losses: int | None
+
+
+class CompareRunOut(_Out):
+    """A run's summary without `params` (B4-api AC-9–AC-11, AC-14)."""
+
+    run_id: str
+    link: str | None = Field(
+        description="`<WEB_BASE_URL>/runs/<run_id>`; null when `WEB_BASE_URL` is not set."
+    )
+    type: str
+    strategy: str = Field(description="the strategy's name; `-` for a run stored without one")
+    symbol: str
+    timeframes: list[str] = Field(description="the run's timeframes in its config's order")
+    from_: str = Field(alias="from", description="first broker day, YYYY-MM-DD")
+    to: str = Field(description="last broker day, YYYY-MM-DD")
+    requester: str | None = Field(description="null for a run stored before B1-run-store")
+    created_utc: str
+    mode: Literal["backtest", "live", "signal"] = Field(
+        description="`backtest` for a historical run; `live` or `signal` for a run on live data."
+    )
+    status: Literal["done", "running", "stopped", "failed"] = Field(
+        description="`done` for a stored backtest; `running`, `stopped` or `failed` for live."
+    )
+    tier: Literal["untested", "rare", "popular"] = Field(
+        description="the current tier of the run's strategy"
+    )
+    metrics: SummaryMetricsOut
+    warnings: int = Field(description="the run's log rows at level `warning`")
+    short_history: bool = Field(description="whether the run accepted a short history")
+
+
+class RunSummaryOut(CompareRunOut):
+    params: dict[str, Any] | None = Field(
+        description="the `params` of the run's stored config; null when it has none"
+    )
+
+
+class CompareOut(_Out):
+    runs: list[CompareRunOut] = Field(description="in the order of `ids`")
+    config_diff: dict[str, list[Any]] = Field(
+        description="each dotted config key whose values differ, to its value per run in the "
+        "order of `ids`; null for a run without the key"
+    )
+
+
 def _iso(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -397,12 +462,18 @@ Offset = Annotated[int, Query(ge=0)]
 Sort = Annotated[Literal["asc", "desc"], Query()]
 
 
+MAX_COMPARED = 10  # B4-api AC-16
+
+
 def runs_router(
     reader: RunReader,
     profiles: Sequence[BrokerProfile] = (),
     index_path: Path | None = None,
+    web_base_url: str | None = None,
+    tier_n: int = DEFAULT_TIER_N,
 ) -> APIRouter:
-    """The run endpoints; `DELETE` only with the run index's `index_path`."""
+    """The run endpoints; the summary, the comparison and `DELETE` only with the run index's
+    `index_path`."""
     router = APIRouter(prefix="/api/v1/runs")
 
     def stored(run_id: str) -> str:
@@ -410,6 +481,76 @@ def runs_router(
         if not is_run_id(run_id) or not reader.exists(run_id):
             raise HTTPException(404, f"run not found: {clean(run_id)}")
         return run_id
+
+    def missing(run_id: str) -> HTTPException:
+        return HTTPException(404, escape_controls(f"no run {run_id}"))  # B4-api AC-12
+
+    def known(run_id: str) -> str:
+        if not is_run_id(run_id) or not reader.exists(run_id):
+            raise missing(run_id)
+        return run_id
+
+    def strategy_counts() -> dict[tuple[str, str], int]:
+        """Distinct runs per (type, name), for the tier; 503 when the index can't be read."""
+        assert index_path is not None
+        try:
+            index = ReadOnlyRunIndex(index_path)
+        except sqlite3.Error as e:
+            raise HTTPException(503, UNAVAILABLE) from e
+        try:
+            return index.counts()
+        except sqlite3.Error as e:
+            raise HTTPException(503, UNAVAILABLE) from e
+        finally:
+            index.close()
+
+    def summary(run_id: str, counts: dict[tuple[str, str], int]) -> tuple[dict, dict]:
+        """The run's summary (B4-api AC-9–AC-11) and its record; reads no bars or trades (7.1).
+        A run deleted while it is read answers 404 (6.4)."""
+        try:
+            record = reader.record(run_id)
+            metrics, quality = reader.metrics(run_id), reader.quality(run_id)
+            warnings = reader.log_counts(run_id)["warning"]
+        except FileNotFoundError:
+            raise missing(run_id) from None
+        strategy = record["strategy"]
+        count = counts.get((strategy["type"], strategy.get("name") or ""), 0)
+        link = f"{web_base_url}/runs/{run_id}" if web_base_url else None
+        body = run_summary(run_id, record, metrics, quality, warnings, tier(count, tier_n), link)
+        return body, record
+
+    # Before `/{run_id}`, or `compare` is read as a run ID (plan 1.5).
+    if index_path is not None:
+
+        @router.get(
+            "/compare",
+            response_model=CompareOut,
+            response_model_by_alias=True,
+            responses={404: {"model": Detail}, 422: {"model": Detail}},
+        )
+        def compare_runs(
+            ids: Annotated[str, Query(description="2 to 10 distinct run IDs, joined by commas")],
+        ) -> dict:
+            """The runs' summaries without `params`, in the order of `ids`, and the config values
+            that differ between them (B4-api AC-14–AC-16)."""
+            wanted = ids.split(",")
+            if not 2 <= len(wanted) <= MAX_COMPARED:
+                raise HTTPException(
+                    422, f"ids: takes 2 to {MAX_COMPARED} run IDs, got {len(wanted)}"
+                )
+            twice = next((i for n, i in enumerate(wanted) if i in wanted[:n]), None)
+            if twice is not None:
+                raise HTTPException(422, escape_controls(f"ids: {twice} is given twice"))
+            for run_id in wanted:
+                known(run_id)
+            counts = strategy_counts()
+            runs, configs = [], []
+            for run_id in wanted:
+                body, record = summary(run_id, counts)
+                body.pop("params")
+                runs.append(body)
+                configs.append(record.get("config") or {})
+            return {"runs": runs, "config_diff": config_diff(configs)}
 
     # Unset optional fields stay out, so an older run answers as it did (B1-strategy-sdk AC-42).
     @router.get("/{run_id}", response_model=RunOut, response_model_exclude_unset=True)
@@ -505,6 +646,41 @@ def runs_router(
     def get_equity(run_id: str) -> Response:
         """The balance and drawdown after each trade, as columns."""
         return Response(reader.equity_json(stored(run_id)), media_type="application/json")
+
+    if index_path is not None:
+
+        @router.get(
+            "/{run_id}/summary",
+            response_model=RunSummaryOut,
+            response_model_by_alias=True,
+            responses={404: {"model": Detail}, 422: {"model": Detail}},
+        )
+        def get_summary(
+            run_id: str,
+            since: Annotated[
+                str | None,
+                Query(
+                    pattern=TIME,
+                    description="a UTC time YYYY-MM-DDTHH:MM:SSZ; for live and signal runs only",
+                ),
+            ] = None,
+        ) -> dict:
+            """The run's numbers and what they came from, all from its stored files
+            (B4-api AC-9–AC-13)."""
+            if since is not None:  # its format first, whatever the run's mode (AC-38)
+                try:
+                    datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ")
+                except ValueError:
+                    raise HTTPException(422, "since: not a UTC time YYYY-MM-DDTHH:MM:SSZ") from None
+            run_id = known(run_id)
+            if since is not None:
+                try:
+                    mode = run_mode(reader.record(run_id))
+                except FileNotFoundError:
+                    raise missing(run_id) from None
+                if mode == "backtest":
+                    raise HTTPException(422, "since applies to live and signal runs only")
+            return summary(run_id, strategy_counts())[0]
 
     # Registered last, so a 405 on a run path names GET in its Allow header, as before.
     if index_path is not None:

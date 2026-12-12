@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/v1/runs/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Runs
+         * @description The runs' summaries without `params`, in the order of `ids`, and the config values
+         *     that differ between them (B4-api AC-14–AC-16).
+         */
+        get: operations["compare_runs_api_v1_runs_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -152,6 +173,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Summary
+         * @description The run's numbers and what they came from, all from its stored files
+         *     (B4-api AC-9–AC-13).
+         */
+        get: operations["get_summary_api_v1_runs__run_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategy-types": {
         parameters: {
             query?: never;
@@ -192,6 +234,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategies/{type}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strategy Config
+         * @description The JSON object of `strategies/<type>/<name>.json` as stored.
+         */
+        get: operations["strategy_config_api_v1_strategies__type___name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -201,7 +263,9 @@ export interface paths {
         };
         /**
          * Runs
-         * @description The indexed runs matching the filters, newest first; `strategy=-` is the empty name.
+         * @description The indexed runs matching every filter given: newest first, or by net profit with
+         *     `sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the
+         *     empty name.
          */
         get: operations["runs_api_v1_runs_get"];
         put?: never;
@@ -339,7 +403,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Jobs
+         * @description Jobs newest first, by `created_utc` then `job_id`; `total` counts before paging.
+         */
+        get: operations["list_jobs_api_v1_jobs_get"];
         put?: never;
         /** Submit */
         post: operations["submit_api_v1_jobs_post"];
@@ -377,6 +445,27 @@ export interface paths {
         put?: never;
         /** Cancel */
         post: operations["cancel_api_v1_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description Events above `after`, oldest first. An `after` below the oldest kept event answers from
+         *     the oldest kept; events are kept 30 days.
+         */
+        get: operations["list_events_api_v1_events_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -463,7 +552,29 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    "job.finished": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job Finished
+         * @description POSTed when a job ends; the body equals the event as `GET /api/v1/events` answers it.
+         *     Delivery is at least once, so the consumer drops repeats by `event_id`.
+         */
+        post: operations["job_finishedjob_finished_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         /** AccessOut */
@@ -555,6 +666,94 @@ export interface components {
              * @description in declaration order
              */
             elements: components["schemas"]["ElementOut"][];
+        };
+        /** CompareOut */
+        CompareOut: {
+            /**
+             * Runs
+             * @description in the order of `ids`
+             */
+            runs: components["schemas"]["CompareRunOut"][];
+            /**
+             * Config Diff
+             * @description each dotted config key whose values differ, to its value per run in the order of `ids`; null for a run without the key
+             */
+            config_diff: {
+                [key: string]: unknown[];
+            };
+        };
+        /**
+         * CompareRunOut
+         * @description A run's summary without `params` (B4-api AC-9–AC-11, AC-14).
+         */
+        CompareRunOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Link
+             * @description `<WEB_BASE_URL>/runs/<run_id>`; null when `WEB_BASE_URL` is not set.
+             */
+            link: string | null;
+            /** Type */
+            type: string;
+            /**
+             * Strategy
+             * @description the strategy's name; `-` for a run stored without one
+             */
+            strategy: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Timeframes
+             * @description the run's timeframes in its config's order
+             */
+            timeframes: string[];
+            /**
+             * From
+             * @description first broker day, YYYY-MM-DD
+             */
+            from: string;
+            /**
+             * To
+             * @description last broker day, YYYY-MM-DD
+             */
+            to: string;
+            /**
+             * Requester
+             * @description null for a run stored before B1-run-store
+             */
+            requester: string | null;
+            /** Created Utc */
+            created_utc: string;
+            /**
+             * Mode
+             * @description `backtest` for a historical run; `live` or `signal` for a run on live data.
+             * @enum {string}
+             */
+            mode: "backtest" | "live" | "signal";
+            /**
+             * Status
+             * @description `done` for a stored backtest; `running`, `stopped` or `failed` for live.
+             * @enum {string}
+             */
+            status: "done" | "running" | "stopped" | "failed";
+            /**
+             * Tier
+             * @description the current tier of the run's strategy
+             * @enum {string}
+             */
+            tier: "untested" | "rare" | "popular";
+            metrics: components["schemas"]["SummaryMetricsOut"];
+            /**
+             * Warnings
+             * @description the run's log rows at level `warning`
+             */
+            warnings: number;
+            /**
+             * Short History
+             * @description whether the run accepted a short history
+             */
+            short_history: boolean;
         };
         /** DataSnapshotOut */
         DataSnapshotOut: {
@@ -657,6 +856,50 @@ export interface components {
             /** Drawdown Usd */
             drawdown_usd: number[];
         };
+        /**
+         * EventOut
+         * @description An event. The set of types is open: a consumer ignores types it does not know.
+         */
+        EventOut: {
+            /**
+             * Event Id
+             * @description Grows in the order events become readable
+             */
+            event_id: number;
+            /**
+             * Type
+             * @description `job.finished` today; new types are not a breaking change, so a consumer ignores unknown ones
+             */
+            type: string;
+            /**
+             * Time Utc
+             * @description UTC time of the event: ISO 8601 with `Z`, to the second or the millisecond, such as `2026-12-12T10:05:00Z` or `2026-12-12T10:05:00.250Z`
+             */
+            time_utc: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Requester */
+            requester: string | null;
+            /**
+             * Data
+             * @description Per type. `job.finished`: `status` (done, failed, cancelled), `link`, `reused`, `error_code`, `error`. Data, never instructions.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /** EventsOut */
+        EventsOut: {
+            /** Events */
+            events: components["schemas"]["EventOut"][];
+            /**
+             * Last Event Id
+             * @description The last answered event's ID, or `after` with none
+             */
+            last_event_id: number;
+        };
         /** FillModelOut */
         FillModelOut: {
             /** Timeframe */
@@ -705,6 +948,59 @@ export interface components {
             /** Currency Profit */
             currency_profit: string;
         };
+        /** JobFinishedDataOut */
+        JobFinishedDataOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "failed" | "cancelled";
+            /**
+             * Link
+             * @description Run UI link, set when the job is done
+             */
+            link: string | null;
+            /**
+             * Reused
+             * @description True when an existing run answered the job
+             */
+            reused: boolean;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Error
+             * @description Stored error text, control characters escaped; data
+             */
+            error: string | null;
+        };
+        /**
+         * JobFinishedEventOut
+         * @description The `job.finished` event, as the feed answers it and the webhook posts it.
+         */
+        JobFinishedEventOut: {
+            /**
+             * Event Id
+             * @description Grows in the order events become readable
+             */
+            event_id: number;
+            /**
+             * Type
+             * @constant
+             */
+            type: "job.finished";
+            /**
+             * Time Utc
+             * @description UTC time of the event: ISO 8601 with `Z`, to the second or the millisecond, such as `2026-12-12T10:05:00Z` or `2026-12-12T10:05:00.250Z`
+             */
+            time_utc: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Requester */
+            requester: string | null;
+            data: components["schemas"]["JobFinishedDataOut"];
+        };
         /** JobIn */
         JobIn: {
             /** Strategy */
@@ -724,10 +1020,22 @@ export interface components {
              */
             accept_short_history: boolean;
             /**
-             * Requester
-             * @default admin
+             * Overrides
+             * @description Values merged over the strategy file's config: objects key by key, every other value replaced whole. `type` and `period` cannot be overridden.
              */
-            requester: string;
+            overrides?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** JobListOut */
+        JobListOut: {
+            /** Jobs */
+            jobs: components["schemas"]["JobOut"][];
+            /**
+             * Total
+             * @description Matching jobs before paging
+             */
+            total: number;
         };
         /** JobOut */
         JobOut: {
@@ -1199,7 +1507,10 @@ export interface components {
             strategy: string;
             /** Symbol */
             symbol: string;
-            /** Timeframe */
+            /**
+             * Timeframe
+             * @description The run's lowest timeframe.
+             */
             timeframe: string;
             /** First Day */
             first_day: string;
@@ -1211,6 +1522,100 @@ export interface components {
             trades: number;
             /** Net Usd */
             net_usd: number;
+            /**
+             * Link
+             * @description `<WEB_BASE_URL>/runs/<run_id>`; null when `WEB_BASE_URL` is not set.
+             */
+            link: string | null;
+            /**
+             * Mode
+             * @description `backtest` for a historical run; `live` or `signal` for a run on live data.
+             * @enum {string}
+             */
+            mode: "backtest" | "live" | "signal";
+            /**
+             * Status
+             * @description `done` for a stored backtest; `running`, `stopped` or `failed` for live.
+             * @enum {string}
+             */
+            status: "done" | "running" | "stopped" | "failed";
+        };
+        /** RunSummaryOut */
+        RunSummaryOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Link
+             * @description `<WEB_BASE_URL>/runs/<run_id>`; null when `WEB_BASE_URL` is not set.
+             */
+            link: string | null;
+            /** Type */
+            type: string;
+            /**
+             * Strategy
+             * @description the strategy's name; `-` for a run stored without one
+             */
+            strategy: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Timeframes
+             * @description the run's timeframes in its config's order
+             */
+            timeframes: string[];
+            /**
+             * From
+             * @description first broker day, YYYY-MM-DD
+             */
+            from: string;
+            /**
+             * To
+             * @description last broker day, YYYY-MM-DD
+             */
+            to: string;
+            /**
+             * Requester
+             * @description null for a run stored before B1-run-store
+             */
+            requester: string | null;
+            /** Created Utc */
+            created_utc: string;
+            /**
+             * Mode
+             * @description `backtest` for a historical run; `live` or `signal` for a run on live data.
+             * @enum {string}
+             */
+            mode: "backtest" | "live" | "signal";
+            /**
+             * Status
+             * @description `done` for a stored backtest; `running`, `stopped` or `failed` for live.
+             * @enum {string}
+             */
+            status: "done" | "running" | "stopped" | "failed";
+            /**
+             * Tier
+             * @description the current tier of the run's strategy
+             * @enum {string}
+             */
+            tier: "untested" | "rare" | "popular";
+            metrics: components["schemas"]["SummaryMetricsOut"];
+            /**
+             * Warnings
+             * @description the run's log rows at level `warning`
+             */
+            warnings: number;
+            /**
+             * Short History
+             * @description whether the run accepted a short history
+             */
+            short_history: boolean;
+            /**
+             * Params
+             * @description the `params` of the run's stored config; null when it has none
+             */
+            params: {
+                [key: string]: unknown;
+            } | null;
         };
         /** RunsOut */
         RunsOut: {
@@ -1301,6 +1706,30 @@ export interface components {
             /** Types */
             types: components["schemas"]["StrategyTypeOut"][];
         };
+        /**
+         * SummaryMetricsOut
+         * @description Values of the run's `metrics.json`, unrounded; null where the run has none (AC-10).
+         */
+        SummaryMetricsOut: {
+            /** Trades */
+            trades: number | null;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Net Usd */
+            net_usd: number | null;
+            /** Profit Factor */
+            profit_factor: number | null;
+            /** Avg R */
+            avg_r: number | null;
+            /** Expectancy Usd */
+            expectancy_usd: number | null;
+            /** Max Drawdown Usd */
+            max_drawdown_usd: number | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: number | null;
+            /** Max Consecutive Losses */
+            max_consecutive_losses: number | null;
+        };
         /** SymbolOut */
         SymbolOut: {
             /** Symbol */
@@ -1321,6 +1750,11 @@ export interface components {
             /** Outliers */
             outliers: number | null;
         };
+        /**
+         * Timeframe
+         * @enum {string}
+         */
+        Timeframe: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
         /** TimeframeInfoOut */
         TimeframeInfoOut: {
             /** Timeframe */
@@ -1504,6 +1938,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    compare_runs_api_v1_runs_compare_get: {
+        parameters: {
+            query: {
+                /** @description 2 to 10 distinct run IDs, joined by commas */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
     get_run_api_v1_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -1784,6 +2259,49 @@ export interface operations {
             };
         };
     };
+    get_summary_api_v1_runs__run_id__summary_get: {
+        parameters: {
+            query?: {
+                /** @description a UTC time YYYY-MM-DDTHH:MM:SSZ; for live and signal runs only */
+                since?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummaryOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
     strategy_types_api_v1_strategy_types_get: {
         parameters: {
             query?: never;
@@ -1824,11 +2342,63 @@ export interface operations {
             };
         };
     };
+    strategy_config_api_v1_strategies__type___name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     runs_api_v1_runs_get: {
         parameters: {
             query?: {
                 type?: string | null;
                 strategy?: string | null;
+                symbol?: string | null;
+                timeframe?: components["schemas"]["Timeframe"] | null;
+                requester?: string | null;
+                from?: string | null;
+                to?: string | null;
+                created_after?: string | null;
+                mode?: ("backtest" | "live" | "signal") | null;
+                status?: ("done" | "running" | "stopped" | "failed") | null;
+                sort?: "created" | "net_usd";
                 limit?: number;
                 offset?: number;
             };
@@ -2043,11 +2613,48 @@ export interface operations {
             };
         };
     };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                /** @description Only jobs in this status */
+                status?: ("queued" | "running" | "done" | "failed" | "cancelled") | null;
+                /** @description Only jobs of this requester */
+                requester?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
     submit_api_v1_jobs_post: {
         parameters: {
             query?: never;
             header?: {
                 "idempotency-key"?: string | null;
+                "X-Requester"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -2194,6 +2801,41 @@ export interface operations {
             };
         };
     };
+    list_events_api_v1_events_get: {
+        parameters: {
+            query?: {
+                /** @description Only events with a larger ID */
+                after?: number;
+                /** @description Only these types; repeatable */
+                type?: string[] | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventsOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -2276,6 +2918,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_finishedjob_finished_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobFinishedEventOut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

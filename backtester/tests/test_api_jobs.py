@@ -60,7 +60,7 @@ def count(db: Path) -> int:
 
 
 def test_create_returns_201_with_every_key(client: TestClient) -> None:
-    r = client.post("/api/v1/jobs", json=GOOD | {"seed": 3, "requester": "bob"})
+    r = client.post("/api/v1/jobs", json=GOOD | {"seed": 3}, headers={"X-Requester": "bob"})
     assert r.status_code == 201
     body = r.json()
     assert len(body["job_id"]) == 26
@@ -102,7 +102,8 @@ MISSING = "not in the body or the config's period"
 BAD_BODIES = [
     ({"strategy": S, "bogus": 1}, "bogus: Extra inputs are not permitted"),
     ({"strategy": "../x/y"}, "strategy: " + PAT + "'^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$'"),
-    ({"strategy": "a/b", "requester": "Bob"}, "requester: " + PAT + "'^[a-z0-9_-]{1,64}$'"),
+    ({"strategy": "a/b", "requester": "bob"}, "requester: Extra inputs are not permitted"),
+    ({"strategy": "a/b", "overrides": [1]}, "overrides: Input should be a valid dictionary"),
     ({"strategy": "a/b", "from": "2025-1-1"}, "from: " + PAT + "'^\\d{4}-\\d{2}-\\d{2}$'"),
     ({"strategy": S, "from": "2025-13-01", "to": "2025-12-31"}, "from: not a date YYYY-MM-DD"),
     ({"strategy": S, "from": "2025-05-01", "to": "2025-04-30"}, "from: is after to"),
@@ -151,7 +152,7 @@ def test_unknown_key_with_control_characters_is_escaped(client: TestClient) -> N
 
 
 def test_other_endpoints_keep_the_default_422(client: TestClient) -> None:
-    r = client.get("/api/v1/runs?limit=abc")
+    r = client.get("/api/v1/runs/20260101-000000-abcd/chart?from=abc")
     assert r.status_code == 422
     assert isinstance(r.json()["detail"], list)
 
@@ -180,8 +181,9 @@ def test_config_problems(client: TestClient, configs: Path, db: Path) -> None:
 
 def test_same_request_twice_gives_the_same_job(client: TestClient, db: Path) -> None:
     a = client.post("/api/v1/jobs", json=GOOD)
-    b = client.post("/api/v1/jobs", json=GOOD | {"requester": "other"})
-    assert (a.status_code, b.status_code) == (201, 200)
+    b = client.post("/api/v1/jobs", json=GOOD, headers={"X-Requester": "other"})
+    assert (a.status_code, b.status_code) == (201, 200)  # AC-20, 6.1: the first requester stays
+    assert a.json()["requester"] == "admin"
     assert a.json() == b.json()
     assert count(db) == 1
 
@@ -281,3 +283,94 @@ def test_cancel_in_every_status(client: TestClient, db: Path, clock: Clock) -> N
 def test_cancel_route_allows_post_only(client: TestClient) -> None:
     r = client.get("/api/v1/jobs/x/cancel")
     assert r.status_code == 405
+
+
+# B4-api AC-17, AC-18, AC-20, AC-21, AC-22
+
+OVERRIDE_REFUSALS = [
+    ({"type": "x"}, "overrides.type: cannot be overridden"),
+    (
+        {"period": {"from": "2025-01-01", "to": "2025-01-02"}},
+        "overrides.period: cannot be overridden",
+    ),
+    ({"params": {"fast": 0}}, "overrides: params.fast: "),
+    ({"params": {"nope": 1}}, "overrides: params.nope: "),
+    ({"costs": {"spread_points": -1}}, "overrides: costs.spread_points: "),
+    ({"bogus": 1}, "overrides: bogus: "),
+    ({"params": 5}, "overrides: params: "),
+]
+
+
+def stored_config(db: Path, job_id: str) -> dict:
+    with sqlite3.connect(db) as c:
+        return json.loads(
+            c.execute("SELECT config_json FROM jobs WHERE job_id = ?", (job_id,)).fetchone()[0]
+        )
+
+
+def test_overrides_are_merged_validated_and_stored(client: TestClient, db: Path) -> None:
+    base = client.post("/api/v1/jobs", json=GOOD).json()
+    r = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"fast": 5}}})
+    assert r.status_code == 201
+    merged = stored_config(db, r.json()["job_id"])
+    assert (merged["params"]["fast"], merged["params"]["slow"]) == (5, 30)
+    assert r.json()["strategy"] == "sample_ma_cross/eurusd_h1"
+    # 6.2: an override equal to the base is the base request
+    same = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"fast": 10}}})
+    assert (same.status_code, same.json()["job_id"]) == (200, base["job_id"])
+    empty = client.post("/api/v1/jobs", json=GOOD | {"overrides": {}})
+    assert empty.json()["job_id"] == base["job_id"]
+    again = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"fast": 5}}})
+    assert again.json()["job_id"] == r.json()["job_id"]
+    assert count(db) == 2
+
+
+def test_override_refusals_store_nothing(client: TestClient, db: Path) -> None:
+    for overrides, detail in OVERRIDE_REFUSALS:
+        r = client.post("/api/v1/jobs", json=GOOD | {"overrides": overrides})
+        assert r.status_code == 422, overrides
+        assert r.json()["detail"].startswith(detail), (overrides, r.json())
+    assert count(db) == 0
+
+
+def test_requester_header(client: TestClient, db: Path) -> None:
+    ok = client.post("/api/v1/jobs", json=GOOD, headers={"X-Requester": "tg-1001"})
+    assert ok.json()["requester"] == "tg-1001"
+    for bad in ("Bob", "a b", "x" * 65, ""):
+        r = client.post("/api/v1/jobs", json=GOOD | {"seed": 9}, headers={"X-Requester": bad})
+        assert (r.status_code, r.json()) == (422, {"detail": "bad X-Requester"}), bad
+    assert count(db) == 1
+
+
+def test_job_list(client: TestClient, db: Path, clock: Clock) -> None:
+    ids = []
+    for seed, who in ((1, "a"), (2, "b"), (3, "a"), (4, "b")):
+        clock.t = T0 + timedelta(seconds=seed)
+        r = client.post("/api/v1/jobs", json=GOOD | {"seed": seed}, headers={"X-Requester": who})
+        ids.append(r.json()["job_id"])
+    with sqlite3.connect(db) as c:
+        c.execute("UPDATE jobs SET status = 'done' WHERE job_id = ?", (ids[0],))
+    body = client.get("/api/v1/jobs").json()
+    assert body["total"] == 4
+    assert [j["job_id"] for j in body["jobs"]] == ids[::-1]
+    assert body["jobs"][0].keys() == client.get(f"/api/v1/jobs/{ids[0]}").json().keys()
+    page = client.get("/api/v1/jobs", params={"limit": 2, "offset": 1}).json()
+    assert (page["total"], [j["job_id"] for j in page["jobs"]]) == (4, [ids[2], ids[1]])
+    mine = client.get("/api/v1/jobs", params={"requester": "a", "status": "queued"}).json()
+    assert (mine["total"], [j["job_id"] for j in mine["jobs"]]) == (1, [ids[2]])
+    assert client.get("/api/v1/jobs", params={"status": "done"}).json()["total"] == 1
+    assert client.get("/api/v1/jobs", params={"offset": 9}).json() == {"jobs": [], "total": 4}
+
+
+def test_job_list_refusals(client: TestClient) -> None:
+    for params, name in (
+        ({"status": "x"}, "status"),
+        ({"requester": "A"}, "requester"),
+        ({"limit": 0}, "limit"),
+        ({"limit": 201}, "limit"),
+        ({"offset": -1}, "offset"),
+        ({"limit": "a"}, "limit"),
+    ):
+        r = client.get("/api/v1/jobs", params=params)
+        assert r.status_code == 422, params
+        assert r.json()["detail"].startswith(name + ": "), r.json()

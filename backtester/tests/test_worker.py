@@ -18,7 +18,7 @@ from backtester.domain.jobs.jobs import Job, JobStatus, NewJob
 from backtester.domain.runs.index import IndexRow
 from backtester.entrypoints import worker as worker_mod
 from backtester.entrypoints.webhook import WebhookSender
-from backtester.entrypoints.worker import Settings, SettingsError, Worker
+from backtester.entrypoints.worker import EventSink, Settings, SettingsError, Worker
 
 T0 = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
 BASE = "http://localhost:8000"
@@ -76,6 +76,20 @@ class Clock:
         self.utc += timedelta(seconds=seconds)
 
 
+class Sink:
+    """A fake event sender: keeps what the worker hands it."""
+
+    def __init__(self, sent: list[dict]) -> None:
+        self.sent = sent
+
+    def send(self, event: dict) -> None:
+        self.sent.append(event)
+
+
+def ended(sent: list[dict]) -> list[tuple[str, str]]:
+    return [(e["job_id"], e["data"]["status"]) for e in sent]
+
+
 class Rig:
     def __init__(self, root: Path, settings: Settings) -> None:
         self.db = root / "db" / "backtester.sqlite3"
@@ -86,16 +100,16 @@ class Rig:
         self.children: dict[str, FakeChild] = {}
         self.spawned: list[tuple[str, str]] = []
         self.logs: list[dict] = []
-        self.notified: list[Job] = []
+        self.sent: list[dict] = []
         self._ids = iter(f"01JRUN{i:020d}" for i in range(1, 1000))
         self.settings = settings
-        self.worker = self.make(lambda job: self.notified.append(job))
+        self.worker = self.make(Sink(self.sent))
 
-    def make(self, notify: Callable[[Job], None] | None) -> Worker:
+    def make(self, sender: EventSink | None) -> Worker:
         return Worker(
             self.store, self.budget, self.runs, self.db, self.spawn, self.clock.now,
             self.clock.monotonic, self.settings, new_id=lambda: next(self._ids),
-            log=self.logs.append, notify=notify,
+            log=self.logs.append, sender=sender,
         )  # fmt: skip
 
     def spawn(self, job_id: str, run_id: str) -> FakeChild:
@@ -412,7 +426,7 @@ def test_start_requeues_once_then_fails(rig: Rig) -> None:
     rig.leave_files(first)
     rig.hold("J1")
 
-    again = rig.make(lambda job: rig.notified.append(job))
+    again = rig.make(Sink(rig.sent))
     again.start()  # a new worker finds J1 running
     job = rig.job("J1")
     assert (job.status, job.created_utc, job.started_utc) == ("queued", "2026-12-12T10:00:00Z",
@@ -423,19 +437,21 @@ def test_start_requeues_once_then_fails(rig: Rig) -> None:
         "event": "job_requeued", "job_id": "J1", "run_id": first, "status": "queued",
         "error_code": None,
     } | {"time": None}  # fmt: skip
-    assert rig.notified == []
-
     again.tick()
+    assert rig.sent == []  # requeued, not ended
+
     second = rig.attempt("J1")
     assert second != first
     rig.leave_files(second)
-    rig.make(lambda job: rig.notified.append(job)).start()
+    last = rig.make(Sink(rig.sent))
+    last.start()
+    last.tick()
     job = rig.job("J1")
     assert (job.status, job.error_code, job.error) == (
         "failed", "interrupted", "interrupted twice by a worker restart",
     )  # fmt: skip
     assert rig.files_of(second) == []
-    assert [(j.job_id, j.status, j.error_code) for j in rig.notified] == [  # AC-34
+    assert [(e["job_id"], e["data"]["status"], e["data"]["error_code"]) for e in rig.sent] == [
         ("J1", "failed", "interrupted")
     ]
 
@@ -449,7 +465,7 @@ def test_start_ends_a_job_whose_cancel_was_answered_cancelled(rig: Rig) -> None:
     rig.hold("J1")
     assert rig.store.cancel("J1", rig.clock.now())[1] == "requested"
 
-    again = rig.make(lambda job: rig.notified.append(job))
+    again = rig.make(Sink(rig.sent))
     rig.clock.advance(30)
     again.start()
     job = rig.job("J1")
@@ -464,13 +480,13 @@ def test_start_ends_a_job_whose_cancel_was_answered_cancelled(rig: Rig) -> None:
     } | {"time": None}  # fmt: skip
     again.tick()
     assert rig.spawned == [("J1", first)]  # not run again
-    assert [(j.job_id, j.status) for j in rig.notified] == [("J1", "cancelled")]
+    assert ended(rig.sent) == [("J1", "cancelled")]
 
 
-# AC-34 (the worker's part)
+# B4-api AC-28 (the worker's part)
 
 
-def test_every_end_is_notified(rig: Rig) -> None:
+def test_every_end_is_pushed_in_id_order(rig: Rig) -> None:
     for job_id in ("J1", "J2"):
         rig.submit(job_id)
     rig.worker.tick()
@@ -478,59 +494,105 @@ def test_every_end_is_notified(rig: Rig) -> None:
     rig.store.cancel("J2", rig.clock.now())
     rig.until(lambda: rig.job("J2").status != JobStatus.RUNNING)
     rig.submit("J3")
-    rig.store.cancel("J3", rig.clock.now())  # queued: the API ends it, the worker sends it
+    rig.store.cancel("J3", rig.clock.now())  # queued: the API ends it, the feed carries it
     rig.worker.tick()
-    rig.clock.advance(1)
     rig.worker.tick()
-    assert [(j.job_id, j.status) for j in rig.notified] == [
-        ("J1", "done"), ("J2", "cancelled"), ("J3", "cancelled"),
-    ]  # fmt: skip
+    assert ended(rig.sent) == [("J1", "done"), ("J2", "cancelled"), ("J3", "cancelled")]
+    assert [e["event_id"] for e in rig.sent] == [1, 2, 3]
+    assert rig.sent == rig.store.events(0, [], 10)  # the feed's JSON
 
 
-def test_a_queued_cancel_is_sent_once_however_late_it_commits(rig: Rig) -> None:
-    for job_id in ("J1", "J2", "J3"):
+def test_a_queued_cancel_that_commits_late_is_still_sent_once(rig: Rig) -> None:
+    for job_id in ("J1", "J2"):
         rig.submit(job_id)
-    rig.settings = Settings(memory_mib=2300, workers=1, timeout_s=900, web_base_url=BASE)
-    worker = rig.make(lambda job: rig.notified.append(job))
-    worker.tick()  # claims J1
-    rig.store.cancel("J2", rig.clock.now())
-    worker.tick()
-    # The API took its time before waiting up to 5 s for the lock, so J3's `finished_utc` is
-    # earlier than the worker's last look.
-    rig.clock.advance(4)
-    rig.store.cancel("J3", rig.clock.now() - timedelta(seconds=5))
+    rig.worker.tick()
+    rig.worker.tick()
+    # Stamped 5 s before the worker's last look, committed after it: the ID order still finds it.
+    rig.store.cancel("J2", rig.clock.now() - timedelta(seconds=5))
     for _ in range(3):
-        worker.tick()
+        rig.worker.tick()
         rig.clock.advance(30)
-    assert [(j.job_id, j.status) for j in rig.notified] == [
-        ("J2", "cancelled"), ("J3", "cancelled"),
-    ]  # fmt: skip
+    assert ended(rig.sent) == [("J2", "cancelled")]
 
 
-@pytest.mark.parametrize(
-    ("beat", "sent"),
-    [
-        (None, ["J1", "J2"]),  # no worker ever ran on this file: every such job is sent
-        # J1 was sent well before the earlier worker's last heartbeat; J2 was stamped 5 s
-        # before it but may have committed after its last look (the API's lock wait)
-        (timedelta(seconds=70), ["J2"]),
-    ],
-)
-def test_start_sends_queued_cancels_made_while_the_worker_was_down(
-    rig: Rig, beat: timedelta | None, sent: list[str]
-) -> None:
+@pytest.mark.parametrize(("cursor", "sent"), [(None, [1, 2]), (1, [2]), (2, [])])
+def test_a_restart_resumes_from_the_cursor(rig: Rig, cursor: int | None, sent: list[int]) -> None:
     rig.submit("J1")
     rig.submit("J2")
-    rig.store.cancel("J1", T0 + timedelta(seconds=1))
-    rig.store.cancel("J2", T0 + timedelta(seconds=65))
-    if beat is not None:
-        rig.store.heartbeat(T0 + beat)
-    rig.clock.advance(130)
-    worker = rig.make(lambda job: rig.notified.append(job))
+    rig.store.cancel("J1", T0)
+    rig.store.cancel("J2", T0)
+    if cursor is not None:
+        rig.store.set_webhook_cursor(cursor)
+    worker = rig.make(Sink(rig.sent))
     worker.start()
     worker.tick()
     worker.tick()
-    assert [j.job_id for j in rig.notified] == sent
+    assert [e["event_id"] for e in rig.sent] == sent
+
+
+def test_no_url_sends_nothing_and_the_cursor_follows_the_head(rig: Rig) -> None:
+    rig.submit("J1")
+    rig.store.cancel("J1", T0)
+    worker = rig.make(None)
+    worker.tick()
+    assert rig.store.webhook_cursor() == 1
+    rig.submit("J2")
+    rig.store.cancel("J2", T0)
+    worker.tick()
+    assert rig.store.webhook_cursor() == 2
+    # A URL set later starts after the head: no backlog.
+    later = rig.make(Sink(rig.sent))
+    later.start()
+    later.tick()
+    assert rig.sent == []
+    rig.submit("J3")
+    rig.store.cancel("J3", T0)
+    later.tick()
+    assert ended(rig.sent) == [("J3", "cancelled")]
+
+
+def test_three_failed_tries_leave_the_event_in_the_feed(rig: Rig) -> None:
+    rig.submit("J1")
+    rig.store.cancel("J1", T0)
+    before = rig.store.events(0, [], 10)
+    posts: list[dict] = []
+
+    def post(url: str, body: dict, timeout: float) -> int:
+        posts.append(body)
+        return 500
+
+    cursors: list[int] = []
+    sender = WebhookSender("http://agents:9000/hook", post, lambda s: None, rig.logs.append,
+                           cursors.append)  # fmt: skip
+    worker = rig.make(sender)
+    try:
+        worker.tick()
+    finally:
+        sender.close(timeout=2)
+    assert len(posts) == 3 and posts[0] == before[0]
+    assert cursors == [1]
+    assert rig.store.events(0, [], 10) == before
+    failed = [line for line in rig.logs if line["event"] == "webhook_failed"]
+    assert [line["event_id"] for line in failed] == [1, 1, 1]
+    worker.tick()
+    assert len(posts) == 3  # not sent again
+
+
+def test_old_events_are_deleted_once_an_hour(rig: Rig) -> None:
+    for job_id, at in (("J1", -1), ("J2", 1)):
+        rig.submit(job_id)
+        # 30 days before the first look, plus or minus a second
+        rig.store.cancel(job_id, rig.clock.now() - timedelta(days=30) + timedelta(seconds=at))
+    rig.worker.tick()
+    assert [e["job_id"] for e in rig.store.events(0, [], 10)] == ["J2"]
+    rig.submit("J3")
+    rig.store.cancel("J3", rig.clock.now() - timedelta(days=31))
+    rig.clock.advance(3599)
+    rig.worker.tick()
+    assert len(rig.store.events(0, [], 10)) == 2  # not yet: the hour is not over
+    rig.clock.advance(2)
+    rig.worker.tick()
+    assert [e["job_id"] for e in rig.store.events(0, [], 10)] == []  # J2 is now over 30 days
 
 
 # AC-36
@@ -546,7 +608,7 @@ def test_jobs_go_on_while_the_webhook_receiver_never_answers(rig: Rig) -> None:
         return 200
 
     sender = WebhookSender("http://agents:9000/hook", post, lambda s: None, lambda line: None)
-    worker = rig.make(sender.send)
+    worker = rig.make(sender)
     rig.worker = worker
     try:
         for job_id in ("J1", "J2", "J3"):

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from backtester.domain.jobs.jobs import (
     Submit,
     SubmitFacts,
     decide_submit,
+    job_finished_event,
     requeue_or_fail,
 )
 from backtester.domain.market.broker import iso_utc
@@ -58,6 +60,29 @@ class SqliteJobs:
     def _get(self, job_id: str) -> Job | None:
         row = self._db.execute(f"SELECT {COLUMNS} FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
         return None if row is None else _job(row)
+
+    def find(self, status: str | None, requester: str | None, limit: int, offset: int) -> list[Job]:
+        """Jobs newest first, by created time then ID (B4-api AC-22)."""
+        where, args = self._where(status, requester)
+        rows = self._db.execute(
+            f"SELECT {COLUMNS} FROM jobs{where} ORDER BY julianday(created_utc) DESC, "
+            "job_id DESC LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        ).fetchall()
+        return [_job(r) for r in rows]
+
+    def count(self, status: str | None, requester: str | None) -> int:
+        where, args = self._where(status, requester)
+        return self._db.execute(f"SELECT count(*) FROM jobs{where}", args).fetchone()[0]
+
+    @staticmethod
+    def _where(status: str | None, requester: str | None) -> tuple[str, tuple]:
+        parts, args = [], []
+        for column, value in (("status", status), ("requester", requester)):
+            if value is not None:
+                parts.append(f"{column} = ?")
+                args.append(value)
+        return (" WHERE " + " AND ".join(parts) if parts else ""), tuple(args)
 
     def get(self, job_id: str) -> Job | None:
         return self._get(job_id)
@@ -137,6 +162,7 @@ class SqliteJobs:
                     "WHERE job_id = ? AND status = 'queued'",
                     (iso_utc(now), job_id),
                 )
+                self._insert_event(self._get(job_id))
                 outcome = "cancelled"
             elif job.status == JobStatus.RUNNING:
                 self._db.execute(
@@ -197,11 +223,71 @@ class SqliteJobs:
         for name, value in fields.items():
             sets.append(f"{name} = ?")
             args.append(int(value) if isinstance(value, bool) else value)
+        with self._transaction():
+            cursor = self._db.execute(
+                f"UPDATE jobs SET {', '.join(sets)} WHERE job_id = ? AND status = 'running'",
+                [*args, job_id],
+            )
+            if cursor.rowcount != 1:
+                return False
+            self._insert_event(self._get(job_id))
+        return True
+
+    def _insert_event(self, job: Job | None) -> None:
+        """The `job.finished` event of an ended job; runs inside the status change's
+        transaction (B4-api plan 1.8)."""
+        if job is None:
+            return
+        event = job_finished_event(job)
+        self._db.execute(
+            "INSERT INTO events (type, time_utc, job_id, run_id, requester, data_json) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                event["type"], event["time_utc"], event["job_id"], event["run_id"],
+                event["requester"], json.dumps(event["data"], separators=(",", ":")),
+            ),
+        )  # fmt: skip
+
+    def events(self, after: int, types: Sequence[str], limit: int) -> list[dict]:
+        """Events with an ID above `after`, of these types (any with none), oldest first."""
+        where, args = "event_id > ?", [after]
+        if types:
+            where += f" AND type IN ({', '.join('?' * len(types))})"
+            args.extend(types)
+        rows = self._db.execute(
+            "SELECT event_id, type, time_utc, job_id, run_id, requester, data_json FROM events "
+            f"WHERE {where} ORDER BY event_id LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+        return [
+            {
+                "event_id": r[0], "type": r[1], "time_utc": r[2], "job_id": r[3],
+                "run_id": r[4], "requester": r[5], "data": json.loads(r[6]),
+            }
+            for r in rows
+        ]  # fmt: skip
+
+    def delete_events_before(self, utc: datetime) -> int:
+        """Delete events whose time is before `utc`; times compare as times (plan 1.2)."""
         cursor = self._db.execute(
-            f"UPDATE jobs SET {', '.join(sets)} WHERE job_id = ? AND status = 'running'",
-            [*args, job_id],
+            "DELETE FROM events WHERE julianday(time_utc) < julianday(?)", (iso_utc(utc),)
         )
-        return cursor.rowcount == 1
+        return cursor.rowcount
+
+    def webhook_cursor(self) -> int | None:
+        """The last event ID the webhook sender finished with; None before any."""
+        row = self._db.execute("SELECT event_id FROM webhook_cursor WHERE id = 1").fetchone()
+        return None if row is None else row[0]
+
+    def set_webhook_cursor(self, event_id: int) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO webhook_cursor (id, event_id) VALUES (1, ?)", (event_id,)
+        )
+
+    def last_event_id(self) -> int:
+        """The highest event ID ever issued; 0 with none."""
+        row = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'events'").fetchone()
+        return 0 if row is None else row[0]
 
     def requeue_interrupted(self, now: datetime) -> list[Job]:
         """Jobs a dead worker left `running`: back to `queued` once, then `failed` (AC-15,
@@ -217,6 +303,7 @@ class SqliteJobs:
                         "WHERE job_id = ? AND status = 'running'",
                         (iso_utc(now), job.job_id),
                     )
+                    self._insert_event(self._get(job.job_id))
                 elif becomes == JobStatus.QUEUED:
                     self._db.execute(
                         "UPDATE jobs SET status = 'queued', requeued = 1, started_utc = NULL, "
@@ -232,25 +319,11 @@ class SqliteJobs:
                         "WHERE job_id = ? AND status = 'running'",
                         (iso_utc(now), job.job_id),
                     )
+                    self._insert_event(self._get(job.job_id))
                 updated = self._get(job.job_id)
                 if updated is not None:
                     out.append(updated)
         return out
-
-    def cancelled_while_queued(self, since: datetime | None) -> list[Job]:
-        """Jobs the API cancelled while queued (no `started_utc`), with `finished_utc` at or
-        after `since` (all with None), oldest first; the worker sends their webhook (AC-34).
-        `julianday` compares the times as times, with or without milliseconds."""
-        where = "status = 'cancelled' AND started_utc IS NULL"
-        args: tuple[str, ...] = ()
-        if since is not None:
-            where += " AND julianday(finished_utc) >= julianday(?)"
-            args = (iso_utc(since),)
-        rows = self._db.execute(
-            f"SELECT {COLUMNS} FROM jobs WHERE {where} ORDER BY julianday(finished_utc), job_id",
-            args,
-        )
-        return [_job(r) for r in rows]
 
     def heartbeat(self, now: datetime) -> None:
         self._db.execute(

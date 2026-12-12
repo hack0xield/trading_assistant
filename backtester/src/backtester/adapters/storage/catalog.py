@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -87,6 +87,19 @@ CREATE TABLE IF NOT EXISTS memory_holds (
     state TEXT NOT NULL,
     since_utc TEXT NOT NULL,
     renewed_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    time_utc TEXT NOT NULL,
+    job_id TEXT,
+    run_id TEXT,
+    requester TEXT,
+    data_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS webhook_cursor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    event_id INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS worker_heartbeat (
     id INTEGER PRIMARY KEY CHECK (id = 1),

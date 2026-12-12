@@ -18,18 +18,27 @@ from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.domain.jobs.jobs import NewJob
 from backtester.domain.runs.index import IndexRow
 from backtester.domain.runs.memory import MODEL
-from backtester.domain.strategy.config import config_dict, parse_config
+from backtester.domain.strategy.config import config_dict, merge_overrides, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import job_run
 
 RUN_ID = "01JRUN0000000000000000000A"
 
 
-def submit(p: Paths, job_id: str, first: str = "2025-01-02", last: str = "2025-01-20") -> None:
-    config = config_dict(parse_config(CONFIG, STRATEGY_TYPES).config)
+def submit(
+    p: Paths,
+    job_id: str,
+    first: str = "2025-01-02",
+    last: str = "2025-01-20",
+    overrides: dict | None = None,
+    accept_short_history: bool = False,
+) -> None:
+    config = config_dict(
+        parse_config(merge_overrides(CONFIG, overrides or {}), STRATEGY_TYPES).config
+    )
     store = SqliteJobs(p.db)
     store.submit(
-        NewJob(job_id, "sample_ma_cross", "eurusd_h1", config, first, last, 0, False,
+        NewJob(job_id, "sample_ma_cross", "eurusd_h1", config, first, last, 0, accept_short_history,
                "trader-7", NOW),
         None, NOW,
     )  # fmt: skip
@@ -200,3 +209,41 @@ def test_a_run_is_stored_then_reused(
     code, lines = child("J1", "01JRUN0000000000000000000B")
     assert lines == [{"loaded": True}, {"done": RUN_ID, "reused": True}]  # cached, no engine
     assert [f.name for f in p.run_folders()] == [RUN_ID]
+
+
+# B4-api AC-19, AC-23
+
+
+@pytest.mark.slow
+def test_a_run_with_overrides_carries_the_base_name_and_the_merged_config(
+    tmp_path: Path, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, bridge.url)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
+    bridge.fake.rates["EURUSD"] = rates()
+    with_calendar(p)
+    submit(p, "J1", overrides={"params": {"fast": 3, "slow": 7}})
+    code, lines = child("J1")
+    assert (code, lines[-1]) == (0, {"done": RUN_ID, "reused": False})
+    record = json.loads((p.runs / RUN_ID / "record.json").read_text())
+    assert (record["strategy"]["name"], record["requester"]) == ("eurusd_h1", "trader-7")
+    assert (record["config"]["params"]["fast"], record["config"]["params"]["slow"]) == (3, 7)
+
+
+@pytest.mark.slow
+def test_an_accepted_short_history_runs_from_the_history_start(
+    tmp_path: Path, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, bridge.url)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
+    bridge.fake.rates["EURUSD"] = rates()
+    history_from(p, date(2024, 1, 1), date(2025, 1, 6))
+    submit(p, "J1", "2025-01-01", accept_short_history=True)
+    code, lines = child("J1")
+    assert (code, lines[-1]) == (0, {"done": RUN_ID, "reused": False})
+    record = json.loads((p.runs / RUN_ID / "record.json").read_text())
+    assert record["period"]["from"] == "2025-01-06"
+    quality = json.loads((p.runs / RUN_ID / "quality.json").read_text())
+    assert quality["short_history"]["accepted"] is True

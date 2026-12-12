@@ -35,6 +35,7 @@ PASSED = [
     "/api/v1/runs/20261211T101500-ab12cd",
     "/api/v1/runs/20261211T101500-ab12cd/chart?timeframe=H1",
     "/api/v1/strategies",
+    "/api/v1/strategies/sample_ma_cross/eurusd_h1",  # B4-api AC-36
     "/api/v1/strategy-types",
     # B2-data-view AC-29, D-2
     "/api/v1/data",
@@ -59,7 +60,6 @@ REFUSED_404 = [
     "/api/v1/datax",
     "/api/v1/datax/prices",
     "/api/v1/data/../health",
-    "/api/v1/strategies/anything",
     "/api/v1/strategy-types/x",
     "/api/v1/instruments",
     "/api/v2/runs",
@@ -73,6 +73,9 @@ REFUSED_404 = [
     "/api/v1/access",  # the write probe (B2-run-panels AC-42)
     "/api/v1/jobs",  # B4-jobs plan 7.3: never reaches `api`
     "/api/v1/jobs/01JFZ0000000000000000000AB",
+    "/api/v1/jobs/x",
+    "/api/v1/events",
+    "/api/v1/events?after=3",
 ]
 METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 WRITE_PATHS = [

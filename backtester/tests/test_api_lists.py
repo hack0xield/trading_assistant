@@ -7,7 +7,7 @@ import pytest
 from api_server import api_client
 from fastapi.testclient import TestClient
 
-from backtester.adapters.storage.run_index import ReadOnlyRunIndex, SqliteRunIndex
+from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter, SqliteRunIndex
 from backtester.domain.runs.index import IndexRow
 
 
@@ -104,6 +104,7 @@ def test_runs_newest_first_with_filters_and_paging(db: Path, configs: Path) -> N
         "run_id": f"{5:026d}", "created_utc": "2026-12-07T14:00:00Z", "type": "zeta",
         "strategy": "gone", "symbol": "EURUSD", "timeframe": "M1", "first_day": "2025-01-02",
         "last_day": "2025-01-20", "requester": "admin", "trades": 5, "net_usd": 2.5,
+        "link": None, "mode": "backtest", "status": "done",
     }  # fmt: skip
     page = c.get("/api/v1/runs?type=sample_ma_cross&limit=2&offset=1").json()
     assert page["total"] == 4
@@ -157,8 +158,161 @@ def test_readonly_index_reads_while_the_writer_is_open(db: Path) -> None:
     try:
         writer.add(row(6, "zeta", "gone", "e"))
         reader = ReadOnlyRunIndex(db)
-        assert reader.total("zeta", "gone") == 2
+        assert reader.total(RunFilter(type="zeta", name="gone")) == 2
         assert reader.type_runs()["zeta"] == 2
         reader.close()
     finally:
         writer.close()
+
+
+# B4-api AC-2–AC-8
+
+
+def full_row(n: int, created: str, **kw: object) -> IndexRow:
+    base: dict = dict(
+        run_id=f"{n:026d}", created_utc=created, type="sample_ma_cross", name="eurusd_h1",
+        symbol="EURUSD", timeframe="H1", first_day="2025-01-05", last_day="2025-01-20",
+        requester="admin", record_sha256=f"{n:064d}", trades=n, net_usd=float(n),
+    )  # fmt: skip
+    return IndexRow(**{**base, **kw})
+
+
+@pytest.fixture
+def many(tmp_path: Path) -> Path:
+    path = tmp_path / "db" / "many.sqlite3"
+    index = SqliteRunIndex(path)
+    for r in (
+        full_row(1, "2026-12-07T10:00:00Z"),
+        full_row(2, "2026-12-07T10:00:00.500Z", symbol="GBPUSD", timeframe="M15", net_usd=5.0),
+        full_row(3, "2026-12-07T10:00:01Z", requester="tg-7", net_usd=5.0, first_day="2025-02-01",
+                 last_day="2025-02-10"),
+        full_row(4, "2026-12-08T00:00:00Z", type="other", name="x", net_usd=-3.0,
+                 first_day="2024-01-01", last_day="2024-12-31"),
+    ):  # fmt: skip
+        index.add(r)
+    index.close()
+    return path
+
+
+def ids(c: TestClient, query: str) -> list[int]:
+    r = c.get(f"/api/v1/runs?{query}")
+    assert r.status_code == 200, r.text
+    return [int(x["run_id"]) for x in r.json()["runs"]]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("type=other", [4]),
+        ("strategy=x", [4]),
+        ("symbol=GBPUSD", [2]),
+        ("timeframe=M15", [2]),
+        ("requester=tg-7", [3]),
+        ("from=2025-01-20", [3, 2, 1]),
+        ("to=2025-01-04", [4]),
+        ("from=2025-02-10&to=2025-02-10", [3]),
+        ("from=2024-12-31&to=2025-01-05", [4, 2, 1]),
+        ("mode=backtest", [4, 3, 2, 1]),
+        ("status=done", [4, 3, 2, 1]),
+        ("type=sample_ma_cross&symbol=EURUSD&requester=admin", [1]),
+        ("type=sample_ma_cross&strategy=eurusd_h1&from=2025-02-01&to=2025-03-01", [3]),
+    ],
+)
+def test_runs_filters_alone_and_combined(many: Path, configs: Path, query: str, expected) -> None:
+    c = client(many, configs)
+    assert ids(c, query) == expected
+    assert c.get(f"/api/v1/runs?{query}").json()["total"] == len(expected)
+
+
+def test_created_after_compares_times_with_and_without_milliseconds(
+    many: Path, configs: Path
+) -> None:
+    c = client(many, configs)
+    # Row 2 is 10:00:00.500Z: as text "...00.500Z" sorts before "...00Z"; as a time it is after.
+    assert ids(c, "created_after=2026-12-07T10:00:00Z") == [4, 3, 2]
+    assert ids(c, "created_after=2026-12-07T10:00:01Z") == [4]
+    assert ids(c, "created_after=2026-12-08T00:00:00Z") == []
+    assert ids(c, "sort=created") == [4, 3, 2, 1]
+
+
+def test_sort_by_net_profit_ties_newest_first(many: Path, configs: Path) -> None:
+    c = client(many, configs)
+    assert ids(c, "sort=net_usd") == [3, 2, 1, 4]  # 3 and 2 tie on 5.0; 3 is newer
+    assert ids(c, "sort=net_usd&limit=2&offset=1") == [2, 1]
+
+
+@pytest.mark.parametrize("query", ["mode=live", "mode=signal", "status=running", "status=failed"])
+def test_other_modes_and_statuses_give_an_empty_page(many: Path, configs: Path, query: str) -> None:
+    assert client(many, configs).get(f"/api/v1/runs?{query}").json() == {"runs": [], "total": 0}
+
+
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("type=A", "type"), ("strategy=A%20b", "strategy"), ("symbol=a/b", "symbol"),
+        ("timeframe=M2", "timeframe"), ("requester=Bob", "requester"), ("from=2025-1-1", "from"),
+        ("from=2025-13-01", "from"), ("to=nope", "to"), ("to=2025-02-30", "to"),
+        ("created_after=2026-12-07T10:00:00", "created_after"),
+        ("created_after=2026-12-07T10:00:00%2B02:00", "created_after"),
+        ("created_after=2026-12-07T25:00:00Z", "created_after"),
+        ("mode=paper", "mode"), ("status=ok", "status"), ("sort=profit", "sort"),
+        ("limit=0", "limit"), ("offset=-1", "offset"),
+    ],
+)  # fmt: skip
+def test_a_bad_filter_answers_422_naming_the_parameter(
+    many: Path, configs: Path, query: str, name: str
+) -> None:
+    r = client(many, configs).get(f"/api/v1/runs?{query}")
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith(f"{name}: "), r.json()
+
+
+def test_a_filter_value_is_never_sql(many: Path, configs: Path) -> None:
+    c = client(many, configs)
+    assert c.get("/api/v1/runs?symbol=x'%20OR%20'1'='1").status_code == 422
+    assert c.get("/api/v1/runs").json()["total"] == 4
+
+
+def test_the_run_list_answers_every_requester(many: Path, configs: Path) -> None:
+    c = client(many, configs)
+    rows = c.get("/api/v1/runs").json()["runs"]
+    assert {r["requester"] for r in rows} == {"admin", "tg-7"}
+    assert c.get("/api/v1/runs", headers={"X-Requester": "tg-7"}).json()["total"] == 4
+
+
+def test_rows_carry_a_link_when_the_base_url_is_set(
+    many: Path, configs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = api_client(db_path=many, strategies_dir=configs, web_base_url="https://bt.example")
+    row0 = c.get("/api/v1/runs?limit=1").json()["runs"][0]
+    assert row0["link"] == f"https://bt.example/runs/{row0['run_id']}"
+    monkeypatch.setenv("WEB_BASE_URL", "http://h:3000/")
+    c = api_client(db_path=many, strategies_dir=configs)
+    row0 = c.get("/api/v1/runs?limit=1").json()["runs"][0]
+    assert row0["link"] == f"http://h:3000/runs/{row0['run_id']}"
+
+
+def test_a_stored_config_is_read_as_it_is(many: Path, configs: Path) -> None:
+    (configs / "alpha" / "x.json").write_text('{"type": "alpha", "z": [1, 2.50], "a": {"b": null}}')
+    r = client(many, configs).get("/api/v1/strategies/alpha/x")
+    assert r.status_code == 200
+    assert r.json() == {"type": "alpha", "z": [1, 2.5], "a": {"b": None}}
+    assert list(r.json()) == ["type", "z", "a"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "alpha/missing", "nope/x", "Alpha/x", "alpha/X", "alpha/a.b",
+        "alpha/%2e%2e", "alpha/bad", "alpha/list", "alpha/nan", "alpha/%00",
+    ],
+)  # fmt: skip
+def test_a_missing_or_unreadable_config_answers_404(many: Path, configs: Path, path: str) -> None:
+    (configs / "alpha" / "bad.json").write_text("{not json")
+    (configs / "alpha" / "list.json").write_text("[1]")
+    (configs / "alpha" / "nan.json").write_text('{"a": NaN}')
+    (configs / "x.json").write_text("{}")
+    r = client(many, configs).get(f"/api/v1/strategies/{path}")
+    assert r.status_code == 404
+    assert r.json()["detail"].startswith("no strategy config ")
+    assert "\x00" not in r.text and "\n" not in r.json()["detail"]

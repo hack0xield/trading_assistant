@@ -1,6 +1,6 @@
 """The `worker` service: claims queued jobs and runs each in a child process of its own
-(B4-jobs AC-8–AC-16, AC-20, AC-22, AC-23, AC-25, AC-29, AC-34, AC-42, AC-44, D-1, plan 1.4–1.6,
-1.11).
+(B4-jobs AC-8–AC-16, AC-20, AC-22, AC-23, AC-25, AC-29, AC-42, AC-44, D-1, plan 1.4–1.6,
+1.11; B4-api AC-28–AC-30, plan 1.8).
 
 This process holds no run data: it imports no `pyarrow` and no `app.backtest`, since its memory is
 outside the memory budget (plan 1.4). `python -m backtester.entrypoints.worker --health` exits 0
@@ -32,7 +32,7 @@ from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.adapters.storage.ulid import new_run_id
-from backtester.domain.jobs.jobs import Job, JobStatus, crash_text, escape_controls
+from backtester.domain.jobs.jobs import Job, JobStatus, crash_text, escape_controls, event_json
 from backtester.domain.market.broker import iso_utc
 from backtester.entrypoints.webhook import WebhookSender, http_post, webhook_url
 
@@ -43,9 +43,9 @@ PROGRESS_S = 1.0  # AC-9 allows 5 s
 DEFAULT_WORKERS = 2
 DEFAULT_TIMEOUT_S = 900
 STAGING = ".partial"
-# A queued cancel's `finished_utc` is the API's clock before it waited up to 5 s for the lock, so
-# it can commit after a look that started later; each look reaches this far back.
-CANCEL_LOOKBACK = timedelta(seconds=60)
+EVENT_KEEP = timedelta(days=30)  # B4-api AC-29
+PRUNE_S = 3600.0
+FEED_BATCH = 200
 
 
 class SettingsError(Exception):
@@ -146,6 +146,12 @@ def _read(child: Child, lines: queue.Queue[str]) -> None:
         lines.put(line)
 
 
+class EventSink(Protocol):
+    """Where the worker hands the feed's events: `WebhookSender` fits."""
+
+    def send(self, event: dict) -> None: ...
+
+
 class Worker:
     def __init__(
         self,
@@ -160,7 +166,7 @@ class Worker:
         *,
         new_id: Callable[[], str] = new_run_id,
         log: Callable[[dict], None] = json_log,
-        notify: Callable[[Job], None] | None = None,
+        sender: EventSink | None = None,
     ) -> None:
         self._store = store
         self._budget = budget_store
@@ -172,19 +178,17 @@ class Worker:
         self._settings = settings
         self._new_id = new_id
         self._log = log
-        self._notify = notify
+        self._sender = sender
         self._tries: dict[str, _Try] = {}
         self._beat_at: float | None = None
-        self._cancel_since: datetime | None = None  # None: every queued cancel not yet sent
-        self._cancel_sent: dict[str, datetime] = {}  # sent, by `finished_utc`, within the lookback
+        self._queued_to: int | None = None  # the highest event ID handed to the sender
+        self._head: int | None = None  # the newest event ID the cursor was last set to
+        self._pruned_at: float | None = None
 
     def start(self) -> None:
         """Jobs an earlier worker left `running`: back to `queued` once, then `failed` (AC-15,
-        AC-16), with their tries' files and holds removed (plan 1.5, 1.6). Queued cancels from
-        `CANCEL_LOOKBACK` before the last heartbeat on are sent by `tick` (AC-34); with no
-        heartbeat, every one is."""
-        beat = self._store.last_heartbeat()
-        self._cancel_since = None if beat is None else beat - CANCEL_LOOKBACK
+        AC-16), with their tries' files and holds removed (plan 1.5, 1.6). Their events are stored
+        by the store and pushed by `tick`."""
         for job in self._store.requeue_interrupted(self._now()):
             if job.attempt_run_id is not None:
                 self._clean(job.attempt_run_id)
@@ -194,8 +198,6 @@ class Worker:
                 {"event": event, "job_id": job.job_id, "run_id": job.attempt_run_id}
                 | {"status": str(job.status), "error_code": job.error_code}
             )
-            if job.status != JobStatus.QUEUED:
-                self._ended(job)
 
     def tick(self) -> None:
         """One turn of the loop: heartbeat, children's lines, kills, ends, then new jobs."""
@@ -216,7 +218,7 @@ class Worker:
                 t.reader.join(timeout=5.0)
                 self._take_lines(t, mono)
                 self._finish(t)
-        self._send_queued_cancels()
+        self._feed(mono)
         while len(self._tries) < self._settings.workers:
             job = self._store.claim_next(self._now(), self._settings.workers)
             if job is None:
@@ -277,15 +279,11 @@ class Worker:
         if not stored:  # AC-14; never a reused run's files, which carry another ID
             self._clean(t.run_id)
         self._budget.release(t.job_id)  # AC-18
-        changed = self._store.finish(t.job_id, status, now, **fields)
+        self._store.finish(t.job_id, status, now, **fields)
         self._log(
             {"event": "job_ended", "job_id": t.job_id, "run_id": fields.get("run_id", t.run_id)}
             | {"status": str(status), "error_code": fields.get("error_code")}
         )
-        if changed:
-            job = self._store.get(t.job_id)
-            if job is not None:
-                self._ended(job)
 
     def _result(self, t: _Try) -> tuple[JobStatus, dict]:
         if t.killed == "cancelled":
@@ -322,26 +320,25 @@ class Worker:
         finally:
             index.close()
 
-    def _send_queued_cancels(self) -> None:
-        """AC-34 for jobs the API cancelled while queued, each once (B4-jobs R1.1)."""
-        if self._notify is None:
+    def _feed(self, mono: float) -> None:
+        """Hand the sender the events above the highest queued, from the saved cursor (AC-28);
+        with no sender the cursor follows the newest event, so a URL set later sends no backlog.
+        Once an hour, drop events older than 30 days (AC-29)."""
+        if self._pruned_at is None or mono - self._pruned_at >= PRUNE_S:
+            self._store.delete_events_before(self._now() - EVENT_KEEP)
+            self._pruned_at = mono
+        if self._sender is None:
+            head = self._store.last_event_id()
+            if head != self._head:
+                self._store.set_webhook_cursor(head)
+                self._head = head
             return
-        now = self._now()
-        for job in self._store.cancelled_while_queued(self._cancel_since):
-            if job.job_id in self._cancel_sent:
-                continue
-            finished = now if job.finished_utc is None else datetime.fromisoformat(job.finished_utc)
-            self._cancel_sent[job.job_id] = finished
-            self._ended(job)
-        since = now - CANCEL_LOOKBACK
-        if self._cancel_since is not None:
-            since = max(since, self._cancel_since)
-        self._cancel_since = since
-        self._cancel_sent = {k: v for k, v in self._cancel_sent.items() if v >= since}
-
-    def _ended(self, job: Job) -> None:
-        if self._notify is not None:
-            self._notify(job)  # AC-34
+        if self._queued_to is None:
+            self._queued_to = self._store.webhook_cursor() or 0
+        while found := self._store.events(self._queued_to, [], FEED_BATCH):
+            for event in found:
+                self._sender.send(event_json(event))
+            self._queued_to = found[-1]["event_id"]
 
 
 def _db_path() -> Path:
@@ -386,14 +383,22 @@ def main(
     db = _db_path()
     store = SqliteJobs(db)
     budget = SqliteMemoryBudget(db, now, sleep)
+    saved = threading.local()
+
+    def save_cursor(event_id: int) -> None:
+        # Runs on the sender's thread, which needs a connection of its own.
+        if not hasattr(saved, "store"):
+            saved.store = SqliteJobs(db)
+        saved.store.set_webhook_cursor(event_id)
+
     sender = (
         None
         if settings.webhook_url is None
-        else WebhookSender(settings.webhook_url, http_post, sleep, json_log)
+        else WebhookSender(settings.webhook_url, http_post, sleep, json_log, save_cursor)
     )
     worker = Worker(
         store, budget, _runs_root(), db, spawn, now, monotonic, settings,
-        notify=None if sender is None else sender.send,
+        sender=sender,
     )  # fmt: skip
     json_log({"event": "worker_started", "workers": settings.workers})
     try:

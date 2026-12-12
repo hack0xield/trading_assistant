@@ -1,6 +1,8 @@
 """The `bt run` config and the `sample_ma_cross` parameters (B1-strategy-sdk AC-1–AC-4, AC-45,
 spec 6.9, 6.14; B1-walking-skeleton AC-29; B1-reference-data AC-21, AC-50)."""
 
+import json
+
 import pytest
 
 from backtester.domain.execution.costs import AccountSettings, CostSettings
@@ -10,6 +12,7 @@ from backtester.domain.strategy.config import (
     UnknownType,
     config_dict,
     dataset_ref,
+    merge_overrides,
     parse_config,
 )
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross, SampleMaCrossParams
@@ -590,3 +593,25 @@ def test_config_problem_gets_the_risk_mode_and_the_params() -> None:
     data = SIZED | {"type": "spy", "risk": {"mode": "money", "money": 5}}
     parsed = parse_config(data, {"spy": Spy})
     assert seen == [("money", parsed.params)]
+
+
+def test_merge_overrides() -> None:
+    base = {"a": 1, "o": {"x": 1, "y": {"p": 1, "q": 2}}, "l": [1, 2], "n": None}
+    before = json.dumps(base)
+    assert merge_overrides(base, {"o": {"y": {"q": 9}}, "l": [3], "z": 0}) == {
+        "a": 1, "o": {"x": 1, "y": {"p": 1, "q": 9}}, "l": [3], "n": None, "z": 0,
+    }  # fmt: skip
+    assert merge_overrides(base, {"o": 5})["o"] == 5  # a non-object replaces whole
+    assert merge_overrides(base, {"a": {"k": 1}})["a"] == {"k": 1}
+    assert merge_overrides(base, {"n": {"k": 1}})["n"] == {"k": 1}
+    assert merge_overrides(base, {"o": {"y": {"p": 2}}})["o"]["x"] == 1
+    assert merge_overrides(base, {}) == base
+    assert json.dumps(base) == before
+
+
+def test_merged_overrides_are_validated_by_the_schema() -> None:
+    merged = merge_overrides(VALID, {"params": {"fast": 3}})
+    assert parse(merged).params.fast == 3
+    assert (
+        field_of(merge_overrides(VALID, {"account": {"leverage": 5000}}))[0] == "account.leverage"
+    )

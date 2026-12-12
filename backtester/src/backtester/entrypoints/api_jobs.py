@@ -13,9 +13,9 @@ import re
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -36,10 +36,12 @@ from backtester.domain.strategy.config import (
     UnknownType,
     config_dict,
     config_file_problem,
+    merge_overrides,
     parse_config,
 )
 
 JOBS_PATH = "/api/v1/jobs"
+REQUESTER = re.compile(r"[a-z0-9_-]{1,64}")
 KEY = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 DAY = r"^\d{4}-\d{2}-\d{2}$"
 
@@ -52,7 +54,13 @@ class JobIn(BaseModel):
     to: str | None = Field(None, pattern=DAY)
     seed: int = Field(0, ge=-(2**63), le=2**63 - 1)  # a SQLite integer holds 64 bits
     accept_short_history: bool = False
-    requester: str = Field("admin", pattern=r"^[a-z0-9_-]{1,64}$")
+    overrides: dict | None = Field(
+        None,
+        description=(
+            "Values merged over the strategy file's config: objects key by key, every other "
+            "value replaced whole. `type` and `period` cannot be overridden."
+        ),
+    )
 
 
 class JobOut(BaseModel):
@@ -76,6 +84,11 @@ class JobOut(BaseModel):
     error_code: str | None
     error: str | None
     available_from: str | None
+
+
+class JobListOut(BaseModel):
+    jobs: list[JobOut]
+    total: int = Field(description="Matching jobs before paging")
 
 
 class Detail(BaseModel):
@@ -105,15 +118,20 @@ def job_out(job: Job) -> dict:
     ).model_dump(by_alias=True)
 
 
+AGENT_PATHS = re.compile(
+    r"^/api/v1/(runs/?|runs/compare/?|runs/[^/]+/summary/?|jobs(/.*)?|events/?)$"
+)
+
+
 async def jobs_validation_handler(request: Request, exc: Exception) -> Response:
-    """422 `<field>: <message>` for the job paths; every other path keeps FastAPI's answer
-    (plan 1.7)."""
+    """422 `<parameter>: <message>` for the agent-facing paths (plan 1.4); every other path keeps
+    FastAPI's answer."""
     assert isinstance(exc, RequestValidationError)
-    if not request.url.path.startswith(JOBS_PATH):
+    if not AGENT_PATHS.match(request.url.path):
         return await request_validation_exception_handler(request, exc)
     first = exc.errors()[0]
     loc = first["loc"]
-    field = str(loc[1]) if loc[0] == "body" and len(loc) > 1 else str(loc[0])
+    field = str(loc[1]) if loc[0] in ("body", "query", "header") and len(loc) > 1 else str(loc[0])
     return JSONResponse({"detail": escape_controls(f"{field}: {first['msg']}")}, status_code=422)
 
 
@@ -144,12 +162,44 @@ def jobs_router(
         429: {"model": Detail},
     }
 
+    @router.get(JOBS_PATH, responses={422: {"model": Detail}})
+    def list_jobs(
+        status: Annotated[
+            Literal["queued", "running", "done", "failed", "cancelled"] | None,
+            Query(description="Only jobs in this status"),
+        ] = None,
+        requester: Annotated[
+            str | None,
+            Query(pattern=r"^[a-z0-9_-]{1,64}$", description="Only jobs of this requester"),
+        ] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> JobListOut:
+        """Jobs newest first, by `created_utc` then `job_id`; `total` counts before paging."""
+        store = jobs()
+        return JobListOut(
+            jobs=[
+                JobOut.model_validate(job_out(j))
+                for j in store.find(status, requester, limit, offset)
+            ],
+            total=store.count(status, requester),
+        )
+
     @router.post(JOBS_PATH, response_model=None, responses=responses)
     def submit(
-        body: JobIn, idempotency_key: Annotated[str | None, Header()] = None
+        body: JobIn,
+        idempotency_key: Annotated[str | None, Header()] = None,
+        x_requester: Annotated[str | None, Header(alias="X-Requester")] = None,
     ) -> JSONResponse:
         if idempotency_key is not None and not KEY.fullmatch(idempotency_key):
             raise HTTPException(422, "bad Idempotency-Key")
+        if x_requester is not None and not REQUESTER.fullmatch(x_requester):
+            raise HTTPException(422, "bad X-Requester")
+        requester = x_requester or "admin"
+        overrides = body.overrides or {}
+        for key in ("type", "period"):
+            if key in overrides:
+                raise HTTPException(422, f"overrides.{key}: cannot be overridden")
         type_id, name = body.strategy.split("/")
         shown = f"strategies/{type_id}/{name}.json"
         path = configs_root / type_id / f"{name}.json"
@@ -164,8 +214,11 @@ def jobs_router(
         if problem is not None:
             raise HTTPException(422, escape_controls(problem))
         try:
-            parsed = parse_config(data, types)
-        except (ConfigError, UnknownType) as e:  # config_file_problem passed, so not reached
+            parsed = parse_config(merge_overrides(data, overrides), types)
+        except ConfigError as e:
+            detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
+            raise HTTPException(422, escape_controls(detail)) from e
+        except UnknownType as e:  # config_file_problem passed, so not reached
             raise HTTPException(422, escape_controls(f"{shown}: {e}")) from e
         period = parsed.config.period
         first = _day(body.from_, "from", period.first if period else None)
@@ -175,7 +228,7 @@ def jobs_router(
         at = now()
         new = NewJob(
             new_id(), type_id, name, config_dict(parsed.config), first.isoformat(),
-            last.isoformat(), body.seed, body.accept_short_history, body.requester, at,
+            last.isoformat(), body.seed, body.accept_short_history, requester, at,
         )  # fmt: skip
         job, decision = jobs().submit(new, idempotency_key, at)
         if isinstance(decision, QueueFull):

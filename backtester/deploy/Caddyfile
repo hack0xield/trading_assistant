@@ -14,7 +14,7 @@
 	}
 
 	@not_read not method GET HEAD
-	@allowed path /api/v1/runs /api/v1/runs/* /api/v1/strategies /api/v1/strategy-types /api/v1/data /api/v1/data/*
+	@allowed path /api/v1/runs /api/v1/runs/* /api/v1/strategies /api/v1/strategies/* /api/v1/strategy-types /api/v1/data /api/v1/data/*
 	@private path /api/* /mcp /mcp/*
 
 	handle @not_read {

@@ -395,6 +395,20 @@ def config_dict(config: RunConfig) -> dict:
     return config.model_dump(mode="json", by_alias=True, exclude=unset)
 
 
+def merge_overrides(base: dict, overrides: dict) -> dict:
+    """`overrides` over `base`: objects merge key by key, every other value replaces whole
+    (B4-api AC-17). Neither argument is changed."""
+    merged = dict(base)
+    for key, value in overrides.items():
+        old = merged.get(key)
+        merged[key] = (
+            merge_overrides(old, value)
+            if isinstance(old, dict) and isinstance(value, dict)
+            else value
+        )
+    return merged
+
+
 CONFIG_NAME = r"^[a-z0-9][a-z0-9_]*$"
 
 

@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from backtester.adapters.storage.catalog import SCHEMA, SCHEMA_VERSION
 from backtester.domain.runs.index import IndexRow
@@ -15,6 +17,29 @@ COLUMNS = (
     "run_id, created_utc, type, name, symbol, timeframe, first_day, last_day, requester, "
     "record_sha256, trades, net_usd"
 )
+
+STORED_MODE, STORED_STATUS = "backtest", "done"  # what every stored run has (plan 1.7)
+ORDER = {
+    "created": "julianday(created_utc) DESC, run_id DESC",
+    "net_usd": "net_usd DESC, julianday(created_utc) DESC, run_id DESC",
+}
+
+
+@dataclass(frozen=True)
+class RunFilter:
+    """The run list's filters; a field left None does not filter (AC-4). `created_after` is an
+    aware time."""
+
+    type: str | None = None
+    name: str | None = None
+    symbol: str | None = None
+    timeframe: str | None = None
+    requester: str | None = None
+    from_day: str | None = None
+    to_day: str | None = None
+    created_after: datetime | None = None
+    mode: str | None = None
+    status: str | None = None
 
 
 class SqliteRunIndex:
@@ -109,28 +134,48 @@ class ReadOnlyRunIndex:
         self._db.close()
 
     @staticmethod
-    def _where(type: str | None, name: str | None) -> tuple[str, list[str]]:
+    def _where(f: RunFilter) -> tuple[str, list[str]]:
+        """The WHERE clause of a filter; every value is a bound parameter (plan 1.3). Stored runs
+        are all `backtest` and `done` (plan 1.7), so any other `mode` or `status` matches none."""
         clauses, args = [], []
-        for column, value in (("type", type), ("name", name)):
+        for column, value in (
+            ("type", f.type), ("name", f.name), ("symbol", f.symbol),
+            ("timeframe", f.timeframe), ("requester", f.requester),
+        ):  # fmt: skip
             if value is not None:
                 clauses.append(f"{column} = ?")
                 args.append(value)
+        if f.from_day is not None:
+            clauses.append("last_day >= ?")
+            args.append(f.from_day)
+        if f.to_day is not None:
+            clauses.append("first_day <= ?")
+            args.append(f.to_day)
+        if f.created_after is not None:
+            clauses.append("julianday(created_utc) > julianday(?)")
+            args.append(f.created_after.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+        if f.mode not in (None, STORED_MODE) or f.status not in (None, STORED_STATUS):
+            clauses.append("0")
         return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), args
 
     def find(
-        self, type: str | None = None, name: str | None = None, limit: int = 50, offset: int = 0
+        self,
+        f: RunFilter | None = None,
+        sort: Literal["created", "net_usd"] = "created",
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[IndexRow]:
-        """Rows matching the filters given, newest first, `limit` of them from `offset`."""
-        where, args = self._where(type, name)
+        """Rows matching the filter, `limit` of them from `offset`: newest first, or by net profit
+        highest first and then newest first (AC-5). Times compare as times (plan 1.2)."""
+        where, args = self._where(f or RunFilter())
         rows = self._db.execute(
-            f"SELECT {COLUMNS} FROM runs {where} "
-            "ORDER BY created_utc DESC, run_id DESC LIMIT ? OFFSET ?",
+            f"SELECT {COLUMNS} FROM runs {where} ORDER BY {ORDER[sort]} LIMIT ? OFFSET ?",
             [*args, limit, offset],
         )
         return [IndexRow(*r) for r in rows]
 
-    def total(self, type: str | None = None, name: str | None = None) -> int:
-        where, args = self._where(type, name)
+    def total(self, f: RunFilter | None = None) -> int:
+        where, args = self._where(f or RunFilter())
         return self._db.execute(f"SELECT COUNT(*) FROM runs {where}", args).fetchone()[0]
 
     def counts(self) -> dict[tuple[str, str], int]:

@@ -1,29 +1,25 @@
 """The job webhook (B4-jobs AC-34–AC-38, plan 1.10)."""
 
 import json
+import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
 
-from backtester.domain.jobs.jobs import Job, JobStatus
 from backtester.entrypoints.webhook import WebhookSender, http_post, webhook_url
 from backtester.entrypoints.worker import Settings
 
 URL = "http://agents:9000/hook"
-JOB = Job(
-    job_id="01JJOB0000000000000000000A", status=JobStatus.DONE, type="sample_ma_cross",
-    name="eurusd_h1", config={}, from_day="2025-01-01", to_day="2025-12-31", seed=0,
-    accept_short_history=False, requester="trader-7", request_sha256="0" * 64,
-    created_utc="2026-12-12T10:00:00Z", run_id="01JRUN0000000000000000000A",
-    link="http://localhost:8000/runs/01JRUN0000000000000000000A",
-)  # fmt: skip
-BODY = {
-    "event": "job.finished", "job_id": "01JJOB0000000000000000000A", "status": "done",
-    "run_id": "01JRUN0000000000000000000A",
-    "link": "http://localhost:8000/runs/01JRUN0000000000000000000A", "reused": False,
-    "requester": "trader-7", "error_code": None, "error": None,
+EVENT = {
+    "event_id": 7, "type": "job.finished", "time_utc": "2026-12-12T10:05:00Z",
+    "job_id": "01JJOB0000000000000000000A", "run_id": "01JRUN0000000000000000000A",
+    "requester": "trader-7",
+    "data": {
+        "status": "done", "link": "http://localhost:8000/runs/01JRUN0000000000000000000A",
+        "reused": False, "error_code": None, "error": None,
+    },
 }  # fmt: skip
 
 
@@ -42,50 +38,89 @@ class Receiver:
         return answer
 
 
-def deliver(receiver: Receiver, *jobs: Job) -> tuple[list[float], list[dict]]:
+def deliver(
+    receiver: Receiver, *events: dict, done: list[int] | None = None
+) -> tuple[list[float], list[dict]]:
     sleeps: list[float] = []
     logs: list[dict] = []
-    sender = WebhookSender(URL, receiver, sleeps.append, logs.append)
-    for job in jobs:
-        sender.send(job)
+    sender = WebhookSender(
+        URL, receiver, sleeps.append, logs.append, None if done is None else done.append
+    )
+    for event in events:
+        sender.send(event)
     sender.close(timeout=2)
     return sleeps, logs
 
 
-# AC-34
+# AC-28
 
 
-def test_one_post_with_the_job_values() -> None:
+def test_one_post_with_the_event_as_the_feed_answers_it() -> None:
     receiver = Receiver(204)
-    sleeps, logs = deliver(receiver, JOB)
-    assert receiver.calls == [(URL, BODY, 5.0)]
-    assert (sleeps, logs) == ([], [])
+    done: list[int] = []
+    sleeps, logs = deliver(receiver, EVENT, done=done)
+    assert receiver.calls == [(URL, EVENT, 5.0)]
+    assert (sleeps, logs, done) == ([], [], [7])
 
 
-# AC-35
+# B4-jobs AC-35, B4-api 7.3
 
 
-def test_retries_wait_10_then_60_s() -> None:
+def test_retries_wait_10_then_60_s_and_log_the_event_id() -> None:
     receiver = Receiver(500, httpx.ReadTimeout("timed out"), 200)
-    sleeps, logs = deliver(receiver, JOB)
+    done: list[int] = []
+    sleeps, logs = deliver(receiver, EVENT, done=done)
     assert len(receiver.calls) == 3
     assert sleeps == [10, 60]
+    base = {"event": "webhook_failed", "event_id": 7, "job_id": EVENT["job_id"]}
     assert logs == [
-        {"event": "webhook_failed", "job_id": JOB.job_id, "try": 1, "reason": "status 500"},
-        {"event": "webhook_failed", "job_id": JOB.job_id, "try": 2,
-         "reason": "ReadTimeout: timed out"},
-    ]  # fmt: skip
+        base | {"try": 1, "reason": "status 500"},
+        base | {"try": 2, "reason": "ReadTimeout: timed out"},
+    ]
+    assert done == [7]
 
 
-def test_three_failures_drop_it_and_the_next_job_is_sent() -> None:
-    other = Job(**{**JOB.__dict__, "job_id": "01JJOB0000000000000000000B"})
+def test_three_failures_save_the_cursor_and_the_next_event_is_sent() -> None:
+    other = {**EVENT, "event_id": 8, "job_id": None}
     receiver = Receiver(302, 404, httpx.ConnectError("refused"), 200)
-    sleeps, logs = deliver(receiver, JOB, other)
-    assert [c[1]["job_id"] for c in receiver.calls] == [JOB.job_id] * 3 + [other.job_id]
+    done: list[int] = []
+    sleeps, logs = deliver(receiver, EVENT, other, done=done)
+    assert [c[1]["event_id"] for c in receiver.calls] == [7, 7, 7, 8]
     assert sleeps == [10, 60]
     assert [(e["try"], e["reason"]) for e in logs] == [
         (1, "status 302"), (2, "status 404"), (3, "ConnectError: refused"),
     ]  # fmt: skip
+    assert done == [7, 8]  # once an event's tries are over, sent or not
+    no_job = Receiver(500, 500, 500)
+    _, logs = deliver(no_job, other)
+    assert all("job_id" not in line and line["event_id"] == 8 for line in logs)
+
+
+def test_a_cursor_save_that_fails_is_logged_and_the_next_event_is_sent() -> None:
+    """A locked store must not stop the sender thread; a restart resends from the old cursor."""
+    other = {**EVENT, "event_id": 8}
+    receiver = Receiver(200, 200)
+    saved: list[int] = []
+
+    def done(event_id: int) -> None:
+        if event_id == 7:
+            raise sqlite3.OperationalError("database is locked")
+        saved.append(event_id)
+
+    logs: list[dict] = []
+    sender = WebhookSender(URL, receiver, lambda _: None, logs.append, done)
+    sender.send(EVENT)
+    sender.send(other)
+    sender.close(timeout=2)
+    assert [c[1]["event_id"] for c in receiver.calls] == [7, 8]
+    assert saved == [8]
+    assert logs == [
+        {
+            "event": "webhook_cursor_failed",
+            "event_id": 7,
+            "reason": "OperationalError: database is locked",
+        }
+    ]
 
 
 # AC-37, AC-38
@@ -128,7 +163,7 @@ def test_bad_urls(value: str, error: str) -> None:
     assert str(e.value) == error
 
 
-# AC-35 over HTTP
+# B4-jobs AC-35 over HTTP
 
 
 @pytest.mark.slow
@@ -155,13 +190,19 @@ def test_a_real_receiver_answering_500_then_200() -> None:
     logs: list[dict] = []
     try:
         sender = WebhookSender(url, http_post, sleeps.append, logs.append)
-        sender.send(JOB)
+        sender.send(EVENT)
         sender.close(timeout=10)
     finally:
         server.shutdown()
         server.server_close()
-    assert seen == [BODY, BODY]
+    assert seen == [EVENT, EVENT]
     assert sleeps == [10]
     assert logs == [
-        {"event": "webhook_failed", "job_id": JOB.job_id, "try": 1, "reason": "status 500"}
+        {
+            "event": "webhook_failed",
+            "event_id": 7,
+            "job_id": EVENT["job_id"],
+            "try": 1,
+            "reason": "status 500",
+        }
     ]

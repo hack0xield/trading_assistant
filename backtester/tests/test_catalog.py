@@ -79,4 +79,4 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (4,)  # B4-jobs plan 1.2
+    assert conn.execute("PRAGMA user_version").fetchone() == (5,)  # B4-api plan 2.4

@@ -39,6 +39,9 @@ const row = (i: number, over = {}) => ({
   requester: "admin",
   trades: 42,
   net_usd: 4872.6,
+  link: null,
+  mode: "backtest",
+  status: "done",
   ...over,
 });
 

@@ -385,7 +385,12 @@ def test_api_mounts_the_price_cache_and_datasets_read_only_where_app_writes_them
 
 @pytest.mark.slow
 def test_api_gets_no_mt5_credentials(api: dict) -> None:
-    assert api["environment"] == {"TZ": "UTC", "MT5_BRIDGE_URL": "http://mt5:8100"}
+    assert api["environment"] == {
+        "TZ": "UTC",
+        "MT5_BRIDGE_URL": "http://mt5:8100",
+        # The run links of `GET /api/v1/runs` and the summary (B4-api AC-6, AC-9).
+        "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
+    }
     assert "env_file" not in api
 
 
