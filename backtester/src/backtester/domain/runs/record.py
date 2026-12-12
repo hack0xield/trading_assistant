@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 # Keys that differ between two runs of the same inputs; the hash leaves them out (AC-13).
@@ -21,6 +22,23 @@ def sha256_json(obj: object) -> str:
 
 def record_sha256(record: dict) -> str:
     return sha256_json({k: v for k, v in record.items() if k not in HASH_EXCLUDED})
+
+
+def candidate_sha256s(record: dict, varying: Collection[str]) -> list[str]:
+    """The `record_sha256` of the record for each true/false combination of `earliest_used` over
+    the `datasets` entries named in `varying`; the other entries keep their flags. The engine
+    sets these flags as it reads, so before it runs they are only known to be one of these
+    (B4-jobs AC-29, D-4): 2^k hashes, one when `varying` is empty."""
+    names = sorted({d["name"] for d in record.get("datasets", []) if d.get("name") in set(varying)})
+    out = []
+    for flags in itertools.product((False, True), repeat=len(names)):
+        chosen = dict(zip(names, flags, strict=True))
+        copied = copy.deepcopy(record)
+        for d in copied.get("datasets", []):
+            if d.get("name") in chosen:
+                d["earliest_used"] = chosen[d["name"]]
+        out.append(record_sha256(copied))
+    return out
 
 
 @dataclass(frozen=True)

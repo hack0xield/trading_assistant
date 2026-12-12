@@ -3,6 +3,7 @@
 from backtester.domain.runs.record import (
     HASH_EXCLUDED,
     Pins,
+    candidate_sha256s,
     pins_from_record,
     record_sha256,
     sha256_json,
@@ -74,3 +75,39 @@ def test_pins_from_record() -> None:
 def test_an_old_record_gives_empty_pins() -> None:
     pins = pins_from_record({})
     assert pins.months == {} and pins.datasets == {}
+
+
+# B4-jobs AC-29, D-4
+
+
+def with_flags(*flags: bool) -> dict:
+    return RECORD | {
+        "datasets": [
+            {"name": n, "version": 1, "earliest_used": f}
+            for n, f in zip("abc", flags, strict=False)
+        ]
+    }
+
+
+def test_no_varying_entry_gives_the_one_hash() -> None:
+    record = with_flags(True, False)
+    assert candidate_sha256s(record, []) == [record_sha256(record)]
+    assert candidate_sha256s(record, ["zzz"]) == [record_sha256(record)]
+
+
+def test_one_varying_entry_gives_both_flags() -> None:
+    record = with_flags(False, True)
+    got = candidate_sha256s(record, ["a"])
+    assert sorted(got) == sorted(record_sha256(with_flags(a, True)) for a in (False, True))
+    assert len(set(got)) == 2
+
+
+def test_two_varying_entries_give_four_hashes_and_others_keep_their_flag() -> None:
+    record = with_flags(False, False, True)
+    got = candidate_sha256s(record, ["a", "b"])
+    assert sorted(got) == sorted(
+        record_sha256(with_flags(a, b, True)) for a in (False, True) for b in (False, True)
+    )
+    assert len(set(got)) == 4
+    assert record_sha256(with_flags(False, False, False)) not in got  # "c" stays true
+    assert record == with_flags(False, False, True)  # the argument is not changed

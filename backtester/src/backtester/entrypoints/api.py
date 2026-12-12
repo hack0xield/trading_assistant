@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -30,8 +31,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
 from backtester.adapters.storage.dataset_store import FileDatasetStore
+from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunReader
+from backtester.adapters.storage.ulid import new_run_id
 from backtester.app.data_view import DataView
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.terminal import (
@@ -44,6 +47,7 @@ from backtester.domain.market.terminal import (
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data
 from backtester.entrypoints.api_data import data_router
+from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
 from backtester.entrypoints.api_lists import lists_router
 from backtester.entrypoints.api_runs import runs_router
 from backtester.entrypoints.api_types import types_router
@@ -211,6 +215,17 @@ def create_app(
     app.include_router(types_router(STRATEGY_TYPES))
     app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n()))
     app.include_router(data_router(view, clock))
+    thread_jobs = threading.local()
+
+    def jobs_store() -> SqliteJobs:
+        # One SQLite connection per request thread; opened on first use, so `create_app` alone
+        # creates no database file.
+        if not hasattr(thread_jobs, "store"):
+            thread_jobs.store = SqliteJobs(index_path)
+        return thread_jobs.store
+
+    app.include_router(jobs_router(jobs_store, configs_root, STRATEGY_TYPES, clock, new_run_id))
+    app.add_exception_handler(RequestValidationError, jobs_validation_handler)
 
     @app.get("/api/v1/health")
     def health() -> Any:

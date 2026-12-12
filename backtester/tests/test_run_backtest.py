@@ -32,9 +32,11 @@ from backtester.adapters.mt5.client import Mt5Error
 from backtester.adapters.storage.run_files import ROW_GROUP_ROWS, RunFiles, log_table
 from backtester.app.backtest import (
     ProfileFile,
+    ReusedRun,
     RunCounts,
     RunError,
     RunRequest,
+    RunResult,
     ShortHistory,
     run_backtest,
     run_counts,
@@ -185,6 +187,7 @@ class Env:
         config: dict | None = None,
         profiles: list[ProfileFile] = PROFILES,
         accept_short_history: bool = False,
+        **hooks: object,
     ):
         data = {
             "type": "sample_ma_cross",
@@ -219,6 +222,7 @@ class Env:
             progress=self.progress.append,
             definitions=self.definitions,
             datasets=self.datasets,
+            **hooks,
         )
 
 
@@ -1908,3 +1912,71 @@ def test_the_log_adds_at_most_2_percent_to_a_run_with_2000_gaps(tmp_path: Path) 
         best = min(best, time.perf_counter() - started)
     assert len(rows) == pq.read_table(folder / "log.parquet").num_rows
     assert best <= 0.02 * whole, (best, whole)
+
+
+# B4-jobs plan 1.9, AC-29: hooks and reuse before the engine
+
+
+def test_admit_runs_before_the_first_bridge_request_and_loaded_after_the_last_month(
+    env: Env,
+) -> None:
+    seen: list[tuple[str, list[str]]] = []
+    admitted: list[tuple[int, int]] = []
+
+    def admit(estimate: int, n: int) -> None:
+        admitted.append((estimate, n))
+        seen.append(("admit", env.terminal.ops()))
+
+    def loaded() -> None:
+        seen.append(("loaded", env.terminal.ops()))
+
+    env.run(admit=admit, loaded=loaded)
+    [(estimate, n)] = admitted
+    assert n == 10 * 1440 and estimate >= 1  # 2025-01-01..10, every calendar day open
+    [(_, before), (_, after)] = seen
+    assert "bars" not in before
+    assert "bars" in after  # the bars were requested between the two hooks
+    assert env.terminal.ops() == after  # nothing is requested after `loaded`
+
+
+def test_a_reuse_match_skips_the_engine_and_writes_nothing(env: Env) -> None:
+    first = env.run()
+    stored = dict(env.runs.runs)
+    asked: list[list[str]] = []
+
+    def reuse(candidates: list[str]) -> str | None:
+        asked.append(candidates)
+        return first.run_id
+
+    result = env.run(run_id="01JFZ0000000000000000000CD", reuse=reuse)
+    assert result == ReusedRun(first.run_id)
+    assert env.runs.runs == stored  # no new folder
+    assert stored[first.run_id].record["record_sha256"] in asked[0]
+
+
+def test_no_reuse_match_runs_the_engine_as_without_the_hook(env: Env) -> None:
+    result = env.run(reuse=lambda candidates: None)
+    assert isinstance(result, RunResult)
+    assert RUN_ID in env.runs.runs
+
+
+def test_a_run_whose_earliest_flag_turned_true_is_reused_by_a_second_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store(env, MARGINS, [{"product": "GC", "valid_from": utc(2025, 1, 2), "initial": 2.0}])
+    run_reader(env, ["margins"], monkeypatch)
+    stored = env.runs.runs[RUN_ID].record
+    assert entry(env, "margins")["earliest_used"] is True
+    asked: list[list[str]] = []
+
+    def reuse(candidates: list[str]) -> str | None:
+        asked.append(candidates)
+        return RUN_ID if stored["record_sha256"] in candidates else None
+
+    again = run_reader(
+        env, ["margins"], monkeypatch, run_id="01JFZ0000000000000000000CD", reuse=reuse
+    )
+    assert again == ReusedRun(RUN_ID)
+    assert set(env.runs.runs) == {RUN_ID}
+    assert stored["record_sha256"] in asked[0]
+    assert len(set(asked[0])) == 4  # `margins` and `specs` can set their flags: 2 x 2

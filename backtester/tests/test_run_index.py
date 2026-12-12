@@ -147,7 +147,7 @@ def test_the_table_has_the_planned_indexes(tmp_path: Path) -> None:
     index = SqliteRunIndex(tmp_path / "x.sqlite3")
     names = {r[0] for r in index._db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"runs_type_name", "runs_symbol", "runs_requester", "runs_created"} <= names
-    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 4
     index.close()
 
 
@@ -200,3 +200,22 @@ def test_ac51_the_api_has_no_delete_route(tmp_path: Path) -> None:
     for route in app.routes:
         methods = getattr(route, "methods", None) or set()
         assert not methods & {"DELETE"}, route
+
+
+# B4-jobs AC-29
+
+
+def test_with_records_gives_the_newest_first_as_times(tmp_path: Path) -> None:
+    index = SqliteRunIndex(tmp_path / "x.sqlite3")
+    # As text "…:00.500Z" sorts before "…:00Z" ('.' < 'Z'), as times it is the later one.
+    a = row(1, created_utc="2026-12-07T10:00:00Z", record_sha256="a" * 64)
+    b = row(2, created_utc="2026-12-07T10:00:00.500Z", record_sha256="b" * 64)
+    c = row(3, created_utc="2026-12-07T09:59:59Z", record_sha256="a" * 64)
+    d = row(4, created_utc="2026-12-08T00:00:00Z", record_sha256="d" * 64)
+    for r in (a, b, c, d):
+        index.add(r)
+    assert index.with_records(["a" * 64, "b" * 64]) == [b.run_id, a.run_id, c.run_id]
+    assert index.with_records(["a" * 64]) == [a.run_id, c.run_id]
+    assert index.with_records(["e" * 64]) == []
+    assert index.with_records([]) == []
+    index.close()

@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from backtester.adapters.storage.catalog import SCHEMA, SCHEMA_VERSION
@@ -75,6 +76,18 @@ class SqliteRunIndex:
             [*args, limit],
         )
         return [IndexRow(*r) for r in rows]
+
+    def with_records(self, shas: Sequence[str]) -> list[str]:
+        """Run IDs whose record hash is any of `shas`, newest first by `created_utc` (compared as
+        times, not text) then `run_id` (B4-jobs AC-29)."""
+        if not shas:
+            return []
+        marks = ",".join("?" * len(shas))
+        rows = self._db.execute(
+            f"SELECT run_id, created_utc FROM runs WHERE record_sha256 IN ({marks})", tuple(shas)
+        ).fetchall()
+        rows.sort(key=lambda r: (datetime.fromisoformat(r[1]), r[0]), reverse=True)
+        return [r[0] for r in rows]
 
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (AC-37)."""

@@ -54,8 +54,8 @@ from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
 from backtester.domain.runs.log import WARNING, run_log
-from backtester.domain.runs.memory import estimate_mib, m1_bar_count, memory_warning
-from backtester.domain.runs.record import Pins, record_sha256, sha256_json
+from backtester.domain.runs.memory import estimate_mib, m1_bar_count
+from backtester.domain.runs.record import Pins, candidate_sha256s, record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig, config_dict, dataset_ref
 from backtester.domain.strategy.elements import ChartElement, declared_problems
@@ -75,7 +75,20 @@ class RunError(Exception):
 
 class ShortHistory(RunError):
     """The run starts before the symbol's history and short history was not accepted
-    (B1-market-data AC-22, plan 1.7); `bt run` exits 3."""
+    (B1-market-data AC-22, plan 1.7); `bt run` exits 3. `available_from` is the day the history
+    starts (B4-jobs AC-11)."""
+
+    def __init__(self, text: str, available_from: date) -> None:
+        super().__init__(text)
+        self.available_from = available_from
+
+
+@dataclass(frozen=True)
+class ReusedRun:
+    """An indexed run with the same `record_sha256`; no engine ran and nothing was stored
+    (B4-jobs AC-29)."""
+
+    run_id: str
 
 
 @dataclass(frozen=True)
@@ -284,7 +297,8 @@ def _history(
         raise ShortHistory(
             f"short history: {request.config.symbol} {tf} starts {day.isoformat()}, after the "
             f"run's start {request.from_day.isoformat()}; available from {day.isoformat()}. "
-            f"Add --accept-short-history to run from {day.isoformat()}"
+            f"Add --accept-short-history to run from {day.isoformat()}",
+            day,
         )
     progress(f"warning: short history accepted: running from {day.isoformat()}")
     accepted = replace(request, from_day=day)
@@ -312,8 +326,10 @@ def run_backtest(
     definitions: Mapping[str, DatasetDefinition],
     datasets: DatasetStore,
     show_time: Callable[[datetime], str] = iso_utc,
-    memory_limit_mib: int | None = None,
-) -> RunResult:
+    admit: Callable[[int, int], None] | None = None,
+    loaded: Callable[[], None] | None = None,
+    reuse: Callable[[list[str]], str | None] | None = None,
+) -> RunResult | ReusedRun:
     warnings = list(request.warnings)
     shown = progress
 
@@ -347,7 +363,7 @@ def run_backtest(
     for line in coverage_notes(listed, start, end, show_time):
         progress(line)
     last_day = calendar_last_day(calendar.info.last_utc, profile.server_time)
-    if memory_limit_mib is not None:  # before anything that may reach the terminal (AC-10)
+    if admit is not None:  # before anything that may reach the terminal (AC-10)
         n = m1_bar_count(
             calendar_rows,
             profile.server_time,
@@ -356,9 +372,7 @@ def run_backtest(
             last_day,
             now,
         )
-        warning = memory_warning(estimate_mib(n, tf), n, memory_limit_mib)
-        if warning is not None:
-            progress(warning)
+        admit(estimate_mib(n, tf), n)
 
     checked: list[Terminal] = []
 
@@ -401,6 +415,8 @@ def run_backtest(
             builder.add(inside)
         quality.add(inside)
         m1.add(b for b in inside if b.time_utc + M1.bar <= now)
+    if loaded is not None:
+        loaded()
     c = config.costs
     if c.spread_points == "bar" and c.min_spread_points == 0:
         zero = sum(1 for x in m1.spreads if x == 0)
@@ -434,6 +450,21 @@ def run_backtest(
 
     strategy_type = request.strategy
     declared = _declared(strategy_type, request.params)
+    record = _record(
+        request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
+    )
+    record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
+    record["fill_model"] = dict(FILL_MODEL)
+    record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
+    record["data_snapshot"] = {"id": sha256_json(months), "months": months}  # AC-17
+    used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
+    record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
+    record["record_sha256"] = record_sha256(record)  # AC-13
+    if reuse is not None:  # B4-jobs AC-29: the engine has not run, so the flags are not final
+        varying = [n for n, r in used.items() if r.info.definition.earliest_applies_before]
+        reused = reuse(candidate_sha256s(record, varying))
+        if reused is not None:
+            return ReusedRun(reused)
     strategy = strategy_type(request.params)
     engine = run_engine(
         strategy,
@@ -464,16 +495,9 @@ def run_backtest(
         lambda t: profile.server_time.to_server(t).date(),
     )
     equity = equity_curve(engine.trades, start, balance)
-    record = _record(
-        request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
-    )
-    record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
-    record["fill_model"] = dict(FILL_MODEL)
-    record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
-    record["data_snapshot"] = {"id": sha256_json(months), "months": months}  # AC-17
-    used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
-    record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
-    record["record_sha256"] = record_sha256(record)  # AC-13
+    # The engine set the `earliest_used` flags as it read (1.9): same keys, final values.
+    record["datasets"] = [used[name].record() for name in sorted(used)]
+    record["record_sha256"] = record_sha256(record)
     log = run_log(
         warnings,
         checked_quality,

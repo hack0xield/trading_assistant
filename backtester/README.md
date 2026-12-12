@@ -31,6 +31,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | Table pager above the rows, newest-first `sort` on trades, orders and signals, chart bar click to its Trades row, ‹ › moving the row highlight | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
 | Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
+| Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -58,6 +59,9 @@ flowchart LR
   api["api: REST, /mcp, web UI :8000"] -->|"JSON over HTTP"| bridge
   refdata["refdata: daily specs snapshot,<br/>calendar rebuild"] --> bridge
   backup["backup: daily restic"] --> vols
+  worker["worker: jobs, one child per job"] -->|"JSON over HTTP"| bridge
+  worker --> vols
+  worker -->|"job webhook"| agents["AGENTS_WEBHOOK_URL"]
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
   api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
@@ -68,13 +72,14 @@ flowchart LR
 - `mt5`: the one MT5 terminal, logged in to a demo account from the target file. The bridge answers only on the compose network, never published; debug VNC on `127.0.0.1:5900`. Reading full history depth (`MaxBars=11000000`) costs about 2.5 GiB of memory while it runs.
 - `api`: REST under `/api/v1`, MCP over Streamable HTTP at `/mcp`, the web UI on every other path. Published on `127.0.0.1:${API_PORT}`.
 - `refdata`: instrument specs snapshot daily at 00:30 UTC, then a trading calendar rebuild when due.
+- `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; requeues the jobs it finds `running` at start. Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old). Starts after `mt5` is healthy and is not restarted with it.
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
 - `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
 
 ## API
 
-Read-only except deleting a run; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
+Read-only except deleting a run and the job endpoints; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
 
 - `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it ([B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md)).
 - `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
@@ -86,6 +91,7 @@ Read-only except deleting a run; full shapes and errors in the linked specs. The
 - `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; `/trades`, `/orders` and `/signals` also take `sort=asc|desc` ([B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md)); the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)). It also adds `refused_orders`, the `rejected` order events counted per reason ([B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md)).
 - `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
 - `GET /api/v1/data/prices?profile`, `/api/v1/data/prices/{profile}/{symbol}`, `…/gaps` and `…/outliers` with `limit&offset`, `/api/v1/data/datasets`, `/api/v1/data/datasets/{name}/{scope}`: the price cache and reference datasets, read only, never from MT5; `api` checks every symbol in the background at start and keeps the results until a month or calendar version changes ([B2-data-view](../docs/specs/backtester/B2-data-view/spec.md)).
+- `POST /api/v1/jobs` (optional `Idempotency-Key` header), `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`: queue a backtest of a saved strategy config, read its status and run link, cancel it; only through the SSH tunnel, the public `proxy` answers 404 ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -98,7 +104,9 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `WEB_BASE_URL`: base of the run links `bt` prints: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
 - `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
-- `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it; empty or missing means no check.
+- `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it and waits while other runs and jobs hold the memory; empty or missing means no check for `bt`. Required by the `worker`, which does not start without it.
+- `JOB_WORKERS`: jobs run at once, default 2 (4 on `local`). `JOB_TIMEOUT_S`: seconds a job may compute after its bars are loaded, default 900.
+- `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each finished job there (three tries). Empty means no webhook.
 - `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
 
 Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.
