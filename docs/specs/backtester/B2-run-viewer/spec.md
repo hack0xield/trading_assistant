@@ -19,6 +19,7 @@
 - 1.8 The marker tooltip shows only the strategy's text. `margin_zone_e50` records its Daily close ● with no text except `True` or `False` on a cross, so the tooltip reads empty and never says what the dot is.
 - 1.9 Only the run ID cell of a History row opens the run. The legend has Show all but no Hide all. Nothing shows the zoom level. A price-axis drag turns auto-scale off with no visible way back (only a double-click on the axis), no limit, and can drag the picture out of sight.
 - 1.10 The chart answer holds only the element values inside its range (AC-11). At a close zoom a `line` recorded once per H4 bar gets one point or none, which draws nothing, a ZigZag recorded only on a new pivot disappears, and a zone starts part-way across the view (found while planning, 2026-12-11).
+- 1.11 Found after the B6 release (founder, 2026-12-12): after a zoom, the time under a still pointer sometimes moves a few bars once the new range loads (AC-93), and trade markers sit 1 to 3 bars after their trade's bar.
 
 ## 2. Goals
 
@@ -211,6 +212,7 @@
 - 6.27 A kept range end that falls inside a weekend or a data gap → it counts as kept when it lands on the bar on either side of the gap (AC-80, AC-92, AC-93; founder, 2026-12-11).
 - 6.28 A wheel or pinch zoom-out that would go past the whole period → the chart shows the whole period (AC-67), and the time under the pointer may move: AC-67 overrides AC-93 at that limit (founder, 2026-12-11).
 - 6.29 The densest views just before the chart timeframe steps up → candles narrower than a pixel, drawn as a band (D-9).
+- 6.30 A wheel or pinch zoom where a chart bar is narrower than a pixel (D-9), or that changes the chart timeframe there → the time under the pointer is kept to within a pixel, not one bar: a pixel holds several bars, and the crosshair shows the nearest bar of the new timeframe (AC-93; measured 2026-12-12: about 5 h at the H4 to H1 step of a 258-day view; founder, 2026-12-12).
 
 ## 7. Non-functional requirements
 
@@ -251,6 +253,7 @@
 
 - **D-8** **[P]** The chart answer carries, per `line`, `level` and `zone` element, its last used and final value before the range and its first after it, and the UI draws each element from the first loaded bar to the last: interpolated for `line`, held for `level` and `zone`; markers are point events and carry nothing (founder, 2026-12-11). Why: values are recorded sparsely (once per H4 bar, or once per ZigZag pivot), so at a close zoom the range holds one value or none and the element vanishes; the drawing must depend only on the range, not on the zoom path (AC-94). Rejected: keeping values from earlier loads in the UI — what is drawn would depend on the path of pans and zooms, and a run opened at a close range would still miss them; loading a wider range — a ZigZag pivot can be weeks away, past the 20,000-bar limit of D-1.
 - **D-9** The chart lets bars be narrower than a pixel (Lightweight Charts `timeScale.minBarSpacing` 0.03 px), so every view the AC-9 rule allows (about 6,667 bars: 20,000 over the view ± 1 width) fits from 360 px wide up and is shown exactly as asked (founder, 2026-12-12). Why: the library's default of 0.5 px silently cut any wider view to about 2,143 bars on a 1138 px desktop chart, keeping the right end, so a whole-period open started weeks late (AC-27, AC-89), reloads moved the view (AC-92) and wheel zoom-out stuck below the next timeframe; measured as the second cause of R0.1 on 2026-12-12. Rejected: the server picking the chart timeframe from the chart's pixel width — needs a new API input and changes AC-9 and D-1. Cost, accepted: just before the timeframe steps up, the densest views draw candles thinner than a pixel, as a band (6.29).
+- **D-10** The price axis keeps the widest width it has been drawn at during a visit: a longer label widens it, a shorter one never narrows it (Lightweight Charts `rightPriceScale.minimumWidth`) (founder, 2026-12-12). Why: a resize keeps the visible time range (AC-92), so an axis that narrows when a range load shortens a label spreads the same range over a wider plot and moves the bars under a still pointer (1.11); measured 2026-12-12: 80 to 72 px at a 54-day view moved the pointer's bar by 3 hours, against the one bar of AC-93. Rejected: keeping the bar width on a resize — the plot still slides by the same pixels, from the other side; keeping the time under the pointer on every resize — more code, and helps only while the pointer is on the chart. Cost, accepted: after labels get shorter, the axis keeps a few pixels of empty space until the page is reloaded.
 
 ## 11. Open questions
 

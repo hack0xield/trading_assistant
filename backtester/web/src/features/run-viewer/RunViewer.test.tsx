@@ -19,6 +19,7 @@ const lw = vi.hoisted(() => ({
   times: [] as number[],
   autoScale: true,
   priceRange: null as null | { from: number; to: number },
+  axisWidth: 0,
 }));
 vi.mock("lightweight-charts", async () => {
   const { indexTime } = await import("@/chart/range");
@@ -56,6 +57,7 @@ vi.mock("lightweight-charts", async () => {
         getVisibleLogicalRange: () => ({ from: 0, to: 1 }),
       }),
       priceScale: () => ({
+        width: () => lw.axisWidth,
         options: () => ({ autoScale: lw.autoScale, scaleMargins: { top: 0.2, bottom: 0.1 } }),
         getVisibleRange: () => lw.priceRange,
         setVisibleRange: (r: { from: number; to: number }) => {
@@ -244,6 +246,7 @@ beforeEach(() => {
   lw.times = [];
   lw.autoScale = true;
   lw.priceRange = null;
+  lw.axisWidth = 0;
   replies = {
     run: [{ status: 200, body: RUN }],
     strategies: [{ status: 200, body: STRATEGIES }],
@@ -674,6 +677,27 @@ describe("run viewer chart", () => {
     const changes = [chart.removeSeries, ...others.map((s: { setData: never }) => s.setData)];
     expect(others.length).toBeGreaterThanOrEqual(2);
     expect(last(plugin.setMarkers)).toBeGreaterThan(Math.max(...changes.map(last)));
+  });
+
+  it("D-10: the price axis keeps the widest width drawn and never narrows", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    const held = () =>
+      chartApi()
+        .applyOptions.mock.calls.map(
+          ([o]: [{ rightPriceScale?: { minimumWidth?: number } }]) =>
+            o.rightPriceScale?.minimumWidth,
+        )
+        .filter((w: number | undefined) => w !== undefined);
+    lw.axisWidth = 80;
+    await emit(0.2, 1.2);
+    expect(held().at(-1)).toBe(80);
+    lw.axisWidth = 72;
+    await emit(0.25, 1.15);
+    lw.axisWidth = 90;
+    await emit(0.3, 1.1);
+    expect(held()).toEqual([80, 90]);
   });
 
   it("each line element is a Line series titled with its name", async () => {
