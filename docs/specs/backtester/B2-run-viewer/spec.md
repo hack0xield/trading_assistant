@@ -157,17 +157,17 @@
 - **AC-76** WHEN the admin presses Hide all, the legend shall uncheck every row, trades, elements and panes included, so the chart shows only candles. (covers `B2.6`, `BTS-1.34`)
 - **AC-77** WHILE every legend row is checked, the legend shall disable Show all. (covers `B2.6`)
 - **AC-78** WHILE no legend row is checked, the legend shall disable Hide all. (covers `B2.6`)
-- **AC-79** The price auto-scale shall fit the visible candles and the values in the visible range of every element, shown or hidden in the legend (D-6). (covers `B2.2`, `B2.6`)
+- **AC-79** The price auto-scale shall fit the visible candles and every element's values where they are drawn in the visible range, edge values of AC-95 and AC-96 included, used and final, shown or hidden in the legend; trade stop loss and take profit lines and order lines are not elements and shall not count (D-6, founder, 2026-12-11). (covers `B2.2`, `B2.6`)
 - **AC-80** WHEN a legend row is checked or unchecked, the chart shall keep its visible time range, each end within one chart bar, and its price scale. (covers `B2.6`, `BTS-1.34`)
-- **AC-81** The chart header shall show `Zoom <f>×`, where `<f>` is the whole period's length divided by the visible span, with one decimal below 10 and as a whole number with a thousands separator from 10 up (D-7). (covers `B2.4`)
+- **AC-81** The chart header shall show `Zoom <f>×`, where `<f>` is the whole period's length divided by the visible span, with one decimal below 10 (`3.2×`) and as a whole number with a comma between thousands from 10 up (`1,234×`), the same in both languages (D-7, founder, 2026-12-11). (covers `B2.4`)
 - **AC-82** WHEN the visible span changes by a wheel, a pinch, an axis drag or a header button, the chart header shall show the new zoom factor without waiting for a range to load. (covers `B2.4`)
 - **AC-83** WHILE the price scale is in auto-scale, the chart header shall show `Price auto` and a disabled Auto button. (covers `B2.2`)
-- **AC-84** WHILE the price scale is manual, the chart header shall show `Price <f>×`, where `<f>` is the auto-scale price range of the visible range divided by the visible price range, formatted as in AC-81, and an enabled Auto button. (covers `B2.2`)
+- **AC-84** WHILE the price scale is manual, the chart header shall show `Price <f>×`, where `<f>` is the auto-scale price range of the visible range divided by the visible price range, both spans including the scale margins so a scale just switched to manual reads `1.0×`, formatted as in AC-81, and an enabled Auto button. (covers `B2.2`)
 - **AC-85** WHEN the admin presses Auto, Whole run, ‹ or ›, or double-clicks the price axis, the chart shall turn price auto-scale back on (D-6). (covers `B2.2`, `B2.4`)
 - **AC-86** WHEN − or + is pressed while the price scale is manual, the chart shall keep the manual price scale. (covers `B2.4`)
 - **AC-87** IF a drag on the price axis would make the factor of AC-84 lower than 0.25 or higher than 10, THEN the chart shall hold the factor at that limit (D-6). (covers `B2.2`)
-- **AC-88** IF a vertical drag of the chart with a manual price scale would leave no part of the range from the visible bars' lowest low to their highest high inside the price pane, THEN the chart shall stop the drag at the last position where part of that range is inside (D-6). (covers `B2.2`)
-- **AC-89** WHEN the run viewer opens or reloads, the chart shall show the whole period with the price scale in auto-scale. (covers `B2.2`, `B2.4`)
+- **AC-88** IF a vertical drag of the chart with a manual price scale would leave inside the price pane less of the visible bars' range, from their lowest low to their highest high, than the smaller of that range and 5 % of the pane's height, THEN the chart shall stop the drag at the last position where that much is inside (D-6); with no bars the drag is free (6.21). (covers `B2.2`)
+- **AC-89** WHEN the run viewer opens or the browser reloads it, the chart shall show the whole period with the price scale in auto-scale. (covers `B2.2`, `B2.4`)
 - **AC-90** WHILE the crosshair is on a chart bar holding a ● or ring of a shown `marker` element, the chart shall show a tooltip with one line per ● or ring: `<element name> · <value in the instrument's digits>` for a used value or `<element name> (final) · <value>` for a final one, followed by ` · <text>` when its text is not empty. (covers `B2.2`, `B1.34`, `BTS-1.33`)
 - **AC-91** IF the crosshair's chart bar holds no ● or ring of a shown `marker` element, THEN the chart shall show no tooltip. (covers `B2.2`)
 - **AC-92** WHEN the chart loads a new range or changes its chart timeframe (AC-28), it shall keep the visible time range the admin set, each end within one bar of the new chart timeframe. (covers `B2.4`)
@@ -205,6 +205,9 @@
 - 6.24 Several markers on one chart bar, used and final → one tooltip line each, in declaration order, used before final (AC-90).
 - 6.25 An element with no value before the range → drawn from its first value in it; a `line` with no value after the range → it ends at its last value; a `level` or `zone` holds its last value to the last loaded bar either way (AC-96).
 - 6.26 A `before` or `after` final value that is removed (null) → no edge point, so the final line has a break up to its first value in the range or after its last one (AC-34, AC-96).
+- 6.27 A kept range end that falls inside a weekend or a data gap → it counts as kept when it lands on the bar on either side of the gap (AC-80, AC-92, AC-93; founder, 2026-12-11).
+- 6.28 A wheel or pinch zoom-out that would go past the whole period → the chart shows the whole period (AC-67), and the time under the pointer may move: AC-67 overrides AC-93 at that limit (founder, 2026-12-11).
+- 6.29 The densest views just before the chart timeframe steps up → candles narrower than a pixel, drawn as a band (D-9).
 
 ## 7. Non-functional requirements
 
@@ -213,7 +216,7 @@
 - 7.3 Load on the terminal: none added. Public paths reach no endpoint that calls the bridge (AC-57).
 - 7.4 Accessibility: every colour on the chart and legend pairs with a shape or word (`DESIGN.md`); legend checkboxes, chart buttons, Auto and History rows work from the keyboard with the 2 px focus outline; the zoom and price factors are text, not colour.
 - 7.5 Observability: every new endpoint gets the request log line of `B0-deploy-skeleton` AC-24; the proxy logs each request as JSON.
-- 7.6 Design: screens match the Runs and RunViewer artboards (`backtester/web/design/screens/`) for what this spec covers, checked with screenshots (skill `ui-design`).
+- 7.6 Design: screens match the Runs and RunViewer artboards (`backtester/web/design/screens/`) for what this spec covers, checked with screenshots (skill `ui-design`). The chart controls of AC-81–AC-85 have no canvas round (founder, 2026-12-11): `Zoom <f>× · Price auto` (or `Price <f>×`) is muted 12 px text after the visible days, Auto is a ghost button before Whole run, and Auto and Whole run have 44 px targets on phones; `DESIGN.md` Known Gaps lists them.
 
 ## 8. Inputs (provenance)
 
@@ -244,6 +247,7 @@
 - **D-7** The zoom factor is the whole period's length over the visible span, so Whole run is 1× (founder, 2026-12-11). Why: one number that reads the same on any run and matches Whole run as the widest view (AC-65). Rejected: the visible span as a duration — not asked for; a factor relative to the previous view — meaningless after a pan.
 
 - **D-8** **[P]** The chart answer carries, per `line`, `level` and `zone` element, its last used and final value before the range and its first after it, and the UI draws each element from the first loaded bar to the last: interpolated for `line`, held for `level` and `zone`; markers are point events and carry nothing (founder, 2026-12-11). Why: values are recorded sparsely (once per H4 bar, or once per ZigZag pivot), so at a close zoom the range holds one value or none and the element vanishes; the drawing must depend only on the range, not on the zoom path (AC-94). Rejected: keeping values from earlier loads in the UI — what is drawn would depend on the path of pans and zooms, and a run opened at a close range would still miss them; loading a wider range — a ZigZag pivot can be weeks away, past the 20,000-bar limit of D-1.
+- **D-9** The chart lets bars be narrower than a pixel (Lightweight Charts `timeScale.minBarSpacing` 0.03 px), so every view the AC-9 rule allows (about 6,667 bars: 20,000 over the view ± 1 width) fits from 360 px wide up and is shown exactly as asked (founder, 2026-12-12). Why: the library's default of 0.5 px silently cut any wider view to about 2,143 bars on a 1138 px desktop chart, keeping the right end, so a whole-period open started weeks late (AC-27, AC-89), reloads moved the view (AC-92) and wheel zoom-out stuck below the next timeframe; measured as the second cause of R0.1 on 2026-12-12. Rejected: the server picking the chart timeframe from the chart's pixel width — needs a new API input and changes AC-9 and D-1. Cost, accepted: just before the timeframe steps up, the densest views draw candles thinner than a pixel, as a band (6.29).
 
 ## 11. Open questions
 
