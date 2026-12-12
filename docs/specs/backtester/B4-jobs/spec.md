@@ -1,6 +1,6 @@
 # B4: Jobs: queue, worker, memory budget, run reuse, idempotency and the job webhook
 
-- Status: draft
+- Status: done
 - Stage: `B4.6`, `B4.8`, `B4.9`, `B4.10`, `B4.12` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B1-run-memory-warning` D-3, in part (D-3)
 
