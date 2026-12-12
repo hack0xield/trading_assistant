@@ -64,6 +64,9 @@ function trade(over: Partial<Trade>): Trade {
     exit_reason: "signal",
     initial_sl: null,
     initial_tp: null,
+    number: 1,
+    ambiguous: false,
+    r: null,
     ...over,
   };
 }

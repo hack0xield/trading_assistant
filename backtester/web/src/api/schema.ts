@@ -15,7 +15,12 @@ export interface paths {
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Stored Run
+         * @description Remove the run's index row and folder for good (B2-run-panels AC-39–AC-41, AC-52,
+         *     D-5); 500 `delete failed: <reason>` leaves it whole or unlisted and not found.
+         */
+        delete: operations["delete_stored_run_api_v1_runs__run_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -28,7 +33,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Trades */
+        /**
+         * Get Trades
+         * @description The trades in file order, from `offset` on, at most `limit` of them, every one without
+         *     `limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
+         *     pydantic validation (plan 1.4).
+         */
         get: operations["get_trades_api_v1_runs__run_id__trades_get"];
         put?: never;
         post?: never;
@@ -68,10 +78,50 @@ export interface paths {
         };
         /**
          * Get Orders
-         * @description The order events as columns, only the `type` values given; JSON the reader encodes
-         *     (B2-run-viewer D-5).
+         * @description The order events as columns, only the `type` values given, paged as trades are; JSON
+         *     the reader encodes (B2-run-viewer D-5, B2-run-panels AC-4).
          */
         get: operations["get_orders_api_v1_runs__run_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Signals
+         * @description A page of the signals in file order (B2-run-panels AC-5).
+         */
+        get: operations["get_signals_api_v1_runs__run_id__signals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Log
+         * @description A page of the run log at `level` or above, and its counts (B2-run-panels AC-6).
+         */
+        get: operations["get_log_api_v1_runs__run_id__log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -180,6 +230,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Access
+         * @description Answers only where writes are allowed: the public proxy answers this path 404, as
+         *     every path off its allowlist, so the UI offers `Delete…` only behind the SSH tunnel
+         *     (B2-run-panels AC-42, AC-43, D-5).
+         */
+        get: operations["access_api_v1_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mt5/account": {
         parameters: {
             query?: never;
@@ -221,6 +293,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessOut */
+        AccessOut: {
+            /**
+             * Writes
+             * @description whether this host may delete runs
+             */
+            writes: boolean;
+        };
         /** AccountOut */
         AccountOut: {
             /** Login */
@@ -296,6 +376,36 @@ export interface components {
              */
             elements: components["schemas"]["ElementOut"][];
         };
+        /** DataSnapshotOut */
+        DataSnapshotOut: {
+            /** Id */
+            id: string;
+            /** Months */
+            months: components["schemas"]["SnapshotMonthOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** DatasetOut */
+        DatasetOut: {
+            /** Name */
+            name: string;
+            /**
+             * Profile
+             * @description `global` or the broker profile ID
+             */
+            profile: string;
+            /** Version */
+            version: number;
+            /** Rows Sha256 */
+            rows_sha256: string;
+            /**
+             * Earliest Used
+             * @description whether a read fell back to a key's earliest row for an earlier time
+             */
+            earliest_used: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ElementColumnsOut
          * @description The columns of one element's values (B2-run-viewer AC-11): `value` for a line or level,
@@ -357,6 +467,31 @@ export interface components {
             /** Drawdown Usd */
             drawdown_usd: number[];
         };
+        /** FillModelOut */
+        FillModelOut: {
+            /** Timeframe */
+            timeframe: string;
+            /**
+             * Same Bar
+             * @description the same-bar rule, e.g. worst_case
+             */
+            same_bar: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** GapOut */
+        GapOut: {
+            /** Start Utc */
+            start_utc: string;
+            /** End Utc */
+            end_utc: string;
+            /** Minutes */
+            minutes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -373,9 +508,71 @@ export interface components {
             /** Currency Profit */
             currency_profit: string;
         };
+        /** LogCountsOut */
+        LogCountsOut: {
+            /** Info */
+            info: number;
+            /** Warning */
+            warning: number;
+            /** Error */
+            error: number;
+        };
+        /** LogOut */
+        LogOut: {
+            /**
+             * Recorded
+             * @description false: the run was stored before run logs
+             */
+            recorded: boolean;
+            /** @description rows per level over the whole log */
+            counts: components["schemas"]["LogCountsOut"];
+            /** Log */
+            log: components["schemas"]["LogRowOut"][];
+            /**
+             * Total
+             * @description the rows at the level or above before paging
+             */
+            total: number;
+        };
+        /** LogRowOut */
+        LogRowOut: {
+            /**
+             * Time
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ
+             */
+            time: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warning" | "error";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "price_data" | "reference_data" | "costs" | "execution" | "run";
+            /**
+             * Message
+             * @description English text, shown as stored
+             */
+            message: string;
+            /**
+             * Trade
+             * @description 1-based trade number
+             */
+            trade: number | null;
+            /** Order Id */
+            order_id: number | null;
+            /**
+             * Signal
+             * @description 1-based signal number
+             */
+            signal: number | null;
+        };
         /**
          * MetricsOut
-         * @description `metrics.json` as stored (B1-walking-skeleton AC-37).
+         * @description `metrics.json` as stored, every key (B1-walking-skeleton AC-37, B2-run-panels AC-1);
+         *     keys added after B1-walking-skeleton are absent in runs stored before them.
          */
         MetricsOut: {
             /** Trades */
@@ -396,6 +593,33 @@ export interface components {
             max_drawdown_points: number;
             /** Max Drawdown Usd */
             max_drawdown_usd: number;
+            /** Losses */
+            losses?: number | null;
+            /** Gross Profit Usd */
+            gross_profit_usd?: number | null;
+            /** Gross Loss Usd */
+            gross_loss_usd?: number | null;
+            /** Profit Factor */
+            profit_factor?: number | null;
+            /** Expectancy Usd */
+            expectancy_usd?: number | null;
+            /** Expectancy Points */
+            expectancy_points?: number | null;
+            /** Avg R */
+            avg_r?: number | null;
+            /** R Trades */
+            r_trades?: number | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct?: number | null;
+            /** Max Consecutive Losses */
+            max_consecutive_losses?: number | null;
+            worst_day?: components["schemas"]["WorstDayOut"] | null;
+            /** Commission Usd */
+            commission_usd?: number | null;
+            /** Swap Usd */
+            swap_usd?: number | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * OrdersColumnsOut
@@ -438,6 +662,23 @@ export interface components {
         /** OrdersOut */
         OrdersOut: {
             orders: components["schemas"]["OrdersColumnsOut"];
+            /**
+             * Total
+             * @description the rows of the given types before paging
+             */
+            total: number;
+        };
+        /** OutlierOut */
+        OutlierOut: {
+            /** Time Utc */
+            time_utc: string;
+            /**
+             * Reason
+             * @description invalid or range
+             */
+            reason: string;
+        } & {
+            [key: string]: unknown;
         };
         /** PeriodOut */
         PeriodOut: {
@@ -456,10 +697,54 @@ export interface components {
             /** End Utc */
             end_utc: string;
         };
+        /** QualityDaysOut */
+        QualityDaysOut: {
+            /** Open */
+            open: number;
+            /** Closed */
+            closed: number;
+            /** Unknown */
+            unknown: number;
+            /** After Calendar */
+            after_calendar: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * QualityOut
+         * @description `quality.json` as stored (B1-market-data AC-25, AC-30; B2-run-panels AC-51).
+         */
+        QualityOut: {
+            range?: components["schemas"]["QualityRangeOut"] | null;
+            days?: components["schemas"]["QualityDaysOut"] | null;
+            /** Gaps */
+            gaps?: components["schemas"]["GapOut"][] | null;
+            /**
+             * Missing Sessions
+             * @description broker days, YYYY-MM-DD
+             */
+            missing_sessions?: string[] | null;
+            /** Outliers */
+            outliers?: components["schemas"]["OutlierOut"][] | null;
+            short_history?: components["schemas"]["ShortHistoryOut"] | null;
+            trading_calendar?: components["schemas"]["TradingCalendarOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** QualityRangeOut */
+        QualityRangeOut: {
+            /** Start Utc */
+            start_utc: string;
+            /** End Utc */
+            end_utc: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * RecordOut
          * @description `record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
-         *     come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither.
+         *     come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of
+         *     B1-run-store reach the answer when the record holds them (B2-run-panels AC-2).
          */
         RecordOut: {
             /** Run Id */
@@ -501,6 +786,25 @@ export interface components {
              * @description absent before B1-run-store
              */
             requester?: string | null;
+            /** @description absent before B1-run-store */
+            data_snapshot?: components["schemas"]["DataSnapshotOut"] | null;
+            /**
+             * Datasets
+             * @description absent before B1-run-store
+             */
+            datasets?: components["schemas"]["DatasetOut"][] | null;
+            /** @description absent before B1-execution */
+            fill_model?: components["schemas"]["FillModelOut"] | null;
+            /**
+             * Rerun Of
+             * @description the run ID this run reran
+             */
+            rerun_of?: string | null;
+            /**
+             * Record Sha256
+             * @description absent before B1-run-store
+             */
+            record_sha256?: string | null;
         };
         /** RunOut */
         RunOut: {
@@ -511,6 +815,8 @@ export interface components {
              * @description whether the run folder holds bars.parquet
              */
             chart: boolean;
+            /** @description absent for a run without quality.json */
+            quality?: components["schemas"]["QualityOut"] | null;
         };
         /** RunRowOut */
         RunRowOut: {
@@ -543,6 +849,62 @@ export interface components {
             runs: components["schemas"]["RunRowOut"][];
             /** Total */
             total: number;
+        };
+        /** ShortHistoryOut */
+        ShortHistoryOut: {
+            /** Requested Start Utc */
+            requested_start_utc: string;
+            /** History Start Utc */
+            history_start_utc: string;
+            /** Accepted */
+            accepted: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SignalOut */
+        SignalOut: {
+            /**
+             * Number
+             * @description 1-based place in the run's signals
+             */
+            number: number;
+            /**
+             * Time
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ
+             */
+            time: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: number | null;
+            /** Text */
+            text: string | null;
+        };
+        /** SignalsOut */
+        SignalsOut: {
+            /** Signals */
+            signals: components["schemas"]["SignalOut"][];
+            /** Total */
+            total: number;
+        };
+        /** SnapshotMonthOut */
+        SnapshotMonthOut: {
+            /**
+             * Month
+             * @description YYYY-MM
+             */
+            month: string;
+            /**
+             * Version
+             * @description null: a month not stored, as the current one
+             */
+            version: number | null;
+            /** Sha256 */
+            sha256: string;
+            /** Stored */
+            stored: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /** StrategiesOut */
         StrategiesOut: {
@@ -586,6 +948,11 @@ export interface components {
         /** TradeOut */
         TradeOut: {
             /**
+             * Number
+             * @description 1-based place in the run's trades
+             */
+            number: number;
+            /**
              * Direction
              * @enum {string}
              */
@@ -625,11 +992,35 @@ export interface components {
              * @description null: no target, or an old run
              */
             initial_tp: number | null;
+            /**
+             * Ambiguous
+             * @description SL and TP inside one M1 bar; false for an old run
+             */
+            ambiguous: boolean;
+            /**
+             * R
+             * @description points over the initial stop distance, 2 decimals; null without a stop
+             */
+            r: number | null;
         };
         /** TradesOut */
         TradesOut: {
             /** Trades */
             trades: components["schemas"]["TradeOut"][];
+            /**
+             * Total
+             * @description the run's trades before paging
+             */
+            total: number;
+        };
+        /** TradingCalendarOut */
+        TradingCalendarOut: {
+            /** Profile */
+            profile: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
         };
         /** TypeOut */
         TypeOut: {
@@ -654,6 +1045,18 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WorstDayOut */
+        WorstDayOut: {
+            /**
+             * Day
+             * @description broker day, YYYY-MM-DD
+             */
+            day: string;
+            /** Usd */
+            usd: number;
+        } & {
+            [key: string]: unknown;
         };
         /** StrategyOut */
         backtester__entrypoints__api_lists__StrategyOut: {
@@ -721,9 +1124,55 @@ export interface operations {
             };
         };
     };
-    get_trades_api_v1_runs__run_id__trades_get: {
+    delete_stored_run_api_v1_runs__run_id__delete: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no stored run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_trades_api_v1_runs__run_id__trades_get: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+                offset?: number;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -790,6 +1239,8 @@ export interface operations {
         parameters: {
             query?: {
                 type?: string[] | null;
+                limit?: number | null;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -806,6 +1257,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrdersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_signals_api_v1_runs__run_id__signals_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_log_api_v1_runs__run_id__log_get: {
+        parameters: {
+            query?: {
+                level?: "info" | "warning" | "error";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogOut"];
                 };
             };
             /** @description Validation Error */
@@ -940,6 +1460,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    access_api_v1_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessOut"];
                 };
             };
         };

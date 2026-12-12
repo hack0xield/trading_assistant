@@ -61,9 +61,19 @@ REFUSED_404 = [
     "/api/v1/%68ealth",
     "/api/./v1/health",
     "/api%2Fv1%2Fhealth",
+    "/api/v1/access",  # the write probe (B2-run-panels AC-42)
 ]
 METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-WRITE_PATHS = ["/api/v1/runs", "/api/v1/runs/abc", "/api/v1/health", "/mcp", "/mcp/x", "/", "/x"]
+WRITE_PATHS = [
+    "/api/v1/runs",
+    "/api/v1/runs/abc",
+    "/api/v1/runs/01JFZ0000000000000000000AB",
+    "/api/v1/health",
+    "/mcp",
+    "/mcp/x",
+    "/",
+    "/x",
+]
 
 
 def free_port() -> int:

@@ -339,9 +339,10 @@ def test_api_runs_uvicorn_as_a_long_running_service(api: dict) -> None:
 
 
 @pytest.mark.slow
-def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app: dict) -> None:
-    """B1-minimal-chart AC-19: the app service's `runs` mount is where `bt run` writes."""
-    runs = {"type": "volume", "source": "runs", "target": "/app/runs", "read_only": True}
+def test_api_mounts_runs_read_write_where_bt_run_writes_them(api: dict, app: dict) -> None:
+    """B1-minimal-chart AC-19: the app service's `runs` mount is where `bt run` writes; it is
+    read-write so a delete can remove a run (B2-run-panels D-5)."""
+    runs = {"type": "volume", "source": "runs", "target": "/app/runs"}
     assert runs in api["volumes"]
     [app_runs] = [v for v in app["volumes"] if v["source"] == "runs"]
     assert app_runs["target"] == runs["target"]
@@ -349,7 +350,8 @@ def test_ac19_api_mounts_runs_read_only_where_bt_run_writes_them(api: dict, app:
 
 @pytest.mark.slow
 def test_api_mounts_db_read_write_for_the_readonly_index(api: dict) -> None:
-    """B2-run-viewer AC-4, D-4: `db` is read-write; the read-only part is the connection."""
+    """B2-run-viewer D-4: `db` is read-write; lists read through a read-only connection, and a
+    delete removes its index row (B2-run-panels D-5)."""
     assert {"type": "volume", "source": "db", "target": "/app/data/db"} in api["volumes"]
 
 

@@ -26,6 +26,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | `margin_zone_e50` version 2: parameter `chain` (run D), `<symbol>_d.json` configs | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
 | Shared SMA and ATR, session and volatility filters, `risk` modes and `size`, exit parts, `bt new-type`, `*_parts.json` and `*_c_money.json` configs | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
 | Strategy and run lists, chart by range, orders and equity, Runs page, run viewer with legend, languages and theme, public read-only `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
+| Run log (`log.parquet`), paged run tables, key stats, tabs and Run details, phone layout, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -69,7 +70,7 @@ flowchart LR
 
 ## API
 
-Read-only; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
+Read-only except deleting a run; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
 
 - `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it ([B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md)).
 - `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
@@ -78,6 +79,8 @@ Read-only; full shapes and errors in the linked specs. The API reference will be
 - `GET /api/v1/runs/{run_id}`, `/trades`: a stored run's record and metrics, and trades ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
 - `GET /api/v1/strategies`, `GET /api/v1/runs?type&strategy&limit&offset`: strategy types with tiers, and the indexed runs, from the run index ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
 - `GET /api/v1/runs/{run_id}/chart?from&to`, `/orders?type=…`, `/equity`: chart bars and elements of a time range at a timeframe the server picks, order rows as columns, the equity curve ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
+- `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
+- `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -158,7 +161,7 @@ Never print `docker compose config`: it shows the password.
 
 ## Checks and tests
 
-- `./check.sh`: ruff, ruff format, `lint-imports`, the tests marked neither `slow` nor `mt5`, then `npm run check` in `web/` (budget 30 s). `./check.sh --full` adds the `slow` tests (budget 300 s). Over budget, or a fast test phase over 0.2 s, prints a `WARN` line and still exits 0. A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink.
+- `./check.sh`: ruff, ruff format, `lint-imports`, the tests marked neither `slow` nor `mt5`, then `npm run check` in `web/` (budget 50 s). `./check.sh --full` adds the `slow` tests (budget 500 s). Over budget, or a fast test phase over 0.2 s, prints a `WARN` line and still exits 0. A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink.
 - `uv run pytest -m mt5`: container tests; need `deploy/targets/local.env`, take a few minutes, and delete and recreate the `backtester_mt5-terminal` volume. One of them places a demo order and skips while the market is closed.
 - Golden results: `tests/golden/<type>/case/` and one expected result per type version and engine version. After raising a type's version, or the engine version when that changes an unchanged type's result: `uv run python tests/golden.py write <type>`.
 - Script tests run the deploy and ops scripts in a git copy of the project with a fake `docker` and `ssh` (`tests/bin/`), never against real Docker or the server.

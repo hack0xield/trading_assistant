@@ -1,14 +1,19 @@
-"""Read endpoints for one stored run: record and metrics, trades, chart data
-(B1-minimal-chart AC-12–AC-17, D-3, D-4, D-6).
+"""Read endpoints for one stored run: record, metrics and quality, paged trades, orders, signals
+and log, chart data (B1-minimal-chart AC-12–AC-17, D-3, D-4, D-6; B2-run-panels AC-1–AC-8).
 
-No endpoint here calls the bridge (AC-18) or writes. Every run ID is checked by `is_run_id`
-before it reaches the reader, so a malformed one builds no path (AC-17, 9.1).
+No endpoint here calls the bridge (AC-18). Only `DELETE` writes: it removes a run whole, one at
+a time in the process (B2-run-panels AC-39–AC-41, AC-52, D-5, plan 1.9). Every run ID is checked
+by `is_run_id` before it reaches the reader or the delete, so a malformed one builds no path
+(AC-17, 9.1).
 """
 
 from __future__ import annotations
 
+import json
+import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -16,11 +21,14 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
+from backtester.adapters.storage.run_delete import DeleteFailed, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.market.broker import BrokerProfile
 
 ORDER_TYPES = ("market", "limit", "stop", "close", "position")  # B2-run-viewer AC-60
+# One delete at a time in the process (B2-run-panels 6.10, plan 1.9).
+_DELETES = threading.Lock()
 
 
 class _Out(BaseModel):
@@ -77,9 +85,44 @@ class ChartElementOut(_Out):
     kind: Literal["line", "level", "zone", "marker"]
 
 
+class _Open(_Out):
+    """A stored file's object: typed known keys, and any other key passed on unchanged."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+
+class SnapshotMonthOut(_Open):
+    month: str = Field(description="YYYY-MM")
+    version: int | None = Field(description="null: a month not stored, as the current one")
+    sha256: str
+    stored: bool
+
+
+class DataSnapshotOut(_Open):
+    id: str
+    months: list[SnapshotMonthOut]
+
+
+class DatasetOut(_Open):
+    name: str
+    profile: str = Field(description="`global` or the broker profile ID")
+    version: int
+    rows_sha256: str
+    earliest_used: bool = Field(
+        description="whether a read fell back to a key's earliest row for an earlier time"
+    )
+
+
+class FillModelOut(_Open):
+    timeframe: str
+    same_bar: str = Field(description="the same-bar rule, e.g. worst_case")
+    version: int
+
+
 class RecordOut(_Out):
     """`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
-    come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither."""
+    come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of
+    B1-run-store reach the answer when the record holds them (B2-run-panels AC-2)."""
 
     run_id: str
     created_utc: str
@@ -98,10 +141,21 @@ class RecordOut(_Out):
     timeframes: list[TimeframeInfoOut] | None = Field(None, description="lowest first")
     chart_elements: list[ChartElementOut] | None = Field(None, description="in declared order")
     requester: str | None = Field(None, description="absent before B1-run-store")
+    data_snapshot: DataSnapshotOut | None = Field(None, description="absent before B1-run-store")
+    datasets: list[DatasetOut] | None = Field(None, description="absent before B1-run-store")
+    fill_model: FillModelOut | None = Field(None, description="absent before B1-execution")
+    rerun_of: str | None = Field(None, description="the run ID this run reran")
+    record_sha256: str | None = Field(None, description="absent before B1-run-store")
 
 
-class MetricsOut(_Out):
-    """`metrics.json` as stored (B1-walking-skeleton AC-37)."""
+class WorstDayOut(_Open):
+    day: str = Field(description="broker day, YYYY-MM-DD")
+    usd: float
+
+
+class MetricsOut(_Open):
+    """`metrics.json` as stored, every key (B1-walking-skeleton AC-37, B2-run-panels AC-1);
+    keys added after B1-walking-skeleton are absent in runs stored before them."""
 
     trades: int
     wins: int
@@ -112,15 +166,76 @@ class MetricsOut(_Out):
     final_balance: float
     max_drawdown_points: float
     max_drawdown_usd: float
+    losses: int | None = None
+    gross_profit_usd: float | None = None
+    gross_loss_usd: float | None = None
+    profit_factor: float | None = None
+    expectancy_usd: float | None = None
+    expectancy_points: float | None = None
+    avg_r: float | None = None
+    r_trades: int | None = None
+    max_drawdown_pct: float | None = None
+    max_consecutive_losses: int | None = None
+    worst_day: WorstDayOut | None = None
+    commission_usd: float | None = None
+    swap_usd: float | None = None
+
+
+class QualityRangeOut(_Open):
+    start_utc: str
+    end_utc: str
+
+
+class QualityDaysOut(_Open):
+    open: int
+    closed: int
+    unknown: int
+    after_calendar: int
+
+
+class GapOut(_Open):
+    start_utc: str
+    end_utc: str
+    minutes: int
+
+
+class OutlierOut(_Open):
+    time_utc: str
+    reason: str = Field(description="invalid or range")
+
+
+class ShortHistoryOut(_Open):
+    requested_start_utc: str
+    history_start_utc: str
+    accepted: bool
+
+
+class TradingCalendarOut(_Open):
+    profile: str
+    version: int
+
+
+class QualityOut(_Open):
+    """`quality.json` as stored (B1-market-data AC-25, AC-30; B2-run-panels AC-51)."""
+
+    range: QualityRangeOut | None = None
+    days: QualityDaysOut | None = None
+    gaps: list[GapOut] | None = None
+    missing_sessions: list[str] | None = Field(None, description="broker days, YYYY-MM-DD")
+    outliers: list[OutlierOut] | None = None
+    short_history: ShortHistoryOut | None = None
+    trading_calendar: TradingCalendarOut | None = None
 
 
 class RunOut(_Out):
     record: RecordOut
     metrics: MetricsOut
     chart: bool = Field(description="whether the run folder holds bars.parquet")
+    quality: QualityOut | None = Field(None, description="absent for a run without quality.json")
 
 
 class TradeOut(_Out):
+    number: int = Field(description="1-based place in the run's trades")
     direction: Literal["long", "short"]
     entry_time: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ")
     entry_price: float
@@ -132,10 +247,15 @@ class TradeOut(_Out):
     exit_reason: Literal["signal", "stop_loss", "take_profit", "end_of_run"]
     initial_sl: float | None = Field(description="null: no stop, or an old run")
     initial_tp: float | None = Field(description="null: no target, or an old run")
+    ambiguous: bool = Field(description="SL and TP inside one M1 bar; false for an old run")
+    r: float | None = Field(
+        description="points over the initial stop distance, 2 decimals; null without a stop"
+    )
 
 
 class TradesOut(_Out):
     trades: list[TradeOut]
+    total: int = Field(description="the run's trades before paging")
 
 
 class ChartBarsOut(_Out):
@@ -206,6 +326,43 @@ class OrdersColumnsOut(_Out):
 
 class OrdersOut(_Out):
     orders: OrdersColumnsOut
+    total: int = Field(description="the rows of the given types before paging")
+
+
+class SignalOut(_Out):
+    number: int = Field(description="1-based place in the run's signals")
+    time: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ")
+    name: str
+    price: float | None
+    text: str | None
+
+
+class SignalsOut(_Out):
+    signals: list[SignalOut]
+    total: int
+
+
+class LogRowOut(_Out):
+    time: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ")
+    level: Literal["info", "warning", "error"]
+    source: Literal["price_data", "reference_data", "costs", "execution", "run"]
+    message: str = Field(description="English text, shown as stored")
+    trade: int | None = Field(description="1-based trade number")
+    order_id: int | None
+    signal: int | None = Field(description="1-based signal number")
+
+
+class LogCountsOut(_Out):
+    info: int
+    warning: int
+    error: int
+
+
+class LogOut(_Out):
+    recorded: bool = Field(description="false: the run was stored before run logs")
+    counts: LogCountsOut = Field(description="rows per level over the whole log")
+    log: list[LogRowOut]
+    total: int = Field(description="the rows at the level or above before paging")
 
 
 class EquityOut(_Out):
@@ -218,7 +375,24 @@ def _iso(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def runs_router(reader: RunReader, profiles: Sequence[BrokerProfile] = ()) -> APIRouter:
+def _json(body: dict) -> Response:
+    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return Response(text.encode(), media_type="application/json")
+
+
+# Validated by FastAPI before the handler runs, so a bad value reads no run file (B2-run-panels
+# AC-7). Without `limit`, `trades` and `orders` answer every row, as the chart asks (D-3).
+Limit = Annotated[int | None, Query(ge=1, le=500)]
+PageLimit = Annotated[int, Query(ge=1, le=500)]
+Offset = Annotated[int, Query(ge=0)]
+
+
+def runs_router(
+    reader: RunReader,
+    profiles: Sequence[BrokerProfile] = (),
+    index_path: Path | None = None,
+) -> APIRouter:
+    """The run endpoints; `DELETE` only with the run index's `index_path`."""
     router = APIRouter(prefix="/api/v1/runs")
 
     def stored(run_id: str) -> str:
@@ -231,20 +405,27 @@ def runs_router(reader: RunReader, profiles: Sequence[BrokerProfile] = ()) -> AP
     @router.get("/{run_id}", response_model=RunOut, response_model_exclude_unset=True)
     def get_run(run_id: str) -> dict:
         run_id = stored(run_id)
-        return {
+        body = {
             "record": reader.record(run_id),
             "metrics": reader.metrics(run_id),
             "chart": reader.has_chart(run_id),
         }
+        quality = reader.quality(run_id)
+        if quality is not None:
+            body["quality"] = quality  # B2-run-panels AC-51
+        return body
 
     @router.get("/{run_id}/trades", response_model=TradesOut)
-    def get_trades(run_id: str) -> dict:
+    def get_trades(run_id: str, limit: Limit = None, offset: Offset = 0) -> Response:
+        """The trades in file order, from `offset` on, at most `limit` of them, every one without
+        `limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
+        pydantic validation (plan 1.4)."""
         run_id = stored(run_id)
-        rows = reader.trades(run_id)
+        rows, total = reader.trades(run_id, offset, limit)
         for row in rows:
             row["entry_time"] = _iso(row["entry_time"])
             row["exit_time"] = _iso(row["exit_time"])
-        return {"trades": rows}
+        return _json({"trades": rows, "total": total})
 
     @router.get("/{run_id}/chart", response_model=ChartOut, response_model_by_alias=True)
     def get_chart(
@@ -268,18 +449,66 @@ def runs_router(reader: RunReader, profiles: Sequence[BrokerProfile] = ()) -> AP
         return Response(body, media_type="application/json")
 
     @router.get("/{run_id}/orders", response_model=OrdersOut)
-    def get_orders(run_id: str, type: Annotated[list[str] | None, Query()] = None) -> Response:
-        """The order events as columns, only the `type` values given; JSON the reader encodes
-        (B2-run-viewer D-5)."""
+    def get_orders(
+        run_id: str,
+        type: Annotated[list[str] | None, Query()] = None,
+        limit: Limit = None,
+        offset: Offset = 0,
+    ) -> Response:
+        """The order events as columns, only the `type` values given, paged as trades are; JSON
+        the reader encodes (B2-run-viewer D-5, B2-run-panels AC-4)."""
         run_id = stored(run_id)
         for value in type or []:
             if value not in ORDER_TYPES:
                 raise HTTPException(422, f"unknown order type: {clean(value)}")
-        return Response(reader.orders_json(run_id, type or None), media_type="application/json")
+        body = reader.orders_json(run_id, type or None, offset, limit)
+        return Response(body, media_type="application/json")
+
+    @router.get("/{run_id}/signals", response_model=SignalsOut)
+    def get_signals(run_id: str, limit: PageLimit = 50, offset: Offset = 0) -> Response:
+        """A page of the signals in file order (B2-run-panels AC-5)."""
+        run_id = stored(run_id)
+        body = reader.signals_json(run_id, offset, limit)
+        return Response(body, media_type="application/json")
+
+    @router.get("/{run_id}/log", response_model=LogOut)
+    def get_log(
+        run_id: str,
+        level: Literal["info", "warning", "error"] = "info",
+        limit: PageLimit = 50,
+        offset: Offset = 0,
+    ) -> Response:
+        """A page of the run log at `level` or above, and its counts (B2-run-panels AC-6)."""
+        run_id = stored(run_id)
+        body = reader.log_json(run_id, level, offset, limit)
+        return Response(body, media_type="application/json")
 
     @router.get("/{run_id}/equity", response_model=EquityOut)
     def get_equity(run_id: str) -> Response:
         """The balance and drawdown after each trade, as columns."""
         return Response(reader.equity_json(stored(run_id)), media_type="application/json")
+
+    # Registered last, so a 405 on a run path names GET in its Allow header, as before.
+    if index_path is not None:
+
+        @router.delete(
+            "/{run_id}",
+            status_code=204,
+            response_class=Response,
+            responses={404: {"description": "no stored run"}, 500: {"description": "failed"}},
+        )
+        def delete_stored_run(run_id: str) -> Response:
+            """Remove the run's index row and folder for good (B2-run-panels AC-39–AC-41, AC-52,
+            D-5); 500 `delete failed: <reason>` leaves it whole or unlisted and not found."""
+            if not is_run_id(run_id):
+                raise HTTPException(404, f"run not found: {clean(run_id)}")
+            with _DELETES:
+                try:
+                    found = delete_run(reader.root, index_path, run_id)
+                except DeleteFailed as e:
+                    raise HTTPException(500, f"delete failed: {clean(e.reason)}") from None
+            if not found:
+                raise HTTPException(404, f"run not found: {run_id}")
+            return Response(status_code=204)
 
     return router

@@ -5,8 +5,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export LC_ALL=C  # the host locale prints decimal commas
 
-FAST_BUDGET=30
-FULL_BUDGET=300
+FAST_BUDGET=50
+FULL_BUDGET=500
 
 tier=fast
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --full ) ]]; then

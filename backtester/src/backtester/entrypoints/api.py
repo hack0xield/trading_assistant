@@ -1,5 +1,6 @@
 """The `api` service: health, spike MT5 endpoints, MCP and the request log (B0-deploy-skeleton),
-and the read endpoints for runs (B1-minimal-chart).
+the read endpoints for runs (B1-minimal-chart), and deleting a run with its access probe
+(B2-run-panels D-5).
 
 Composition root for the REST API; `uvicorn --factory` calls `create_app`. Handlers that call
 the bridge are plain `def`, so they run in the thread pool and a loopback request from an MCP
@@ -22,6 +23,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
@@ -50,6 +52,10 @@ PRICE_DAYS = 7  # AC-26
 BRIDGE_UNAVAILABLE = "bridge unavailable"
 UNAVAILABLE_DETAIL = "MT5 bridge unavailable"  # AC-31
 DEFAULT_SELF_URL = "http://127.0.0.1:8000"
+
+
+class AccessOut(BaseModel):
+    writes: bool = Field(description="whether this host may delete runs")
 
 
 def _utc_iso(t: datetime, ms: bool = False) -> str:
@@ -183,7 +189,7 @@ def create_app(
     app.state.self_url = self_url
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
-    app.include_router(runs_router(RunReader(runs_root), profiles))
+    app.include_router(runs_router(RunReader(runs_root), profiles, index_path))
     app.include_router(types_router(STRATEGY_TYPES))
     app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n()))
 
@@ -217,6 +223,13 @@ def create_app(
                 "mode": TRADE_MODES[account["trade_mode"]],
             },
         }
+
+    @app.get("/api/v1/access")
+    def access() -> AccessOut:
+        """Answers only where writes are allowed: the public proxy answers this path 404, as
+        every path off its allowlist, so the UI offers `Delete…` only behind the SSH tunnel
+        (B2-run-panels AC-42, AC-43, D-5)."""
+        return AccessOut(writes=True)
 
     @app.get("/api/v1/mt5/account")
     def mt5_account() -> dict:

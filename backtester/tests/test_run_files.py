@@ -16,6 +16,7 @@ from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, bars_sha256, from_ms
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint
+from backtester.domain.runs.log import LogRow
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
@@ -85,7 +86,7 @@ ELEMENTS = [
 ]
 
 
-def test_writes_the_nine_files(tmp_path: Path) -> None:
+def test_writes_the_ten_files(tmp_path: Path) -> None:
     folder = RunFiles(tmp_path).write(
         RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
     )
@@ -94,6 +95,7 @@ def test_writes_the_nine_files(tmp_path: Path) -> None:
         "bars.parquet",
         "elements.parquet",
         "equity.parquet",
+        "log.parquet",
         "metrics.json",
         "orders.parquet",
         "quality.json",
@@ -141,6 +143,72 @@ def test_no_equity_gives_an_empty_table_with_its_columns(tmp_path: Path) -> None
     assert (table.num_rows, table.schema.names) == (0, ["time", "balance", "drawdown_usd"])
 
 
+# B2-run-panels AC-9, AC-15
+
+
+def test_log_columns_types_and_order(tmp_path: Path) -> None:
+    log = [
+        LogRow(T, "warning", "run", "engine version 1, now 2", None, None, None),
+        LogRow(T + H, "warning", "execution", "both inside", 2, None, None),
+        LogRow(T + 2 * H, "info", "execution", "filled", None, 7, 3),
+    ]
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS, (), log
+    )
+    table = pq.read_table(tmp_path / RUN_ID / "log.parquet")
+    assert table.schema == run_files.LOG_SCHEMA
+    assert table.schema.names == [
+        "time",
+        "level",
+        "source",
+        "message",
+        "trade",
+        "order_id",
+        "signal",
+    ]
+    assert (
+        table.schema.types == [pa.timestamp("ms", tz="UTC")] + [pa.string()] * 3 + [pa.int64()] * 3
+    )
+    assert table.to_pylist() == [
+        {
+            "time": r.time_utc,
+            "level": r.level,
+            "source": r.source,
+            "message": r.message,
+            "trade": r.trade,
+            "order_id": r.order_id,
+            "signal": r.signal,
+        }
+        for r in log
+    ]
+
+
+def test_log_row_groups_are_small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_files, "ROW_GROUP_ROWS", 2)
+    log = [LogRow(T + i * H, "info", "price_data", "x", None, None, None) for i in range(5)]
+    RunFiles(tmp_path).write(
+        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS, (), log
+    )
+    assert pq.ParquetFile(tmp_path / RUN_ID / "log.parquet").metadata.num_row_groups == 3
+
+
+def test_no_log_gives_an_empty_table_with_its_columns(tmp_path: Path) -> None:
+    RunFiles(tmp_path).write(RUN_ID, RECORD, METRICS, [], BARS, [], QUALITY, [], [])
+    table = pq.read_table(tmp_path / RUN_ID / "log.parquet")
+    assert (table.num_rows, table.schema) == (0, run_files.LOG_SCHEMA)
+
+
+def test_the_log_changes_no_other_file(tmp_path: Path) -> None:
+    log = [LogRow(T, "warning", "run", "x", None, None, None)]
+    args = (RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS, ())
+    without = Path(RunFiles(tmp_path / "a").write(RUN_ID, *args))
+    with_log = Path(RunFiles(tmp_path / "b").write(RUN_ID, *args, log))
+    names = sorted(p.name for p in without.iterdir() if p.name != "log.parquet")
+    assert names == sorted(p.name for p in with_log.iterdir() if p.name != "log.parquet")
+    for name in names:
+        assert (without / name).read_bytes() == (with_log / name).read_bytes(), name
+
+
 # AC-36
 
 
@@ -186,13 +254,17 @@ def test_the_reader_gives_trades_their_first_columns_and_initial_stops(
     tmp_path: Path,
 ) -> None:
     # B2-run-viewer AC-5: the first columns plus the initial stop loss and target.
+    # B2-run-panels AC-3: plus `ambiguous`, `r` (from the instrument's digits) and `number`
+    record = {**RECORD, "instrument": {"digits": 5}}
     RunFiles(tmp_path).write(
-        RUN_ID, RECORD, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
+        RUN_ID, record, METRICS, TRADES, BARS, ELEMENTS, QUALITY, ORDERS, SIGNALS
     )
-    rows = RunReader(tmp_path).trades(RUN_ID)
+    rows, total = RunReader(tmp_path).trades(RUN_ID)
+    assert total == 2
     assert [list(r) for r in rows] == [
         ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
-         "points", "usd", "exit_reason", "initial_sl", "initial_tp"],
+         "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous", "r",
+         "number"],
     ] * 2  # fmt: skip
     assert rows[1]["exit_time"] == T + 9 * H
 

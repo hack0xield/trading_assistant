@@ -2,7 +2,8 @@
 `bars.parquet` and `elements.parquet` (B1-minimal-chart AC-1, AC-4), `quality.json`
 (B1-market-data AC-25, AC-30, plan 1.9), and `orders.parquet` and `signals.parquet`
 (B1-execution AC-34, AC-38). `equity.parquet` holds the balance after each trade (B1-run-store
-AC-9); runs stored before have none.
+AC-9); runs stored before have none. `log.parquet` holds the run's log rows sorted by time
+(B2-run-panels AC-9); runs stored before have none.
 
 `bars.parquet` holds every bar the strategy received, with a `timeframe` column, sorted by
 timeframe from lowest, then time (B1-strategy-sdk AC-25, D-12). `elements.parquet` holds one
@@ -10,8 +11,8 @@ timeframe from lowest, then time (B1-strategy-sdk AC-25, D-12). `elements.parque
 step time and view (AC-38, plan 1.9). Runs stored before have no `timeframe` column in
 `bars.parquet` and only `name`, `time` and `value` in `elements.parquet`. Runs stored before
 B1-execution have no `orders.parquet` or `signals.parquet`, and only the `B1-walking-skeleton`
-AC-36 columns in `trades.parquet`, which are all `RunReader.trades` reads (B1-execution AC-41,
-plan 1.11). An empty table keeps its columns (B1-execution 6.13).
+AC-36 columns in `trades.parquet` (B1-execution AC-41, plan 1.11). An empty table keeps its
+columns (B1-execution 6.13).
 
 A run is written into `<root>/.partial/<run_id>/` and renamed into place, so a folder under
 `<root>` is always whole. On any error, Ctrl-C or SIGTERM the staging folder is removed
@@ -23,7 +24,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -42,7 +43,7 @@ from backtester.domain.market.broker import (
     to_ms,
 )
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.metrics.metrics import EquityPoint
+from backtester.domain.metrics.metrics import EquityPoint, trade_r
 from backtester.domain.runs.chart import (
     build_bars,
     chart_timeframe,
@@ -50,6 +51,7 @@ from backtester.domain.runs.chart import (
     merge_bars,
     snap,
 )
+from backtester.domain.runs.log import LEVELS, LogRow
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
@@ -101,6 +103,17 @@ ORDERS_SCHEMA = pa.schema(
 )
 SIGNALS_SCHEMA = pa.schema(
     [("time", TIME), ("name", pa.string()), ("price", pa.float64()), ("text", pa.string())]
+)
+LOG_SCHEMA = pa.schema(
+    [
+        ("time", TIME),
+        ("level", pa.string()),
+        ("source", pa.string()),
+        ("message", pa.string()),
+        ("trade", pa.int64()),
+        ("order_id", pa.int64()),
+        ("signal", pa.int64()),
+    ]
 )
 
 BARS_SCHEMA = pa.schema(
@@ -225,6 +238,22 @@ def signals_table(signals: list[Signal]) -> pa.Table:
     )
 
 
+def log_table(rows: Sequence[LogRow]) -> pa.Table:
+    """The rows in the order given, which `run_log` sorts (B2-run-panels AC-9)."""
+    return pa.table(
+        [
+            pa.array([to_ms(r.time_utc) for r in rows], TIME),
+            pa.array([r.level for r in rows], pa.string()),
+            pa.array([r.source for r in rows], pa.string()),
+            pa.array([r.message for r in rows], pa.string()),
+            pa.array([r.trade for r in rows], pa.int64()),
+            pa.array([r.order_id for r in rows], pa.int64()),
+            pa.array([r.signal for r in rows], pa.int64()),
+        ],
+        schema=LOG_SCHEMA,
+    )
+
+
 def bars_table(by_tf: Mapping[Timeframe, Sequence[Bar]]) -> pa.Table:
     """Rows by timeframe from lowest, then time, as each timeframe's bars come (AC-25)."""
     tfs = sorted(by_tf, key=lambda tf: tf.bar)
@@ -279,6 +308,7 @@ class RunFiles:
         orders: list[OrderEvent],
         signals: list[Signal],
         equity: Sequence[EquityPoint] = (),
+        log: Sequence[LogRow] = (),
     ) -> str:
         final = self.root / run_id
         if final.exists():
@@ -302,6 +332,7 @@ class RunFiles:
             pq.write_table(orders_table(orders), staging / "orders.parquet")
             pq.write_table(signals_table(signals), staging / "signals.parquet")
             pq.write_table(equity_table(equity), staging / "equity.parquet")
+            pq.write_table(log_table(log), staging / "log.parquet", row_group_size=ROW_GROUP_ROWS)
             if final.exists():
                 raise RunExists(f"run folder {final} already exists")
             os.rename(staging, final)
@@ -336,23 +367,40 @@ class RunReader:
     def metrics(self, run_id: str) -> dict:
         return json.loads((self._folder(run_id) / "metrics.json").read_text(encoding="utf-8"))
 
-    def trades(self, run_id: str) -> list[dict]:
-        """Rows of `trades.parquet` in file order: the columns of B1-walking-skeleton AC-36 and
-        `initial_sl` and `initial_tp`, which are None for a run stored before B1-execution
-        (B2-run-viewer AC-5); times are aware UTC datetimes."""
+    def quality(self, run_id: str) -> dict | None:
+        """`quality.json` as stored; None for a run stored before B1-market-data."""
+        path = self._folder(run_id) / "quality.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    def trades(
+        self, run_id: str, offset: int = 0, limit: int | None = None
+    ) -> tuple[list[dict], int]:
+        """The rows of `trades.parquet` from `offset` on, at most `limit` of them, in file order,
+        and the file's row count (B2-run-panels AC-3, AC-4). Each row has the columns of
+        B1-walking-skeleton AC-36, `initial_sl`, `initial_tp` and `ambiguous`, which are None,
+        None and False for a run stored before B1-execution (B2-run-viewer AC-5); its 1-based
+        `number`; and `r`, its R rounded to 2 decimals as `avg_r` counts it, or None. Times are
+        aware UTC datetimes."""
         path = self._folder(run_id) / "trades.parquet"
         names = pq.ParquetFile(path).schema_arrow.names
-        extra = [TRADES_SCHEMA.field(n) for n in ("initial_sl", "initial_tp") if n in names]
+        optional = ("initial_sl", "initial_tp", "ambiguous")
+        extra = [TRADES_SCHEMA.field(n) for n in optional if n in names]
         schema = pa.schema(list(TRADES_READ_SCHEMA) + extra)
-        table = pq.read_table(path, columns=schema.names, schema=schema)
+        table, total = _page(path, schema.names, None, offset, limit)
+        table = table.cast(schema)
+        point = 10.0 ** -self.record(run_id)["instrument"]["digits"]
         rows = []
-        for row in table.to_pylist():
+        for number, row in enumerate(table.to_pylist(), offset + 1):
             for key in ("entry_time", "exit_time"):
                 row[key] = _utc(row[key])
             row.setdefault("initial_sl", None)
             row.setdefault("initial_tp", None)
+            row["ambiguous"] = bool(row.get("ambiguous"))
+            r = trade_r(row["points"], row["entry_price"], row["initial_sl"], point)
+            row["r"] = None if r is None else round(r, 2) + 0.0
+            row["number"] = number
             rows.append(row)
-        return rows
+        return rows, total
 
     def has_chart(self, run_id: str) -> bool:
         return (self._folder(run_id) / "bars.parquet").is_file()
@@ -403,18 +451,58 @@ class RunReader:
         parts.append("]}")
         return "".join(parts).encode()
 
-    def orders_json(self, run_id: str, types: list[str] | None = None) -> bytes:
-        """`{"orders": {<column>: [...]}}`: one list per column of `orders.parquet` in file order,
-        `time` and `expires` in Unix seconds, only the rows whose `type` is in `types` when given
-        (B2-run-viewer AC-7, D-5). A run without the file gets empty lists. Encoded one column at
-        a time (plan 1.2)."""
+    def orders_json(
+        self,
+        run_id: str,
+        types: list[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> bytes:
+        """`{"orders": {<column>: [...]}, "total": <n>}`: one list per column of `orders.parquet`
+        in file order, `time` and `expires` in Unix seconds, only the rows whose `type` is in
+        `types` when given (B2-run-viewer AC-7, D-5), from `offset` on, at most `limit` of them;
+        `total` counts the rows before paging (B2-run-panels AC-4). A run without the file gets
+        empty lists. Encoded one column at a time (plan 1.2)."""
         path = self._folder(run_id) / "orders.parquet"
         if path.is_file():
-            filters = [("type", "in", types)] if types else None
-            table = pq.read_table(path, columns=ORDERS_SCHEMA.names, filters=filters)
+            where = pc.field("type").isin(types) if types else None
+            table, total = _page(path, ORDERS_SCHEMA.names, where, offset, limit)
         else:
-            table = ORDERS_SCHEMA.empty_table()
-        return _columns_json("orders", table, ("time", "expires"))
+            table, total = ORDERS_SCHEMA.empty_table(), 0
+        body = _columns_json("orders", table, ("time", "expires"))
+        return body[:-1] + b',"total":' + str(total).encode() + b"}"
+
+    def signals_json(self, run_id: str, offset: int, limit: int) -> bytes:
+        """`{"signals": [...], "total": <n>}`: the rows of `signals.parquet` in file order from
+        `offset` on, at most `limit` of them, each with its 1-based `number`; `total` counts the
+        file's rows. A run without the file gets an empty list and 0 (B2-run-panels AC-5)."""
+        path = self._folder(run_id) / "signals.parquet"
+        if not path.is_file():
+            return b'{"signals":[],"total":0}'
+        table, total = _page(path, SIGNALS_SCHEMA.names, None, offset, limit)
+        rows = [
+            {"number": number, **row, "time": _iso(row["time"])}
+            for number, row in enumerate(table.to_pylist(), offset + 1)
+        ]
+        return _dumps({"signals": rows, "total": total})
+
+    def log_json(self, run_id: str, level: str, offset: int, limit: int) -> bytes:
+        """`{"recorded", "counts", "log", "total"}` (B2-run-panels AC-6): the rows of `log.parquet`
+        at `level` or above in file order, from `offset` on, at most `limit` of them; `total`
+        counts the rows at that level or above, `counts` every row per level. A run stored
+        without the file answers `recorded` false, an empty list and zero counts."""
+        counts = dict.fromkeys(LEVELS, 0)
+        path = self._folder(run_id) / "log.parquet"
+        if not path.is_file():
+            return _dumps({"recorded": False, "counts": counts, "log": [], "total": 0})
+        for batch in _scan(path, ["level"], None):
+            for item in pc.value_counts(batch.column("level")).to_pylist():
+                counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
+        shown = list(LEVELS[LEVELS.index(level) :])
+        where = None if level == LEVELS[0] else pc.field("level").isin(shown)
+        table, total = _page(path, LOG_SCHEMA.names, where, offset, limit)
+        rows = [row | {"time": _iso(row["time"])} for row in table.to_pylist()]
+        return _dumps({"recorded": True, "counts": counts, "log": rows, "total": total})
 
     def equity_json(self, run_id: str) -> bytes:
         """`{"time": [...], "balance": [...], "drawdown_usd": [...]}` from `equity.parquet`, `time`
@@ -428,8 +516,62 @@ def _unix(iso: str) -> int:
     return int(datetime.fromisoformat(iso).timestamp())
 
 
+def _iso(t: datetime) -> str:
+    return _utc(t).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _dumps(obj: object) -> bytes:
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+
+
+def _page(
+    path: Path, columns: list[str], where: pc.Expression | None, offset: int, limit: int | None
+) -> tuple[pa.Table, int]:
+    """The rows of a Parquet file that meet `where`, from `offset` on, at most `limit` of them
+    (all without it), in file order, and the number of rows that meet `where` (B2-run-panels
+    AC-4). Without `where` only the row groups holding the page are read; either way the rows
+    come in batches and only the page's rows are kept (plan 1.4)."""
+    if where is None:
+        file = pq.ParquetFile(path, pre_buffer=False)
+        total, skipped, start, groups = file.metadata.num_rows, 0, 0, []
+        for i in range(file.metadata.num_row_groups):
+            end = start + file.metadata.row_group(i).num_rows
+            if end <= offset:
+                skipped = end
+            elif limit is None or start < offset + limit:
+                groups.append(i)
+            start = end
+        schema = pa.schema([file.schema_arrow.field(c) for c in columns])
+        batches = file.iter_batches(
+            _BATCH_ROWS, row_groups=groups, columns=columns, use_threads=False
+        )
+        return _window(batches if groups else [], schema, offset - skipped, limit)[0], total
+    reader = _scan(path, columns, where)
+    return _window(reader, reader.schema, offset, limit)
+
+
+def _window(
+    batches: Iterable[pa.RecordBatch], schema: pa.Schema, offset: int, limit: int | None
+) -> tuple[pa.Table, int]:
+    """The rows of `batches` from `offset` on, at most `limit` of them, and the batches' row
+    count; only the page's rows are kept."""
+    total, kept = 0, []
+    for batch in batches:
+        start, total = total, total + batch.num_rows
+        lo = max(offset - start, 0)
+        hi = batch.num_rows if limit is None else min(offset + limit - start, batch.num_rows)
+        if lo < hi:
+            kept.append(batch.slice(lo, hi - lo))
+    if not kept:
+        return schema.empty_table(), total
+    return pa.Table.from_batches(kept).select(schema.names), total
+
+
+_BATCH_ROWS = 65_536
+
+
 def _scan(
-    path: Path, columns: list[str], where: pc.Expression | None, batch: int = 65_536
+    path: Path, columns: list[str], where: pc.Expression | None, batch: int = _BATCH_ROWS
 ) -> pa.RecordBatchReader:
     """The rows of a Parquet file that meet `where`, one batch at a time."""
     fmt = ds.ParquetFileFormat(

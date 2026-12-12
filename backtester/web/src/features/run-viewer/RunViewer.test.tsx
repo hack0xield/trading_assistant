@@ -162,6 +162,9 @@ const LONG_THEN_SHORT: Trade[] = [
     exit_reason: "signal",
     initial_sl: null,
     initial_tp: null,
+    number: 1,
+    ambiguous: false,
+    r: null,
   },
   {
     direction: "short",
@@ -175,6 +178,9 @@ const LONG_THEN_SHORT: Trade[] = [
     exit_reason: "end_of_run",
     initial_sl: null,
     initial_tp: null,
+    number: 2,
+    ambiguous: false,
+    r: null,
   },
 ];
 
@@ -228,6 +234,25 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (request: Request) => {
       const url = new URL(request.url);
+      // The warning strip's log request and the access probe are not part of what these tests count.
+      if (url.pathname.endsWith("/log")) {
+        const rows = (replies.log?.at(-1) as { body?: unknown[] } | undefined)?.body ?? [];
+        return Response.json({
+          recorded: true,
+          counts: { info: rows.length, warning: 0, error: 0 },
+          log: rows,
+          total: rows.length,
+        });
+      }
+      if (url.pathname.endsWith("/access")) return Response.json({ writes: false });
+      // The tabs' paged table requests (with `limit`) are not the chart's requests either.
+      if (url.searchParams.has("limit")) {
+        const name = url.pathname.split("/").at(-1) ?? "";
+        const last = replies[name]?.at(-1);
+        const ok = typeof last === "object" && last.status === 200;
+        const rows = ok ? ((last.body as Record<string, unknown[]>)[name] ?? []) : [];
+        return Response.json({ [name]: rows, total: rows.length });
+      }
       const endpoint = url.pathname.endsWith("/chart")
         ? "chart"
         : url.pathname.endsWith("/trades")
@@ -1164,5 +1189,53 @@ describe("run viewer legend and panes", () => {
       screen.getAllByRole("checkbox").every((b) => b.getAttribute("aria-checked") === "true"),
     ).toBe(true);
     expect(calls.length).toBe(asked);
+  });
+});
+
+describe("run viewer rows move the chart", () => {
+  const row = {
+    level: "info",
+    source: "run",
+    message: "Hello",
+    trade: null,
+    order_id: null,
+    signal: null,
+  };
+
+  it("AC-26: a trade row, by click or Enter, moves the chart as › does and stays highlighted", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    open();
+    const rows = await screen.findAllByRole("row", { name: /Short/ });
+    await userEvent.click(rows[0] as HTMLElement);
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: T0 + 3600 - 36000,
+      to: T0 + 3600 + 36000,
+    });
+    expect(screen.getByRole("row", { name: /Short/ })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("chart-trade")).toHaveTextContent("#2 of 2");
+    // Another row takes the highlight; Enter on it moves the chart again.
+    lw.visible.mockClear();
+    const first = screen.getAllByRole("row").find((r) => /Long/.test(r.textContent ?? ""));
+    (first as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: T0 - 36000,
+      to: T0 + 3600 + 36000,
+    });
+    expect(first).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("row", { name: /Short/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("AC-27: a log row centres the view on its time, 10 bars each side", async () => {
+    replies.log = [{ status: 200, body: [{ ...row, time: "2025-03-03T02:00:00Z" }] as never }];
+    open();
+    await screen.findByTestId("chart-area");
+    await userEvent.click(await screen.findByRole("tab", { name: /^Log/ }));
+    await userEvent.click(await screen.findByText("Hello"));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+      from: T0 + 7200 - 36000,
+      to: T0 + 7200 + 36000,
+    });
+    expect(screen.queryByTestId("chart-trade")).toBeNull();
   });
 });

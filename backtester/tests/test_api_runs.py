@@ -239,7 +239,9 @@ def api(runs: Path) -> TestClient:
 def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}")
     assert r.status_code == 200
-    assert r.json() == {"record": record(FULL), "metrics": METRICS, "chart": True}
+    assert r.json() == {
+        "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY
+    }  # fmt: skip
 
 
 def test_ac12_run_stored_before_charts_has_chart_false(api: TestClient) -> None:
@@ -275,6 +277,9 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "exit_reason": "signal",
                 "initial_sl": None,
                 "initial_tp": None,
+                "number": 1,
+                "ambiguous": False,
+                "r": None,
             },
             {
                 "direction": "short",
@@ -288,19 +293,24 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "exit_reason": "end_of_run",
                 "initial_sl": None,
                 "initial_tp": None,
+                "number": 2,
+                "ambiguous": False,
+                "r": None,
             },
-        ]
+        ],
+        "total": 2,
     }
 
 
 def test_ac13_no_trades_gives_an_empty_list(api: TestClient) -> None:
-    assert api.get(f"/api/v1/runs/{NO_TRADES}/trades").json() == {"trades": []}
+    assert api.get(f"/api/v1/runs/{NO_TRADES}/trades").json() == {"trades": [], "total": 0}
 
 
-# B1-costs-margin AC-22: the new file columns and metric keys do not reach the answers.
+# B1-costs-margin AC-22: the cost columns stay internal; the metric keys reach the answer since
+# B2-run-panels AC-1.
 
 
-def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
+def test_ac22_a_run_with_cost_columns_answers_with_the_old_trade_fields(
     runs: Path, api: TestClient
 ) -> None:
     trades = [replace(t, commission=-3.5, swap=-0.7) for t in TRADES]
@@ -309,7 +319,7 @@ def test_ac22_a_run_with_cost_columns_answers_with_the_old_fields(
         COSTS, record(COSTS), metrics, trades, {Timeframe.H1: BARS}, [], QUALITY, [], []
     )
     assert "swap" in pq.read_table(runs / COSTS / "trades.parquet").schema.names
-    assert api.get(f"/api/v1/runs/{COSTS}").json()["metrics"] == METRICS
+    assert api.get(f"/api/v1/runs/{COSTS}").json()["metrics"] == metrics
     full = api.get(f"/api/v1/runs/{FULL}/trades").json()
     assert api.get(f"/api/v1/runs/{COSTS}/trades").json() == full
 
@@ -512,7 +522,9 @@ def test_a_two_timeframe_run_charts_its_lowest_timeframe(api: TestClient) -> Non
 def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{TWO_FRAMES}")
     assert r.status_code == 200
-    assert r.json() == {"record": two_frames_record(), "metrics": METRICS, "chart": True}
+    assert r.json() == {
+        "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY
+    }  # fmt: skip
 
 
 def test_an_old_run_record_has_no_new_keys(api: TestClient) -> None:
@@ -537,26 +549,31 @@ def test_a_new_run_gives_trades_with_the_initial_stop_and_no_internal_columns(
 ) -> None:
     new = api.get(f"/api/v1/runs/{EXECUTION}/trades")
     assert new.status_code == 200
-    # FULL's trades, the first with its initial stop; `ambiguous` and the costs stay internal.
+    # FULL's trades, the first with its initial stop, `ambiguous` and R (B2-run-panels AC-3):
+    # 15 points over a stop 1.0806 - 1.07 = 1,060 points away; the costs stay internal.
     old = api.get(f"/api/v1/runs/{FULL}/trades").json()
-    old["trades"][0]["initial_sl"] = 1.07
+    old["trades"][0] |= {"initial_sl": 1.07, "ambiguous": True, "r": 0.01}
     assert new.json() == old
 
 
-def test_a_new_run_opens_as_before(api: TestClient) -> None:
-    # Spec 3.4: no endpoint changes, so the record keeps its shape without `fill_model`.
+def test_a_new_run_opens_with_its_fill_model(api: TestClient) -> None:
+    # B2-run-panels AC-2: `fill_model` reaches the record.
     r = api.get(f"/api/v1/runs/{EXECUTION}")
     assert r.status_code == 200
-    assert r.json()["record"] == two_frames_record() | {"run_id": EXECUTION}
+    fill_model = {"timeframe": "M1", "same_bar": "worst_case", "version": 1}
+    assert r.json()["record"] == two_frames_record() | {
+        "run_id": EXECUTION,
+        "fill_model": fill_model,
+    }
     assert api.get(f"/api/v1/runs/{EXECUTION}/chart").json() == (
         api.get(f"/api/v1/runs/{TWO_FRAMES}/chart").json()
     )
 
 
-# B1-run-store AC-40: the new record and metrics keys do not reach the API
+# B1-run-store AC-40, B2-run-panels AC-1, AC-2: the record and metrics keys reach the API
 
 
-def test_a_run_with_name_and_requester_answers_with_them_and_no_other_new_key(
+def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key(
     runs: Path, api: TestClient
 ) -> None:
     new = "01JFZ0000000000000000000RS"
@@ -566,13 +583,7 @@ def test_a_run_with_name_and_requester_answers_with_them_and_no_other_new_key(
     metrics = METRICS | {"losses": 1, "gross_profit_usd": 150.0, "worst_day": None}
     RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
     body = api.get(f"/api/v1/runs/{new}").json()
-    old = api.get(f"/api/v1/runs/{FULL}").json()
-    assert body["record"].keys() == old["record"].keys() | {"requester"}
-    assert body["record"]["strategy"]["name"] == "my_strategy"
-    assert body["record"]["requester"] == "ann"
-    assert body["record"]["strategy"].keys() == old["record"]["strategy"].keys() | {"name"}
-    assert body["metrics"].keys() == old["metrics"].keys()
-    assert body.keys() == old.keys()
+    assert body == {"record": rec, "metrics": metrics, "chart": True, "quality": QUALITY}
 
 
 # B2-run-viewer AC-5–AC-8, AC-59, AC-60: trades with four reasons, orders and equity columns
@@ -668,7 +679,7 @@ def test_orders_filtered_by_type_keep_file_order(runs: Path, api: TestClient) ->
 
 def test_orders_of_a_run_without_the_file_are_empty_lists(runs: Path, api: TestClient) -> None:
     body = api.get(f"/api/v1/runs/{FULL}/orders").json()
-    assert body == {"orders": {c: [] for c in ORDER_COLUMNS}}
+    assert body == {"orders": {c: [] for c in ORDER_COLUMNS}, "total": 0}
 
 
 def test_orders_unknown_run_is_404_and_a_bad_id_too(api: TestClient) -> None:

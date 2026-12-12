@@ -6,6 +6,7 @@ import {
   type Chart,
   type Run,
   retry,
+  type Signal,
   type Trade,
   useChartRange,
   useEquity,
@@ -16,15 +17,31 @@ import {
 } from "@/api/queries";
 import { type Equity, type Orders, placedCount } from "@/chart/orders";
 import { type PriceState, RunChart, type RunChartHandle } from "@/chart/RunChart";
-import { needsLoad, type Range, requestRange } from "@/chart/range";
+import {
+  needsLoad,
+  type Range,
+  requestRange,
+  type Step,
+  TIMEFRAME_SECONDS,
+  tradeView,
+  unmoved,
+  viewAround,
+} from "@/chart/range";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Key, useT } from "@/lib/i18n";
 import { isRunId } from "@/lib/runId";
 import { browserZone, isoSeconds } from "@/lib/time";
 import { ChartHeader } from "./ChartHeader";
+import { KeyStats, StatsGrid } from "./KeyStats";
 import { Legend } from "./Legend";
+import { type LogRow, logKey } from "./LogTab";
+import { type OrderRow, orderKey } from "./OrdersTable";
 import { RunHeader } from "./RunHeader";
+import { RunTabs, type TabId, useNarrow } from "./RunTabs";
+import { signalKey } from "./SignalsTable";
+import { tradeKey } from "./TradesTable";
+import { WarningStrip } from "./WarningStrip";
 
 const DEBOUNCE_MS = 200;
 
@@ -51,7 +68,12 @@ function ErrorStrip({ failed }: { failed: { what: Key; query: UseQueryResult }[]
       <span className="break-words">
         {t("load_error", { what: failed.map((f) => t(f.what)).join(", "), status })}
       </span>
-      <Button variant="outline" size="sm" onClick={() => retry(failed.map((f) => f.query))}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-md:h-11"
+        onClick={() => retry(failed.map((f) => f.query))}
+      >
         {t("retry")}
       </Button>
     </div>
@@ -104,6 +126,10 @@ function NotFound({ runId, reason }: { runId: string; reason: Key }) {
   );
 }
 
+/** What a clicked row asks of the chart: a trade's view as › sets it, or 10 bars around a time.
+ * `seq` makes a second click on the same row move the chart again (AC-26, AC-27). */
+type Jump = { seq: number; trade: number } | { seq: number; time: number };
+
 const FOCUSABLE = 'button:not([disabled]), [role="checkbox"], a[href]';
 
 /** The run at `/runs/:runId` (B2-run-viewer AC-26–AC-31, AC-40–AC-44, AC-58). */
@@ -154,10 +180,35 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
   if (orders.isError) failed.push({ what: "what_orders", query: orders });
   if (equity.isError) failed.push({ what: "what_equity", query: equity });
 
+  const [tab, setTab] = useState<TabId>("trades");
+  // The strip's links open a tab and bring it into view (AC-16, AC-30).
+  const narrow = useNarrow();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  const move = (key: string, to: { trade: number } | { time: number }) => {
+    setSelected(key);
+    setJump((old) => ({ seq: (old?.seq ?? 0) + 1, ...to }));
+    // On a phone the chart sits above the tabs, out of sight from a row.
+    if (narrow) document.querySelector('[data-testid="chart-area"]')?.scrollIntoView?.();
+  };
+  const openTab = (next: TabId) => {
+    setTab(next);
+    document.getElementById("run-tabs")?.scrollIntoView?.({ block: "start" });
+  };
+
   return (
     <main className="flex flex-1 flex-col gap-3 p-4">
       {data ? <RunHeader run={data} zone={zone} strategies={strategies} /> : <HeaderSkeleton />}
       {failed.length > 0 && <ErrorStrip failed={failed} />}
+      {data && (
+        <WarningStrip
+          runId={runId}
+          quality={data.quality}
+          zone={zone}
+          onOpenLog={() => openTab("log")}
+        />
+      )}
+      {data && <KeyStats metrics={data.metrics} trades={trades.data?.trades} />}
       {data && !hasChart && <Message>{t("no_chart")}</Message>}
       {data && hasChart && chartRefused && (
         <Message>{chartAnswer?.detail ?? chartAnswer?.message}</Message>
@@ -173,6 +224,22 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           equity={equity.data}
           equityFailed={equity.isError}
           onRequest={setRequest}
+          jump={jump}
+        />
+      )}
+      {data && <StatsGrid metrics={data.metrics} trades={trades.data?.trades} />}
+      {data && (
+        <RunTabs
+          runId={runId}
+          run={data}
+          zone={zone}
+          tab={tab}
+          onOpenTab={openTab}
+          selected={selected}
+          onSelectTrade={(r: Trade) => move(tradeKey(r), { trade: r.number })}
+          onSelectOrder={(r: OrderRow) => move(orderKey(r), { time: r.time })}
+          onSelectSignal={(r: Signal) => move(signalKey(r), { time: isoSeconds(r.time) })}
+          onSelectLog={(r: LogRow) => move(logKey(r), { time: isoSeconds(r.time) })}
         />
       )}
       {!data && <ChartSkeleton />}
@@ -190,6 +257,7 @@ function ChartArea({
   equity,
   equityFailed,
   onRequest,
+  jump,
 }: {
   run: Run;
   zone: string;
@@ -200,6 +268,7 @@ function ChartArea({
   equity: Equity | undefined;
   equityFailed: boolean;
   onRequest: (range: Range) => void;
+  jump: Jump | null;
 }) {
   const t = useT();
   const handle = useRef<RunChartHandle | null>(null);
@@ -237,6 +306,30 @@ function ChartArea({
       first.focus();
     }
   };
+  // The trade the last ‹ ›, or trade row, went to and the view it set; a pan or zoom forgets it.
+  // The step and the visible range are set in one render (plan 1.10).
+  const [stepped, setStepped] = useState<Step | null>(null);
+  useEffect(() => {
+    if (stepped && !unmoved(stepped, visible)) setStepped(null);
+  }, [stepped, visible]);
+  const ready = chart !== undefined && trades !== undefined;
+  const barSeconds = TIMEFRAME_SECONDS[chart?.timeframe ?? ""] ?? 60;
+  const done = useRef<number>(0);
+  useEffect(() => {
+    if (!jump || !ready || !handle.current || done.current === jump.seq) return;
+    done.current = jump.seq;
+    if ("trade" in jump) {
+      const index = (trades ?? []).findIndex((x) => x.number === jump.trade);
+      const trade = trades?.[index];
+      if (!trade) return;
+      const step = { index, view: tradeView(trade, barSeconds) };
+      setStepped(step);
+      handle.current.setVisibleRange(step.view, { resetPrice: true });
+    } else {
+      setStepped(null);
+      handle.current.setVisibleRange(viewAround(jump.time, barSeconds), { resetPrice: true });
+    }
+  }, [jump, ready, trades, barSeconds]);
   const zoomed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -296,7 +389,7 @@ function ChartArea({
   );
   return (
     <div data-testid="chart-area" className="flex min-h-96 flex-1 flex-col gap-3 md:flex-row">
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-surface">
+      <div className="isolate flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-surface max-md:-mx-4 max-md:rounded-none max-md:border-x-0">
         <ChartHeader
           symbol={run.record.instrument.symbol}
           timeframe={chart.timeframe}
@@ -309,10 +402,23 @@ function ChartArea({
               ? run.record.timeframes.map((x) => x.timeframe)
               : [run.record.timeframe]
           }
+          stepped={stepped}
+          onStep={setStepped}
           price={price}
           onView={(range, opts) => handle.current?.setVisibleRange(range, opts)}
           onWhole={() => handle.current?.setVisibleRange(whole, { resetPrice: true })}
           onAuto={() => handle.current?.autoScale()}
+          legend={
+            <Button
+              variant="outline"
+              className="h-11 md:hidden"
+              aria-haspopup="dialog"
+              ref={legendButton}
+              onClick={() => setSheet(true)}
+            >
+              {t("legend")}
+            </Button>
+          }
         />
         {trades.length === 0 && <p className="px-3 py-2 text-sm">{t("no_trades")}</p>}
         <RunChart
@@ -331,15 +437,6 @@ function ChartArea({
           <p className="border-t px-3 py-2 text-sm">{t("no_equity")}</p>
         )}
       </div>
-      <Button
-        variant="outline"
-        className="h-11 md:hidden"
-        aria-haspopup="dialog"
-        ref={legendButton}
-        onClick={() => setSheet(true)}
-      >
-        {t("legend")}
-      </Button>
       {legend({ className: "hidden w-64 shrink-0 self-start md:flex" })}
       {sheet && (
         <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40 md:hidden">

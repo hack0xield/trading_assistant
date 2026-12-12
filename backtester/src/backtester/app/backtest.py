@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 from backtester.app.datasets import (
     CALENDAR,
@@ -53,6 +53,7 @@ from backtester.domain.metrics.metrics import Metrics, equity_curve, metrics
 from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
+from backtester.domain.runs.log import WARNING, run_log
 from backtester.domain.runs.memory import estimate_mib, m1_bar_count, memory_warning
 from backtester.domain.runs.record import Pins, record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
@@ -100,6 +101,7 @@ class RunRequest:
     requester: str = "admin"  # AC-14
     rerun_of: str | None = None
     pins: Pins | None = None  # versions to read again (AC-19, AC-20)
+    warnings: tuple[str, ...] = ()  # `warning: ` lines printed before the run (B2-run-panels AC-14)
 
 
 @dataclass(frozen=True)
@@ -312,6 +314,14 @@ def run_backtest(
     show_time: Callable[[datetime], str] = iso_utc,
     memory_limit_mib: int | None = None,
 ) -> RunResult:
+    warnings = list(request.warnings)
+    shown = progress
+
+    def progress(line: str) -> None:
+        if line.startswith(WARNING):  # kept for the run log (B2-run-panels AC-14)
+            warnings.append(line)
+        shown(line)
+
     config = request.config
     symbol, tf = config.symbol, config.lowest
     found = _profile(request, profiles, catalog, now)
@@ -464,6 +474,14 @@ def run_backtest(
     used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
     record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
     record["record_sha256"] = record_sha256(record)  # AC-13
+    log = run_log(
+        warnings,
+        checked_quality,
+        engine.trades,
+        symbol,
+        start,
+        lambda d: profile.server_time.to_utc(datetime.combine(d, time())),
+    )
     folder = runs.write(
         run_id,
         record,
@@ -475,6 +493,7 @@ def run_backtest(
         engine.orders,
         engine.signals,
         equity,
+        log,
     )
     return RunResult(
         run_id=run_id,

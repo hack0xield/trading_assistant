@@ -100,9 +100,15 @@ def test_ac21_other_methods_on_an_unknown_api_path_are_json_404(
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/v1/health", f"/api/v1/runs/{FULL}", f"/api/v1/runs/{FULL}/chart"]
+    ("method", "path"),
+    [
+        (method, path)
+        for path in ["/api/v1/health", f"/api/v1/runs/{FULL}", f"/api/v1/runs/{FULL}/chart"]
+        for method in ["POST", "PUT", "DELETE"]
+        # B2-run-panels AC-39: DELETE on a run is a route of its own
+        if (method, path) != ("DELETE", f"/api/v1/runs/{FULL}")
+    ],
 )
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
 def test_known_api_path_with_another_method_is_405(ui: TestClient, method: str, path: str) -> None:
     r = ui.request(method, path)
     assert r.status_code == 405

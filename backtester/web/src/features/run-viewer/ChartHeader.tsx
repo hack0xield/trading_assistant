@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { Trade } from "@/api/queries";
 import type { PriceState } from "@/chart/RunChart";
-import { type Range, type Step, stepTrade, TIMEFRAME_SECONDS, unmoved } from "@/chart/range";
+import { type Range, type Step, stepTrade, TIMEFRAME_SECONDS } from "@/chart/range";
 import { formatFactor, zoomFactor } from "@/chart/scale";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
@@ -17,12 +17,17 @@ type Props = {
   trades: Trade[];
   /** The run's timeframes. */
   timeframes: string[];
+  /** The trade the last ‹ › or trade row went to, while the view is still the one it set. */
+  stepped: Step | null;
+  onStep: (step: Step) => void;
   /** The price scale's state (AC-83, AC-84). */
   price: PriceState;
   /** Moves the view; `resetPrice` turns the price auto-scale back on (AC-85, AC-86). */
   onView: (range: Range, opts?: { resetPrice?: boolean }) => void;
   onWhole: () => void;
   onAuto: () => void;
+  /** The phone's Legend button, shown after ‹ › below 768 px (AC-36). */
+  legend?: ReactNode;
 };
 
 const TARGET = "max-md:size-11";
@@ -40,10 +45,13 @@ export function ChartHeader({
   zone,
   trades,
   timeframes,
+  stepped,
+  onStep,
   price,
   onView,
   onWhole,
   onAuto,
+  legend,
 }: Props) {
   const t = useT();
   const bar = TIMEFRAME_SECONDS[timeframe] ?? 60;
@@ -52,16 +60,11 @@ export function ChartHeader({
     bar,
   );
   const centre = (visible[0] + visible[1]) / 2;
-  // The trade the last ‹ or › went to and the view it set; a pan or zoom forgets it.
-  const [stepped, setStepped] = useState<Step | null>(null);
-  useEffect(() => {
-    if (stepped && !unmoved(stepped, visible)) setStepped(null);
-  }, [stepped, visible]);
   const previous = stepTrade(trades, visible, -1, bar, stepped);
   const next = stepTrade(trades, visible, 1, bar, stepped);
   const go = (step: Step | null) => {
     if (!step) return;
-    setStepped(step);
+    onStep(step);
     onView(step.view, { resetPrice: true });
   };
   const width = visible[1] - visible[0];
@@ -71,17 +74,25 @@ export function ChartHeader({
   // + stops at 10 bars of the run's lowest timeframe (founder, 2026-12-11).
   const atFloor = width / 2 < MIN_VIEW_BARS * lowestBar;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-1.5">
+    <div
+      data-testid="chart-header"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 py-1.5"
+    >
       <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
         <span translate="no" className="font-medium">
           {symbol} · {timeframe}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        {stepped && (
+          <span data-testid="chart-trade" className="text-xs text-muted-foreground md:hidden">
+            {t("trade_of", { n: stepped.index + 1, total: trades.length })}
+          </span>
+        )}
+        <span className="text-xs text-muted-foreground tabular-nums max-md:hidden">
           {localParts(visible[0], zone).date} – {localParts(visible[1], zone).date}
         </span>
         <span
           data-testid="chart-scale"
-          className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+          className="text-xs whitespace-nowrap max-md:hidden text-muted-foreground tabular-nums"
         >
           {t("chart_zoom_factor", { f: formatFactor(zoomFactor(whole, visible)) })} ·{" "}
           {price.auto
@@ -114,6 +125,7 @@ export function ChartHeader({
         >
           <ChevronRight />
         </Button>
+        {legend}
         <Button
           variant="ghost"
           size="icon"

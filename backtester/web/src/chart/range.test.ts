@@ -7,6 +7,7 @@ import {
   requestRange,
   type Step,
   stepTrade,
+  viewAround,
 } from "./range";
 
 type Span = { entry_time: string; exit_time: string };
@@ -184,5 +185,12 @@ describe("indexTime", () => {
   it("extrapolates by whole bars past either end", () => {
     expect(indexTime(times, -2, 60)).toBe(880);
     expect(indexTime(times, 4, 60)).toBe(1240);
+  });
+});
+
+describe("viewAround", () => {
+  it("AC-27: 10 bars each side of the row's time", () => {
+    expect(viewAround(1_000_000, 3600)).toEqual([1_000_000 - 36_000, 1_000_000 + 36_000]);
+    expect(viewAround(1_000_000, 60)).toEqual([1_000_000 - 600, 1_000_000 + 600]);
   });
 });

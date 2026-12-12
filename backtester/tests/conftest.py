@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 
 import bridge as bridge_server
@@ -57,11 +58,34 @@ def _shm_usable() -> bool:
     return not stat.f_flag & os.ST_NOEXEC and stat.f_bavail * stat.f_frsize >= 1 << 30
 
 
+def _sweep_stale(root: str) -> None:
+    """Remove the RAM folders of pytest processes that ended without `pytest_unconfigure` (killed
+    or timed out): they hold RAM until a reboot. The folder name carries its process ID, since
+    pytest clears `basetemp` at start; a name without one is from before that, removed after 1 h.
+    """
+    for entry in os.scandir(root):
+        if not entry.name.startswith("pytest-bt-") or not entry.is_dir(follow_symlinks=False):
+            continue
+        pid = entry.name.removeprefix("pytest-bt-").split("-", 1)[0]
+        if pid.isdigit():
+            try:
+                os.kill(int(pid), 0)
+                continue  # still running
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                continue  # another user's live process
+        elif time.time() - entry.stat(follow_symlinks=False).st_mtime < 3600:
+            continue
+        shutil.rmtree(entry.path, ignore_errors=True)
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Test files go to RAM when `/dev/shm` exists: SQLite syncs to disk on every commit, and a
     slow disk then stalls a phase for a second. One directory per pytest process."""
     if config.option.basetemp is None and _shm_usable():
-        path = tempfile.mkdtemp(prefix="pytest-bt-", dir="/dev/shm")
+        _sweep_stale("/dev/shm")
+        path = tempfile.mkdtemp(prefix=f"pytest-bt-{os.getpid()}-", dir="/dev/shm")
         _RAM_TEMP.append(path)
         config.option.basetemp = path
 

@@ -43,7 +43,9 @@ test.describe("desktop", () => {
   test("a run without trades draws its chart and says so (AC-58)", async ({ page }) => {
     const errors = watchConsole(page);
     await page.goto(`/runs/${NO_TRADES}`);
-    await expect(page.getByText("No trades in this run.")).toBeVisible();
+    // The chart's own note; the empty Trades tab (B2-run-panels AC-30) says the same.
+    const area = page.getByTestId("chart-area");
+    await expect(area.getByText("No trades in this run.")).toBeVisible();
     const chart = page.getByTestId("run-chart");
     await expect(chart).toHaveAttribute("data-bars", "20");
     await expect(chart).toHaveAttribute("data-markers", "0");

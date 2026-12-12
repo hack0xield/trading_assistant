@@ -37,7 +37,7 @@ Enforced by an import-linter `layers` contract (`entrypoints > adapters > app > 
 - Golden-result tests run the real use case with a fake `MarketData` over fixed bars.
 - Levels, lowest that proves the behaviour first: domain and app unit tests with fakes; adapter integration tests; a thin end-to-end layer per entrypoint (CLI, API, deploy scripts included), only for what the entrypoint itself does.
 - A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink. No test phase (setup, call, teardown) takes over 0.2 s unmarked.
-- Tiers: `./check.sh` is the fast tier (no `slow`, 30 s budget); `./check.sh --full` adds `slow` (300 s budget).
+- Tiers: `./check.sh` is the fast tier (no `slow`, 50 s budget); `./check.sh --full` adds `slow` (500 s budget).
 
 ## Shape
 

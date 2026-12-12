@@ -75,7 +75,7 @@ flowchart LR
 - **4.4** The same strategy class and config run in backtest, live and signal modes (B1.13, B3.1).
 - **4.5** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
 - **4.6** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
-- **4.7** The web UI and MCP both go through the same REST API, so every UI action is also an API call and the assistant can use the same functions (BTS-1.29). Exception: MCP never exposes starting or stopping live and signal runs (5.2).
+- **4.7** The web UI and MCP both go through the same REST API, so every UI action is also an API call and the assistant can use the same functions (BTS-1.29). Exception: MCP never exposes starting or stopping live and signal runs (5.2), and MCP never deletes runs (B2.14; `B2-run-panels` D-5).
 
 ## 5. Contracts
 

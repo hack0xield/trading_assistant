@@ -42,11 +42,49 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Stored Run",
+        "description": "Remove the run's index row and folder for good (B2-run-panels AC-39–AC-41, AC-52,\nD-5); 500 `delete failed: <reason>` leaves it whole or unlisted and not found.",
+        "operationId": "delete_stored_run_api_v1_runs__run_id__delete",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no stored run"
+          },
+          "500": {
+            "description": "failed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/runs/{run_id}/trades": {
       "get": {
         "summary": "Get Trades",
+        "description": "The trades in file order, from `offset` on, at most `limit` of them, every one without\n`limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips\npydantic validation (plan 1.4).",
         "operationId": "get_trades_api_v1_runs__run_id__trades_get",
         "parameters": [
           {
@@ -56,6 +94,35 @@
             "schema": {
               "type": "string",
               "title": "Run Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 500,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -158,7 +225,7 @@
     "/api/v1/runs/{run_id}/orders": {
       "get": {
         "summary": "Get Orders",
-        "description": "The order events as columns, only the `type` values given; JSON the reader encodes\n(B2-run-viewer D-5).",
+        "description": "The order events as columns, only the `type` values given, paged as trades are; JSON\nthe reader encodes (B2-run-viewer D-5, B2-run-panels AC-4).",
         "operationId": "get_orders_api_v1_runs__run_id__orders_get",
         "parameters": [
           {
@@ -188,6 +255,35 @@
               ],
               "title": "Type"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 500,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -197,6 +293,147 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrdersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/signals": {
+      "get": {
+        "summary": "Get Signals",
+        "description": "A page of the signals in file order (B2-run-panels AC-5).",
+        "operationId": "get_signals_api_v1_runs__run_id__signals_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/log": {
+      "get": {
+        "summary": "Get Log",
+        "description": "A page of the run log at `level` or above, and its counts (B2-run-panels AC-6).",
+        "operationId": "get_log_api_v1_runs__run_id__log_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "info",
+                "warning",
+                "error"
+              ],
+              "type": "string",
+              "default": "info",
+              "title": "Level"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogOut"
                 }
               }
             }
@@ -397,6 +634,25 @@
         }
       }
     },
+    "/api/v1/access": {
+      "get": {
+        "summary": "Access",
+        "description": "Answers only where writes are allowed: the public proxy answers this path 404, as\nevery path off its allowlist, so the UI offers `Delete…` only behind the SSH tunnel\n(B2-run-panels AC-42, AC-43, D-5).",
+        "operationId": "access_api_v1_access_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mt5/account": {
       "get": {
         "summary": "Mt5 Account",
@@ -462,6 +718,20 @@
   },
   "components": {
     "schemas": {
+      "AccessOut": {
+        "properties": {
+          "writes": {
+            "type": "boolean",
+            "title": "Writes",
+            "description": "whether this host may delete runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "writes"
+        ],
+        "title": "AccessOut"
+      },
       "AccountOut": {
         "properties": {
           "login": {
@@ -637,6 +907,64 @@
           "elements"
         ],
         "title": "ChartOut"
+      },
+      "DataSnapshotOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotMonthOut"
+            },
+            "type": "array",
+            "title": "Months"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "id",
+          "months"
+        ],
+        "title": "DataSnapshotOut"
+      },
+      "DatasetOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "profile": {
+            "type": "string",
+            "title": "Profile",
+            "description": "`global` or the broker profile ID"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "rows_sha256": {
+            "type": "string",
+            "title": "Rows Sha256"
+          },
+          "earliest_used": {
+            "type": "boolean",
+            "title": "Earliest Used",
+            "description": "whether a read fell back to a key's earliest row for an earlier time"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "name",
+          "profile",
+          "version",
+          "rows_sha256",
+          "earliest_used"
+        ],
+        "title": "DatasetOut"
       },
       "ElementColumnsOut": {
         "properties": {
@@ -850,6 +1178,55 @@
         ],
         "title": "EquityOut"
       },
+      "FillModelOut": {
+        "properties": {
+          "timeframe": {
+            "type": "string",
+            "title": "Timeframe"
+          },
+          "same_bar": {
+            "type": "string",
+            "title": "Same Bar",
+            "description": "the same-bar rule, e.g. worst_case"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "timeframe",
+          "same_bar",
+          "version"
+        ],
+        "title": "FillModelOut"
+      },
+      "GapOut": {
+        "properties": {
+          "start_utc": {
+            "type": "string",
+            "title": "Start Utc"
+          },
+          "end_utc": {
+            "type": "string",
+            "title": "End Utc"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "start_utc",
+          "end_utc",
+          "minutes"
+        ],
+        "title": "GapOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -890,6 +1267,142 @@
           "currency_profit"
         ],
         "title": "InstrumentOut"
+      },
+      "LogCountsOut": {
+        "properties": {
+          "info": {
+            "type": "integer",
+            "title": "Info"
+          },
+          "warning": {
+            "type": "integer",
+            "title": "Warning"
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "info",
+          "warning",
+          "error"
+        ],
+        "title": "LogCountsOut"
+      },
+      "LogOut": {
+        "properties": {
+          "recorded": {
+            "type": "boolean",
+            "title": "Recorded",
+            "description": "false: the run was stored before run logs"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/LogCountsOut",
+            "description": "rows per level over the whole log"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/LogRowOut"
+            },
+            "type": "array",
+            "title": "Log"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "the rows at the level or above before paging"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recorded",
+          "counts",
+          "log",
+          "total"
+        ],
+        "title": "LogOut"
+      },
+      "LogRowOut": {
+        "properties": {
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "title": "Level"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "price_data",
+              "reference_data",
+              "costs",
+              "execution",
+              "run"
+            ],
+            "title": "Source"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "English text, shown as stored"
+          },
+          "trade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade",
+            "description": "1-based trade number"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal",
+            "description": "1-based signal number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "level",
+          "source",
+          "message",
+          "trade",
+          "order_id",
+          "signal"
+        ],
+        "title": "LogRowOut"
       },
       "MetricsOut": {
         "properties": {
@@ -935,8 +1448,151 @@
           "max_drawdown_usd": {
             "type": "number",
             "title": "Max Drawdown Usd"
+          },
+          "losses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Losses"
+          },
+          "gross_profit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Profit Usd"
+          },
+          "gross_loss_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Loss Usd"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "expectancy_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Usd"
+          },
+          "expectancy_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Points"
+          },
+          "avg_r": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg R"
+          },
+          "r_trades": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Trades"
+          },
+          "max_drawdown_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Pct"
+          },
+          "max_consecutive_losses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Consecutive Losses"
+          },
+          "worst_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorstDayOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commission_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Usd"
+          },
+          "swap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swap Usd"
           }
         },
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "trades",
@@ -950,7 +1606,7 @@
           "max_drawdown_usd"
         ],
         "title": "MetricsOut",
-        "description": "`metrics.json` as stored (B1-walking-skeleton AC-37)."
+        "description": "`metrics.json` as stored, every key (B1-walking-skeleton AC-37, B2-run-panels AC-1);\nkeys added after B1-walking-skeleton are absent in runs stored before them."
       },
       "OrdersColumnsOut": {
         "properties": {
@@ -1134,13 +1790,39 @@
         "properties": {
           "orders": {
             "$ref": "#/components/schemas/OrdersColumnsOut"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "the rows of the given types before paging"
           }
         },
         "type": "object",
         "required": [
-          "orders"
+          "orders",
+          "total"
         ],
         "title": "OrdersOut"
+      },
+      "OutlierOut": {
+        "properties": {
+          "time_utc": {
+            "type": "string",
+            "title": "Time Utc"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "invalid or range"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "time_utc",
+          "reason"
+        ],
+        "title": "OutlierOut"
       },
       "PeriodOut": {
         "properties": {
@@ -1171,6 +1853,145 @@
           "end_utc"
         ],
         "title": "PeriodOut"
+      },
+      "QualityDaysOut": {
+        "properties": {
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          },
+          "closed": {
+            "type": "integer",
+            "title": "Closed"
+          },
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown"
+          },
+          "after_calendar": {
+            "type": "integer",
+            "title": "After Calendar"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "open",
+          "closed",
+          "unknown",
+          "after_calendar"
+        ],
+        "title": "QualityDaysOut"
+      },
+      "QualityOut": {
+        "properties": {
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityRangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "days": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityDaysOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gaps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GapOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gaps"
+          },
+          "missing_sessions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Sessions",
+            "description": "broker days, YYYY-MM-DD"
+          },
+          "outliers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OutlierOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outliers"
+          },
+          "short_history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortHistoryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trading_calendar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TradingCalendarOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "QualityOut",
+        "description": "`quality.json` as stored (B1-market-data AC-25, AC-30; B2-run-panels AC-51)."
+      },
+      "QualityRangeOut": {
+        "properties": {
+          "start_utc": {
+            "type": "string",
+            "title": "Start Utc"
+          },
+          "end_utc": {
+            "type": "string",
+            "title": "End Utc"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "start_utc",
+          "end_utc"
+        ],
+        "title": "QualityRangeOut"
       },
       "RecordOut": {
         "properties": {
@@ -1266,6 +2087,67 @@
             ],
             "title": "Requester",
             "description": "absent before B1-run-store"
+          },
+          "data_snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent before B1-run-store"
+          },
+          "datasets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatasetOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datasets",
+            "description": "absent before B1-run-store"
+          },
+          "fill_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FillModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent before B1-execution"
+          },
+          "rerun_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerun Of",
+            "description": "the run ID this run reran"
+          },
+          "record_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Sha256",
+            "description": "absent before B1-run-store"
           }
         },
         "type": "object",
@@ -1286,7 +2168,7 @@
           "bars"
         ],
         "title": "RecordOut",
-        "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither."
+        "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of\nB1-run-store reach the answer when the record holds them (B2-run-panels AC-2)."
       },
       "RunOut": {
         "properties": {
@@ -1300,6 +2182,17 @@
             "type": "boolean",
             "title": "Chart",
             "description": "whether the run folder holds bars.parquet"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent for a run without quality.json"
           }
         },
         "type": "object",
@@ -1393,6 +2286,138 @@
           "total"
         ],
         "title": "RunsOut"
+      },
+      "ShortHistoryOut": {
+        "properties": {
+          "requested_start_utc": {
+            "type": "string",
+            "title": "Requested Start Utc"
+          },
+          "history_start_utc": {
+            "type": "string",
+            "title": "History Start Utc"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "requested_start_utc",
+          "history_start_utc",
+          "accepted"
+        ],
+        "title": "ShortHistoryOut"
+      },
+      "SignalOut": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number",
+            "description": "1-based place in the run's signals"
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "time",
+          "name",
+          "price",
+          "text"
+        ],
+        "title": "SignalOut"
+      },
+      "SignalsOut": {
+        "properties": {
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/SignalOut"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signals",
+          "total"
+        ],
+        "title": "SignalsOut"
+      },
+      "SnapshotMonthOut": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "description": "YYYY-MM"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "null: a month not stored, as the current one"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "stored": {
+            "type": "boolean",
+            "title": "Stored"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "month",
+          "version",
+          "sha256",
+          "stored"
+        ],
+        "title": "SnapshotMonthOut"
       },
       "StrategiesOut": {
         "properties": {
@@ -1505,6 +2530,11 @@
       },
       "TradeOut": {
         "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number",
+            "description": "1-based place in the run's trades"
+          },
           "direction": {
             "type": "string",
             "enum": [
@@ -1576,10 +2606,28 @@
             ],
             "title": "Initial Tp",
             "description": "null: no target, or an old run"
+          },
+          "ambiguous": {
+            "type": "boolean",
+            "title": "Ambiguous",
+            "description": "SL and TP inside one M1 bar; false for an old run"
+          },
+          "r": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R",
+            "description": "points over the initial stop distance, 2 decimals; null without a stop"
           }
         },
         "type": "object",
         "required": [
+          "number",
           "direction",
           "entry_time",
           "entry_price",
@@ -1590,7 +2638,9 @@
           "usd",
           "exit_reason",
           "initial_sl",
-          "initial_tp"
+          "initial_tp",
+          "ambiguous",
+          "r"
         ],
         "title": "TradeOut"
       },
@@ -1602,13 +2652,38 @@
             },
             "type": "array",
             "title": "Trades"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "the run's trades before paging"
           }
         },
         "type": "object",
         "required": [
-          "trades"
+          "trades",
+          "total"
         ],
         "title": "TradesOut"
+      },
+      "TradingCalendarOut": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "title": "Profile"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "profile",
+          "version"
+        ],
+        "title": "TradingCalendarOut"
       },
       "TypeOut": {
         "properties": {
@@ -1687,6 +2762,26 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorstDayOut": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "title": "Day",
+            "description": "broker day, YYYY-MM-DD"
+          },
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "day",
+          "usd"
+        ],
+        "title": "WorstDayOut"
       },
       "backtester__entrypoints__api_lists__StrategyOut": {
         "properties": {
