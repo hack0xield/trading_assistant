@@ -21,7 +21,7 @@ import pytest
 
 PROJECT = Path(__file__).resolve().parent.parent
 CADDYFILE = PROJECT / "deploy" / "Caddyfile"
-IMAGE = re.search(r"image: (caddy:\S+)", (PROJECT / "compose.yaml").read_text()).group(1)
+IMAGE = re.search(r"FROM (caddy:\S+)", (PROJECT / "compose.yaml").read_text()).group(1)
 
 pytestmark = [
     pytest.mark.slow,

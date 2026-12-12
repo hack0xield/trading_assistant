@@ -222,7 +222,16 @@ services:
   # keeps running. No health condition on `api`: the proxy answers 502 until it is up.
   proxy:
     profiles: [public]
-    image: caddy:2.10.2-alpine
+    image: backtester-proxy:current
+    # The Caddyfile is built into the image on the target's daemon. Compose turns a `configs:`
+    # file into a bind mount, and through an SSH context a path is the server's own disk (5.1).
+    build:
+      context: ./deploy # deploy/.dockerignore sends only the Caddyfile, never targets/*.env
+      dockerfile_inline: |
+        FROM caddy:2.10.2-alpine
+        COPY Caddyfile /etc/caddy/Caddyfile
+      labels:
+        backtester.image: proxy
     restart: unless-stopped
     init: true
     environment:
@@ -232,9 +241,6 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    configs: # not a bind mount: through an SSH context a path would be the server's own disk (5.1)
-      - source: caddyfile
-        target: /etc/caddy/Caddyfile
     volumes:
       - type: volume
         source: caddy-data
@@ -250,10 +256,6 @@ services:
       retries: 3
       start_period: 120s
       start_interval: 5s
-
-configs:
-  caddyfile:
-    file: ./deploy/Caddyfile
 
 volumes:
   caddy-data: # certificates and the ACME account

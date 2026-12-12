@@ -77,6 +77,11 @@ done
 for service in "${build[@]}"; do
     APP_TAG=$app_tag MT5_TAG=$mt5_tag dc build "$service"
 done
+# The proxy image only adds deploy/Caddyfile to the pinned Caddy image: rebuilt on every deploy, so
+# a changed Caddyfile can't stay behind; an unchanged one keeps the cached image and its container.
+if [[ -n $PUBLIC_HOST ]]; then
+    dc build proxy
+fi
 
 # The backup repository's folder, owned by the `backup` service's uid (B1-run-store D-10).
 if [[ -n $BACKUP_DIR ]]; then
