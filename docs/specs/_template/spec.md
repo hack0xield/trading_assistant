@@ -1,6 +1,6 @@
 # <stage-id>: <feature title>
 
-<!-- Rules: docs/README.md §7; written by the spec-creator skill. What and why only; files, steps and order go in plan.md. Delete this line. -->
+<!-- Rules: docs/README.md §7; written by the spec-creator skill. What and why only: criteria pin the contract and its observable results (docs/README.md 7.12); files, steps, order and mechanisms go in plan.md. Delete this line. -->
 
 - Status: draft
 - Stage: `<item IDs>` — Done when: "<quote from the roadmap>"

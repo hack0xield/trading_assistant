@@ -19,7 +19,7 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## Codebase Patterns
 
-_None yet._
+- **2026-12-12**: When a tooling rule narrows a shared term to an exclusive list ("a spec problem is only: …", `docs/README.md` 7.13), grep `.claude/` for the term and the reviewer kind it maps to before review: on spec-outcomes, `implement` Limits 3 and `reviewer.md` Method 1 kept the older, wider meaning, which cost a review round.
 
 ## Tool & Library Notes
 
