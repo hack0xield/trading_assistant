@@ -4,6 +4,7 @@
 - Stage: `B0.7`, `B0.6` — Done when: "a script on the server logs into a demo account, reads EURUSD bars, places and closes a demo trade; the skeleton deploys to both targets with one command."
 - Supersedes: —
 - Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-13; each changed item says how.
+- Changed later: `B4-mcp` (2026-12-13, after this spec was done): AC-25–AC-31
 
 ## 1. Problem and motivation
 
@@ -77,13 +78,13 @@
 
 ### MCP
 
-- **AC-25** WHEN an MCP client lists the tools of `/mcp` over Streamable HTTP, the MCP endpoint shall return exactly `get_price` and `account_info`, each with a description and an input schema (D-5). (covers `B0.6`)
-- **AC-26** WHEN `get_price` is called with a plain symbol from the broker profile, the MCP endpoint shall return the symbol, the close of the newest M1 bar in the last 7 days **[P]** and that bar's open time in UTC as ISO 8601 (D-6). (covers `B0.6`)
-- **AC-27** IF `get_price` gets a symbol that is not a plain symbol of the broker profile, THEN the MCP endpoint shall return the tool error `unknown symbol: <symbol>` and make no bridge call. (covers `B0.6`)
-- **AC-28** WHEN `account_info` is called, the MCP endpoint shall return the account's login, server, trade mode (`demo`, `contest` or `real`), margin mode (`netting`, `exchange` or `hedging`), leverage and currency (D-6). (covers `B0.6`)
-- **AC-29** WHEN the admin adds `http://127.0.0.1:8000/mcp` to Claude Code through an SSH tunnel to the server and asks for the EURUSD price, Claude Code shall call `get_price` and show a bar from the server. (covers `B0.6`)
-- **AC-30** WHEN an MCP tool is called, the MCP endpoint shall get its data by one HTTP request to `GET /api/v1/mt5/price?symbol=<symbol>` or `GET /api/v1/mt5/account`, never from the bridge client directly (D-5). (covers `B0.6`)
-- **AC-31** IF the bridge is unavailable, THEN `GET /api/v1/mt5/price` and `GET /api/v1/mt5/account` shall return 503 with `{"detail": "MT5 bridge unavailable"}`, and the MCP tools shall return that text as a tool error. (covers `B0.6`)
+- **AC-25** WHEN an MCP client lists the tools of `/mcp` over Streamable HTTP, the MCP endpoint shall return exactly `get_price` and `account_info`, each with a description and an input schema (D-5). (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` AC-1 (D-5), 2026-12-13: `/mcp` lists the B4 tool set instead; `get_price` and `account_info` are gone.*
+- **AC-26** WHEN `get_price` is called with a plain symbol from the broker profile, the MCP endpoint shall return the symbol, the close of the newest M1 bar in the last 7 days **[P]** and that bar's open time in UTC as ISO 8601 (D-6). (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` D-5, 2026-12-13: `get_price` is no longer an MCP tool; `GET /api/v1/mt5/price` stays.*
+- **AC-27** IF `get_price` gets a symbol that is not a plain symbol of the broker profile, THEN the MCP endpoint shall return the tool error `unknown symbol: <symbol>` and make no bridge call. (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` D-5, 2026-12-13: `get_price` is no longer an MCP tool.*
+- **AC-28** WHEN `account_info` is called, the MCP endpoint shall return the account's login, server, trade mode (`demo`, `contest` or `real`), margin mode (`netting`, `exchange` or `hedging`), leverage and currency (D-6). (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` D-5, 2026-12-13: `account_info` is no longer an MCP tool; `GET /api/v1/mt5/account` stays.*
+- **AC-29** WHEN the admin adds `http://127.0.0.1:8000/mcp` to Claude Code through an SSH tunnel to the server and asks for the EURUSD price, Claude Code shall call `get_price` and show a bar from the server. (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` AC-29, 2026-12-13: the server check now runs a backtest through `run_backtest` instead of reading a price.*
+- **AC-30** WHEN an MCP tool is called, the MCP endpoint shall get its data by one HTTP request to `GET /api/v1/mt5/price?symbol=<symbol>` or `GET /api/v1/mt5/account`, never from the bridge client directly (D-5). (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` D-1, 2026-12-13: each B4 tool calls its own endpoint of the public API (`B4-mcp` 5.1).*
+- **AC-31** IF the bridge is unavailable, THEN `GET /api/v1/mt5/price` and `GET /api/v1/mt5/account` shall return 503 with `{"detail": "MT5 bridge unavailable"}`, and the MCP tools shall return that text as a tool error. (covers `B0.6`) *Changed after this spec was done, by `B4-mcp` D-5, 2026-12-13: the REST part stands; no MCP tool calls these endpoints now.*
 
 ### Server and terminal
 
