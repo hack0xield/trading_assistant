@@ -145,6 +145,8 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B4.15** Versioned OpenAPI schema, with contract tests in both projects.
 - **B4.16** Backtest launcher in the UI: pick a strategy type, set its parameters by category with defaults, run, see the result in the viewer (BTS-1.23, BTS-1.24, BTS-1.38).
 - **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40). *Changed 2026-12-10 (founder, `B1-run-store` D-3): `bt rerun` on the CLI comes in B1; B4.17 adds it to the UI and the API.*
+- **B4.18** Compare runs: 2 to 10 runs side by side, their key metrics and the config values that differ, so the assistant answers "which is better and why" from results. Deeper comparison stays in B5.5 (BTS-1.1, BTS-1.29) (founder, 2026-12-13).
+- **B4.19** Event feed: every event `backtester` sends to `agents` (a job finished now; trade signals and live run status and problems with B3) is stored, read in order from a cursor and pushed through the B4.12 webhook, so the assistant catches up after downtime and the morning brief reads what happened since the last one (BTS-1.13, BIZ-4.1) (founder, 2026-12-13).
 
 **Done when:** the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job.
 
@@ -168,7 +170,7 @@ Improvements to finished stages, found in use; each item gets its own spec (foun
 - **B5.3** Tick-level backtests.
 - **B5.4** Monitoring and alerting for the service, including terminal health and demo account expiry.
 - **B5.10** Errors and warnings log in the web UI for the whole service: one list of recent errors and warnings from every source (failed runs, MT5 terminal and bridge, data fetches, backups and disk, live order rejects and reconnects), each with time, level, source and a link to its run, filterable to errors only. The service records these events where the API can read them (founder, 2026-12-11).
-- **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison, portfolio view, image cards for chat, notebook export.
+- **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison beyond B4.18 (equity overlay, trade by trade), portfolio view, image cards for chat, notebook export.
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
 - **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
 - **B5.8** Multi-symbol strategies: several instruments in one run on one account, with data aligned so no bar sees a later bar. Moved from B1.15 (founder, 2026-12-08): no known strategy needs it yet (`B1-strategy-sdk` D-1).
