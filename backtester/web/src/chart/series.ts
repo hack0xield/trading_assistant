@@ -53,45 +53,72 @@ export function lines(chart: Chart): { name: string; data: LineData<UTCTimestamp
 }
 
 /** The chart bar holding `t`, or null when it is outside the loaded range (plan 1.8). */
-function snapped(chart: Chart, t: number): number | null {
+export function snapped(chart: Chart, t: number): number | null {
   if (t >= chart.to) return null;
   return barAt(chart.bars.time, t);
 }
 
-/** ▲ below the entry bar of a long, ▼ above a short's, ● at the exit price on the exit bar
- * (AC-30). Trades are snapped to the loaded bars; one outside them gives no marker. Sorted by
- * time; a stable sort keeps an exit before the entry on its bar. */
+/** Per chart bar and side one ▲/▼ (`buy`/`short`, or `buy ×<n>` for more entries), and one ● per
+ * exit at its price, whose text is `exit` on a bar's only exit, `exit ×<n>` on its last exit by
+ * exit time (a tie: the later trade) and empty on the others (B6-crowded-markers AC-1 to AC-3).
+ * Each marker's `id` is its legend row: `buy`, `short` or `exit`. Trades are snapped to the loaded
+ * bars; one outside them gives no marker. Sorted by time, an arrow before the dots of its bar; the
+ * result depends only on the bars and the trades (6.7). */
 export function markers(
   trades: Trade[],
   chart: Chart,
   colors: ChartColors,
 ): SeriesMarker<UTCTimestamp>[] {
-  const out: SeriesMarker<UTCTimestamp>[] = [];
-  for (const t of trades) {
+  const entries = new Map<string, { time: number; long: boolean; n: number }>();
+  const exitsByBar = new Map<number, { index: number; at: number }[]>();
+  const dots: { time: number; price: number; index: number; at: number }[] = [];
+  trades.forEach((t, index) => {
     const long = t.direction === "long";
     const entryAt = snapped(chart, isoSeconds(t.entry_time));
     const exitAt = snapped(chart, isoSeconds(t.exit_time));
     if (entryAt !== null) {
-      const entry: SeriesMarkerBar<UTCTimestamp> = {
-        time: ts(entryAt),
-        position: long ? "belowBar" : "aboveBar",
-        shape: long ? "arrowUp" : "arrowDown",
-        color: long ? colors.buy : colors.short,
-        text: long ? "buy" : "short",
-      };
-      out.push(entry);
+      const key = `${entryAt}:${long ? "l" : "s"}`;
+      const got = entries.get(key);
+      if (got) got.n += 1;
+      else entries.set(key, { time: entryAt, long, n: 1 });
     }
     if (exitAt !== null) {
-      const exit: SeriesMarkerPrice<UTCTimestamp> = {
-        time: ts(exitAt),
-        position: "atPriceMiddle",
-        shape: "circle",
-        color: colors.exit,
-        price: t.exit_price,
-        text: "exit",
-      };
-      out.push(exit);
+      const at = isoSeconds(t.exit_time);
+      dots.push({ time: exitAt, price: t.exit_price, index, at });
+      const list = exitsByBar.get(exitAt) ?? [];
+      list.push({ index, at });
+      exitsByBar.set(exitAt, list);
     }
+  });
+  const out: SeriesMarker<UTCTimestamp>[] = [];
+  for (const e of entries.values()) {
+    const word = e.long ? "buy" : "short";
+    const entry: SeriesMarkerBar<UTCTimestamp> = {
+      time: ts(e.time),
+      position: e.long ? "belowBar" : "aboveBar",
+      shape: e.long ? "arrowUp" : "arrowDown",
+      color: e.long ? colors.buy : colors.short,
+      text: e.n > 1 ? `${word} ×${e.n}` : word,
+      id: word,
+    };
+    out.push(entry);
+  }
+  for (const d of dots) {
+    const onBar = exitsByBar.get(d.time) ?? [];
+    let last = onBar[0] as { index: number; at: number };
+    for (const x of onBar) if (x.at >= last.at) last = x;
+    const text =
+      onBar.length === 1 ? "exit" : last.index === d.index ? `exit ×${onBar.length}` : "";
+    const exit: SeriesMarkerPrice<UTCTimestamp> = {
+      time: ts(d.time),
+      position: "atPriceMiddle",
+      shape: "circle",
+      color: colors.exit,
+      price: d.price,
+      text,
+      id: "exit",
+    };
+    out.push(exit);
   }
   return out.sort((a, b) => a.time - b.time);
 }

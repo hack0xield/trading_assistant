@@ -119,6 +119,7 @@ const RUN: Run = {
     max_drawdown_usd: 0,
   },
   chart: true,
+  refused_orders: [],
 };
 const STRATEGIES: Strategies = {
   types: [
@@ -481,6 +482,28 @@ describe("run viewer states", () => {
     expect(await screen.findByText("В этом запуске нет сделок.")).toBeInTheDocument();
   });
 
+  it("B6-crowded-markers AC-12: the refused-orders strip comes right after the warning strip", async () => {
+    const gaps = [
+      { start_utc: "2025-03-03T05:00:00Z", end_utc: "2025-03-03T05:46:00Z", minutes: 46 },
+    ];
+    const refused_orders = [
+      { reason: "insufficient_margin", count: 65917 },
+      { reason: "unknown", count: 1 },
+    ];
+    replies.run = [{ status: 200, body: { ...RUN, quality: { gaps }, refused_orders } }];
+    open();
+    const strip = await screen.findByTestId("refused-strip");
+    expect(strip).toHaveTextContent("⚠ Orders refused: 65,917 insufficient margin · 1 unknown");
+    const warning = await screen.findByTestId("warning-strip");
+    expect(warning.nextElementSibling).toBe(strip);
+  });
+
+  it("B6-crowded-markers AC-11, AC-12: no refused orders, no strip", async () => {
+    open();
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(screen.queryByTestId("refused-strip")).toBeNull();
+  });
+
   it("a 422 from the chart endpoint shows its text with the header", async () => {
     const detail = "chart range too long: spans beyond D1";
     replies.chart = [{ status: 422, body: { detail } }];
@@ -627,9 +650,9 @@ describe("run viewer chart", () => {
     const drawn = plugin.setMarkers.mock.calls.at(-1)?.[0] ?? [];
     expect(drawn.map((m) => [m.time, m.shape, m.position, m.text])).toEqual([
       [T0, "arrowUp", "belowBar", "buy"],
-      [T0 + 3600, "circle", "atPriceMiddle", "exit"],
       [T0 + 3600, "arrowDown", "aboveBar", "short"],
-      [T0 + 3600, "circle", "atPriceMiddle", "exit"],
+      [T0 + 3600, "circle", "atPriceMiddle", ""],
+      [T0 + 3600, "circle", "atPriceMiddle", "exit ×2"],
     ]);
     expect(screen.queryByText("No trades in this run.")).not.toBeInTheDocument();
   });
@@ -1230,6 +1253,22 @@ describe("run viewer legend and panes", () => {
       screen.getAllByRole("checkbox").every((b) => b.getAttribute("aria-checked") === "true"),
     ).toBe(true);
     expect(calls.length).toBe(asked);
+  });
+});
+
+describe("run viewer legend hides merged markers", () => {
+  it("AC-4, AC-38: unchecking Exits leaves the entry markers and their counts", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.markers).toBe("4"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Exits" }));
+    const plugin = vi.mocked(createSeriesMarkers).mock.results[0]?.value as {
+      setMarkers: { mock: { calls: [SeriesMarker<Time>[]][] } };
+    };
+    const drawn = plugin.setMarkers.mock.calls.at(-1)?.[0] ?? [];
+    expect(drawn.map((m) => m.text)).toEqual(["buy", "short"]);
+    expect(el.dataset.markers).toBe("4");
   });
 });
 

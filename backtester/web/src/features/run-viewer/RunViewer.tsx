@@ -39,6 +39,7 @@ import { KeyStats, StatsGrid } from "./KeyStats";
 import { Legend } from "./Legend";
 import { type LogRow, logKey } from "./LogTab";
 import { type OrderRow, orderKey } from "./OrdersTable";
+import { RefusedStrip } from "./RefusedStrip";
 import { RunHeader } from "./RunHeader";
 import { RunTabs, type TabId, useNarrow } from "./RunTabs";
 import { signalKey } from "./SignalsTable";
@@ -210,6 +211,7 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           onOpenLog={() => openTab("log")}
         />
       )}
+      {data && <RefusedStrip refused={data.refused_orders} />}
       {data && <KeyStats metrics={data.metrics} trades={trades.data?.trades} />}
       {data && !hasChart && <Message>{t("no_chart")}</Message>}
       {data && hasChart && chartRefused && (

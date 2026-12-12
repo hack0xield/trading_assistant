@@ -2170,6 +2170,26 @@
         "title": "RecordOut",
         "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of\nB1-run-store reach the answer when the record holds them (B2-run-panels AC-2)."
       },
+      "RefusedOrderOut": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "the broker's reason; a null reason is `unknown`"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "the run's `rejected` order events with this reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "count"
+        ],
+        "title": "RefusedOrderOut"
+      },
       "RunOut": {
         "properties": {
           "record": {
@@ -2193,13 +2213,22 @@
               }
             ],
             "description": "absent for a run without quality.json"
+          },
+          "refused_orders": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedOrderOut"
+            },
+            "type": "array",
+            "title": "Refused Orders",
+            "description": "refused orders per reason, by count then reason; empty without any"
           }
         },
         "type": "object",
         "required": [
           "record",
           "metrics",
-          "chart"
+          "chart",
+          "refused_orders"
         ],
         "title": "RunOut"
       },

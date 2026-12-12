@@ -27,6 +27,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Shared SMA and ATR, session and volatility filters, `risk` modes and `size`, exit parts, `bt new-type`, `*_parts.json` and `*_c_money.json` configs | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
 | Strategy and run lists, chart by range, orders and equity, Runs page, run viewer with legend, languages and theme, public read-only `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
 | Run log (`log.parquet`), paged run tables, key stats, tabs and Run details, phone layout, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
+| Merged trade markers per bar, trade tooltip, refused-orders strip and `refused_orders` on the run answer | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
 | Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
@@ -80,7 +81,7 @@ Read-only except deleting a run; full shapes and errors in the linked specs. The
 - `GET /api/v1/runs/{run_id}`, `/trades`: a stored run's record and metrics, and trades ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
 - `GET /api/v1/strategies`, `GET /api/v1/runs?type&strategy&limit&offset`: strategy types with tiers, and the indexed runs, from the run index ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
 - `GET /api/v1/runs/{run_id}/chart?from&to`, `/orders?type=…`, `/equity`: chart bars and elements of a time range at a timeframe the server picks, order rows as columns, the equity curve ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
-- `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
+- `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)). It also adds `refused_orders`, the `rejected` order events counted per reason ([B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md)).
 - `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 

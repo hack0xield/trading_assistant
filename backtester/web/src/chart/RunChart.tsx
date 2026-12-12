@@ -12,11 +12,19 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Chart, Trade } from "@/api/queries";
 import { useT } from "@/lib/i18n";
 import { crosshairTime, tickMark } from "@/lib/time";
-import { type Drawing, type Element, elementDrawings, tooltipLines } from "./elements";
+import { type Drawing, type Element, elementDrawings } from "./elements";
 import { type Equity, equityPoints, type Orders, orderSegments } from "./orders";
 import { type Segment, SegmentsPrimitive } from "./primitives/segments";
 import { DotsPrimitive, ZonePrimitive } from "./primitives/zone";
@@ -31,6 +39,7 @@ import {
   priceFactor,
 } from "./scale";
 import { type ChartColors, candles, markers, tradeSegments } from "./series";
+import { type BarTrades, barTooltipLines, tradesByBar } from "./trades";
 import { type Bars, barView, timeIndex, ViewTracker } from "./view";
 
 /** The ids `setVisible` takes: `buy`, `short`, `exit`, `sltp`, `orders`, `equity`, `drawdown`
@@ -143,6 +152,9 @@ type Handles = {
   drawdown: ISeriesApi<"Area"> | null;
   paneKey: string;
   marks: SeriesMarker<UTCTimestamp>[];
+  /** The drawn trades and the trade indexes per bar, for the tooltip (AC-5). */
+  trades: Trade[];
+  byBar: Map<number, BarTrades>;
   tradeSegs: Segment[];
   orderSegs: Segment[];
   points: ReturnType<typeof equityPoints> | null;
@@ -156,9 +168,6 @@ type DrawnElement = {
 };
 
 const PANE_HEIGHT = 110;
-
-const markerId = (m: SeriesMarker<UTCTimestamp>) =>
-  m.text === "buy" ? "buy" : m.text === "short" ? "short" : "exit";
 
 /** `#rrggbb` as `rgba(…)`, for the area fill; other colour strings pass unchanged. */
 function withAlpha(color: string, alpha: number): string {
@@ -308,6 +317,17 @@ export function RunChart({
   extra.current = { orders, equity };
   const hidden = useRef(new Set<string>());
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  // Right of the crosshair, or left of it where the tooltip would leave the chart (6.11, AC-14).
+  useLayoutEffect(() => {
+    const el = tip.current;
+    const box = el?.parentElement;
+    if (!el || !box || !hover) return;
+    const width = el.offsetWidth;
+    const right = hover.x + 12;
+    const left = right + width > box.clientWidth ? Math.max(0, hover.x - 12 - width) : right;
+    el.style.left = `${left}px`;
+  }, [hover]);
   const tRef = useRef(t);
   tRef.current = t;
   const bars = useRef<Bars>({ times: [], seconds: 60 });
@@ -472,20 +492,29 @@ export function RunChart({
       drawdown: null,
       paneKey: "",
       marks: [],
+      trades: [],
+      byBar: new Map(),
       tradeSegs: [],
       orderSegs: [],
       points: null,
       drawn: false,
     };
-    // A line per ● or ring of a shown `marker` element on the crosshair's bar (AC-90, AC-91).
+    // The crosshair bar's trade lines, then a line per shown `marker` element (AC-5, AC-7, AC-90).
     api.subscribeCrosshairMove((param) => {
       const h = handles.current;
       const time = typeof param.time === "number" ? param.time : null;
       if (container.current)
         container.current.dataset.crosshair = time === null ? "" : String(time);
+      const tr = tRef.current;
       const lines =
         h && time !== null && param.point
-          ? tooltipLines(h.source, hidden.current, time, digits, tRef.current("tooltip_final"))
+          ? barTooltipLines(h.trades, h.byBar, h.source, hidden.current, time, zone, digits, {
+              buy: tr("tooltip_buy"),
+              short: tr("tooltip_short"),
+              pts: tr("pts_word"),
+              more: tr("tooltip_more"),
+              final: tr("tooltip_final"),
+            })
           : [];
       const point = param.point;
       setHover((old) => {
@@ -559,7 +588,7 @@ export function RunChart({
     const h = handles.current;
     if (!h) return;
     const hid = hidden.current;
-    h.markers.setMarkers(h.marks.filter((m) => !hid.has(markerId(m))));
+    h.markers.setMarkers(h.marks.filter((m) => !hid.has(m.id ?? "")));
     h.connectors.setSegments(hid.has("exit") ? [] : h.tradeSegs.filter((s) => !s.dashed));
     h.sltp.setSegments(hid.has("sltp") ? [] : h.tradeSegs.filter((s) => s.dashed));
     h.orders.setSegments(hid.has("orders") ? [] : h.orderSegs);
@@ -716,6 +745,8 @@ export function RunChart({
       return drawn;
     });
     h.marks = markers(tradeRows, data, colors);
+    h.trades = tradeRows;
+    h.byBar = tradesByBar(tradeRows, data);
     h.tradeSegs = tradeSegments(tradeRows, data, colors);
     const { orders: orderRows, equity: equityRows } = extra.current;
     h.orderSegs = orderRows ? orderSegments(orderRows, data, colors, digits) : [];
@@ -809,8 +840,9 @@ export function RunChart({
       {hover && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute z-10 max-w-64 rounded-md border bg-surface px-2 py-1 text-xs break-words whitespace-pre-line shadow-none"
-          style={{ left: hover.x + 12, top: hover.y + 12 }}
+          className="pointer-events-none absolute z-10 w-max max-w-[min(30rem,calc(100%-2rem))] rounded-md border bg-surface px-2 py-1 text-xs break-words whitespace-pre-line shadow-none"
+          ref={tip}
+          style={{ top: hover.y + 12 }}
         >
           {hover.text}
         </div>
