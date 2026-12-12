@@ -1,6 +1,6 @@
 # B6: Chart jumps: one placement, fixed padding, counted along the bars
 
-- Status: draft
+- Status: approved
 - Stage: `B6.2` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-1, for the load of a jump only (D-4)
 
