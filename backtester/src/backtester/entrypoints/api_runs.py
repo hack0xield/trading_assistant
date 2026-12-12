@@ -393,6 +393,8 @@ def _json(body: dict) -> Response:
 Limit = Annotated[int | None, Query(ge=1, le=500)]
 PageLimit = Annotated[int, Query(ge=1, le=500)]
 Offset = Annotated[int, Query(ge=0)]
+# Newest first counts `offset` from the last row (B6-table-navigation AC-3, AC-6).
+Sort = Annotated[Literal["asc", "desc"], Query()]
 
 
 def runs_router(
@@ -425,12 +427,15 @@ def runs_router(
         return body
 
     @router.get("/{run_id}/trades", response_model=TradesOut)
-    def get_trades(run_id: str, limit: Limit = None, offset: Offset = 0) -> Response:
-        """The trades in file order, from `offset` on, at most `limit` of them, every one without
-        `limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
+    def get_trades(
+        run_id: str, limit: Limit = None, offset: Offset = 0, sort: Sort = "asc"
+    ) -> Response:
+        """The trades in file order, or newest first with `sort=desc` (B6-table-navigation
+        AC-3), from `offset` on, at most `limit` of them, every one without `limit`
+        (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
         pydantic validation (plan 1.4)."""
         run_id = stored(run_id)
-        rows, total = reader.trades(run_id, offset, limit)
+        rows, total = reader.trades(run_id, offset, limit, sort == "desc")
         for row in rows:
             row["entry_time"] = _iso(row["entry_time"])
             row["exit_time"] = _iso(row["exit_time"])
@@ -463,6 +468,7 @@ def runs_router(
         type: Annotated[list[str] | None, Query()] = None,
         limit: Limit = None,
         offset: Offset = 0,
+        sort: Sort = "asc",
     ) -> Response:
         """The order events as columns, only the `type` values given, paged as trades are; JSON
         the reader encodes (B2-run-viewer D-5, B2-run-panels AC-4)."""
@@ -470,14 +476,17 @@ def runs_router(
         for value in type or []:
             if value not in ORDER_TYPES:
                 raise HTTPException(422, f"unknown order type: {clean(value)}")
-        body = reader.orders_json(run_id, type or None, offset, limit)
+        body = reader.orders_json(run_id, type or None, offset, limit, sort == "desc")
         return Response(body, media_type="application/json")
 
     @router.get("/{run_id}/signals", response_model=SignalsOut)
-    def get_signals(run_id: str, limit: PageLimit = 50, offset: Offset = 0) -> Response:
-        """A page of the signals in file order (B2-run-panels AC-5)."""
+    def get_signals(
+        run_id: str, limit: PageLimit = 50, offset: Offset = 0, sort: Sort = "asc"
+    ) -> Response:
+        """A page of the signals in file order, or newest first with `sort=desc`
+        (B2-run-panels AC-5, B6-table-navigation AC-3)."""
         run_id = stored(run_id)
-        body = reader.signals_json(run_id, offset, limit)
+        body = reader.signals_json(run_id, offset, limit, sort == "desc")
         return Response(body, media_type="application/json")
 
     @router.get("/{run_id}/log", response_model=LogOut)

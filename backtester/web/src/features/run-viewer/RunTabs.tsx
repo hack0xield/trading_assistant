@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  type Order,
   type Run,
   type Signal,
   type Trade,
@@ -12,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n";
 import { type LogRow, LogTab } from "./LogTab";
 import { type OrderRow, OrdersTable } from "./OrdersTable";
+import { pageOffset } from "./Pager";
 import { RunDetails } from "./RunDetails";
 import { SignalsTable } from "./SignalsTable";
 import { TradesTable } from "./TradesTable";
@@ -32,6 +34,12 @@ export function useNarrow(): boolean {
   return narrow;
 }
 
+type Paged = "trades" | "orders" | "signals";
+
+/** A trade to turn the Trades table to, `total` the run's trade count; a new `seq` asks again.
+ * `scroll` brings its row into view once its page shows (B6-table-navigation AC-18, plan 1.7). */
+export type Reveal = { seq: number; number: number; total: number; scroll: boolean };
+
 const muted = "font-normal text-muted-foreground tabular-nums";
 
 /** Trades · Orders · Signals · Log · Run details under the chart (AC-20). Trades open first; the
@@ -43,6 +51,7 @@ export function RunTabs({
   tab,
   onOpenTab,
   selected,
+  reveal,
   onSelectTrade,
   onSelectOrder,
   onSelectSignal,
@@ -54,6 +63,7 @@ export function RunTabs({
   tab: TabId;
   onOpenTab: (tab: TabId) => void;
   selected?: string | null;
+  reveal?: Reveal | null;
   onSelectTrade?: (row: Trade) => void;
   onSelectOrder?: (row: OrderRow) => void;
   onSelectSignal?: (row: Signal) => void;
@@ -62,12 +72,35 @@ export function RunTabs({
   const t = useT();
   const narrow = useNarrow();
   const digits = run.record.instrument.digits;
-  const [offsets, setOffsets] = useState({ trades: 0, orders: 0, signals: 0 });
-  const page = (key: keyof typeof offsets) => (offset: number) =>
-    setOffsets((old) => ({ ...old, [key]: offset }));
-  const trades = useTradesPage(runId, offsets.trades);
-  const orders = useOrdersPage(runId, offsets.orders);
-  const signals = useSignalsPage(runId, offsets.signals);
+  const [views, setViews] = useState<Record<Paged, { offset: number; order: Order }>>({
+    trades: { offset: 0, order: "asc" },
+    orders: { offset: 0, order: "asc" },
+    signals: { offset: 0, order: "asc" },
+  });
+  const page = (key: Paged) => (offset: number) =>
+    setViews((old) => ({ ...old, [key]: { ...old[key], offset } }));
+  /** A flip shows the first page of the new order and touches nothing else (AC-10, AC-12). */
+  const flip = (key: Paged) => () =>
+    setViews((old) => ({
+      ...old,
+      [key]: { offset: 0, order: old[key].order === "asc" ? "desc" : "asc" },
+    }));
+  // A new reveal turns Trades to the page holding its trade in the table's order (AC-14, AC-25).
+  const turned = useRef(0);
+  useEffect(() => {
+    if (!reveal || reveal.seq === turned.current) return;
+    turned.current = reveal.seq;
+    setViews((old) => ({
+      ...old,
+      trades: { ...old.trades, offset: pageOffset(reveal.number, reveal.total, old.trades.order) },
+    }));
+  }, [reveal]);
+  // Kept here, not in the table, so a row scrolls once even when its tab mounts again.
+  const scrolled = useRef(0);
+  const scrollTo = reveal?.scroll && reveal.seq !== scrolled.current ? reveal : null;
+  const trades = useTradesPage(runId, views.trades.offset, views.trades.order);
+  const orders = useOrdersPage(runId, views.orders.offset, views.orders.order);
+  const signals = useSignalsPage(runId, views.signals.offset, views.signals.order);
   const logPage = useLogPage(runId, "info", 0);
   const counts = logPage.data?.counts;
   const logTotal = counts ? counts.info + counts.warning + counts.error : undefined;
@@ -104,21 +137,29 @@ export function RunTabs({
       <TabsContent value="trades">
         <TradesTable
           page={trades}
-          offset={offsets.trades}
+          offset={views.trades.offset}
           onPage={page("trades")}
+          order={views.trades.order}
+          onFlip={flip("trades")}
           zone={zone}
           digits={digits}
           narrow={narrow}
           onSelect={(r) => onSelectTrade?.(r)}
           selected={selected}
           onOpenTab={onOpenTab}
+          scrollTo={scrollTo}
+          onScrolled={(seq) => {
+            scrolled.current = seq;
+          }}
         />
       </TabsContent>
       <TabsContent value="orders">
         <OrdersTable
           page={orders}
-          offset={offsets.orders}
+          offset={views.orders.offset}
           onPage={page("orders")}
+          order={views.orders.order}
+          onFlip={flip("orders")}
           zone={zone}
           digits={digits}
           narrow={narrow}
@@ -129,8 +170,10 @@ export function RunTabs({
       <TabsContent value="signals">
         <SignalsTable
           page={signals}
-          offset={offsets.signals}
+          offset={views.signals.offset}
           onPage={page("signals")}
+          order={views.signals.order}
+          onFlip={flip("signals")}
           zone={zone}
           digits={digits}
           narrow={narrow}

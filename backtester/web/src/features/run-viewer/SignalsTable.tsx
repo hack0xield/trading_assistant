@@ -1,4 +1,4 @@
-import type { Signal, useSignalsPage } from "@/api/queries";
+import type { Order, Signal, useSignalsPage } from "@/api/queries";
 import {
   Table,
   TableBody,
@@ -10,7 +10,7 @@ import {
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
-import { ClickRow, clock, PagedPanel, PhoneRow, priceText } from "./Pager";
+import { ClickRow, clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
 
 export const signalKey = (x: Pick<Signal, "number">) => `signal:${x.number}`;
 
@@ -19,6 +19,8 @@ export function SignalsTable({
   page,
   offset,
   onPage,
+  order,
+  onFlip,
   zone,
   digits,
   narrow,
@@ -28,6 +30,8 @@ export function SignalsTable({
   page: ReturnType<typeof useSignalsPage>;
   offset: number;
   onPage: (offset: number) => void;
+  order: Order;
+  onFlip: () => void;
   zone: string;
   digits: number;
   narrow: boolean;
@@ -45,6 +49,7 @@ export function SignalsTable({
       offset={offset}
       onPage={onPage}
       zone={zone}
+      sort={narrow ? <SortButton order={order} onFlip={onFlip} /> : undefined}
       empty={t("no_signals")}
     >
       {narrow ? (
@@ -65,7 +70,7 @@ export function SignalsTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-right">{t("col_num")}</TableHead>
+              <SortHeader label={t("col_num")} order={order} onFlip={onFlip} />
               <TableHead>{t("col_time")}</TableHead>
               <TableHead>{t("col_name")}</TableHead>
               <TableHead className="text-right">{t("col_price")}</TableHead>

@@ -35,8 +35,9 @@ export interface paths {
         };
         /**
          * Get Trades
-         * @description The trades in file order, from `offset` on, at most `limit` of them, every one without
-         *     `limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
+         * @description The trades in file order, or newest first with `sort=desc` (B6-table-navigation
+         *     AC-3), from `offset` on, at most `limit` of them, every one without `limit`
+         *     (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips
          *     pydantic validation (plan 1.4).
          */
         get: operations["get_trades_api_v1_runs__run_id__trades_get"];
@@ -99,7 +100,8 @@ export interface paths {
         };
         /**
          * Get Signals
-         * @description A page of the signals in file order (B2-run-panels AC-5).
+         * @description A page of the signals in file order, or newest first with `sort=desc`
+         *     (B2-run-panels AC-5, B6-table-navigation AC-3).
          */
         get: operations["get_signals_api_v1_runs__run_id__signals_get"];
         put?: never;
@@ -1190,6 +1192,7 @@ export interface operations {
             query?: {
                 limit?: number | null;
                 offset?: number;
+                sort?: "asc" | "desc";
             };
             header?: never;
             path: {
@@ -1259,6 +1262,7 @@ export interface operations {
                 type?: string[] | null;
                 limit?: number | null;
                 offset?: number;
+                sort?: "asc" | "desc";
             };
             header?: never;
             path: {
@@ -1293,6 +1297,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                sort?: "asc" | "desc";
             };
             header?: never;
             path: {

@@ -83,6 +83,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-12**: Playwright `test.fail()` also passes on a typo or a timeout. To prove a repro test fails on its assertion, run it once without `test.fail()`. Ref: `web/e2e/run-viewer-zoom.spec.ts`
 - **2026-12-12**: Starlette's 405 `Allow` header lists only the methods of the first route matching the path: a `DELETE` registered before the `GET` on `/api/v1/runs/{run_id}` turned `Allow: GET` into `Allow: DELETE` (`test_api_spa.py`). Register write routes last. Ref: `api_runs.py` `runs_router`
 - **2026-12-12**: Lightweight Charts' pane-separator div has `z-index: 50` and isn't isolated, so it covered the phone legend sheet (`z-30`) and Playwright reported "subtree intercepts pointer events" on its Done button. Keep `isolate` on the chart wrapper. Ref: `web/src/features/run-viewer/RunViewer.tsx` `ChartArea`
+- **2026-12-12**: Lightweight Charts 5.3 counts a mousedown within 500 ms of the previous one, anywhere on the chart, toward a double click, so `subscribeClick` doesn't fire for it. An e2e test clicking two bars in a row waits over 500 ms between clicks. Ref: `web/e2e/table-navigation.spec.ts`
+- **2026-12-12**: A dropped chart jump leaves `request` on the jump's range, and `redraw` places the view programmatically, so `onRange`/`needsLoad` never run: the stale load's bars replace the view's. Chart queries have `staleTime` 0, so redrawing a cached range with no fetch needs the query disabled (`request.cached`). Test loads must answer only the asked `from`/`to`. Ref: `web/src/features/run-viewer/RunViewer.tsx` `Loaded`
 
 ## Recurring Errors & Fixes
 

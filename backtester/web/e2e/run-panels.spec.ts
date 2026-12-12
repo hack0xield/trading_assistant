@@ -42,11 +42,12 @@ test("stats, strip, tab counts and paging (AC-16, AC-17, AC-19, AC-20, AC-21)", 
   await expect(tab(page, /^Trades\s*60/)).toBeVisible();
   await expect(tab(page, /^Orders/)).toBeVisible();
   await expect(tab(page, /^Log\s*7/)).toBeVisible();
-  await expect(page.getByText("1–50 of 60")).toBeVisible();
-  await page.getByRole("button", { name: "Next page" }).click();
-  await expect(page.getByText("51–60 of 60")).toBeVisible();
-  await page.getByRole("button", { name: "Previous page" }).click();
-  await expect(page.getByText("1–50 of 60")).toBeVisible();
+  const bottom = page.getByTestId("pager-bottom");
+  await expect(bottom.getByText("1–50 of 60")).toBeVisible();
+  await bottom.getByRole("button", { name: "Next page" }).click();
+  await expect(bottom.getByText("51–60 of 60")).toBeVisible();
+  await bottom.getByRole("button", { name: "Previous page" }).click();
+  await expect(bottom.getByText("1–50 of 60")).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(isMobile ? 390 : 1440);
 });
@@ -126,9 +127,9 @@ test("a log row in the weekend gap shows 10 bars of Friday and 10 of Monday (B6 
 test("Run details, orders and signals tabs (AC-18, AC-22, AC-23)", async ({ page }) => {
   await page.goto(`/runs/${PANELS}`);
   await tab(page, /^Orders/).click();
-  await expect(page.getByText("1–7 of 7")).toBeVisible();
+  await expect(page.getByTestId("pager-bottom").getByText("1–7 of 7")).toBeVisible();
   await tab(page, /^Signals/).click();
-  await expect(page.getByText("1–8 of 8")).toBeVisible();
+  await expect(page.getByTestId("pager-bottom").getByText("1–8 of 8")).toBeVisible();
   await tab(page, /^Run details/).click();
   await expect(page.getByText("Data quality")).toBeVisible();
   await expect(page.getByText("2 h 05 m").first()).toBeVisible();

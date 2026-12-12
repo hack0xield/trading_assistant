@@ -165,45 +165,55 @@ export function useLogPage(runId: string, level: LogLevel, offset: number) {
 
 export const TABLE_PAGE = 50;
 
+/** A table's order: oldest first (file order) or newest first (B6-table-navigation AC-7, AC-8). */
+export type Order = "asc" | "desc";
+
+/** Keeps the previous page while the next loads, but never one of the other order (6.9, plan 1.5):
+ * the key is `[name, runId, sort, offset]`. */
+const sameSort =
+  (sort: Order) =>
+  <T>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
+    previousQuery?.queryKey[2] === sort ? previous : undefined;
+
 /** One page of trades (AC-21); `total` counts the whole run. */
-export function useTradesPage(runId: string, offset: number) {
+export function useTradesPage(runId: string, offset: number, sort: Order = "asc") {
   return useQuery({
-    queryKey: ["trades-page", runId, offset],
+    queryKey: ["trades-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
         api.GET("/api/v1/runs/{run_id}/trades", {
-          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: keepPreviousData,
+    placeholderData: sameSort(sort),
   });
 }
 
 /** One page of order events (AC-22). */
-export function useOrdersPage(runId: string, offset: number) {
+export function useOrdersPage(runId: string, offset: number, sort: Order = "asc") {
   return useQuery({
-    queryKey: ["orders-page", runId, offset],
+    queryKey: ["orders-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
         api.GET("/api/v1/runs/{run_id}/orders", {
-          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: keepPreviousData,
+    placeholderData: sameSort(sort),
   });
 }
 
 /** One page of signals (AC-23). */
-export function useSignalsPage(runId: string, offset: number) {
+export function useSignalsPage(runId: string, offset: number, sort: Order = "asc") {
   return useQuery({
-    queryKey: ["signals-page", runId, offset],
+    queryKey: ["signals-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
         api.GET("/api/v1/runs/{run_id}/signals", {
-          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset } },
+          params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: keepPreviousData,
+    placeholderData: sameSort(sort),
   });
 }
 

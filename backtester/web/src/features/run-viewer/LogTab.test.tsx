@@ -124,4 +124,18 @@ describe("LogTab", () => {
     await userEvent.click(button);
     expect(onSelect).toHaveBeenCalledOnce();
   });
+
+  it("AC-1: the top bar sits under the level control; the log has no sort button", async () => {
+    serve({ recorded: true, counts, total: 60, log: [row({})] });
+    show();
+    const top = await screen.findByTestId("pager-top");
+    expect(within(top).getByText("1–50 of 60")).toBeInTheDocument();
+    expect(within(top).getByText(/Times in UTC/)).toBeInTheDocument();
+    const level = screen.getByRole("group", { name: "Log level" });
+    expect(level.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Oldest first|Newest first/ })).toBeNull();
+    await userEvent.click(within(top).getByRole("button", { name: "Next page" }));
+    expect(await screen.findAllByText("51–60 of 60")).toHaveLength(2);
+    expect(requests.at(-1)?.searchParams.get("offset")).toBe("50");
+  });
 });

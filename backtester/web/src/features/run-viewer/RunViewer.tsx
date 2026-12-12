@@ -41,7 +41,7 @@ import { type LogRow, logKey } from "./LogTab";
 import { type OrderRow, orderKey } from "./OrdersTable";
 import { RefusedStrip } from "./RefusedStrip";
 import { RunHeader } from "./RunHeader";
-import { RunTabs, type TabId, useNarrow } from "./RunTabs";
+import { type Reveal, RunTabs, type TabId, useNarrow } from "./RunTabs";
 import { signalKey } from "./SignalsTable";
 import { tradeKey } from "./TradesTable";
 import { WarningStrip } from "./WarningStrip";
@@ -160,9 +160,20 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
         : null,
     [data],
   );
-  const [request, setRequest] = useState<Range | null>(null);
-  const asked = request ?? (whole ? requestRange(whole) : null);
-  const chart = useChartRange(runId, asked?.[0] ?? null, asked?.[1] ?? null, hasChart);
+  // `cached`: the range of the bars drawn, asked again when a bar click dropped a waiting jump, so
+  // the jump's load never replaces them and the cache answers it with no load
+  // (B6-table-navigation AC-15, AC-27).
+  const [request, setRequest] = useState<{ range: Range; cached: boolean } | null>(null);
+  const asked = request?.range ?? (whole ? requestRange(whole) : null);
+  const chart = useChartRange(
+    runId,
+    asked?.[0] ?? null,
+    asked?.[1] ?? null,
+    hasChart && !request?.cached,
+  );
+  // The range whose answer is drawn: placeholder data is the previous range's.
+  const drawnAsk = useRef<Range | null>(null);
+  if (chart.data && !chart.isPlaceholderData) drawnAsk.current = asked;
   // A failed range keeps the bars last drawn, so the chart keeps its layout and view (AC-41).
   const lastChart = useRef<{ runId: string; data: Chart } | null>(null);
   if (chart.data) lastChart.current = { runId, data: chart.data };
@@ -193,6 +204,14 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
     setJump((old) => ({ seq: (old?.seq ?? 0) + 1, ...to }));
     // On a phone the chart sits above the tabs, out of sight from a row.
     if (narrow) document.querySelector('[data-testid="chart-area"]')?.scrollIntoView?.();
+  };
+  // The trade a bar click or ‹ › went to: the Trades table turns to its page (B6-table-navigation
+  // AC-14, AC-25); only a bar click on a wide screen scrolls its row into view (AC-18, AC-26).
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const showTrade = (trade: Trade, scroll: boolean) => {
+    setSelected(tradeKey(trade));
+    const total = trades.data?.trades.length ?? 0;
+    setReveal((old) => ({ seq: (old?.seq ?? 0) + 1, number: trade.number, total, scroll }));
   };
   const openTab = (next: TabId) => {
     setTab(next);
@@ -227,8 +246,17 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           orders={orders.data?.orders}
           equity={equity.data}
           equityFailed={equity.isError}
-          onRequest={setRequest}
+          onRequest={(range) => setRequest({ range, cached: false })}
+          onKeepDrawn={() => {
+            const range = drawnAsk.current;
+            if (range) setRequest({ range, cached: true });
+          }}
           jump={jump}
+          onPickTrade={(trade) => {
+            showTrade(trade, !narrow);
+            setTab("trades");
+          }}
+          onStepTrade={(trade) => showTrade(trade, false)}
         />
       )}
       {data && <StatsGrid metrics={data.metrics} trades={trades.data?.trades} />}
@@ -240,6 +268,7 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           tab={tab}
           onOpenTab={openTab}
           selected={selected}
+          reveal={reveal}
           onSelectTrade={(r: Trade) => move(tradeKey(r), { trade: r.number })}
           onSelectOrder={(r: OrderRow) => move(orderKey(r), { time: r.time })}
           onSelectSignal={(r: Signal) => move(signalKey(r), { time: isoSeconds(r.time) })}
@@ -261,7 +290,10 @@ function ChartArea({
   equity,
   equityFailed,
   onRequest,
+  onKeepDrawn,
   jump,
+  onPickTrade,
+  onStepTrade,
 }: {
   run: Run;
   zone: string;
@@ -272,7 +304,13 @@ function ChartArea({
   equity: Equity | undefined;
   equityFailed: boolean;
   onRequest: (range: Range) => void;
+  /** Asks again, from the cache, for the bars drawn (B6-table-navigation AC-15, AC-27). */
+  onKeepDrawn: () => void;
   jump: Jump | null;
+  /** A chart bar click picked this trade; the chart keeps its view (B6-table-navigation AC-14). */
+  onPickTrade: (trade: Trade) => void;
+  /** ‹ or › went to this trade, at the press (B6-table-navigation AC-24). */
+  onStepTrade: (trade: Trade) => void;
 }) {
   const t = useT();
   const handle = useRef<RunChartHandle | null>(null);
@@ -433,7 +471,9 @@ function ChartArea({
           stepped={stepped}
           onStep={(step) => {
             const trade = trades[step.index];
-            if (trade) startJump(tradeTarget(trade, top), step.index);
+            if (!trade) return;
+            startJump(tradeTarget(trade, top), step.index);
+            onStepTrade(trade);
           }}
           price={price}
           onView={(range) => handle.current?.setVisibleRange(range)}
@@ -465,6 +505,24 @@ function ChartArea({
           onVisibleRangeChange={onRange}
           onPriceScaleChange={setPrice}
           onJumped={onJumped}
+          onTradeClick={(index) => {
+            const trade = trades[index];
+            if (!trade) return;
+            // The step from the view shown, as a row click makes, but with no jump: ‹ › then count
+            // from this trade while the view stays (plan 1.6, AC-15, AC-16). The chart dropped a
+            // waiting jump, so its load must neither clear this step nor set its view, nor replace
+            // the bars of the kept view: they are asked again, or loaded as after a pan when they
+            // don't cover it (AC-27, B2-run-viewer AC-28).
+            if (waiting.current) {
+              waiting.current = false;
+              const have = loaded.current;
+              const now = latest.current;
+              if (have && needsLoad(now, have, false)) onRequest(requestRange(now));
+              else onKeepDrawn();
+            }
+            setStepped({ index, view: latest.current });
+            onPickTrade(trade);
+          }}
         />
         {equity && equity.time.length === 0 && !equityFailed && (
           <p className="border-t px-3 py-2 text-sm">{t("no_equity")}</p>

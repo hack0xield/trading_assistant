@@ -1,5 +1,6 @@
 """The run's record, metrics and quality, and its paged trades, orders, signals and log
-(B2-run-panels AC-1–AC-8, AC-51, 6.2, 6.3, 6.7, 7.1).
+(B2-run-panels AC-1–AC-8, AC-51, 6.2, 6.3, 6.7, 7.1), and newest first (B6-table-navigation
+AC-3–AC-6, 6.10, 7.1).
 
 The fixture runs are written once per module by `RunFiles`, as `bt run` writes them; only the
 `OLD` run is cut down to a run stored before B1-execution and B1-market-data.
@@ -339,6 +340,136 @@ def test_ac8_a_bad_or_unknown_id_is_404(root: Path, table: str, run_id: str) -> 
     assert spy.calls == ([] if run_id != MISSING else ["exists"])
 
 
+# B6-table-navigation AC-3–AC-6, 6.10: newest first. `test_b6_ac<n>` names its criteria.
+
+
+def test_b6_ac3_trades_newest_first_keep_their_number_and_total(api: TestClient) -> None:
+    for run in (NEW, SPLIT):
+        body = get(api, f"/api/v1/runs/{run}/trades", sort="desc", offset=1, limit=3)
+        assert [t["number"] for t in body["trades"]] == [4, 3, 2], run
+        assert [t["r"] for t in body["trades"]] == [None, None, -0.5], run
+        assert body["total"] == 5
+        first = get(api, f"/api/v1/runs/{run}/trades", sort="desc", limit=1)["trades"]
+        assert [(t["number"], t["r"]) for t in first] == [(5, -0.33)]
+
+
+def test_b6_ac3_orders_newest_first_with_the_total(api: TestClient) -> None:
+    page = get(api, f"/api/v1/runs/{NEW}/orders", sort="desc", offset=1, limit=2)
+    assert (page["orders"]["order_id"], page["total"]) == ([4, 3], 5)
+    assert page["orders"]["type"] == ["stop", "market"]
+    assert page["orders"]["time"] == [int((T + 3 * M).timestamp()), int((T + 2 * M).timestamp())]
+
+
+def test_b6_ac3_signals_newest_first_keep_their_number(api: TestClient) -> None:
+    body = get(api, f"/api/v1/runs/{NEW}/signals", sort="desc", offset=1, limit=2)
+    assert body == {
+        "signals": [
+            {"number": 2, "time": "2025-03-03T09:01:00Z", "name": "cross down", "price": None,
+             "text": None},
+            {"number": 1, "time": "2025-03-03T09:00:00Z", "name": "cross up", "price": 1.08,
+             "text": "SMA 2 above SMA 3"},
+        ],
+        "total": 3,
+    }  # fmt: skip
+    assert get(api, f"/api/v1/runs/{NEW}/signals", sort="desc", offset=3) == {
+        "signals": [], "total": 3
+    }  # fmt: skip
+
+
+def rows_of(table: str, body: dict) -> list:
+    """A page's rows, each order as a tuple of its columns."""
+    if table == "orders":
+        return list(zip(*body["orders"].values(), strict=True))
+    return body[table]
+
+
+TABLE_CASES = [
+    ("trades", NEW, []),
+    ("trades", SPLIT, []),
+    ("orders", NEW, []),
+    ("orders", NEW, [("type", "market")]),
+    ("orders", NEW, [("type", "limit"), ("type", "stop")]),
+    ("signals", NEW, []),
+]
+
+
+@pytest.mark.parametrize("limit", [1, 7, None])
+@pytest.mark.parametrize(("table", "run", "types"), TABLE_CASES)
+def test_b6_ac3_ac5_a_newest_first_page_is_the_reversed_slice_of_the_oldest_first_rows(
+    api: TestClient, table: str, run: str, types: list[tuple[str, str]], limit: int | None
+) -> None:
+    url = f"/api/v1/runs/{run}/{table}"
+    every = api.get(url, params=[*types, ("limit", "500")]).json()
+    rows, total = rows_of(table, every), every["total"]
+    size = limit or (50 if table == "signals" else len(rows))  # signals page 50 by default
+    paging = [] if limit is None else [("limit", str(limit))]
+    for offset in range(total + 2):
+        r = api.get(url, params=[*types, *paging, ("offset", str(offset)), ("sort", "desc")])
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["total"] == total
+        assert rows_of(table, body) == rows[::-1][offset : offset + size], offset
+
+
+def test_b6_ac5_orders_of_a_type_newest_first_count_only_that_type(api: TestClient) -> None:
+    url = f"/api/v1/runs/{NEW}/orders"
+    market = api.get(url, params=[("type", "market"), ("sort", "desc")]).json()
+    assert (market["orders"]["order_id"], market["total"]) == ([5, 3, 1], 3)
+    params = [("type", "market"), ("sort", "desc"), ("offset", "1"), ("limit", "1")]
+    page = api.get(url, params=params).json()
+    assert (page["orders"]["order_id"], page["total"]) == ([3], 3)
+    params = [("type", "limit"), ("type", "stop"), ("sort", "desc")]
+    pending = api.get(url, params=params).json()
+    assert (pending["orders"]["order_id"], pending["total"]) == ([4, 2], 2)
+
+
+@pytest.mark.parametrize(
+    ("table", "params"),
+    [
+        ("trades", {"offset": 1, "limit": 2}),
+        ("trades", {}),
+        ("orders", {"offset": 1, "limit": 2}),
+        ("orders", {"type": "market"}),
+        ("signals", {"offset": 1, "limit": 2}),
+        ("signals", {}),
+    ],
+)
+def test_b6_ac4_sort_asc_or_no_sort_answers_oldest_first(
+    api: TestClient, table: str, params: dict
+) -> None:
+    url = f"/api/v1/runs/{NEW}/{table}"
+    plain = api.get(url, params=params)
+    asc = api.get(url, params=params | {"sort": "asc"})
+    assert plain.status_code == asc.status_code == 200
+    assert asc.content == plain.content
+    body = plain.json()
+    offset = params.get("offset", 0)
+    if table == "orders":
+        ids = [1, 3, 5] if "type" in params else [2, 3]
+        assert body["orders"]["order_id"] == ids
+    else:
+        numbers = [t["number"] for t in body[table]]
+        assert numbers == list(range(offset + 1, offset + 1 + len(numbers)))
+        assert len(numbers) == params.get("limit", 5 if table == "trades" else 3)
+
+
+@pytest.mark.parametrize("sort", ["DESC", "x", ""])
+@pytest.mark.parametrize("table", ["trades", "orders", "signals"])
+def test_b6_ac6_a_bad_sort_is_422_and_reads_no_run_file(root: Path, table: str, sort: str) -> None:
+    spy = SpyReader(RunReader(root))
+    r = TestClient(app_for(spy)).get(f"/api/v1/runs/{NEW}/{table}", params={"sort": sort})
+    assert r.status_code == 422
+    assert spy.calls == []
+
+
+def test_b6_ac3_a_run_without_orders_or_signals_answers_empty_newest_first(
+    api: TestClient,
+) -> None:
+    orders = get(api, f"/api/v1/runs/{OLD}/orders", sort="desc", limit=5)  # 6.10
+    assert (orders["orders"]["order_id"], orders["total"]) == ([], 0)
+    assert get(api, f"/api/v1/runs/{OLD}/signals", sort="desc") == {"signals": [], "total": 0}
+
+
 # 7.1: the last page of each table of a 5-year run within 1 s and 300 MiB
 
 
@@ -356,6 +487,11 @@ def test_last_pages_of_a_5_year_run_within_1_s_and_300_mib(tmp_path: Path) -> No
         ("signals", {"offset": SIGNAL_ROWS - 50, "limit": 50}, SIGNAL_ROWS),
         ("log", {"offset": LOG_ROWS - 50, "limit": 50}, LOG_ROWS),
         ("log", {"level": "warning", "offset": warnings - 50, "limit": 50}, warnings),
+        # The first newest-first pages (B6-table-navigation 7.1).
+        ("trades", {"sort": "desc", "limit": 50}, TRADE_ROWS),
+        ("orders", {"sort": "desc", "limit": 50}, ORDER_ROWS),
+        ("orders", {"sort": "desc", "limit": 50, "type": "market"}, len(range(0, ORDER_ROWS, 3))),
+        ("signals", {"sort": "desc", "limit": 50}, SIGNAL_ROWS),
     ]
     port = free_port()
     env = os.environ | {
@@ -388,6 +524,8 @@ def test_last_pages_of_a_5_year_run_within_1_s_and_300_mib(tmp_path: Path) -> No
                 assert body["total"] == total, table
                 rows = body["orders"]["order_id"] if table == "orders" else body[table]
                 assert len(rows) == 50, table
+                if params.get("sort") == "desc" and table != "orders":
+                    assert rows[0]["number"] == total, table
                 assert took < 1.0, (table, took)
         assert vm_hwm_kib(proc.pid) < 300 * 1024
     finally:

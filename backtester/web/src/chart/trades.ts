@@ -41,9 +41,43 @@ function usd(v: number): string {
   return `${sign}$${text.slice(sign.length)}`;
 }
 
-/** One line per trade with a shown entry (side not hidden) or a shown exit (`exit` not hidden) on
- * the bar `time`, once each, by entry time then trade number (AC-5): `Buy · 2021-03-04 12:34 →
- * 13:05 · −46 pts · −$46.00`. The exit's date is left out on the entry's local date. More than 10
+/** The indexes of the trades with a shown entry (side not hidden) or a shown exit (`exit` not
+ * hidden) on the bar `time`, once each, by entry time then trade number (AC-5). Reads that bar's
+ * entry of `byBar` only (B6-table-navigation 7.2). */
+function shownTrades(
+  trades: Trade[],
+  byBar: Map<number, BarTrades>,
+  hidden: ReadonlySet<string>,
+  time: number,
+): number[] {
+  const here = byBar.get(time);
+  if (!here) return [];
+  const shown = new Set<number>();
+  for (const i of here.entries) {
+    const side = trades[i]?.direction === "long" ? "buy" : "short";
+    if (!hidden.has(side)) shown.add(i);
+  }
+  if (!hidden.has("exit")) for (const i of here.exits) shown.add(i);
+  const at = (i: number) => trades[i] as Trade;
+  return [...shown].sort(
+    (a, b) =>
+      isoSeconds(at(a).entry_time) - isoSeconds(at(b).entry_time) || at(a).number - at(b).number,
+  );
+}
+
+/** The index of the trade on the first line of the bar `time`'s tooltip, or null when the tooltip
+ * lists no trade (B6-table-navigation AC-14, AC-21). */
+export function firstTrade(
+  trades: Trade[],
+  byBar: Map<number, BarTrades>,
+  hidden: ReadonlySet<string>,
+  time: number,
+): number | null {
+  return shownTrades(trades, byBar, hidden, time)[0] ?? null;
+}
+
+/** One line per shown trade on the bar `time` (`shownTrades`): `Buy · 2021-03-04 12:34 → 13:05 ·
+ * −46 pts · −$46.00`. The exit's date is left out on the entry's local date. More than 10
  * trades: the first 10, then `+<n> more` (AC-6); `words.more` carries `{n}`. */
 export function tradeTooltipLines(
   trades: Trade[],
@@ -53,17 +87,7 @@ export function tradeTooltipLines(
   zone: string,
   words: TradeWords,
 ): string[] {
-  const here = byBar.get(time);
-  if (!here) return [];
-  const shown = new Set<number>();
-  for (const i of here.entries) {
-    const side = trades[i]?.direction === "long" ? "buy" : "short";
-    if (!hidden.has(side)) shown.add(i);
-  }
-  if (!hidden.has("exit")) for (const i of here.exits) shown.add(i);
-  const rows = [...shown]
-    .map((i) => trades[i] as Trade)
-    .sort((a, b) => isoSeconds(a.entry_time) - isoSeconds(b.entry_time) || a.number - b.number);
+  const rows = shownTrades(trades, byBar, hidden, time).map((i) => trades[i] as Trade);
   const lines = rows.slice(0, MAX_LINES).map((t) => {
     const entry = localParts(isoSeconds(t.entry_time), zone);
     const exit = localParts(isoSeconds(t.exit_time), zone);
