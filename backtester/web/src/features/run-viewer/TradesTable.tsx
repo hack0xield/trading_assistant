@@ -1,4 +1,5 @@
-import type { Trade, useTradesPage } from "@/api/queries";
+import { useEffect, useRef } from "react";
+import type { Order, Trade, useTradesPage } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -12,12 +13,14 @@ import { orDash, signedPoints, signedR, signedUsd, signOf } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { ClickRow, clock, PagedPanel, PhoneRow, priceText } from "./Pager";
+import { ClickRow, clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
 
 export type TableProps<T> = {
   page: ReturnType<typeof useTradesPage>;
   offset: number;
   onPage: (offset: number) => void;
+  order: Order;
+  onFlip: () => void;
   zone: string;
   digits: number;
   narrow: boolean;
@@ -38,15 +41,34 @@ export function TradesTable({
   page,
   offset,
   onPage,
+  order,
+  onFlip,
   zone,
   digits,
   narrow,
   onSelect,
   selected,
   onOpenTab,
-}: TableProps<Trade> & { onOpenTab: (tab: "signals") => void }) {
+  scrollTo,
+  onScrolled,
+}: TableProps<Trade> & {
+  onOpenTab: (tab: "signals") => void;
+  /** A trade whose row to scroll just into view once its page shows (B6-table-navigation AC-18,
+   * AC-19); `onScrolled` reports its `seq` when done. */
+  scrollTo?: { seq: number; number: number } | null;
+  onScrolled?: (seq: number) => void;
+}) {
   const t = useT();
-  const trades = page.data?.trades ?? [];
+  const trades = page.data?.trades;
+  const table = useRef<HTMLTableElement | null>(null);
+  // Waits for the page holding the row: a load, or an error and Retry, come first (6.7).
+  useEffect(() => {
+    const at = trades?.findIndex((x) => x.number === scrollTo?.number) ?? -1;
+    const row = at < 0 ? undefined : table.current?.tBodies[0]?.rows[at];
+    if (!scrollTo || !row) return;
+    row.scrollIntoView?.({ block: "nearest" });
+    onScrolled?.(scrollTo.seq);
+  }, [scrollTo, trades, onScrolled]);
   const when = (iso: string) => clock(isoSeconds(iso), zone);
   const reason = (x: Trade) => t(`exit_${x.exit_reason}` as Key);
   const dir = (x: Trade) => t(x.direction);
@@ -58,6 +80,7 @@ export function TradesTable({
       offset={offset}
       onPage={onPage}
       zone={zone}
+      sort={narrow ? <SortButton order={order} onFlip={onFlip} /> : undefined}
       empty={
         <span className="flex flex-wrap items-center gap-2">
           {t("no_trades")}
@@ -69,7 +92,7 @@ export function TradesTable({
     >
       {narrow ? (
         <ul>
-          {trades.map((x) => (
+          {(trades ?? []).map((x) => (
             <PhoneRow
               key={x.number}
               selected={selected === tradeKey(x)}
@@ -87,10 +110,10 @@ export function TradesTable({
           ))}
         </ul>
       ) : (
-        <Table>
+        <Table ref={table}>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-right">{t("col_num")}</TableHead>
+              <SortHeader label={t("col_num")} order={order} onFlip={onFlip} />
               <TableHead>{t("col_direction")}</TableHead>
               <TableHead>{t("col_entry_time")}</TableHead>
               <TableHead className="text-right">{t("col_entry")}</TableHead>
@@ -104,7 +127,7 @@ export function TradesTable({
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
-            {trades.map((x) => (
+            {(trades ?? []).map((x) => (
               <ClickRow
                 key={x.number}
                 selected={selected === tradeKey(x)}

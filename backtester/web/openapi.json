@@ -84,7 +84,7 @@
     "/api/v1/runs/{run_id}/trades": {
       "get": {
         "summary": "Get Trades",
-        "description": "The trades in file order, from `offset` on, at most `limit` of them, every one without\n`limit` (B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips\npydantic validation (plan 1.4).",
+        "description": "The trades in file order, or newest first with `sort=desc` (B6-table-navigation\nAC-3), from `offset` on, at most `limit` of them, every one without `limit`\n(B2-run-panels AC-3, AC-4, D-3); JSON encoded here, so a whole list skips\npydantic validation (plan 1.4).",
         "operationId": "get_trades_api_v1_runs__run_id__trades_get",
         "parameters": [
           {
@@ -123,6 +123,20 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Sort"
             }
           }
         ],
@@ -284,6 +298,20 @@
               "default": 0,
               "title": "Offset"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -313,7 +341,7 @@
     "/api/v1/runs/{run_id}/signals": {
       "get": {
         "summary": "Get Signals",
-        "description": "A page of the signals in file order (B2-run-panels AC-5).",
+        "description": "A page of the signals in file order, or newest first with `sort=desc`\n(B2-run-panels AC-5, B6-table-navigation AC-3).",
         "operationId": "get_signals_api_v1_runs__run_id__signals_get",
         "parameters": [
           {
@@ -346,6 +374,20 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Sort"
             }
           }
         ],

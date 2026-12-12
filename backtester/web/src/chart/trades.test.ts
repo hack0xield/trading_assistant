@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Chart, Trade } from "@/api/queries";
 import { en, type Key, ru } from "@/lib/i18n";
 import type { Element } from "./elements";
-import { barTooltipLines, tradesByBar, tradeTooltipLines } from "./trades";
+import { barTooltipLines, firstTrade, tradesByBar, tradeTooltipLines } from "./trades";
 
 const T = 1740992400; // 2025-03-03 09:00 UTC
 const H = 3600;
@@ -215,5 +215,35 @@ describe("barTooltipLines", () => {
     expect(bar([trade({})], new Set(["element:Peak"]))).toEqual([
       "Buy · 2025-03-03 10:00 → 11:00 · −46 pts · −$46.00",
     ]);
+  });
+});
+
+describe("firstTrade", () => {
+  const first = (trades: Trade[], time: number, hidden: ReadonlySet<string> = NONE) =>
+    firstTrade(trades, tradesByBar(trades, CHART), hidden, time);
+
+  it("6.3: a crowded bar gives the earliest entry, then the lowest number", () => {
+    const late = trade({ number: 1, entry_time: "2025-03-03T10:40:00Z" });
+    const b = trade({ number: 5, entry_time: "2025-03-03T10:10:00Z" });
+    const a = trade({ number: 4, entry_time: "2025-03-03T10:10:00Z" });
+    // Indexes: late 0, b 1, a 2; the tooltip's first line is #4 (index 2).
+    expect(first([late, b, a], T + H)).toBe(2);
+  });
+
+  it("6.4: an exit-only bar gives the trade exiting there; a bar with neither gives null", () => {
+    const t = trade({});
+    expect(first([t], T + 2 * H)).toBe(0);
+    expect(first([t], T + 3 * H)).toBeNull();
+    expect(first([], T + H)).toBeNull();
+  });
+
+  it("AC-21: a hidden side is skipped, and only hidden markers give null", () => {
+    const buy = trade({ number: 1, entry_time: "2025-03-03T10:00:00Z" });
+    const short = trade({ number: 2, direction: "short", entry_time: "2025-03-03T10:30:00Z" });
+    expect(first([buy, short], T + H, new Set(["buy"]))).toBe(1);
+    expect(first([buy, short], T + H, new Set(["buy", "short"]))).toBeNull();
+    // On the exit bar, hiding `exit` leaves nothing; hiding the side leaves the exit.
+    expect(first([buy], T + 2 * H, new Set(["exit"]))).toBeNull();
+    expect(first([buy], T + 2 * H, new Set(["buy"]))).toBe(0);
   });
 });

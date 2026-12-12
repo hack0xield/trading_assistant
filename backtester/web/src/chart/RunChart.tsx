@@ -39,7 +39,7 @@ import {
   priceFactor,
 } from "./scale";
 import { type ChartColors, candles, markers, tradeSegments } from "./series";
-import { type BarTrades, barTooltipLines, tradesByBar } from "./trades";
+import { type BarTrades, barTooltipLines, firstTrade, tradesByBar } from "./trades";
 import { type Bars, barView, timeIndex, ViewTracker } from "./view";
 
 /** The ids `setVisible` takes: `buy`, `short`, `exit`, `sltp`, `orders`, `equity`, `drawdown`
@@ -85,6 +85,9 @@ type Props = {
   /** Called when a jump is placed, right before `onVisibleRangeChange` with the same view: any
    * other range change while a jump waits is one that dropped it (AC-11). */
   onJumped?: (view: Range) => void;
+  /** Called with the index in `trades` of the trade on the first line of a clicked bar's tooltip;
+   * not called when it lists no trade (B6-table-navigation AC-14, AC-21). A drag is no click. */
+  onTradeClick?: (index: number) => void;
   handle?: Ref<RunChartHandle>;
 };
 
@@ -313,6 +316,7 @@ export function RunChart({
   onVisibleRangeChange,
   onPriceScaleChange,
   onJumped,
+  onTradeClick,
   handle,
 }: Props) {
   const t = useT();
@@ -325,6 +329,8 @@ export function RunChart({
   onRange.current = onVisibleRangeChange;
   const onJump = useRef(onJumped);
   onJump.current = onJumped;
+  const onClickTrade = useRef(onTradeClick);
+  onClickTrade.current = onTradeClick;
   // The `from`/`to` of the drawn chart, which a jump's load must lie within (AC-7).
   const drawnRange = useRef<Range | null>(null);
   const extra = useRef({ orders, equity });
@@ -540,6 +546,17 @@ export function RunChart({
           ? old
           : { text, x: point.x, y: point.y };
       });
+    });
+    api.subscribeClick((param) => {
+      const h = handles.current;
+      if (!h || typeof param.time !== "number") return;
+      const index = firstTrade(h.trades, h.byBar, hidden.current, param.time);
+      if (index === null) return;
+      // Selecting a trade drops a waiting jump, as a pan does; a bar with no trade keeps it
+      // (B6-table-navigation AC-27, AC-28). The view doesn't move, so a placed jump stays placed
+      // (B6-chart-jumps AC-13).
+      view.current.pending = null;
+      onClickTrade.current?.(index);
     });
     api.timeScale().subscribeVisibleLogicalRangeChange((logical) => {
       fit.current.logical = logical;

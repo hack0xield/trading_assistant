@@ -373,24 +373,26 @@ class RunReader:
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     def trades(
-        self, run_id: str, offset: int = 0, limit: int | None = None
+        self, run_id: str, offset: int = 0, limit: int | None = None, desc: bool = False
     ) -> tuple[list[dict], int]:
         """The rows of `trades.parquet` from `offset` on, at most `limit` of them, in file order,
         and the file's row count (B2-run-panels AC-3, AC-4). Each row has the columns of
         B1-walking-skeleton AC-36, `initial_sl`, `initial_tp` and `ambiguous`, which are None,
         None and False for a run stored before B1-execution (B2-run-viewer AC-5); its 1-based
         `number`; and `r`, its R rounded to 2 decimals as `avg_r` counts it, or None. Times are
-        aware UTC datetimes."""
+        aware UTC datetimes. With `desc` the rows come in reverse file order, `offset` counted
+        from the last row, each keeping its `number` (B6-table-navigation AC-3, D-1)."""
         path = self._folder(run_id) / "trades.parquet"
         names = pq.ParquetFile(path).schema_arrow.names
         optional = ("initial_sl", "initial_tp", "ambiguous")
         extra = [TRADES_SCHEMA.field(n) for n in optional if n in names]
         schema = pa.schema(list(TRADES_READ_SCHEMA) + extra)
-        table, total = _page(path, schema.names, None, offset, limit)
+        table, total = _page(path, schema.names, None, offset, limit, desc)
         table = table.cast(schema)
         point = 10.0 ** -self.record(run_id)["instrument"]["digits"]
         rows = []
-        for number, row in enumerate(table.to_pylist(), offset + 1):
+        numbers = _numbers(total, offset, table.num_rows, desc)
+        for number, row in zip(numbers, table.to_pylist(), strict=True):
             for key in ("entry_time", "exit_time"):
                 row[key] = _utc(row[key])
             row.setdefault("initial_sl", None)
@@ -457,16 +459,18 @@ class RunReader:
         types: list[str] | None = None,
         offset: int = 0,
         limit: int | None = None,
+        desc: bool = False,
     ) -> bytes:
         """`{"orders": {<column>: [...]}, "total": <n>}`: one list per column of `orders.parquet`
         in file order, `time` and `expires` in Unix seconds, only the rows whose `type` is in
         `types` when given (B2-run-viewer AC-7, D-5), from `offset` on, at most `limit` of them;
         `total` counts the rows before paging (B2-run-panels AC-4). A run without the file gets
-        empty lists. Encoded one column at a time (plan 1.2)."""
+        empty lists. Encoded one column at a time (plan 1.2). With `desc` the rows come in
+        reverse file order, `offset` counted from the last (B6-table-navigation AC-3, AC-5)."""
         path = self._folder(run_id) / "orders.parquet"
         if path.is_file():
             where = pc.field("type").isin(types) if types else None
-            table, total = _page(path, ORDERS_SCHEMA.names, where, offset, limit)
+            table, total = _page(path, ORDERS_SCHEMA.names, where, offset, limit, desc)
         else:
             table, total = ORDERS_SCHEMA.empty_table(), 0
         body = _columns_json("orders", table, ("time", "expires"))
@@ -489,17 +493,20 @@ class RunReader:
         ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
         return [{"reason": reason, "count": count} for reason, count in ranked]
 
-    def signals_json(self, run_id: str, offset: int, limit: int) -> bytes:
+    def signals_json(self, run_id: str, offset: int, limit: int, desc: bool = False) -> bytes:
         """`{"signals": [...], "total": <n>}`: the rows of `signals.parquet` in file order from
         `offset` on, at most `limit` of them, each with its 1-based `number`; `total` counts the
-        file's rows. A run without the file gets an empty list and 0 (B2-run-panels AC-5)."""
+        file's rows. A run without the file gets an empty list and 0 (B2-run-panels AC-5). With
+        `desc` the rows come in reverse file order, `offset` counted from the last, each keeping
+        its `number` (B6-table-navigation AC-3, D-1)."""
         path = self._folder(run_id) / "signals.parquet"
         if not path.is_file():
             return b'{"signals":[],"total":0}'
-        table, total = _page(path, SIGNALS_SCHEMA.names, None, offset, limit)
+        table, total = _page(path, SIGNALS_SCHEMA.names, None, offset, limit, desc)
+        numbers = _numbers(total, offset, table.num_rows, desc)
         rows = [
             {"number": number, **row, "time": _iso(row["time"])}
-            for number, row in enumerate(table.to_pylist(), offset + 1)
+            for number, row in zip(numbers, table.to_pylist(), strict=True)
         ]
         return _dumps({"signals": rows, "total": total})
 
@@ -541,13 +548,48 @@ def _dumps(obj: object) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 
+def _numbers(total: int, offset: int, rows: int, desc: bool) -> range:
+    """The 1-based places in the file of a page's `rows` rows: from `offset + 1` up, or with
+    `desc` from `total - offset` down (B6-table-navigation plan 1.3)."""
+    if desc:
+        return range(total - offset, total - offset - rows, -1)
+    return range(offset + 1, offset + 1 + rows)
+
+
 def _page(
-    path: Path, columns: list[str], where: pc.Expression | None, offset: int, limit: int | None
+    path: Path,
+    columns: list[str],
+    where: pc.Expression | None,
+    offset: int,
+    limit: int | None,
+    desc: bool = False,
 ) -> tuple[pa.Table, int]:
     """The rows of a Parquet file that meet `where`, from `offset` on, at most `limit` of them
     (all without it), in file order, and the number of rows that meet `where` (B2-run-panels
     AC-4). Without `where` only the row groups holding the page are read; either way the rows
-    come in batches and only the page's rows are kept (plan 1.4)."""
+    come in batches and only the page's rows are kept (plan 1.4).
+
+    With `desc` the rows come in reverse file order and `offset` counts from the last row
+    (B6-table-navigation AC-3, AC-5): the same rows in file order are read as above, then only
+    the page is reversed. With `where`, a first scan reading no column counts the rows."""
+    if not desc:
+        return _page_asc(path, columns, where, offset, limit)
+    if where is None:
+        total = pq.ParquetFile(path, pre_buffer=False).metadata.num_rows
+    else:
+        total = sum(batch.num_rows for batch in _scan(path, [], where))
+    hi = max(0, total - offset)
+    lo = 0 if limit is None else max(0, hi - limit)
+    if lo >= hi:
+        schema = pq.ParquetFile(path, pre_buffer=False).schema_arrow
+        return pa.schema([schema.field(c) for c in columns]).empty_table(), total
+    table = _page_asc(path, columns, where, lo, hi - lo)[0]
+    return table.take(pa.array(range(table.num_rows - 1, -1, -1))), total
+
+
+def _page_asc(
+    path: Path, columns: list[str], where: pc.Expression | None, offset: int, limit: int | None
+) -> tuple[pa.Table, int]:
     if where is None:
         file = pq.ParquetFile(path, pre_buffer=False)
         total, skipped, start, groups = file.metadata.num_rows, 0, 0, []

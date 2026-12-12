@@ -1,4 +1,4 @@
-import type { useOrdersPage } from "@/api/queries";
+import type { Order, useOrdersPage } from "@/api/queries";
 import {
   Table,
   TableBody,
@@ -9,7 +9,16 @@ import {
 } from "@/components/ui/table";
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import { ClickRow, clock, PagedPanel, PhoneRow, priceText, sideKey } from "./Pager";
+import {
+  ClickRow,
+  clock,
+  PagedPanel,
+  PhoneRow,
+  priceText,
+  SortButton,
+  SortHeader,
+  sideKey,
+} from "./Pager";
 
 /** One order event of the page, read from the columns by index. */
 export type OrderRow = {
@@ -53,6 +62,8 @@ export function OrdersTable({
   page,
   offset,
   onPage,
+  order,
+  onFlip,
   zone,
   digits,
   narrow,
@@ -62,6 +73,8 @@ export function OrdersTable({
   page: ReturnType<typeof useOrdersPage>;
   offset: number;
   onPage: (offset: number) => void;
+  order: Order;
+  onFlip: () => void;
   zone: string;
   digits: number;
   narrow: boolean;
@@ -83,6 +96,7 @@ export function OrdersTable({
       offset={offset}
       onPage={onPage}
       zone={zone}
+      sort={narrow ? <SortButton order={order} onFlip={onFlip} /> : undefined}
       empty={t("no_orders")}
     >
       {narrow ? (
@@ -104,7 +118,7 @@ export function OrdersTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-right">{t("col_order_id")}</TableHead>
+              <SortHeader label={t("col_order_id")} order={order} onFlip={onFlip} />
               <TableHead>{t("col_time")}</TableHead>
               <TableHead>{t("col_event")}</TableHead>
               <TableHead>{t("col_type")}</TableHead>

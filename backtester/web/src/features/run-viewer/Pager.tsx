@@ -1,9 +1,9 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ApiError, retry, TABLE_PAGE } from "@/api/queries";
+import { ApiError, type Order, retry, TABLE_PAGE } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TableRow } from "@/components/ui/table";
+import { TableHead, TableRow } from "@/components/ui/table";
 import { DASH } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { localParts } from "@/lib/time";
@@ -89,8 +89,14 @@ export function PhoneRow({
   );
 }
 
-/** `11–20 of 42` with Previous and Next in the footer. */
-export function Pager({
+/** The page of 50 that holds row `n` (from 1) of `total` in `order`: `⌊(n−1)/50⌋·50` oldest first,
+ * `⌊(total−n)/50⌋·50` newest first (B6-table-navigation AC-14). */
+export function pageOffset(n: number, total: number, order: Order): number {
+  return Math.floor((order === "asc" ? n - 1 : total - n) / TABLE_PAGE) * TABLE_PAGE;
+}
+
+/** `11–20 of 42` with Previous and Next; the top and the footer bar both show it (AC-1, AC-2). */
+function PageControls({
   offset,
   total,
   onPage,
@@ -102,7 +108,7 @@ export function Pager({
   const t = useT();
   const to = Math.min(offset + TABLE_PAGE, total);
   return (
-    <div className="flex items-center justify-between gap-3 border-t px-3 py-1 text-xs text-muted-foreground">
+    <>
       <span className="tabular-nums">{t("pager_range", { from: offset + 1, to, total })}</span>
       <span className="flex gap-1">
         <Button
@@ -126,7 +132,54 @@ export function Pager({
           ›
         </Button>
       </span>
+    </>
+  );
+}
+
+/** The bar under the rows. */
+export function Pager(props: { offset: number; total: number; onPage: (offset: number) => void }) {
+  return (
+    <div
+      data-testid="pager-bottom"
+      className="flex items-center justify-between gap-3 border-t px-3 py-1 text-xs text-muted-foreground"
+    >
+      <PageControls {...props} />
     </div>
+  );
+}
+
+const ARROW: Record<Order, string> = { asc: "↑", desc: "↓" };
+
+/** A sortable column header: a button `<label> ↑|↓` with `aria-sort` on its cell (AC-8). */
+export function SortHeader({
+  label,
+  order,
+  onFlip,
+}: {
+  label: string;
+  order: Order;
+  onFlip: () => void;
+}) {
+  return (
+    <TableHead className="text-right" aria-sort={order === "asc" ? "ascending" : "descending"}>
+      <button
+        type="button"
+        onClick={onFlip}
+        className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {label} {ARROW[order]}
+      </button>
+    </TableHead>
+  );
+}
+
+/** The narrow-screen sort button of the top bar: `↑ Oldest first` or `↓ Newest first` (AC-9). */
+export function SortButton({ order, onFlip }: { order: Order; onFlip: () => void }) {
+  const t = useT();
+  return (
+    <Button variant="outline" size="sm" className="max-md:h-11" onClick={onFlip}>
+      {ARROW[order]} {t(order === "asc" ? "oldest_first" : "newest_first")}
+    </Button>
   );
 }
 
@@ -161,6 +214,7 @@ export function PagedPanel({
   onPage,
   zone,
   empty,
+  sort,
   children,
 }: {
   query: UseQueryResult;
@@ -170,6 +224,8 @@ export function PagedPanel({
   onPage: (offset: number) => void;
   zone: string;
   empty: ReactNode;
+  /** The narrow-screen sort button, left of the range in the top bar (AC-9). */
+  sort?: ReactNode;
   children: ReactNode;
 }) {
   const t = useT();
@@ -187,7 +243,18 @@ export function PagedPanel({
   return (
     <div>
       {query.isError && <TabError what={what} query={query} />}
-      <p className="px-3 py-2 text-xs text-muted-foreground">{t("times_caption", { zone })}</p>
+      <div
+        data-testid="pager-top"
+        className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-1 text-xs text-muted-foreground"
+      >
+        <p className="py-1 max-md:w-full">{t("times_caption", { zone })}</p>
+        <span className="flex items-center max-md:w-full max-md:justify-between">
+          {sort ? <span className="md:hidden">{sort}</span> : null}
+          <span className="flex items-center gap-3">
+            <PageControls offset={offset} total={total} onPage={onPage} />
+          </span>
+        </span>
+      </div>
       {children}
       <Pager offset={offset} total={total} onPage={onPage} />
     </div>
