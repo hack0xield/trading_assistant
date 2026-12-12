@@ -298,7 +298,8 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | — | design (activity, not a spec) | — | 7 | Design artifact and `backtester/web/DESIGN.md` for the run viewer (desktop, phone, live), control panel and data view (skill `ui-design`) |
 | 19 | `B2-run-viewer` | B2.1, B2.2, B2.4, B2.6, B2.12 | design, 15 | strategy-type list → run list → run; full chart with every element kind and pending orders; legend; range loading for long runs; English and Russian, light and dark; public read-only access (6.7) |
-| 20+21 | `B2-run-panels` | B2.5, B2.8, B2.9, B2.10, B2.13 | 19, 8+10 | stats panel with tier, versions, quality and warnings; trades, orders and signals tables with row → chart; Log tab (B2.13); phone layout; data view with price coverage and gaps per instrument and timeframe, datasets with versions and ranges |
+| 20 | `B2-run-panels` | B2.5, B2.8, B2.10, B2.13, B2.14 | 19, 8+10 | key stats, warning strip and Run details with versions and data quality; trades, orders and signals tables with row → chart; run log and Log tab (B2.13); phone layout; delete a run |
+| 21 | `B2-data-view` | B2.9 | 19, 8+10 | Data page: price coverage, gaps, outliers and closed weekdays per symbol and month; reference datasets with their versions and ranges |
 
 - 8.3.1 The design can start once block 7 shows a real chart.
 
@@ -309,7 +310,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | 22+27 | `B4-jobs` | B4.6, B4.8, B4.9, B4.10, B4.12 | 15 | `worker` service, job queue in SQLite, limits, timeout and cancel, idempotency key, run reuse; job-finished webhook to `agents` (the signal webhook joins in 29+30) |
 | 23 | `B4-api` | B4.1, B4.3, B4.7, B4.11, B4.15 | 22+27 | public versioned API: types and tiers, jobs, run search, overrides within ranges, requester, short-history handshake, OpenAPI contract tests |
 | 24+25 | `B4-mcp` | B4.5, B4.13, B4.14 | 23 | compact metrics and paged trades; reference data reads; MCP tools of 4.7.3 over the API, with schemas and ranges; no live control |
-| 26 | `B4-launcher` | B4.16, B4.17 | 23, 20+21 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
+| 26 | `B4-launcher` | B4.16, B4.17 | 23, 20, 21 | control panel: pick a type, parameters by category with defaults, run, open the result; save as config; rerun |
 
 - 8.4.1 Blocks 24+25 and 26 can run at the same time. Block 24+25 unblocks `agents` stage A1 (`roadmap.md` 6.2).
 
@@ -349,11 +350,11 @@ flowchart LR
     b11 --> b12[12 execution]
     b12 & b9_13 --> b14[14 costs-margin]
     b8_10 & b14 --> b15[15 run-store] --> b16[16 mz-e50-core] --> b17[17 mz-e50-chain] --> b18[18 shared-parts]
-    b7 --> D[design] --> b19[19 run-viewer] --> b20_21[20+21 run-panels]
+    b7 --> D[design] --> b19[19 run-viewer] --> b20[20 run-panels] & b21[21 data-view]
     b15 --> b19
-    b8_10 --> b20_21
+    b8_10 --> b20 & b21
     b15 --> b22_27[22+27 jobs] --> b23[23 api] --> b24_25[24+25 mcp]
-    b23 & b20_21 --> b26[26 launcher]
+    b23 & b20 & b21 --> b26[26 launcher]
     b23 --> b28[28 live-runner] --> b29_30[29+30 live-events] & b31[31 live-view]
     b22_27 --> b29_30
     b26 --> b31 --> b32[32 drift-check]
