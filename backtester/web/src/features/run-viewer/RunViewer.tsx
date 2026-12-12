@@ -18,14 +18,16 @@ import {
 import { type Equity, type Orders, placedCount } from "@/chart/orders";
 import { type PriceState, RunChart, type RunChartHandle } from "@/chart/RunChart";
 import {
+  highestSeconds,
   needsLoad,
   type Range,
   requestRange,
+  rowTarget,
+  runSpan,
   type Step,
-  TIMEFRAME_SECONDS,
-  tradeView,
+  type Target,
+  tradeTarget,
   unmoved,
-  viewAround,
 } from "@/chart/range";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -127,8 +129,8 @@ function NotFound({ runId, reason }: { runId: string; reason: Key }) {
   );
 }
 
-/** What a clicked row asks of the chart: a trade's view as › sets it, or 10 bars around a time.
- * `seq` makes a second click on the same row move the chart again (AC-26, AC-27). */
+/** What a clicked row asks of the chart: a jump to a trade, as › makes, or to a time (AC-1,
+ * AC-2). `seq` makes a second click on the same row ask again (AC-26, AC-27). */
 type Jump = { seq: number; trade: number } | { seq: number; time: number };
 
 const FOCUSABLE = 'button:not([disabled]), [role="checkbox"], a[href]';
@@ -309,13 +311,42 @@ function ChartArea({
     }
   };
   // The trade the last ‹ ›, or trade row, went to and the view it set; a pan or zoom forgets it.
-  // The step and the visible range are set in one render (plan 1.10).
+  // The step and the visible range must be set in one render, or the effect below drops the step.
   const [stepped, setStepped] = useState<Step | null>(null);
   useEffect(() => {
     if (stepped && !unmoved(stepped, visible)) setStepped(null);
   }, [stepped, visible]);
   const ready = chart !== undefined && trades !== undefined;
-  const barSeconds = TIMEFRAME_SECONDS[chart?.timeframe ?? ""] ?? 60;
+  const top = highestSeconds(run.record);
+  const span = useMemo(() => runSpan(run.record), [run.record]);
+  const zoomed = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // A jump to a trade counts as the step to it from the view shown, so a second ‹ › press while
+  // it waits counts from that trade (6.11); `onJumped` gives the step the placed view. Any other
+  // view change the chart reports while a jump waits dropped that jump (AC-11), and with it the
+  // step, which set no view (`B2-run-viewer` AC-62).
+  const waiting = useRef(false);
+  const startJump = useCallback(
+    (target: Target, index: number | null) => {
+      const h = handle.current;
+      if (!h) return;
+      setStepped(index === null ? null : { index, view: latest.current });
+      const range = h.jump(target);
+      waiting.current = range !== null;
+      if (!range) return;
+      // The jump's own load replaces the one a view change before it still waits to make (AC-7).
+      clearTimeout(timer.current);
+      zoomed.current = false;
+      onRequest(range);
+    },
+    [onRequest],
+  );
+  const onJumped = useCallback((view: Range) => {
+    waiting.current = false;
+    setStepped((old) => old && { ...old, view });
+  }, []);
   const done = useRef<number>(0);
   useEffect(() => {
     if (!jump || !ready || !handle.current || done.current === jump.seq) return;
@@ -323,18 +354,9 @@ function ChartArea({
     if ("trade" in jump) {
       const index = (trades ?? []).findIndex((x) => x.number === jump.trade);
       const trade = trades?.[index];
-      if (!trade) return;
-      const step = { index, view: tradeView(trade, barSeconds) };
-      setStepped(step);
-      handle.current.setVisibleRange(step.view, { resetPrice: true });
-    } else {
-      setStepped(null);
-      handle.current.setVisibleRange(viewAround(jump.time, barSeconds), { resetPrice: true });
-    }
-  }, [jump, ready, trades, barSeconds]);
-  const zoomed = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+      if (trade) startJump(tradeTarget(trade, top), index);
+    } else startJump(rowTarget(jump.time, top), null);
+  }, [jump, ready, trades, top, startJump]);
 
   // After each zoom change (debounced) and whenever the view leaves the loaded range, load the
   // view with one width either side (AC-27, AC-28, plan 1.7). The rule of AC-9 stays on the server.
@@ -342,6 +364,10 @@ function ChartArea({
     (range: Range, wasZoomed: boolean) => {
       latest.current = range;
       setVisible(range);
+      if (waiting.current) {
+        waiting.current = false;
+        setStepped(null);
+      }
       zoomed.current ||= wasZoomed;
       clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -405,9 +431,12 @@ function ChartArea({
               : [run.record.timeframe]
           }
           stepped={stepped}
-          onStep={setStepped}
+          onStep={(step) => {
+            const trade = trades[step.index];
+            if (trade) startJump(tradeTarget(trade, top), step.index);
+          }}
           price={price}
-          onView={(range, opts) => handle.current?.setVisibleRange(range, opts)}
+          onView={(range) => handle.current?.setVisibleRange(range)}
           onWhole={() => handle.current?.setVisibleRange(whole, { resetPrice: true })}
           onAuto={() => handle.current?.autoScale()}
           legend={
@@ -432,8 +461,10 @@ function ChartArea({
           zone={zone}
           digits={run.record.instrument.digits}
           initialRange={whole}
+          runBars={span}
           onVisibleRangeChange={onRange}
           onPriceScaleChange={setPrice}
+          onJumped={onJumped}
         />
         {equity && equity.time.length === 0 && !equityFailed && (
           <p className="border-t px-3 py-2 text-sm">{t("no_equity")}</p>

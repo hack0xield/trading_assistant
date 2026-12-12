@@ -332,6 +332,7 @@ Improvements to finished stages, found in use; it comes before B5 (`roadmap-back
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 33 | `B6-crowded-markers` | B6.1 | 19, 20 | entries of one side on a chart bar merged into one marker with a count, one exit label per bar, a tooltip listing the bar's trades; refused-order counts on the run endpoint and a strip under the run header |
+| 34 | `B6-chart-jumps` | B6.2 | 19, 20 | table rows and ‹ › move the chart once, padded by 10 bars of the run's highest timeframe, counted along the bars so a closed market beside the target takes no space; the chart component owns the waiting jump |
 
 ### 8.6 Stage B5: later
 
@@ -367,6 +368,7 @@ flowchart LR
     b22_27 --> b29_30
     b26 --> b31 --> b32[32 drift-check]
     b19 & b20 --> b33[33 crowded-markers]
+    b19 & b20 --> b34[34 chart-jumps]
 ```
 
 - 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3 → B6 → B5); a B6 block may start once the blocks it refines are `done` (`roadmap-backtester.md` 2.3). Inside B1, block 7 brings two B2 items forward (D-3).

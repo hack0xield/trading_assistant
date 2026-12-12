@@ -28,6 +28,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Strategy and run lists, chart by range, orders and equity, Runs page, run viewer with legend, languages and theme, public read-only `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
 | Run log (`log.parquet`), paged run tables, key stats, tabs and Run details, phone layout, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
 | Merged trade markers per bar, trade tooltip, refused-orders strip and `refused_orders` on the run answer | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
+| Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).

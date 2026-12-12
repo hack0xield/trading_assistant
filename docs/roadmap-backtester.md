@@ -153,6 +153,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 Improvements to finished stages, found in use; each item gets its own spec (founder, 2026-12-12).
 
 - **B6.1** Crowded trade markers and refused orders: a chart bar with several entries of one side shows one marker with their count, a tooltip lists the bar's trades, and the run viewer says how many orders the broker refused and why (BTS-1.32, BTS-1.36). Found on a 5-year M1 run that ran out of margin in August 2021: about 50 trades a day on D1 stacked into columns of arrows.
+- **B6.2** Chart jumps: a table row, ‹ or › moves the chart once, to the same zoom wherever it starts, with no empty space for a closed market beside the target (BTS-1.35, BTS-1.32). Found in use: each order-row click zoomed in further, down to 20 M1 bars, and orders at Friday's close showed half an empty chart.
 
 **Done when:** each item is deployed and running on the server.
 

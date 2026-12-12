@@ -57,9 +57,66 @@ export function tradeView(trade: Span, barSeconds: number): Range {
   return [entry - pad, exit + pad];
 }
 
-/** The view of an order, signal or log row: its time with 10 chart bars either side (AC-27). */
-export function viewAround(time: number, barSeconds: number): Range {
-  return [time - MIN_PAD_BARS * barSeconds, time + MIN_PAD_BARS * barSeconds];
+/** A jump's padding in bars of the run's highest timeframe (D-1). */
+export const JUMP_BARS = 10;
+/** How far past its padded target a jump loads, so a weekend or holiday beside it has bars to
+ * count the padding along (D-4). */
+export const CLOSED_REACH = 4 * 86400;
+
+/** What a jump shows: `from` to `to` (UTC seconds) with `pad` seconds either side, counted along
+ * the drawn bars (AC-4). */
+export type Target = { from: number; to: number; pad: number };
+
+/** Seconds in one bar of the run's highest timeframe: the longest of the record's `timeframes`,
+ * or its `timeframe` when it has none (AC-3). */
+export function highestSeconds(record: {
+  timeframe: string;
+  timeframes?: { timeframe: string }[] | null;
+}): number {
+  const names = record.timeframes?.length
+    ? record.timeframes.map((t) => t.timeframe)
+    : [record.timeframe];
+  return Math.max(...names.map((name) => TIMEFRAME_SECONDS[name] ?? 60));
+}
+
+/** The run's bars: the first bar's open to the last bar's close, both of the record's lowest
+ * `timeframe`, held inside the period; a jump's view ends there (AC-6). A run with no bars spans
+ * its period. */
+export function runSpan(record: {
+  timeframe: string;
+  period: { start_utc: string; end_utc: string };
+  bars: { first_utc: string | null; last_utc: string | null };
+}): Range {
+  const start = isoSeconds(record.period.start_utc);
+  const end = isoSeconds(record.period.end_utc);
+  const { first_utc: first, last_utc: last } = record.bars;
+  const close = last ? isoSeconds(last) + (TIMEFRAME_SECONDS[record.timeframe] ?? 60) : end;
+  return [first ? Math.max(isoSeconds(first), start) : start, Math.min(close, end)];
+}
+
+/** The target of an order, signal or log row: its time, padded by 10 bars of `top` (AC-1). */
+export function rowTarget(time: number, top: number): Target {
+  return { from: time, to: time, pad: JUMP_BARS * top };
+}
+
+/** The target of a trade: its entry to its exit, padded by half that span or by 10 bars of
+ * `top`, whichever is longer (AC-2). */
+export function tradeTarget(trade: Span, top: number): Target {
+  const from = isoSeconds(trade.entry_time);
+  const to = isoSeconds(trade.exit_time);
+  return { from, to, pad: Math.max((to - from) / 2, JUMP_BARS * top) };
+}
+
+/** The chart range a jump loads: its padded target and 4 days more on each side, in whole
+ * seconds (AC-7, D-4). */
+export function jumpLoad(t: Target): Range {
+  return [Math.floor(t.from - t.pad - CLOSED_REACH), Math.ceil(t.to + t.pad + CLOSED_REACH)];
+}
+
+/** Whether bars of `seconds` are fine enough to count a padding of `pad` along: at least 10 bars
+ * of them in it (AC-7, AC-10). */
+export function fine(seconds: number, pad: number): boolean {
+  return seconds * 10 <= pad;
 }
 
 /** What a ‹ or › press set: the index of the trade it went to and the exact view it set. */

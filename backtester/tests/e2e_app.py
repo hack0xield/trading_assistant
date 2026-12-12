@@ -58,6 +58,8 @@ QUALITY = {  # B1-market-data plan 1.9
     "short_history": None,
 }
 START = datetime(2025, 3, 3, tzinfo=UTC)  # a Monday
+# Between `hourly`'s last bar of that Friday (23:00) and the next Monday's first.
+FRIDAY_LATE = datetime(2025, 3, 7, 23, 30, tzinfo=UTC)
 LONG_START = datetime(2025, 1, 6, tzinfo=UTC)  # a Monday; 12 weeks of M1 to 2025-03-28
 LONG_PERIOD = {
     "from": "2025-01-06",
@@ -329,7 +331,7 @@ def panels_trades(bars: list[Bar]) -> list[Trade]:
 
 def write_panels(root: Path, index: SqliteRunIndex) -> None:
     """The run the panels spec reads: 60 trades over 2 pages, orders, signals, a data-quality
-    file with two gaps and a log with every level."""
+    file with two gaps and a 7-row log with every level."""
     bars = hourly(400)
     params = SampleMaCrossParams(fast=10, slow=30)
     trades = panels_trades(bars)
@@ -358,6 +360,8 @@ def write_panels(root: Path, index: SqliteRunIndex) -> None:
         LogRow(t[40], "warning", "execution", both, 9, None, None),
         LogRow(t[60], "info", "run", "Signal fired", None, None, 3),
         LogRow(t[100], "error", "execution", "Order rejected by the broker.", None, 2, None),
+        # In the weekend gap, for B6-chart-jumps AC-5.
+        LogRow(FRIDAY_LATE, "info", "run", "Late on Friday", None, None, None),
     ]
     RunFiles(root).write(
         PANELS,

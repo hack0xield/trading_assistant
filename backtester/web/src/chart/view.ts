@@ -1,4 +1,4 @@
-import { indexTime, type Range } from "./range";
+import { indexTime, type Range, type Target } from "./range";
 
 /** The bars a logical range is read against: their open times and the chart timeframe's seconds. */
 export type Bars = { times: number[]; seconds: number };
@@ -32,6 +32,17 @@ export function timeIndex(times: number[], t: number, seconds: number): number {
   return lo + (t - a) / ((times[hi] as number) - a);
 }
 
+/** The view of a jump on the drawn bars: `t.pad / seconds` bars on each side of the target,
+ * counted from the last bar at or before `t.from` and the first at or after `t.to`, so hours with
+ * no bars take no space (AC-4, AC-5); each end held inside `span`, the run's first bar's open to
+ * its last bar's close (`runSpan`, AC-6). */
+export function barView(times: number[], seconds: number, t: Target, span: Range): Range {
+  const n = t.pad / seconds;
+  const left = indexTime(times, Math.floor(timeIndex(times, t.from, seconds)) - n, seconds);
+  const right = indexTime(times, Math.ceil(timeIndex(times, t.to, seconds)) + n, seconds);
+  return [Math.max(left, span[0]), Math.min(right, span[1])];
+}
+
 /** A view up to this much wider than the whole period is rounding of bar times, not a zoom-out. */
 const MAX_OVER_WHOLE = 1.02;
 /** A change of the visible bar count by more than this share of it is a zoom, not a pan. */
@@ -47,6 +58,10 @@ export class ViewTracker {
   wanted: Range;
   /** The widest view (AC-65, AC-67). */
   whole: Range;
+  /** The jump waiting for the bars around its target (AC-8, AC-9). */
+  pending: Target | null = null;
+  /** The target of the last placed jump, while the view is unmoved since (AC-13). */
+  placed: Target | null = null;
   private seq = 0;
   private lastInput = -1;
   private lastProgrammatic = 0;
@@ -61,6 +76,12 @@ export class ViewTracker {
   /** A wheel, a pointer move with a button pressed or a touch move on the chart. */
   input(): void {
     this.lastInput = ++this.seq;
+  }
+
+  /** Forgets the waiting and the placed jump: the view was moved some other way (AC-11). */
+  drop(): void {
+    this.pending = null;
+    this.placed = null;
   }
 
   /** Runs a change the code makes; the range changes it causes are not the user's. */
@@ -88,6 +109,8 @@ export class ViewTracker {
     this.width = width;
     if (this.depth > 0) return null;
     if (this.lastInput < this.lastProgrammatic) return { place: this.wanted };
+    // The user's pan or zoom drops a waiting jump and ends the placed one (AC-11, AC-13).
+    this.drop();
     // With no loaded bars the logical range has no times: keep the last requested range (6.16).
     if (bars.times.length === 0) return null;
     let range: Range = [

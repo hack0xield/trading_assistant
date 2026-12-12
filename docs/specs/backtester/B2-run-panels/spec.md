@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B2.5`, `B2.8`, `B2.10`, `B2.13`, `B2.14` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: `B2-run-viewer` D-4, for deleting a run only (D-5)
+- Changed later: B6-chart-jumps (2026-12-12, after this spec was done): AC-27, 6.11
 
 ## 1. Problem and motivation
 
@@ -75,7 +76,7 @@
 - **AC-24** WHEN the Log tab is open, the run viewer shall show a level control Info · ⚠ Warning · ✕ Error, Info first and selected, each with the number of rows it shows, and 50 rows a page of the log at the selected level or above, with columns bar time, level (`Info` muted, `⚠ Warning` in `warning`, `✕ Error` in `error`), source, message and related (`Trade #n`, `Order #n`, `Signal #n` or `—`) (D-4). (covers `B2.13`, `BTS-1.46`)
 - **AC-25** WHEN the admin picks another level in the Log tab, the run viewer shall show the first page of the log at that level or above. (covers `B2.13`, `BTS-1.46`)
 - **AC-26** WHEN the admin clicks a trade row, or presses Enter on it, the chart shall move to that trade as › does in `B2-run-viewer` AC-61, and the row shall stay highlighted until another row is clicked. (covers `B2.8`, `BTS-1.35`)
-- **AC-27** WHEN the admin clicks an order, signal or log row, or presses Enter on it, the chart shall centre its view on the row's time with 10 chart bars on each side, as AC-61 does for a trade that enters and exits at that time, and the row shall stay highlighted. (covers `B2.8`, `B2.13`, `BTS-1.35`, `BTS-1.46`)
+- **AC-27** WHEN the admin clicks an order, signal or log row, or presses Enter on it, the chart shall centre its view on the row's time with 10 chart bars on each side, as AC-61 does for a trade that enters and exits at that time, and the row shall stay highlighted. (covers `B2.8`, `B2.13`, `BTS-1.35`, `BTS-1.46`) *Changed after this spec was done, by B6-chart-jumps AC-1, AC-4 (D-1, D-2), 2026-12-12: 10 bars of the run's highest timeframe on each side, counted along the bars.*
 - **AC-28** The Log tab shall show in a row's related cell `Trade #<n>`, `Order #<n>` or `Signal #<n>` for the row's `trade`, `order_id` or `signal`, and `—` for a row with none. (covers `B2.13`)
 - **AC-29** The tables shall show times in the browser's zone as `YYYY-MM-DD HH:MM`, named once above them (`Times in <zone> · click a row to show it on the chart`), and prices in the instrument's digits. (covers `B2.8`)
 
@@ -136,7 +137,7 @@
 - 6.10 Two `DELETE` requests for one run at once → one answers 204, the other 204 or 404; nothing else is removed.
 - 6.13 A delete that removed the index row and moved the folder but failed to remove it → the run answers 404 and is in no list; the next `DELETE` of that ID removes the leftover (AC-52).
 - 6.14 A log of only Info rows with ⚠ Warning or ✕ Error selected → `No rows at this level.`, not `Nothing logged…` (AC-53).
-- 6.11 A row clicked while the chart's range is still loading → the view moves and the range loads as for ‹ › (`B2-run-viewer` AC-28).
+- 6.11 A row clicked while the chart's range is still loading → the view moves and the range loads as for ‹ › (`B2-run-viewer` AC-28). *Changed after this spec was done, by B6-chart-jumps 6.3, 2026-12-12: the view stays until the jump's own load arrives, then moves once.*
 - 6.12 Russian labels run 20–30% longer → tabs and stats wrap or scroll; nothing clips (`DESIGN.md` Overview).
 
 ## 7. Non-functional requirements
