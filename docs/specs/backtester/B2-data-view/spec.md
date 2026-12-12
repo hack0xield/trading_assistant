@@ -1,6 +1,6 @@
 # B2: Data view: price coverage, gaps and reference datasets
 
-- Status: draft
+- Status: approved
 - Stage: `B2.9` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: —
 
