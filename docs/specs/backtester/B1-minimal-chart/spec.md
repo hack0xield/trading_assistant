@@ -5,6 +5,7 @@
 - Supersedes: —
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): AC-2, AC-4, D-2
 - Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-11, AC-13, AC-14, AC-15, AC-30, AC-31, AC-32, AC-33, D-5, D-6
+- Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-25, 6.4
 
 ## 1. Problem and motivation
 
@@ -76,7 +77,7 @@
 
 - **AC-23** WHEN `/runs/<run_id>` opens for a stored run, the run viewer shall show a header with the strategy type and version, the symbol, the timeframe, `Times in <IANA zone of the browser>`, and the period twice: as `<from> 00:00 server – <to + 1 day> 00:00 server`, and as the same bounds in local time in the format `YYYY-MM-DD HH:MM ±HH:MM`, each with the offset valid at that time (`B1-walking-skeleton` D-1, D-2). (covers `ARCH-5.4`, `ARCH-7.6`)
 - **AC-24** WHEN a run's chart data has loaded, the run viewer shall draw its bars as candlesticks, with the time axis and the crosshair in the browser's time zone. (covers `ARCH-5.4`, `ARCH-7.6`)
-- **AC-25** WHEN a run's chart data and trades have loaded, the run viewer shall draw an entry marker on each trade's entry bar (▲ below the bar for a long, ▼ above the bar for a short) and a ● exit marker on its exit bar. (covers `ARCH-5.4`)
+- **AC-25** WHEN a run's chart data and trades have loaded, the run viewer shall draw an entry marker on each trade's entry bar (▲ below the bar for a long, ▼ above the bar for a short) and a ● exit marker on its exit bar. (covers `ARCH-5.4`) *Changed after this spec was done, by B6-crowded-markers AC-1–AC-3 (D-2), 2026-12-12: two or more entries of one side on a chart bar draw one marker with a count; on a bar with several exits only the last carries a label, `exit ×<n>`.*
 - **AC-26** WHEN a run's chart data has loaded, the run viewer shall draw each element as a line on the price chart, labelled with its name on the price axis. (covers `ARCH-5.4`)
 - **AC-27** IF the run endpoint answers `"chart": false`, THEN the run viewer shall show the header and `This run was stored before charts; run it again to chart it.` in place of the chart. (covers `ARCH-5.4`)
 - **AC-28** IF the run has no trades, THEN the run viewer shall draw the chart with no markers and show `No trades in this run.` (covers `ARCH-5.4`)
@@ -95,7 +96,7 @@
 - 6.1 Bars before an average is defined → no value is recorded there, so its line starts later (AC-5).
 - 6.2 A run in progress, or its `.partial/` staging folder → no run folder yet, or not a run ID, so 404 (AC-17). A run that finishes while `api` runs is readable at once, because its folder appears whole (`B1-walking-skeleton` AC-38).
 - 6.3 Weekends, holidays and other holes in the bars → the chart's time axis skips them, as Lightweight Charts does for missing times. Gaps are shown by `B2-run-panels` (B2.9).
-- 6.4 A reversal: one trade exits and the next enters on the same bar → both markers on that bar.
+- 6.4 A reversal: one trade exits and the next enters on the same bar → both markers on that bar. *Changed after this spec was done, by B6-crowded-markers 6.1, 2026-12-12: the tooltip lists both trades.*
 - 6.5 A trade closed with `end_of_run` → its exit marker sits on the last bar.
 - 6.6 The browser's zone has DST → the header's local bounds can show two offsets (AC-23); the axis follows the zone.
 - 6.7 The browser reports no time zone → it shows UTC and `Times in UTC`.

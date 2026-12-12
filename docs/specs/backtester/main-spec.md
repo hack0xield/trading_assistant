@@ -1,7 +1,7 @@
 # Backtester main spec: how `backtester` is built
 
 - Status: draft
-- Scope: project `backtester`, stages B0–B5 (`roadmap-backtester.md`)
+- Scope: project `backtester`, stages B0–B6 (`roadmap-backtester.md`)
 - Kind: global plan, not a feature spec. It has no acceptance criteria and is never implemented directly. Each building block in §8 becomes one feature spec through `spec-creator`, which cites this file (`backtester/main-spec D-2`, `backtester/main-spec 4.3`).
 
 ## 1. Use
@@ -325,6 +325,14 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 
 - 8.5.1 Blocks 29+30 and 31 can run at the same time after 28.
 
+### 8.8 Stage B6: refinements
+
+Improvements to finished stages, found in use; it comes before B5 (`roadmap-backtester.md` §2).
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 33 | `B6-crowded-markers` | B6.1 | 19, 20 | entries of one side on a chart bar merged into one marker with a count, one exit label per bar, a tooltip listing the bar's trades; refused-order counts on the run endpoint and a strip under the run header |
+
 ### 8.6 Stage B5: later
 
 Not specified now. What the design keeps open for each:
@@ -358,7 +366,8 @@ flowchart LR
     b23 --> b28[28 live-runner] --> b29_30[29+30 live-events] & b31[31 live-view]
     b22_27 --> b29_30
     b26 --> b31 --> b32[32 drift-check]
+    b19 & b20 --> b33[33 crowded-markers]
 ```
 
-- 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3). Inside B1, block 7 brings two B2 items forward (D-3).
+- 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3 → B6 → B5); a B6 block may start once the blocks it refines are `done` (`roadmap-backtester.md` 2.3). Inside B1, block 7 brings two B2 items forward (D-3).
 - 8.7.2 Next step: `spec-creator` for block 2+3, `B0-mt5-bridge`.

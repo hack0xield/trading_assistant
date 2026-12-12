@@ -57,7 +57,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Runtime output (price cache, run results): don't edit it by hand.
 
 ## Read when
-- Starting or planning any task → `docs/roadmap.md`, to find the stage (B0–B5, A0–A4) and its status, then `roadmap-backtester.md` or `roadmap-agents.md` for its items and "Done when". Then follow the flow in `.claude/agents/README.md`.
+- Starting or planning any task → `docs/roadmap.md`, to find the stage (B0–B6, A0–A4) and its status, then `roadmap-backtester.md` or `roadmap-agents.md` for its items and "Done when". Then follow the flow in `.claude/agents/README.md`.
 - Working on `backtester` → `docs/product-backtester.md` for requirements; any code → `docs/architecture.md`.
 - Deciding product or user-facing behaviour → `docs/product.md`; terms → `docs/glossary.md`.
 - Making, changing or questioning a significant decision → the spec's Decisions and `docs/architecture.md`, per `docs/README.md` §5.

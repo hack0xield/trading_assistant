@@ -15,6 +15,7 @@ Requirements are in [product-backtester.md](product-backtester.md) (BTS). The fu
 - **B2** Web UI: run viewer (chart with strategy elements, tables, stats) and data view, at run links with no login.
 - **B3** Live modes on the single demo account: demo trading and signal-only, started and stopped from the UI, with a live view that updates on its own.
 - **B4** REST API and MCP, backtest launcher in the UI, saved configs, run reuse, job limits and webhooks.
+- **B6** Refinements to finished stages, found in use.
 - **B5** Later: sweeps, walk-forward, tick-level, monitoring, extended analysis; prop-challenge check skipped for now.
 
 ---
@@ -34,7 +35,7 @@ Requirements are in [product.md](product.md) (BIZ). The full stage lists are in 
 ## 6. Order of work
 
 ```
-B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
+B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
                    │
           A0 ──────┴─► A1 ─► A2 ─► A3 ─► A4 ...
 ```
@@ -53,6 +54,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
 | B2 | in progress | [B2-run-viewer](specs/backtester/B2-run-viewer/spec.md) (B2.1, B2.2, B2.4, B2.6, B2.12), [B2-run-panels](specs/backtester/B2-run-panels/spec.md) (B2.5, B2.8, B2.10, B2.13, B2.14), [B2-data-view](specs/backtester/B2-data-view/spec.md) (B2.9) |
 | B3 | not started | — |
 | B4 | not started | — |
+| B6 | not started | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1) |
 | B5 | later | — |
 | A0 | not started | — |
 | A1 | not started | — |

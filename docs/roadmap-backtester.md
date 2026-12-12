@@ -148,6 +148,14 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 
 **Done when:** the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job.
 
+### Stage B6: Refinements
+
+Improvements to finished stages, found in use; each item gets its own spec (founder, 2026-12-12).
+
+- **B6.1** Crowded trade markers and refused orders: a chart bar with several entries of one side shows one marker with their count, a tooltip lists the bar's trades, and the run viewer says how many orders the broker refused and why (BTS-1.32, BTS-1.36). Found on a 5-year M1 run that ran out of margin in August 2021: about 50 trades a day on D1 stacked into columns of arrows.
+
+**Done when:** each item is deployed and running on the server.
+
 ### Stage B5: Later (brief)
 
 - **B5.1** Parameter sweeps and optimisation.
@@ -164,8 +172,9 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 ## 2. Order of work
 
 ```
-B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B5 ...
+B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 ```
 
 - **2.1** B4 (API and MCP) unblocks `agents` stage A1. It comes before B3, so the UI can start backtests before live modes exist. See [roadmap.md](roadmap.md) §6.
 - **2.2** B3 signal mode plus B4.12 unblock pattern alerts in `agents` (A4.1).
+- **2.3** A B6 item may be taken up any time after the stage it refines is done.
