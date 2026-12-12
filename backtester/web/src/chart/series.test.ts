@@ -186,10 +186,12 @@ describe("markers", () => {
     );
     expect(got.map((m) => [m.time, m.shape])).toEqual([
       [T + H, "arrowUp"],
-      [T + 2 * H, "circle"],
       [T + 2 * H, "arrowDown"],
       [T + 2 * H, "circle"],
+      [T + 2 * H, "circle"],
     ]);
+    // 6.1: both dots stay; the exit label merges onto the later trade's dot (AC-3).
+    expect(got.filter((m) => m.shape === "circle").map((m) => m.text)).toEqual(["", "exit ×2"]);
   });
 
   it("snaps to the bar holding the time on a higher timeframe (plan 1.8)", () => {
@@ -228,6 +230,143 @@ describe("markers", () => {
 
   it("no trades, no markers (AC-58)", () => {
     expect(markers([], CHART, COLORS)).toEqual([]);
+  });
+});
+
+describe("markers merged per bar (B6-crowded-markers)", () => {
+  const at = (hour: number, minute = 0) =>
+    `2025-03-03T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`;
+
+  it("AC-1, 6.4: a long and a short entry on one bar give one ▲ and one ▼ with their counts", () => {
+    const trades = [
+      trade({ number: 1, entry_time: at(10), exit_time: at(11) }),
+      trade({ number: 2, entry_time: at(10, 5), exit_time: at(11, 5) }),
+      trade({ number: 3, entry_time: at(10, 9), exit_time: at(11, 9) }),
+      trade({ number: 4, direction: "short", entry_time: at(10, 20), exit_time: at(11, 20) }),
+      trade({ number: 5, direction: "short", entry_time: at(10, 30), exit_time: at(11, 30) }),
+    ];
+    const arrows = markers(trades, CHART, COLORS).filter((m) => m.shape !== "circle");
+    expect(arrows.map((m) => [m.time, m.shape, m.position, m.text, m.id])).toEqual([
+      [T + H, "arrowUp", "belowBar", "buy ×3", "buy"],
+      [T + H, "arrowDown", "aboveBar", "short ×2", "short"],
+    ]);
+  });
+
+  it("AC-2, 6.5: bars holding one trade each look as before", () => {
+    const got = markers(
+      [trade({ entry_time: at(9), exit_time: at(10) }), trade({ entry_time: at(10) })],
+      CHART,
+      COLORS,
+    );
+    expect(got.map((m) => [m.time, m.text, m.id])).toEqual([
+      [T, "buy", "buy"],
+      [T + H, "buy", "buy"],
+      [T + H, "exit", "exit"],
+      [T + 2 * H, "exit", "exit"],
+    ]);
+  });
+
+  it("AC-3: every exit keeps its dot at its price; the label sits on the last by exit time", () => {
+    const got = markers(
+      [
+        trade({ entry_time: at(9), exit_time: at(10, 40), exit_price: 1.31 }),
+        trade({ entry_time: at(9), exit_time: at(10, 10), exit_price: 1.32 }),
+        trade({ entry_time: at(9), exit_time: at(10, 20), exit_price: 1.33 }),
+      ],
+      CHART,
+      COLORS,
+    );
+    const dots = got.filter((m) => m.shape === "circle") as { price: number; text: string }[];
+    expect(dots.map((d) => [d.price, d.text])).toEqual([
+      [1.31, "exit ×3"],
+      [1.32, ""],
+      [1.33, ""],
+    ]);
+  });
+
+  it("AC-3: on a tie of exit times the later trade carries the label", () => {
+    const got = markers(
+      [
+        trade({ number: 1, exit_time: at(11), exit_price: 1.31 }),
+        trade({ number: 2, exit_time: at(11), exit_price: 1.32 }),
+      ],
+      CHART,
+      COLORS,
+    );
+    const dots = got.filter((m) => m.shape === "circle") as { price: number; text: string }[];
+    expect(dots.map((d) => [d.price, d.text])).toEqual([
+      [1.31, ""],
+      [1.32, "exit ×2"],
+    ]);
+  });
+
+  it("6.2: a zero-length trade counts once as an entry and once as an exit", () => {
+    const got = markers([trade({ entry_time: at(10), exit_time: at(10) })], CHART, COLORS);
+    expect(got.map((m) => [m.id, m.text])).toEqual([
+      ["buy", "buy"],
+      ["exit", "exit"],
+    ]);
+  });
+
+  it("a trade outside the loaded bars adds to no count", () => {
+    const got = markers(
+      [trade({}), trade({ entry_time: at(13), exit_time: at(14) })],
+      CHART,
+      COLORS,
+    );
+    expect(got.map((m) => m.text)).toEqual(["buy", "exit"]);
+  });
+
+  it("6.7 and properties: 500 seeded trades on 30 bars", () => {
+    const bars = Array.from({ length: 30 }, (_, i) => T + i * H);
+    const big: Chart = {
+      timeframe: "H1",
+      from: T,
+      to: T + 30 * H,
+      bars: {
+        time: bars,
+        open: bars.map(() => 1),
+        high: bars.map(() => 2),
+        low: bars.map(() => 0.5),
+        close: bars.map(() => 1),
+      },
+      elements: [],
+    };
+    let seed = 12345;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor(seed / 65536) % n;
+    };
+    const iso = (sec: number) => new Date(sec * 1000).toISOString().replace(".000", "");
+    const trades: Trade[] = Array.from({ length: 500 }, (_, i) => {
+      const entry = T + rnd(30 * 3600);
+      const exit = Math.min(entry + rnd(5 * 3600), T + 30 * H - 1);
+      return trade({
+        number: i + 1,
+        direction: rnd(2) ? "long" : "short",
+        entry_time: iso(entry),
+        exit_time: iso(exit),
+        exit_price: 1 + rnd(100) / 100,
+      });
+    });
+    const got = markers(trades, big, COLORS);
+    expect(markers(trades, big, COLORS)).toEqual(got);
+    const arrows = got.filter((m) => m.id !== "exit");
+    const keys = arrows.map((m) => `${m.time}:${m.id}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    const sum = (id: string) =>
+      arrows
+        .filter((m) => m.id === id)
+        .reduce((n, m) => n + Number(/×(\d+)$/.exec(m.text ?? "")?.[1] ?? 1), 0);
+    expect(sum("buy")).toBe(trades.filter((t) => t.direction === "long").length);
+    expect(sum("short")).toBe(trades.filter((t) => t.direction === "short").length);
+    const dots = got.filter((m) => m.id === "exit");
+    expect(dots).toHaveLength(500);
+    const labelled = new Map<number, number>();
+    for (const d of dots) if (d.text) labelled.set(d.time, (labelled.get(d.time) ?? 0) + 1);
+    const withExits = new Set(dots.map((d) => d.time));
+    expect(labelled.size).toBe(withExits.size);
+    expect([...labelled.values()].every((n) => n === 1)).toBe(true);
   });
 });
 

@@ -227,11 +227,19 @@ class QualityOut(_Open):
     trading_calendar: TradingCalendarOut | None = None
 
 
+class RefusedOrderOut(_Out):
+    reason: str = Field(description="the broker's reason; a null reason is `unknown`")
+    count: int = Field(description="the run's `rejected` order events with this reason")
+
+
 class RunOut(_Out):
     record: RecordOut
     metrics: MetricsOut
     chart: bool = Field(description="whether the run folder holds bars.parquet")
     quality: QualityOut | None = Field(None, description="absent for a run without quality.json")
+    refused_orders: list[RefusedOrderOut] = Field(
+        description="refused orders per reason, by count then reason; empty without any"
+    )
 
 
 class TradeOut(_Out):
@@ -409,6 +417,7 @@ def runs_router(
             "record": reader.record(run_id),
             "metrics": reader.metrics(run_id),
             "chart": reader.has_chart(run_id),
+            "refused_orders": reader.refused_orders(run_id),  # B6-crowded-markers AC-10, AC-11
         }
         quality = reader.quality(run_id)
         if quality is not None:

@@ -472,6 +472,23 @@ class RunReader:
         body = _columns_json("orders", table, ("time", "expires"))
         return body[:-1] + b',"total":' + str(total).encode() + b"}"
 
+    def refused_orders(self, run_id: str) -> list[dict]:
+        """`[{"reason", "count"}]`: the `rejected` rows of `orders.parquet` counted per reason, a
+        null reason as `unknown`, by count from high to low and then by reason (B6-crowded-markers
+        AC-10, AC-11). Empty without the file. Reads only `event` and `reason` in 32 k-row
+        batches and keeps only the counts (spec 7.1)."""
+        path = self._folder(run_id) / "orders.parquet"
+        if not path.is_file():
+            return []
+        counts: dict[str, int] = {}
+        where = pc.field("event") == "rejected"
+        for batch in _scan(path, ["event", "reason"], where, _REFUSED_BATCH_ROWS):
+            reasons = pc.fill_null(batch.column("reason"), "unknown")
+            for item in pc.value_counts(reasons).to_pylist():
+                counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
+        ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [{"reason": reason, "count": count} for reason, count in ranked]
+
     def signals_json(self, run_id: str, offset: int, limit: int) -> bytes:
         """`{"signals": [...], "total": <n>}`: the rows of `signals.parquet` in file order from
         `offset` on, at most `limit` of them, each with its 1-based `number`; `total` counts the
@@ -568,6 +585,7 @@ def _window(
 
 
 _BATCH_ROWS = 65_536
+_REFUSED_BATCH_ROWS = 32_768
 
 
 def _scan(
