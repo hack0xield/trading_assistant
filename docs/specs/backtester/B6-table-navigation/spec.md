@@ -28,7 +28,7 @@
 - 3.5 Turning to the highlighted row's page when its table flips — the highlight stays wherever the row shows (AC-12).
 - 3.6 Reaching a chart marker from the keyboard — every trade is reachable by keyboard through its row (`B2-run-panels` AC-26).
 - 3.7 An MCP tool for paged trades — that is B4.13; this spec adds `sort` to the REST endpoints only.
-- 3.8 A pan inside the drawn range while a jump waits leaves the chart request on the jump's range, so the late load, or a Retry after its failure, draws only the jump's bars under the panned view — a defect of `B6-chart-jumps` (with `B2-run-viewer` AC-28), not of this spec; copying it into the bar click would break AC-27; Later.
+- 3.8 A pan inside the drawn range while a jump waits leaves the chart request on the jump's range, so the late load, or a Retry after its failure, draws only the jump's bars under the panned view — a defect of `B6-chart-jumps` (with `B2-run-viewer` AC-28), not of this spec; copying it into the bar click would break AC-27; Later: `B6.6`.
 
 ## 4. User stories
 
