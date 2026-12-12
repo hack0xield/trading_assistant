@@ -510,18 +510,27 @@ class RunReader:
         ]
         return _dumps({"signals": rows, "total": total})
 
+    def log_counts(self, run_id: str) -> dict[str, int]:
+        """The log rows per level, every level of `LEVELS` present; scans only the `level`
+        column, and answers zeros for a run stored without `log.parquet` (B4-api AC-11)."""
+        counts = dict.fromkeys(LEVELS, 0)
+        path = self._folder(run_id) / "log.parquet"
+        if not path.is_file():
+            return counts
+        for batch in _scan(path, ["level"], None):
+            for item in pc.value_counts(batch.column("level")).to_pylist():
+                counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
+        return counts
+
     def log_json(self, run_id: str, level: str, offset: int, limit: int) -> bytes:
         """`{"recorded", "counts", "log", "total"}` (B2-run-panels AC-6): the rows of `log.parquet`
         at `level` or above in file order, from `offset` on, at most `limit` of them; `total`
         counts the rows at that level or above, `counts` every row per level. A run stored
         without the file answers `recorded` false, an empty list and zero counts."""
-        counts = dict.fromkeys(LEVELS, 0)
         path = self._folder(run_id) / "log.parquet"
+        counts = self.log_counts(run_id)
         if not path.is_file():
             return _dumps({"recorded": False, "counts": counts, "log": [], "total": 0})
-        for batch in _scan(path, ["level"], None):
-            for item in pc.value_counts(batch.column("level")).to_pylist():
-                counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
         shown = list(LEVELS[LEVELS.index(level) :])
         where = None if level == LEVELS[0] else pc.field("level").isin(shown)
         table, total = _page(path, LOG_SCHEMA.names, where, offset, limit)

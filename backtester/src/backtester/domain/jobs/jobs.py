@@ -1,5 +1,6 @@
-"""Jobs: statuses, the request hash, the submit decision, restart and crash rules, the webhook
-body (B4-jobs AC-5, AC-15, AC-16, AC-27–AC-34, plan 1.4). Pure: times come in as arguments."""
+"""Jobs: statuses, the request hash, the submit decision, restart and crash rules, the event body
+(B4-jobs AC-5, AC-15, AC-16, AC-27–AC-33, B4-api AC-24, plan 1.4). Pure: times come in as
+arguments."""
 
 from __future__ import annotations
 
@@ -169,19 +170,30 @@ def crash_text(returncode: int) -> str:
     return f"exited {code}"
 
 
-def webhook_body(job: Job) -> dict:
-    """AC-34."""
+def job_finished_event(job: Job) -> dict:
+    """The `job.finished` event of B4-api AC-24, without its `event_id`."""
     return {
-        "event": "job.finished",
+        "type": "job.finished",
+        "time_utc": job.finished_utc,
         "job_id": job.job_id,
-        "status": str(job.status),
         "run_id": job.run_id,
-        "link": job.link,
-        "reused": job.reused,
         "requester": job.requester,
-        "error_code": job.error_code,
-        "error": job.error,
+        "data": {
+            "status": str(job.status),
+            "link": job.link,
+            "reused": job.reused,
+            "error_code": job.error_code,
+            "error": job.error,
+        },
     }
+
+
+def event_json(event: dict) -> dict:
+    """The stored event as the feed answers it: error texts escaped (B4-api 9.4)."""
+    data = dict(event["data"])
+    if isinstance(data.get("error"), str):
+        data["error"] = escape_controls(data["error"])
+    return event | {"data": data}
 
 
 def escape_controls(text: str) -> str:

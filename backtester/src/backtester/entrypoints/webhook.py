@@ -1,4 +1,4 @@
-"""The job webhook to `agents` (B4-jobs AC-34–AC-38, D-6, plan 1.10): three tries per finished job,
+"""The job webhook to `agents` (B4-jobs AC-34–AC-38, D-6, plan 1.10): three tries per event,
 10 s after the first failure and 60 s after the second, each with a 5 s timeout, sent from a
 thread of its own so the worker loop never waits on it. Only the status code is read (9.4)."""
 
@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import httpx
 
-from backtester.domain.jobs.jobs import WEBHOOK_WAITS, Job, escape_controls, webhook_body
+from backtester.domain.jobs.jobs import WEBHOOK_WAITS, escape_controls
 
 TIMEOUT_S = 5.0
 
@@ -44,17 +44,20 @@ class WebhookSender:
         post: Post,
         sleep: Callable[[float], None],
         log: Callable[[dict], None],
+        done: Callable[[int], None] | None = None,
     ) -> None:
         self._url = url
         self._post = post
         self._sleep = sleep
         self._log = log
+        self._done = done
         self._queue: queue.Queue[dict | None] = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="webhook", daemon=True)
         self._thread.start()
 
-    def send(self, job: Job) -> None:
-        self._queue.put(webhook_body(job))
+    def send(self, event: dict) -> None:
+        """Queue an event, posted as the feed answers it (B4-api AC-28)."""
+        self._queue.put(event)
 
     def close(self, timeout: float | None = None) -> None:
         """Send what is queued, then stop the thread; waits at most `timeout` seconds."""
@@ -66,16 +69,26 @@ class WebhookSender:
             self._deliver(body)
 
     def _deliver(self, body: dict) -> None:
+        """Up to three tries; a failed event stays in the feed unchanged (B4-api AC-30). Its ID
+        is saved once its tries are over, sent or not."""
         for attempt in range(1, len(WEBHOOK_WAITS) + 2):
             reason = self._try(body)
             if reason is None:
-                return
-            self._log(
-                {"event": "webhook_failed", "job_id": body["job_id"], "try": attempt}
-                | {"reason": reason}
-            )
+                break
+            ids: dict = {"event_id": body["event_id"]}
+            if body.get("job_id") is not None:
+                ids["job_id"] = body["job_id"]
+            self._log({"event": "webhook_failed", **ids, "try": attempt, "reason": reason})
             if attempt <= len(WEBHOOK_WAITS):
                 self._sleep(WEBHOOK_WAITS[attempt - 1])
+        if self._done is None:
+            return
+        try:
+            self._done(body["event_id"])
+        except Exception as e:  # a locked store must not end the thread; a restart resends
+            reason = escape_controls(f"{type(e).__name__}: {e}")
+            line = {"event": "webhook_cursor_failed", "event_id": body["event_id"]}
+            self._log(line | {"reason": reason})
 
     def _try(self, body: dict) -> str | None:
         """None on a 2xx answer, else why the try failed."""

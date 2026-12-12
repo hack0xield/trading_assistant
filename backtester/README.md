@@ -32,6 +32,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Table pager above the rows, newest-first `sort` on trades, orders and signals, chart bar click to its Trades row, ‹ › moving the row highlight | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
 | Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
+| Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -61,7 +62,7 @@ flowchart LR
   backup["backup: daily restic"] --> vols
   worker["worker: jobs, one child per job"] -->|"JSON over HTTP"| bridge
   worker --> vols
-  worker -->|"job webhook"| agents["AGENTS_WEBHOOK_URL"]
+  worker -->|"event webhook"| agents["AGENTS_WEBHOOK_URL"]
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
   api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
@@ -72,7 +73,7 @@ flowchart LR
 - `mt5`: the one MT5 terminal, logged in to a demo account from the target file. The bridge answers only on the compose network, never published; debug VNC on `127.0.0.1:5900`. Reading full history depth (`MaxBars=11000000`) costs about 2.5 GiB of memory while it runs.
 - `api`: REST under `/api/v1`, MCP over Streamable HTTP at `/mcp`, the web UI on every other path. Published on `127.0.0.1:${API_PORT}`.
 - `refdata`: instrument specs snapshot daily at 00:30 UTC, then a trading calendar rebuild when due.
-- `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; requeues the jobs it finds `running` at start. Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old). Starts after `mt5` is healthy and is not restarted with it.
+- `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; requeues the jobs it finds `running` at start; pushes stored events to `AGENTS_WEBHOOK_URL` from its saved cursor and deletes events older than 30 days once an hour. Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old). Starts after `mt5` is healthy and is not restarted with it.
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
 - `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
@@ -92,6 +93,9 @@ Read-only except deleting a run and the job endpoints; full shapes and errors in
 - `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
 - `GET /api/v1/data/prices?profile`, `/api/v1/data/prices/{profile}/{symbol}`, `…/gaps` and `…/outliers` with `limit&offset`, `/api/v1/data/datasets`, `/api/v1/data/datasets/{name}/{scope}`: the price cache and reference datasets, read only, never from MT5; `api` checks every symbol in the background at start and keeps the results until a month or calendar version changes ([B2-data-view](../docs/specs/backtester/B2-data-view/spec.md)).
 - `POST /api/v1/jobs` (optional `Idempotency-Key` header), `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`: queue a backtest of a saved strategy config, read its status and run link, cancel it; only through the SSH tunnel, the public `proxy` answers 404 ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)).
+- `GET /api/v1/strategies/{type}/{name}`, `GET /api/v1/runs` with `symbol&timeframe&requester&from&to&created_after&mode&status&sort`, `GET /api/v1/runs/{run_id}/summary?since`, `GET /api/v1/runs/compare?ids`: a stored config, run search, a run's summary and a comparison of 2–10 runs ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
+- `POST /api/v1/jobs` takes `overrides` and the `X-Requester` header; `GET /api/v1/jobs?status&requester&limit&offset`, `GET /api/v1/events?after&type&limit`: the job list and the event feed, only through the SSH tunnel ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
+- `contract/v1.json`: the agent-facing subset of the schema, frozen as v1. `uv run python -m backtester.entrypoints.contract` compares it with the API; `--write` rewrites it after additions and refuses a breaking change ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -101,12 +105,12 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `DOCKER_CONTEXT`: `default` for `local`; required for any other target, created by `deploy.sh` with host `ssh://$SSH_TARGET` when missing.
 - `SSH_TARGET`: an alias in `~/.ssh/config`; required for any target but `local`.
 - `API_PORT`: host port of the API on `127.0.0.1`, default 8000. `WAIT_TIMEOUT`: seconds `deploy.sh` waits for healthy services, default 300.
-- `WEB_BASE_URL`: base of the run links `bt` prints: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
+- `WEB_BASE_URL`: base of the run links `bt` prints and the API answers: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
 - `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
 - `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it and waits while other runs and jobs hold the memory; empty or missing means no check for `bt`. Required by the `worker`, which does not start without it.
 - `JOB_WORKERS`: jobs run at once, default 2 (4 on `local`). `JOB_TIMEOUT_S`: seconds a job may compute after its bars are loaded, default 900.
-- `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each finished job there (three tries). Empty means no webhook.
+- `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each stored event there (three tries). Empty means no webhook.
 - `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
 
 Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.
@@ -140,7 +144,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 
 - `/strategies` lists strategy types, strategies and runs; a run opens at `/runs/<run_id>`, the link `bt run` prints. `?lang=en|ru` picks the language; the top bar switches language and theme. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
 - In `web/`: `npm ci` (once, and after `package-lock.json` changes); `npm run dev` (dev server, `/api` proxied to `http://127.0.0.1:8000`); `npm run build` (into `web/dist`); `npm run test` (Vitest); `npm run e2e` (Playwright against `tests/e2e_app.py` on port 8765; needs `npm run build` first); `npm run check` (Biome, `tsc`, Vitest, schema check).
-- After an API change: `uv run python -m backtester.entrypoints.openapi > web/openapi.json`, then `npm run gen:api` in `web/`. A stale schema fails `tests/test_openapi_schema.py` and `npm run check:api`.
+- After an API change: `uv run python -m backtester.entrypoints.openapi > web/openapi.json`, then `npm run gen:api` in `web/`. A stale schema fails `tests/test_openapi_schema.py` and `npm run check:api`; a changed agent-facing operation also needs `uv run python -m backtester.entrypoints.contract --write` (`tests/test_contract.py`).
 - The app image builds the UI in a `node:22-slim` stage and copies only `web/dist`; it has no Node.
 
 ## Deploy and ops

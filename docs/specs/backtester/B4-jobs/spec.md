@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B4.6`, `B4.8`, `B4.9`, `B4.10`, `B4.12` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B1-run-memory-warning` D-3, in part (D-3)
+- Changed later: B4-api (2026-12-13, after this spec was done): AC-1, AC-3, AC-34, 3.8, 6.15, D-6
 
 ## 1. Problem and motivation
 
@@ -31,6 +32,7 @@
 - 3.6 Run reuse for `bt run` and `bt rerun` — they always compute (`B1-run-store` 3.4); only jobs reuse.
 - 3.7 Live and signal runs holding memory in the budget — `B3-live-runner` decides it.
 - 3.8 A `bt jobs` CLI, a job list endpoint, a job's warnings beside its last progress line, signed webhooks, webhook retries that survive a restart, and a callback URL per request — later, when a user needs them.
+  - *Changed after this spec was done, by B4-api AC-22, AC-26 (D-2), 2026-12-13: the job list endpoint comes with B4-api, and every job end is stored in the event feed, so one the webhook missed can be read back.*
 - 3.9 A more accurate memory estimate for `margin_zone_e50` (estimated about 3,620 MiB for 6 years, measured 1.77 GiB on `local`) — the constants are measured again by `B1-run-memory-warning` 6.7; until a bigger server comes, server tests use shorter periods (founder, 2026-12-12).
 
 ## 4. User stories
@@ -44,8 +46,10 @@
 ### Submitting a job (B4.6)
 
 - **AC-1** WHEN `POST /api/v1/jobs` gets a JSON body with `strategy` (`<type>/<name>` of a config under `strategies/`) and optional `from`, `to` (`YYYY-MM-DD`), `seed` (integer, default 0), `accept_short_history` (default false) and `requester` (default `admin`), the API shall validate it as `bt run` validates the same config and options, store a job with status `queued`, and answer 201 with the job (AC-6). (covers `B4.6`, `BTS-1.13`)
+  - *Changed after this spec was done, by B4-api AC-17, AC-20 (D-4, D-5), 2026-12-13: the body takes `overrides`, and no `requester`; the requester comes in the `X-Requester` header.*
 - **AC-2** WHEN the API stores a job, the job shall hold the config as resolved and validated at submission, with the period's `from` and `to` taken from the body or else from the config's `period`, so a later edit of the config file does not change the job. (covers `B4.6`)
 - **AC-3** IF the body has a key not named in AC-1, a `strategy` not matching `^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$`, a `requester` not matching `^[a-z0-9_-]{1,64}$`, a date that is not `YYYY-MM-DD`, `from` after `to`, or no `from` or `to` in the body or the config's `period`, THEN the API shall answer 422 with a `detail` naming the field and store no job. (covers `B4.6`)
+  - *Changed after this spec was done, by B4-api AC-21 (D-4), 2026-12-13: `requester` is a key not named, and `X-Requester` is checked against the same pattern.*
 - **AC-4** IF `strategy` names no config file, or the file `strategies/<type>/<name>.json` is not readable JSON, fails its strategy type's schema, names an unknown type or has a `type` other than its folder `<type>`, THEN the API shall answer 422 with `detail` `no strategy config <type>/<name>`, `strategies/<type>/<name>.json: not a readable JSON file: <error>`, `strategies/<type>/<name>.json: <field>: <message>`, `strategies/<type>/<name>.json: unknown strategy type: <t>` or `strategies/<type>/<name>.json: type <t> is not its folder <type>`, and store no job. (covers `B4.6`)
 - **AC-5** IF 20 **[P]** jobs are `queued` when a new job would be stored, THEN the API shall answer 429 with `detail` `queue full (20 jobs)` and store no job. (covers `B4.9`, `BTS-1.14`)
 - **AC-6** The job answer of `POST /api/v1/jobs` and `GET /api/v1/jobs/{job_id}` shall hold `job_id` (a ULID), `status` (`queued`, `running`, `done`, `failed` or `cancelled`), `strategy`, `from`, `to`, `seed`, `accept_short_history`, `requester`, `created_utc`, `started_utc`, `finished_utc` (UTC, null until reached), `progress` (AC-9), `run_id` and `link` (null until `done`; `link` also null without `WEB_BASE_URL`), `reused` (true when the run was reused, AC-29), `error_code`, `error` and `available_from` (AC-11). (covers `B4.6`, `BTS-1.13`)
@@ -98,6 +102,7 @@
 ### Webhook (B4.12)
 
 - **AC-34** WHERE the target file sets `AGENTS_WEBHOOK_URL`, WHEN a job becomes `done`, `failed` or `cancelled`, the worker shall `POST` to that URL a JSON body `{"event": "job.finished", "job_id", "status", "run_id", "link", "reused", "requester", "error_code", "error"}` with the job's values. (covers `B4.12`, `BTS-1.13`)
+  - *Changed after this spec was done, by B4-api AC-24, AC-28 (D-2), 2026-12-13: the body is the stored `job.finished` event, `{event_id, type, time_utc, job_id, run_id, requester, data}`.*
 - **AC-35** IF the webhook request fails or answers other than 2xx within 5 s **[P]**, THEN the worker shall try again 10 s after the first failed try and 60 s after the second **[P]**, log each failure as a JSON log line with the job ID, and keep the job's status as it is. (covers `B4.12`)
 - **AC-36** WHILE a webhook is being sent or retried, the worker shall go on starting and finishing jobs per AC-8. (covers `B4.12`, `BTS-1.14`)
 - **AC-37** WHERE the target file sets no `AGENTS_WEBHOOK_URL`, the worker shall send no webhook. (covers `B4.12`)
@@ -132,6 +137,7 @@
 - 6.13 A config file deleted after its job was queued → the job runs from its stored config (AC-2).
 - 6.14 Clock or DST changes → all job times are UTC; runs keep the period rules of `B1-walking-skeleton` D-2.
 - 6.15 The `agents` webhook receiver is down for longer than 70 s → the webhook is dropped after three tries (AC-35); `agents` reads `GET /api/v1/jobs/{job_id}`.
+  - *Changed after this spec was done, by B4-api AC-26, AC-30 (D-2), 2026-12-13: the event stays in `GET /api/v1/events`, where `agents` reads it from its last handled event ID.*
 
 ## 7. Non-functional requirements
 
@@ -165,6 +171,7 @@
 - **D-4** Reuse has two keys: a request hash (AC-27) joins requests while a job is queued or running, and `record_sha256` (`B1-run-store` D-4) reuses a stored run once the record is built, before the engine. Before the engine the record is complete except its datasets' `earliest_used` flags, which the engine sets as it reads (`B1-reference-data` AC-25, AC-29), so the worker computes `record_sha256` for each true/false combination of the flags that can turn true (2^k for k datasets with `earliest_applies_before`, usually 1–3) and looks each up in the run index; a match is the same run, because the engine is deterministic and the same inputs set the same flags (founder, 2026-12-12). `record_sha256`, `record.json` and the run index schema stay as `B1-run-store` defines them (D-4, AC-13). Why: the Done-when needs two sessions to get one job, and the record hash is known only after the bars are loaded and the data snapshot is fixed; a match by request hash alone after a job ends would return a run on older data or code versions; the `earliest_used` flags are known only after the engine, so the job's own `record_sha256` does not exist before it. Rejected: reuse by request hash after a job ends — misses a refetch or a new dataset version; a record built before the bars are loaded — the snapshot hashes need the months read; a new pre-engine hash column in the run index — a new data format, and runs stored before it never match; dropping `earliest_used` from `record_sha256` — every new run's hash would differ from the stored runs' for the same run and split tier counts; reuse after the engine — saves no engine time, against 7.1.
 - **D-5** The job timeout counts only computing after a run's bars are loaded; waiting for memory and fetching or reading bars do not count (founder, 2026-12-12). `JOB_TIMEOUT_S` defaults to 900 s **[P]**, about 9 × the measured 101 s of a 5-year M1 run (`B1-execution` D-7). Why: a run on an empty cache fetches every month from MT5 and must not fail for it; the bridge's own request timeouts bound a stuck fetch, and cancel ends a slow one. Rejected: one timeout for the whole job — fails cold-cache runs; a timeout that grows per month fetched — needs the fetch count before the run starts.
 - **D-6** **[P]** One webhook URL per target, `AGENTS_WEBHOOK_URL`, gets every job end, with three tries, the second 10 s after the first fails and the third 60 s after the second fails, unsigned, and retries are not kept across a worker restart; the job status endpoint is the fallback (ARCH-5.6). Why: `agents` runs on the same private server for now, and it maps jobs to sessions by `job_id`. Rejected: a callback URL in each request — lets any caller make the server send requests anywhere; an HMAC signature now — nothing outside the server can reach the receiver yet; a persisted outbox — the status endpoint already covers a lost webhook.
+  - *Replaced in part by B4-api D-2, 2026-12-13: every event is stored and read from `GET /api/v1/events`, the outbox this rejected; one URL, three tries and no signature stay.*
 - **D-7** **[P]** A job interrupted by a worker restart is requeued once, then failed (AC-15, AC-16). Why: runs are deterministic and written only at the end, so running again is safe after a redeploy, and the cap stops a job that kills the worker from looping. Rejected: failing every interrupted job — each redeploy would fail running jobs; requeueing without a cap — a job that crashes the worker loops forever.
 
 ## 11. Open questions

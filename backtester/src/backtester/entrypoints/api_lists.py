@@ -1,5 +1,6 @@
-"""`GET /api/v1/strategies` and `GET /api/v1/runs`: the strategy list with run counts and tiers,
-and the indexed runs, paged (B2-run-viewer AC-1–AC-4).
+"""`GET /api/v1/strategies`, `GET /api/v1/strategies/{type}/{name}` and `GET /api/v1/runs`: the
+strategy list with run counts and tiers, a stored config, and the indexed runs, filtered, sorted
+and paged (B2-run-viewer AC-1–AC-4, B4-api AC-1–AC-8).
 
 The index is opened per request through a read-only connection (plan 1.4); any SQLite error or a
 missing file answers 503.
@@ -7,20 +8,32 @@ missing file answers 503.
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from collections.abc import Mapping
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from backtester.adapters.storage.run_index import ReadOnlyRunIndex
+from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter
+from backtester.domain.jobs.jobs import escape_controls
+from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.runs.index import tier
 from backtester.domain.strategy.base import Strategy
+from backtester.entrypoints.api_jobs import Detail
 from backtester.entrypoints.cli_runs import config_names
 
 UNAVAILABLE = "run index unavailable"
 NO_NAME = "-"  # the shown name of an empty one (B1-run-store AC-55)
+TYPE_PATTERN = r"^[a-z0-9_]{1,64}$"
+NAME_PATTERN = r"^[a-z0-9_-]{1,64}$"  # B4-jobs AC-3; `-` is also the empty name
+TYPE_RE, NAME_RE = re.compile(TYPE_PATTERN), re.compile(NAME_PATTERN)
+DAY = r"^\d{4}-\d{2}-\d{2}$"
+TIME = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
 
 
 def config_path(type_: str, name: str) -> str:
@@ -51,12 +64,21 @@ class RunRowOut(BaseModel):
     type: str
     strategy: str
     symbol: str
-    timeframe: str
+    timeframe: str = Field(description="The run's lowest timeframe.")
     first_day: str
     last_day: str
     requester: str
     trades: int
     net_usd: float
+    link: str | None = Field(
+        description="`<WEB_BASE_URL>/runs/<run_id>`; null when `WEB_BASE_URL` is not set."
+    )
+    mode: Literal["backtest", "live", "signal"] = Field(
+        description="`backtest` for a historical run; `live` or `signal` for a run on live data."
+    )
+    status: Literal["done", "running", "stopped", "failed"] = Field(
+        description="`done` for a stored backtest; `running`, `stopped` or `failed` for live."
+    )
 
 
 class RunsOut(BaseModel):
@@ -64,8 +86,30 @@ class RunsOut(BaseModel):
     total: int
 
 
+def _day(value: str | None, name: str) -> str | None:
+    if value is not None:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise HTTPException(422, f"{name}: not a date YYYY-MM-DD") from None
+    return value
+
+
+def _time(value: str | None, name: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        raise HTTPException(422, f"{name}: not a UTC time YYYY-MM-DDTHH:MM:SSZ") from None
+
+
 def lists_router(
-    db_path: Path, strategies_dir: Path, types: Mapping[str, type[Strategy]], tier_n: int
+    db_path: Path,
+    strategies_dir: Path,
+    types: Mapping[str, type[Strategy]],
+    tier_n: int,
+    web_base_url: str | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -108,19 +152,56 @@ def lists_router(
             )
         return StrategiesOut(types=out)
 
+    @router.get("/api/v1/strategies/{type}/{name}", responses={404: {"model": Detail}})
+    def strategy_config(type: str, name: str) -> dict[str, Any]:
+        """The JSON object of `strategies/<type>/<name>.json` as stored."""
+        missing = HTTPException(404, escape_controls(f"no strategy config {type}/{name}"))
+        if not TYPE_RE.fullmatch(type) or not NAME_RE.fullmatch(name):
+            raise missing
+        try:
+            data = json.loads((strategies_dir / type / f"{name}.json").read_text("utf-8"))
+            json.dumps(data, allow_nan=False)  # NaN or Infinity could not be answered
+        except (OSError, ValueError, RecursionError):
+            raise missing from None
+        if not isinstance(data, dict):
+            raise missing
+        return data
+
     @router.get("/api/v1/runs")
     def runs(
-        type: str | None = None,
-        strategy: str | None = None,
+        type: Annotated[str | None, Query(pattern=TYPE_PATTERN)] = None,
+        strategy: Annotated[str | None, Query(pattern=NAME_PATTERN)] = None,
+        symbol: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_.#-]{1,32}$")] = None,
+        timeframe: Timeframe | None = None,
+        requester: Annotated[str | None, Query(pattern=NAME_PATTERN)] = None,
+        from_: Annotated[str | None, Query(alias="from", pattern=DAY)] = None,
+        to: Annotated[str | None, Query(pattern=DAY)] = None,
+        created_after: Annotated[str | None, Query(pattern=TIME)] = None,
+        mode: Literal["backtest", "live", "signal"] | None = None,
+        status: Literal["done", "running", "stopped", "failed"] | None = None,
+        sort: Literal["created", "net_usd"] = "created",
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
     ) -> RunsOut:
-        """The indexed runs matching the filters, newest first; `strategy=-` is the empty name."""
-        name = "" if strategy == NO_NAME else strategy
+        """The indexed runs matching every filter given: newest first, or by net profit with
+        `sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the
+        empty name."""
+        found = RunFilter(
+            type=type,
+            name="" if strategy == NO_NAME else strategy,
+            symbol=symbol,
+            timeframe=timeframe.value if timeframe else None,
+            requester=requester,
+            from_day=_day(from_, "from"),
+            to_day=_day(to, "to"),
+            created_after=_time(created_after, "created_after"),
+            mode=mode,
+            status=status,
+        )
         index = open_index()
         try:
-            rows = index.find(type, name, limit, offset)
-            total = index.total(type, name)
+            rows = index.find(found, sort, limit, offset)
+            total = index.total(found)
         except sqlite3.Error as e:
             raise HTTPException(503, UNAVAILABLE) from e
         finally:
@@ -132,6 +213,8 @@ def lists_router(
                     strategy=r.name or NO_NAME, symbol=r.symbol, timeframe=r.timeframe,
                     first_day=r.first_day, last_day=r.last_day, requester=r.requester,
                     trades=r.trades, net_usd=r.net_usd,
+                    link=f"{web_base_url}/runs/{r.run_id}" if web_base_url else None,
+                    mode="backtest", status="done",
                 )
                 for r in rows
             ],

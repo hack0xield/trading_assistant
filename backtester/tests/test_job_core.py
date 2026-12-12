@@ -14,9 +14,10 @@ from backtester.domain.jobs.jobs import (
     crash_text,
     decide_submit,
     escape_controls,
+    event_json,
+    job_finished_event,
     request_sha256,
     requeue_or_fail,
-    webhook_body,
 )
 from backtester.domain.runs.record import sha256_json
 
@@ -90,23 +91,40 @@ def test_crash_text() -> None:
     assert crash_text(2) == "exited 2"
 
 
-def test_webhook_body_and_waits() -> None:
-    job = Job(
-        "J1", JobStatus.DONE, "t", "n", {}, "2025-01-01", "2025-12-31", 0, False, "admin", "h",
-        "2026-12-12T10:00:00Z", run_id="R1", link="http://x/runs/R1", reused=True,
-    )  # fmt: skip
-    assert webhook_body(job) == {
-        "event": "job.finished",
-        "job_id": "J1",
-        "status": "done",
-        "run_id": "R1",
-        "link": "http://x/runs/R1",
-        "reused": True,
-        "requester": "admin",
-        "error_code": None,
-        "error": None,
-    }
+def test_webhook_waits() -> None:
     assert WEBHOOK_WAITS == (10, 60)
+
+
+def test_job_finished_event_envelope() -> None:
+    job = Job(
+        "J1", JobStatus.FAILED, "t", "n", {}, "2025-01-01", "2025-12-31", 0, False, "tg-1", "h",
+        "2026-12-12T10:00:00Z", finished_utc="2026-12-12T10:05:00Z", error_code="timeout",
+        error="timed out",
+    )  # fmt: skip
+    assert job_finished_event(job) == {
+        "type": "job.finished",
+        "time_utc": "2026-12-12T10:05:00Z",
+        "job_id": "J1",
+        "run_id": None,
+        "requester": "tg-1",
+        "data": {
+            "status": "failed",
+            "link": None,
+            "reused": False,
+            "error_code": "timeout",
+            "error": "timed out",
+        },
+    }
+
+
+def test_event_json_escapes_the_error_and_keeps_the_rest() -> None:
+    event = {"event_id": 3, "type": "job.finished", "data": {"status": "failed", "error": "a\x1bb"}}
+    assert event_json(event) == {
+        "event_id": 3,
+        "type": "job.finished",
+        "data": {"status": "failed", "error": "a\\x1bb"},
+    }
+    assert event["data"]["error"] == "a\x1bb"  # the stored event is not changed
 
 
 def test_escape_controls() -> None:

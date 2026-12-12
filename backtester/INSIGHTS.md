@@ -46,6 +46,8 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-12**: An e2e fixture run whose `record.json` `period` is much longer than its bars is drawn squeezed at the chart's left edge in the whole-period view (about 0.5 px a bar on a phone), so an `xOf` hover sweep skips bars and no bar sits at the right edge. Set the fixture's `period` to its own bars. Ref: `tests/e2e_app.py` `write_crowded`
 - **2026-12-12**: The shared shadcn `components/ui/table.tsx` (`TableHead h-10 … text-foreground`) breaks DESIGN.md's table rule (28 px rows, headers 12/500 muted) on every screen; the Data page meets it through its own wrappers in `features/data-view/parts.tsx`. A new table built on the shared parts fails a design-match check. Ref: B2-data-view R1.5
 - **2026-12-12**: The `QueryClient` in `web/src/main.tsx` keeps TanStack's defaults (`staleTime` 0, refetch on window focus), so a page refetches whenever the tab regains focus; a page that must keep what it read sets `staleTime: Infinity` on its hooks (Retry's `refetch()` still works). Ref: `web/src/api/queries.ts` data hooks, B2-data-view R2.1
+- **2026-12-13**: Each `api_client(...)` (`create_app`) costs about 0.07 s, so an API test parametrized over many cases pays it per case and trips `check.sh`'s unmarked-slow warning and the 50 s fast budget. Group cases that share fixtures into one test on one client. Ref: `tests/test_api_summary.py`, B4-api step 2.2
+- **2026-12-13**: Exact pins that a plan's `Files` must list: a new env var on a compose service breaks `tests/test_mt5_compose.py` (each service's whole `environment`, `slow`, so only `check.sh --full` shows it); a `catalog.SCHEMA_VERSION` bump breaks `tests/test_catalog.py` and `tests/test_run_index.py` (`user_version`). Ref: B4-api R1.1, R1.2
 
 ## Tool & Library Notes
 
@@ -91,6 +93,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-12**: `iso_utc` times stored as text don't sort as times when some have milliseconds and some don't: `…00.123Z` sorts before `…00Z`, though it is later. Order by `replace(col,'Z','')` or compare parsed values. Ref: `adapters/storage/jobs.py` `ORDER`
 - **2026-12-12**: The run record isn't final before the engine: `datasets[*].earliest_used` is set by `AsOfDataset.row()` during engine reads, so a record (and `record_sha256`) built earlier always says false; no golden case uses an earliest row, only `test_earliest_used_is_recorded` catches it. Ref: `app/datasets.py` `record`, B4-jobs 2.3
 - **2026-12-12**: The real `deploy/targets/<target>.env` lags its `.env.example`: `local.env` had no `RUN_MEMORY_MIB`, so the B4 `worker` (exit 1 on an empty value, AC-22) restart-looped and `./deploy.sh local` failed. Before deploying a service that requires a new variable, diff the target file's keys against the example. Ref: `compose.yaml` `worker`
+- **2026-12-13**: FastAPI `Query(pattern=...)` on a `list[str]` parameter raises `TypeError` at request time (500, not 422). Put the pattern on the item: `list[Annotated[str, StringConstraints(pattern=...)]]`. Ref: `src/backtester/entrypoints/api_events.py` `type`
 
 ## Recurring Errors & Fixes
 

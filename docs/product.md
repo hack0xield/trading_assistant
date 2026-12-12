@@ -50,7 +50,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 
 ## 4. Skill B: Market context
 
-- **4.1** Daily morning brief: key events, holidays, expected volatility.
+- **4.1** Daily morning brief: key events, holidays, expected volatility, and how the live and signal runs on the demo account did since the last brief, from `backtester` results (founder, 2026-12-13).
 - **4.2** Reminders: option expirations, quarter, half-year and year ends, holidays, bank holidays.
 - **4.3** Warning before high-impact news, especially with open positions.
 - **4.4** **[P]** Weekly outlook on Sunday.

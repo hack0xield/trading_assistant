@@ -238,28 +238,6 @@ def test_requeue_ends_a_cancel_requested_job_cancelled(jobs: SqliteJobs) -> None
             None,
         )
         assert ended.attempt_run_id == "R" + job_id
-        assert ended.started_utc is not None  # so `cancelled_while_queued` leaves it out
-
-
-def test_cancelled_while_queued_since(jobs: SqliteJobs) -> None:
-    for i in range(1, 6):
-        jobs.submit(new(f"J{i}", seed=i), None, T0)
-    jobs.cancel("J1", T0 + timedelta(seconds=1))
-    jobs.cancel("J2", T0 + timedelta(seconds=2, milliseconds=500))
-    jobs.claim_next(T0, 1)  # J3 runs; its cancel is the worker's to end
-    jobs.cancel("J3", T0)
-    jobs.finish("J3", JobStatus.CANCELLED, T0 + timedelta(seconds=3))
-    jobs.claim_next(T0, 1)
-    jobs.finish("J4", JobStatus.DONE, T0 + timedelta(seconds=3), run_id="R4")
-
-    def ids(since: datetime | None) -> list[str]:
-        return [j.job_id for j in jobs.cancelled_while_queued(since)]
-
-    assert ids(None) == ["J1", "J2"]
-    assert ids(T0 + timedelta(seconds=1)) == ["J1", "J2"]  # from `since` on, inclusive
-    # Compared as times: as text, `…01Z` would sort after `…01.200Z`.
-    assert ids(T0 + timedelta(seconds=1, milliseconds=200)) == ["J2"]
-    assert ids(T0 + timedelta(seconds=3)) == []
 
 
 def test_heartbeat(jobs: SqliteJobs) -> None:
@@ -267,3 +245,143 @@ def test_heartbeat(jobs: SqliteJobs) -> None:
     jobs.heartbeat(T0)
     jobs.heartbeat(T0 + timedelta(seconds=10))
     assert jobs.last_heartbeat() == T0 + timedelta(seconds=10)
+
+
+def test_find_and_count_filter_and_order_by_time(jobs: SqliteJobs) -> None:
+    jobs.submit(new("J1", 1, T0 + timedelta(seconds=1)), None, T0)
+    jobs.submit(new("J2", 2, T0 + timedelta(seconds=1, milliseconds=500)), None, T0)  # B4-api 1.2
+    jobs.submit(new("J3", 3, T0 + timedelta(seconds=2)), None, T0)
+    jobs.submit(NewJob("J4", "t", "n", {"a": 1}, "2025-01-01", "2025-12-31", 4, False, "bob",
+                       T0 + timedelta(seconds=2)), None, T0)  # fmt: skip
+    jobs.cancel("J3", T0)
+    ids = [j.job_id for j in jobs.find(None, None, 50, 0)]
+    assert ids == ["J4", "J3", "J2", "J1"]  # equal times: the larger ID first
+    assert [j.job_id for j in jobs.find(None, None, 2, 1)] == ["J3", "J2"]
+    assert [j.job_id for j in jobs.find("cancelled", None, 50, 0)] == ["J3"]
+    assert [j.job_id for j in jobs.find("queued", "bob", 50, 0)] == ["J4"]
+    assert (jobs.count(None, None), jobs.count("queued", None), jobs.count(None, "bob")) == (
+        4,
+        3,
+        1,
+    )
+    assert jobs.count("done", None) == 0
+
+
+def test_events_for_each_ending(jobs: SqliteJobs) -> None:
+    # AC-24: done, failed and cancelled through finish, the API's queued cancel and requeue.
+    for i in range(1, 7):
+        jobs.submit(new(f"J{i}", seed=i), None, T0)
+    jobs.cancel("J1", T0 + timedelta(seconds=1))  # queued -> cancelled
+    jobs.claim_next(T0, 1)  # J2 runs
+    jobs.finish("J2", JobStatus.DONE, T0 + timedelta(seconds=2), run_id="R2", link="http://x/R2")
+    jobs.claim_next(T0, 1)  # J3 runs
+    jobs.finish("J3", JobStatus.FAILED, T0 + timedelta(seconds=3), error_code="e", error="boom")
+    assert not jobs.finish("J3", JobStatus.DONE, T0)  # no longer running: no second event
+    jobs.claim_next(T0, 1)  # J4 runs twice, then ends failed
+    jobs.requeue_interrupted(T0)
+    jobs.claim_next(T0, 1)
+    jobs.requeue_interrupted(T0 + timedelta(seconds=4))
+    jobs.claim_next(T0, 1)  # J5 runs; cancel requested, the worker dies
+    jobs.cancel("J5", T0)
+    jobs.requeue_interrupted(T0 + timedelta(seconds=5))
+
+    got = jobs.events(0, [], 100)
+    assert [(e["event_id"], e["job_id"], e["data"]["status"]) for e in got] == [
+        (1, "J1", "cancelled"),
+        (2, "J2", "done"),
+        (3, "J3", "failed"),
+        (4, "J4", "failed"),
+        (5, "J5", "cancelled"),
+    ]
+    assert got[1] == {
+        "event_id": 2, "type": "job.finished", "time_utc": "2026-12-12T10:00:02Z",
+        "job_id": "J2", "run_id": "R2", "requester": "admin",
+        "data": {
+            "status": "done", "link": "http://x/R2", "reused": False,
+            "error_code": None, "error": None,
+        },
+    }  # fmt: skip
+    assert got[3]["data"]["error_code"] == "interrupted"
+    assert jobs.last_event_id() == 5
+
+
+def test_events_paging_types_and_retention(jobs: SqliteJobs) -> None:
+    for i in range(1, 4):
+        jobs.submit(new(f"J{i}", seed=i), None, T0)
+        jobs.cancel(f"J{i}", T0 + timedelta(seconds=i * 10))
+    assert [e["event_id"] for e in jobs.events(1, [], 1)] == [2]
+    assert jobs.events(0, ["trade_signal"], 10) == []
+    assert len(jobs.events(0, ["trade_signal", "job.finished"], 10)) == 3
+    # Retention compares times, with and without milliseconds, and an ID is never reused.
+    assert jobs.delete_events_before(T0 + timedelta(seconds=20)) == 1
+    assert [e["event_id"] for e in jobs.events(0, [], 10)] == [2, 3]
+    assert jobs.delete_events_before(T0 + timedelta(seconds=40)) == 2
+    assert jobs.last_event_id() == 3
+    jobs.submit(new("J4", seed=4), None, T0)
+    jobs.cancel("J4", T0)
+    assert [e["event_id"] for e in jobs.events(0, [], 10)] == [4]
+
+
+@pytest.mark.slow
+def test_event_ids_never_go_backwards_for_a_reader(tmp_path: Path) -> None:
+    # AC-25: two writers on their own connections end jobs while a reader polls from its last ID.
+    path = tmp_path / "db" / "catalog.sqlite"
+    per_writer = 40
+    setup = SqliteJobs(path)
+    for w in range(2):
+        for i in range(per_writer):
+            setup.submit(new(f"W{w}-{i}", seed=w * 1000 + i), None, T0)
+    setup.close()
+    done = threading.Event()
+    seen: list[int] = []
+    errors: list[BaseException] = []
+
+    def writer(w: int) -> None:
+        store = SqliteJobs(path)
+        try:
+            for i in range(per_writer):
+                job_id = f"W{w}-{i}"
+                if i % 2:
+                    store.cancel(job_id, T0)
+                else:
+                    store.claim_next(T0, 1000)
+                    # claim_next takes the oldest queued job, whoever's; end whatever it gave.
+                    for running in store.running():
+                        store.finish(running.job_id, JobStatus.DONE, T0, run_id="R")
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            store.close()
+
+    def reader() -> None:
+        store = SqliteJobs(path)
+        last = 0
+        try:
+            while True:
+                finished = done.is_set()
+                for e in store.events(last, [], 200):
+                    seen.append(e["event_id"])
+                    last = e["event_id"]
+                if finished:
+                    return
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            store.close()
+
+    threads = [threading.Thread(target=writer, args=(w,)) for w in range(2)]
+    watcher = threading.Thread(target=reader)
+    watcher.start()
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    done.set()
+    watcher.join(60)
+    assert not errors
+    assert seen == sorted(set(seen))  # strictly increasing: never at or below one already read
+    final = SqliteJobs(path)
+    try:
+        assert seen == [e["event_id"] for e in final.events(0, [], 1000)]
+    finally:
+        final.close()

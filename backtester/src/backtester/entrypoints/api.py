@@ -47,6 +47,7 @@ from backtester.domain.market.terminal import (
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data
 from backtester.entrypoints.api_data import data_router
+from backtester.entrypoints.api_events import declare_webhooks, events_router
 from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
 from backtester.entrypoints.api_lists import lists_router
 from backtester.entrypoints.api_runs import runs_router
@@ -54,6 +55,7 @@ from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
 from backtester.entrypoints.cli_runs import tier_n
 from backtester.entrypoints.mcp_server import build_mcp
+from backtester.entrypoints.worker import _web_base_url
 
 Now = Callable[[], datetime]
 
@@ -157,6 +159,7 @@ def create_app(
     web_dist: Path | str | None = None,
     cache_dir: Path | str | None = None,
     datasets_dir: Path | str | None = None,
+    web_base_url: str | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
     env_url, env_brokers = settings()
@@ -171,6 +174,7 @@ def create_app(
     dist = Path(web_dist or os.environ.get("BT_WEB_DIST") or "web/dist")
     prices_root = Path(cache_dir or os.environ.get("BT_CACHE_DIR") or "data/price-cache")
     datasets_root = Path(datasets_dir) if datasets_dir else cli_data.datasets_dir()
+    base_url = web_base_url or _web_base_url(os.environ.get("WEB_BASE_URL") or "")
     json_logs()
 
     health_client = BridgeClient(
@@ -211,9 +215,9 @@ def create_app(
     app.state.self_url = self_url
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
-    app.include_router(runs_router(RunReader(runs_root), profiles, index_path))
+    app.include_router(runs_router(RunReader(runs_root), profiles, index_path, base_url, tier_n()))
     app.include_router(types_router(STRATEGY_TYPES))
-    app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n()))
+    app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n(), base_url))
     app.include_router(data_router(view, clock))
     thread_jobs = threading.local()
 
@@ -225,6 +229,8 @@ def create_app(
         return thread_jobs.store
 
     app.include_router(jobs_router(jobs_store, configs_root, STRATEGY_TYPES, clock, new_run_id))
+    app.include_router(events_router(jobs_store))
+    declare_webhooks(app.webhooks)
     app.add_exception_handler(RequestValidationError, jobs_validation_handler)
 
     @app.get("/api/v1/health")

@@ -79,12 +79,12 @@ flowchart LR
 
 ## 5. Contracts
 
-- **5.1** The contract between `agents` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The MCP server is a thin layer over the same API (B4.5).
+- **5.1** The contract between `agents` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The contract file `backtester/contract/v1.json` holds only the agent-facing subset of that schema, its operations and the event envelope; additions rewrite it, anything else needs `/api/v2` beside v1 (`B4-api` D-6). The MCP server is a thin layer over the same API (B4.5).
 - **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `agents` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
 - **5.3** Each request carries the trader ID that `agents` got from the channel, and the run records it (B4.7).
 - **5.4** Every run, historical or live, opens in the web UI from a link with its run ID in the path and no login. The assistant sends that link (B2.1, BTS-1.11).
 - **5.5** `agents` owns the economic calendar: it picks the source, fetches it and stores it for the morning brief and news warnings (A0.5). `backtester` holds no economic calendar; a strategy that needs past events imports them as an events dataset (B1.7.2, B1.9), and its spec picks their source (`B1-reference-data` D-1).
-- **5.6** **[P]** `backtester` calls an `agents` webhook when a job finishes or a signal fires; the job status endpoint stays as a fallback (B4.12).
+- **5.6** Every message from `backtester` to `agents` is an event: stored in SQLite with an integer ID in the order it becomes readable, kept 30 days, read with `GET /api/v1/events?after=` and pushed as the same JSON to the `agents` webhook; `agents` keeps the last ID it handled and drops repeats. Event types are open: a new type is not a breaking change, and consumers ignore types they don't know (B4.12, B4.19, `B4-api` D-2).
 
 ## 6. Deploy and run
 
