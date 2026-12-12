@@ -1,6 +1,6 @@
 # B6: Crowded trade markers and refused orders
 
-- Status: draft
+- Status: done
 - Stage: `B6.1` — Done when: "each item is deployed and running on the server."
 - Supersedes: —
 

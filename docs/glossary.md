@@ -47,6 +47,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Step**: one moment at which bars of the run close; the strategy gets all bars closing then in one call, lowest timeframe first (B1-strategy-sdk D-3).
 - **Used value**: a chart element's value as the strategy used it to decide at a step (B1.35, B1-strategy-sdk D-11).
 - **Final value**: what a chart element's value at a step turned out to be, stored only where it differs from the used value (B1.35, B1-strategy-sdk D-11).
+- **Refused order**: an order or position change (an SL/TP modify) that the broker turned down, stored in the run's `orders.parquet` as a `rejected` event with its reason (e.g. `insufficient_margin`). The run viewer and the run endpoint count them per reason (`refused_orders`, B6-crowded-markers AC-10, AC-12).
 
 ## Outputs
 
