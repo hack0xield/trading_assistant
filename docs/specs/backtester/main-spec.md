@@ -333,8 +333,7 @@ Improvements to finished stages, found in use; it comes before B5 (`roadmap-back
 |---|---|---|---|---|
 | 33 | `B6-crowded-markers` | B6.1 | 19, 20 | entries of one side on a chart bar merged into one marker with a count, one exit label per bar, a tooltip listing the bar's trades; refused-order counts on the run endpoint and a strip under the run header |
 | 34 | `B6-chart-jumps` | B6.2 | 19, 20 | table rows and ‹ › move the chart once, padded by 10 bars of the run's highest timeframe, counted along the bars so a closed market beside the target takes no space; the chart component owns the waiting jump |
-| 35 | `B6-table-order` | B6.3, B6.4 | 20 | the range and ‹ › above each table too; the # header flips oldest-first and newest-first, with the API paging in either order |
-| 36 | `B6-chart-to-row` | B6.5 | 33, 34, 35 | a click on a trade or order marker selects its row: tab, page in the current order and highlight; a crowded marker selects the bar's first trade or order |
+| 35 | `B6-table-navigation` | B6.3, B6.4, B6.5 | 33, 34 | the range and ‹ › above each table too; the # header flips oldest-first and newest-first, with the API paging in either order; a click on a trade or order marker selects its row (tab, page in the current order, highlight), and on a crowded bar the bar's first trade or order |
 
 ### 8.6 Stage B5: later
 
@@ -371,8 +370,7 @@ flowchart LR
     b26 --> b31 --> b32[32 drift-check]
     b19 & b20 --> b33[33 crowded-markers]
     b19 & b20 --> b34[34 chart-jumps]
-    b20 --> b35[35 table-order]
-    b33 & b34 & b35 --> b36[36 chart-to-row]
+    b33 & b34 --> b35[35 table-navigation]
 ```
 
 - 8.7.1 Stage order stays as in `roadmap-backtester.md` §2 (B0 → B1 → B2 → B4 → B3 → B6 → B5); a B6 block may start once the blocks it refines are `done` (`roadmap-backtester.md` 2.3). Inside B1, block 7 brings two B2 items forward (D-3).
