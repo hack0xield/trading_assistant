@@ -23,6 +23,7 @@ _None yet._
 ## Tool & Library Notes
 
 - **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. Ref: `.claude/agents/reviewer.md`
+- **2026-12-12**: The Vultr server sits behind a Vultr Firewall Group that allowed only SSH: with ufw open, packets for 80/443 never reached `enp1s0` (tcpdump). A new public port needs the group's rule (HTTP/HTTPS presets) and a rerun of `deploy/bootstrap.sh server` for ufw. Ref: B2-run-viewer AC-45, AC-49
 
 ## Recurring Errors & Fixes
 
