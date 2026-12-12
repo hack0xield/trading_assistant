@@ -10,12 +10,14 @@
 - 1.2 The tables show oldest first only, and the API pages only in file order (`B2-run-panels` AC-4, AC-5, D-3: "No column sorting"). The latest trades of a 6-year run sit on its last page, so reading a run from its end takes paging through all of it.
 - 1.3 A table row moves the chart to its trade or time (`B2-run-panels` AC-26, AC-27), but nothing leads back: the admin sees a trade on the chart, reads it in the tooltip (`B6-crowded-markers` AC-5), and then has to page through the Trades table to find its row.
 - 1.4 Orders have no markers on the chart: limit and stop orders are dashed price lines (`B2-run-viewer` AC-32), and market orders show only as trade entries. B6.5's "order marker" has nothing to click yet (3.1).
+- 1.5 The chart's ‹ › go from trade to trade (`B2-run-viewer` AC-62, AC-63), but the highlighted row stays on the trade a row or bar click selected, so after a few presses the table and the chart show different trades (founder, 2026-12-12).
 
 ## 2. Goals
 
 - 2.1 A table turns its page from above the rows as well as from below.
 - 2.2 The trades, orders and signals tables read from either end, a page at a time, with the server doing the paging.
 - 2.3 A click on a trade on the chart finds its row: tab, page and highlight, without moving the chart.
+- 2.4 After ‹ or ›, the highlighted row is the trade the chart went to.
 
 ## 3. Non-goals
 
@@ -31,6 +33,7 @@
 
 - 4.1 As the admin, I flip Trades to newest first and read a 6-year run from its last trade back, turning pages from the bar above the rows.
 - 4.2 As the admin, I click a busy bar on the chart, and the Trades tab opens at the page of the bar's first trade with its row highlighted, while the chart stays where it was.
+- 4.3 As the admin, I press › through the trades after a bar click, and the highlight in the Trades table follows each trade, turning its page when the next trade is on the next page.
 
 ## 5. Acceptance criteria
 
@@ -72,6 +75,12 @@
 - **AC-22** WHEN `./deploy.sh server` has exited 0, on run `01M9HMJFQ3YG769PP3G0SHT4GJ`, or a run that `./bt.sh server run strategies/margin_zone_e50/eurusd_a.json --from 2021-01-01 --to 2025-12-31` prints **[P]**, pressing the Trades # header shall show the run's last trade in the first row, and › in the bar above the rows shall then show `51–100 of <N>`. (covers `B6.3`, `B6.4`, `BTS-1.35`)
 - **AC-23** WHEN `./deploy.sh server` has exited 0, on the run of AC-22 with Trades newest first and its second page shown, a click on the last trade's marker on the chart shall show page 1 with the last trade's row highlighted. (covers `B6.5`, `BTS-1.32`)
 
+### ‹ › and the row highlight
+
+- **AC-24** WHEN the admin presses ‹ or › and it goes to trade `n` (`B2-run-viewer` AC-62, AC-63), the run viewer shall highlight trade `n`'s row and no other row, at the press, whether or not its jump is later dropped (`B6-chart-jumps` AC-11) (D-3). (covers `B6.5`, `BTS-1.35`)
+- **AC-25** WHEN AC-24 highlights trade `n`, the Trades table shall show the page that holds it in the table's current order, by the page rule of AC-14. (covers `B6.5`, `BTS-1.35`)
+- **AC-26** WHEN AC-24 highlights trade `n`, the run viewer shall keep the open tab and shall not scroll the page (D-3). (covers `B6.5`)
+
 ## 6. Edge cases
 
 - 6.1 A table with 50 rows or fewer → both bars show `1–<N> of <N>` with ‹ › disabled, as the bar under the rows does now; flipping reverses the one page.
@@ -86,6 +95,10 @@
 - 6.10 A run stored before `B1-execution` with no `orders.parquet` → the Orders tab is empty and has no sort button (6.2); `sort=desc` answers an empty list as `sort=asc` does.
 - 6.11 A phone → the top bar's buttons are 44 px tall and the page doesn't scroll sideways from 360 px (`B2-run-panels` AC-38); a tap on a marker bar both shows the tooltip (`B6-crowded-markers` 6.11) and selects the trade (AC-14, AC-20).
 - 6.12 Ties in file order → none: rows are ordered by their place in the file, which is unique.
+- 6.13 Trades flipped to newest first, then › → the page holding the next trade in the newest-first order (AC-25); the flip itself turns no page (AC-12).
+- 6.14 The page of the trade ‹ › goes to is still loading or fails → its skeleton or error strip shows, as in 6.7; the row is highlighted once its page arrives.
+- 6.15 An order, signal or log row is highlighted, then ‹ or › → that row loses its highlight and trade `n`'s row has it (AC-24), seen when the Trades tab is opened.
+- 6.16 ‹ or › disabled (`B2-run-viewer` AC-64) → nothing is pressed; the highlight and pages stay.
 
 ## 7. Non-functional requirements
 
@@ -101,6 +114,7 @@
 - 8.3 The trades of a chart bar and their order — [reused: `B6-crowded-markers` AC-5 tooltip index]
 - 8.4 The page of trade `n` — [deterministic: computed in the browser from `n`, `N` and the table's order]
 - 8.5 The table pager, row highlight and ‹ › step — [reused: `B2-run-panels` AC-20–AC-26, `B2-run-viewer` AC-63]
+- 8.6 The trade ‹ › goes to — [reused: `B2-run-viewer` AC-62, AC-63 step]
 
 ## 9. Untrusted inputs
 
@@ -110,6 +124,8 @@
 
 - **D-1** **[P]** Newest-first paging happens on the server: the trades, orders and signals endpoints take `sort=asc|desc`, `desc` counting `offset` from the last row, and a row's `number` stays its place in the file. This replaces `B2-run-panels` D-3's "No column sorting" for # only. Why: the browser gets a newest page in one request without knowing `total` first, and the assistant gets "the last 10 trades" the same way (B4.13). Rejected: the browser working out reversed offsets from `total` with today's API — a first request for `total`, then the page reversed by hand in every client; sorting the whole list in the browser — 166,874 order rows (`B2-run-viewer` D-5).
 - **D-2** **[P]** A click anywhere in a chart bar's column that the trade tooltip lists trades for selects the tooltip's first trade, and moves nothing on the chart. Why: the tooltip already tells which trades a bar holds, so the click opens exactly what the admin read; the trade is already in view, so a jump would only move the view. Rejected: a hit test on the marker glyph — markers are a few pixels and merged on crowded bars; moving the chart as a row click does — the view the admin clicked in would change under them.
+
+- **D-3** **[P]** ‹ and › move the row highlight and the Trades page with the trade they go to, but keep the open tab and never scroll the page (founder, 2026-12-12, for the highlight; the rest [P]). This changes `B2-run-panels` AC-26's "until another row is clicked". Why: the admin's eyes are on the chart while pressing; a tab switch or a scroll on every press would move it or replace what another tab shows, while the page turn keeps the highlight findable. Rejected: opening the Trades tab on each press — the admin may be reading the Log beside the chart; scrolling as a bar click does (AC-18) — the chart would leave the screen on each press; moving the highlight only when the view lands — a dropped jump would leave the table on the old trade though the next press counts from the new one.
 
 ## 11. Open questions
 
