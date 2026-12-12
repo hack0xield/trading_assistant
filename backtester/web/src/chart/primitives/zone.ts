@@ -20,6 +20,10 @@ abstract class Base implements ISeriesPrimitive<Time> {
   protected param: Param | null = null;
   protected shown = true;
   protected layer: "bottom" | "top" = "bottom";
+  /** How many of its items the last projection put inside the pane; an e2e probe (`data-painted-*`). */
+  painted = 0;
+  /** Called after each projection, so the chart can republish the probes. */
+  onProject: (() => void) | null = null;
 
   protected abstract project(): void;
   protected abstract paint(ctx: CanvasRenderingContext2D): void;
@@ -50,7 +54,14 @@ abstract class Base implements ISeriesPrimitive<Time> {
   }
 
   updateAllViews(): void {
-    if (this.param) this.project();
+    if (!this.param) return;
+    this.project();
+    this.onProject?.();
+  }
+
+  /** The size of the pane the series is in, for the probe. */
+  protected pane(): { width: number; height: number } {
+    return this.param?.chart.paneSize?.(0) ?? { width: 0, height: 0 };
   }
 
   paneViews(): readonly IPrimitivePaneView[] {
@@ -89,6 +100,14 @@ export class ZonePrimitive extends Base {
       if (a && b) out.push({ x1: a[0], x2: Math.max(b[0], a[0] + 1), yTop: a[1], yBottom: b[1] });
     }
     this.boxes = out;
+    const { width, height } = this.pane();
+    this.painted = out.filter(
+      (b) =>
+        b.x2 >= 0 &&
+        b.x1 <= width &&
+        Math.max(b.yTop, b.yBottom) >= 0 &&
+        Math.min(b.yTop, b.yBottom) <= height,
+    ).length;
   }
 
   protected paint(ctx: CanvasRenderingContext2D): void {
@@ -109,7 +128,7 @@ export class ZonePrimitive extends Base {
   }
 }
 
-/** The ● of a `marker` element at its price (AC-33). `textAt` is what the chart shows on hover. */
+/** The ● of a `marker` element at its price (AC-33), or its ring for a final value (AC-34). */
 export class DotsPrimitive extends Base {
   private points: [number, number][] = [];
 
@@ -129,6 +148,8 @@ export class DotsPrimitive extends Base {
       if (p) out.push(p);
     }
     this.points = out;
+    const { width, height } = this.pane();
+    this.painted = out.filter(([x, y]) => x >= 0 && x <= width && y >= 0 && y <= height).length;
   }
 
   protected paint(ctx: CanvasRenderingContext2D): void {
@@ -143,12 +164,5 @@ export class DotsPrimitive extends Base {
       else ctx.fill();
     }
     ctx.restore();
-  }
-
-  /** The texts of the dots on the bar opening at `time`; none while the element is hidden. */
-  textAt(time: number): string[] {
-    return this.shown && !this.hollow
-      ? this.dots.filter((d) => d.time === time).map((d) => d.text)
-      : [];
   }
 }

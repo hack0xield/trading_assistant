@@ -21,3 +21,17 @@ test("the Runs page lists the strategy and its runs, and a run ID opens the run 
   await expect(page).toHaveURL(new RegExp(`/runs/${RICH}$`));
   await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
 });
+
+test("a click anywhere in a History row opens its run, a Ctrl+click in a new tab (AC-73)", async ({
+  page,
+}) => {
+  await page.goto("/strategies");
+  const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: RICH }) });
+  const popup = page.waitForEvent("popup");
+  await row.getByText("admin").click({ modifiers: ["ControlOrMeta"] });
+  await expect(await popup).toHaveURL(new RegExp(`/runs/${RICH}$`));
+  await expect(page).toHaveURL(/\/strategies$/);
+  await row.getByText("admin").click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${RICH}$`));
+  await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
+});

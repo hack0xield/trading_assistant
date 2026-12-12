@@ -15,7 +15,7 @@ import {
   useTrades,
 } from "@/api/queries";
 import { type Equity, type Orders, placedCount } from "@/chart/orders";
-import { RunChart, type RunChartHandle } from "@/chart/RunChart";
+import { type PriceState, RunChart, type RunChartHandle } from "@/chart/RunChart";
 import { needsLoad, type Range, requestRange } from "@/chart/range";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -204,6 +204,8 @@ function ChartArea({
   const t = useT();
   const handle = useRef<RunChartHandle | null>(null);
   const [visible, setVisible] = useState<Range>(whole);
+  // The run opens with the price scale in auto-scale (AC-89).
+  const [price, setPrice] = useState<PriceState>({ auto: true, factor: 1 });
   const latest = useRef(visible);
   const loaded = useRef<Range | null>(null);
   loaded.current = chart ? [chart.from, chart.to] : null;
@@ -270,6 +272,13 @@ function ChartArea({
     for (const id of hidden) handle.current?.setVisible(id, true);
     setHidden(new Set());
   }, [hidden]);
+  const hideAll = useCallback(
+    (ids: string[]) => {
+      for (const id of ids) if (!hidden.has(id)) handle.current?.setVisible(id, false);
+      setHidden(new Set(ids));
+    },
+    [hidden],
+  );
 
   if (!chart || !trades) return <ChartSkeleton />;
   const legend = (extra: { className?: string; onDone?: () => void }) => (
@@ -281,6 +290,7 @@ function ChartArea({
       hidden={hidden}
       onToggle={toggle}
       onShowAll={showAll}
+      onHideAll={hideAll}
       {...extra}
     />
   );
@@ -299,8 +309,10 @@ function ChartArea({
               ? run.record.timeframes.map((x) => x.timeframe)
               : [run.record.timeframe]
           }
-          onView={(range) => handle.current?.setVisibleRange(range)}
-          onWhole={() => handle.current?.setVisibleRange(whole)}
+          price={price}
+          onView={(range, opts) => handle.current?.setVisibleRange(range, opts)}
+          onWhole={() => handle.current?.setVisibleRange(whole, { resetPrice: true })}
+          onAuto={() => handle.current?.autoScale()}
         />
         {trades.length === 0 && <p className="px-3 py-2 text-sm">{t("no_trades")}</p>}
         <RunChart
@@ -313,6 +325,7 @@ function ChartArea({
           digits={run.record.instrument.digits}
           initialRange={whole}
           onVisibleRangeChange={onRange}
+          onPriceScaleChange={setPrice}
         />
         {equity && equity.time.length === 0 && !equityFailed && (
           <p className="border-t px-3 py-2 text-sm">{t("no_equity")}</p>

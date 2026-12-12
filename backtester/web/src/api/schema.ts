@@ -316,6 +316,14 @@ export interface components {
             /** Text */
             text?: (string | null)[] | null;
         };
+        /**
+         * ElementEdgeOut
+         * @description An element's values at one edge of the range, at most one row per view (AC-95).
+         */
+        ElementEdgeOut: {
+            used: components["schemas"]["ElementColumnsOut"];
+            final: components["schemas"]["ElementColumnsOut"];
+        };
         /** ElementOut */
         ElementOut: {
             /** Name */
@@ -332,6 +340,10 @@ export interface components {
             has_final: boolean;
             used: components["schemas"]["ElementColumnsOut"];
             final: components["schemas"]["ElementColumnsOut"];
+            /** @description the last value before `from`; absent for a marker (AC-95) */
+            before?: components["schemas"]["ElementEdgeOut"] | null;
+            /** @description the first value at or after `to`; absent for a marker (AC-95) */
+            after?: components["schemas"]["ElementEdgeOut"] | null;
         };
         /** EquityOut */
         EquityOut: {

@@ -5,19 +5,34 @@ import { createChart, createSeriesMarkers, type SeriesMarker, type Time } from "
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chart, Run, Strategies, Trade } from "@/api/queries";
+import { TIMEFRAME_SECONDS } from "@/chart/range";
 import { I18nProvider } from "@/lib/i18n";
 import { routes } from "@/routes";
 
 // The chart library needs a canvas; this recorder keeps what the viewer asked of it (plan 1.15).
+// `visible` gets each placed view as times: the chart places a logical range of its candles, read
+// back here with the candles last set, as the library shows it. The right price scale keeps its
+// mode and its manual range in `autoScale` and `priceRange`.
 const lw = vi.hoisted(() => ({
   onRange: null as null | ((r: { from: number; to: number } | null) => void),
   visible: vi.fn(),
+  times: [] as number[],
+  autoScale: true,
+  priceRange: null as null | { from: number; to: number },
 }));
-vi.mock("lightweight-charts", () => {
+vi.mock("lightweight-charts", async () => {
+  const { indexTime } = await import("@/chart/range");
+  const seconds = () => {
+    const [a, b] = lw.times;
+    return a !== undefined && b !== undefined ? b - a : 3600;
+  };
+  const at = (i: number) => Math.round(indexTime(lw.times, i, seconds()) * 1000) / 1000;
   const series = (type: string, options: unknown) => ({
     type,
     options,
-    setData: vi.fn(),
+    setData: vi.fn((data: { time: number }[]) => {
+      if (type === "Candlestick") lw.times = data.map((d) => d.time);
+    }),
     applyOptions: vi.fn(),
     attachPrimitive: vi.fn(),
     detachPrimitive: vi.fn(),
@@ -36,8 +51,20 @@ vi.mock("lightweight-charts", () => {
         subscribeVisibleLogicalRangeChange: (cb: typeof lw.onRange) => {
           lw.onRange = cb;
         },
-        setVisibleRange: lw.visible,
+        setVisibleLogicalRange: (r: { from: number; to: number }) =>
+          lw.visible({ from: at(r.from), to: at(r.to) }),
         getVisibleLogicalRange: () => ({ from: 0, to: 1 }),
+      }),
+      priceScale: () => ({
+        options: () => ({ autoScale: lw.autoScale, scaleMargins: { top: 0.2, bottom: 0.1 } }),
+        getVisibleRange: () => lw.priceRange,
+        setVisibleRange: (r: { from: number; to: number }) => {
+          lw.autoScale = false;
+          lw.priceRange = r;
+        },
+        setAutoScale: (on: boolean) => {
+          lw.autoScale = on;
+        },
       }),
       remove: vi.fn(),
     })),
@@ -182,6 +209,9 @@ beforeEach(() => {
   chartQueries = [];
   lw.onRange = null;
   lw.visible.mockClear();
+  lw.times = [];
+  lw.autoScale = true;
+  lw.priceRange = null;
   replies = {
     run: [{ status: 200, body: RUN }],
     strategies: [{ status: 200, body: STRATEGIES }],
@@ -246,9 +276,9 @@ function open(runId = RUN_ID) {
 
 const TITLE = "sample_ma_cross v1 · EURUSD · eurusd_h1";
 const chartApi = () => vi.mocked(createChart).mock.results[0]?.value;
-// The chart ignores the events of its own redraw for a moment, so the user's move comes after it.
+// A range change counts as the user's only after an input that came after the chart's own last
+// change (plan 1.4): a wheel, then the library's logical-range change.
 const emit = async (from: number, to: number) => {
-  await new Promise((r) => setTimeout(r, 100));
   fireEvent.wheel(screen.getByTestId("run-chart"));
   await act(async () => lw.onRange?.({ from, to }));
 };
@@ -574,12 +604,42 @@ describe("run viewer chart", () => {
     open();
     await screen.findByTestId("chart-area");
     await waitFor(() => expect(lw.onRange).not.toBeNull());
-    await new Promise((r) => setTimeout(r, 100));
     lw.visible.mockClear();
     await act(async () => lw.onRange?.({ from: -100, to: 1 }));
     expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
     await new Promise((r) => setTimeout(r, 350));
     expect(chartQueries).toHaveLength(1);
+  });
+
+  it("AC-28: a button press with no move is not an input; the next range change is put back", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    lw.visible.mockClear();
+    const el = screen.getByTestId("run-chart");
+    fireEvent.pointerDown(el);
+    fireEvent.pointerUp(el);
+    await act(async () => lw.onRange?.({ from: -100, to: 1 }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
+  });
+
+  it("AC-92: after a wheel zoom, the reload's layout change keeps the zoomed range", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    const range = { from: T0 + 0.5 * 3600, to: T0 + 3600 };
+    const m15 = { ...CHART.bars, time: [T0 + 1800, T0 + 2700] };
+    replies.chart = [{ status: 200, body: { ...CHART, timeframe: "M15", bars: m15 } }];
+    await emit(0.5, 1);
+    await waitFor(() => expect(chartQueries).toHaveLength(2));
+    expect(await screen.findByText("EURUSD · M15")).toBeInTheDocument();
+    // Within a second of the wheel, the layout reports indexes that would pan out of the loaded
+    // range if they were the user's; there was no input since the reload.
+    await new Promise((r) => setTimeout(r, 100));
+    await act(async () => lw.onRange?.({ from: -100, to: 1 }));
+    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual(range);
+    await new Promise((r) => setTimeout(r, 350));
+    expect(chartQueries).toHaveLength(2);
   });
 
   it("AC-28: a pan out of the loaded range loads the new range and keeps the bars meanwhile", async () => {
@@ -680,6 +740,97 @@ describe("run viewer chart header", () => {
   });
 });
 
+// A drag on the price axis that leaves the scale manual over `from`–`to`, as the library does.
+const dragPrice = (from: number, to: number) => {
+  fireEvent.pointerDown(screen.getByTestId("run-chart"));
+  lw.autoScale = false;
+  lw.priceRange = { from, to };
+  fireEvent.mouseMove(document);
+  fireEvent.pointerUp(document);
+};
+const scaleText = () => screen.getByTestId("chart-scale").textContent;
+
+describe("run viewer zoom and price scale", () => {
+  it("AC-81, AC-83, AC-89: the run opens at Zoom 1.0× with Price auto and Auto disabled", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    expect(scaleText()).toBe("Zoom 1.0× · Price auto");
+    expect(screen.getByRole("button", { name: "Auto price scale" })).toBeDisabled();
+  });
+
+  it("AC-81, AC-82: a zoom shows its factor before any range loads", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    // One H1 bar of the period 2025-02-28 22:00 – 2025-06-30 21:00: 122 days less an hour.
+    await emit(0, 1);
+    expect(scaleText()).toBe("Zoom 2,927× · Price auto");
+    expect(chartQueries).toHaveLength(1);
+  });
+
+  it("AC-84, AC-85: a price-axis drag shows Price <f>× and enables Auto, which turns it back", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await emit(0, 1);
+    // The two visible bars span 1.039–1.043 (0.004); the manual range is 0.002.
+    dragPrice(1.04, 1.042);
+    expect(scaleText()).toBe("Zoom 2,927× · Price 2.0×");
+    const auto = screen.getByRole("button", { name: "Auto price scale" });
+    expect(auto).toBeEnabled();
+    await userEvent.click(auto);
+    expect(lw.autoScale).toBe(true);
+    expect(scaleText()).toBe("Zoom 2,927× · Price auto");
+    expect(auto).toBeDisabled();
+  });
+
+  it("AC-86: − and + keep a manual price scale; AC-85: Whole run turns auto-scale back on", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await emit(0, 40);
+    dragPrice(1.04, 1.042);
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(lw.autoScale).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(lw.autoScale).toBe(false);
+    expect(scaleText()).toMatch(/Price 2\.0×$/);
+    await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
+    expect(lw.autoScale).toBe(true);
+    expect(scaleText()).toBe("Zoom 1.0× · Price auto");
+  });
+
+  it("AC-85: › and ‹ turn the price auto-scale back on", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    open();
+    const next = await screen.findByRole("button", { name: "Next trade" });
+    await screen.findByTestId("chart-area");
+    await emit(0, 1);
+    await waitFor(() => expect(next).toBeEnabled());
+    dragPrice(1.04, 1.042);
+    await userEvent.click(next);
+    expect(lw.autoScale).toBe(true);
+    expect(scaleText()).toMatch(/Price auto$/);
+    dragPrice(1.04, 1.042);
+    const previous = screen.getByRole("button", { name: "Previous trade" });
+    await waitFor(() => expect(previous).toBeEnabled());
+    await userEvent.click(previous);
+    expect(lw.autoScale).toBe(true);
+    expect(scaleText()).toMatch(/Price auto$/);
+  });
+
+  it("AC-84: Russian texts keep the same factor format", async () => {
+    localStorage.setItem("bt.lang", "ru");
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    await emit(0, 1);
+    dragPrice(1.04, 1.042);
+    expect(scaleText()).toBe("Масштаб 2,927× · Цена 2.0×");
+    expect(screen.getByRole("button", { name: "Авто масштаб цены" })).toBeEnabled();
+  });
+});
+
 describe("run viewer trade stepping", () => {
   const trade = (from: number): Trade => ({
     ...(LONG_THEN_SHORT[0] as Trade),
@@ -757,11 +908,16 @@ describe("run viewer equal-time trades", () => {
     ];
     replies.run = [{ status: 200, body: { ...RUN, record: { ...RUN.record, timeframe: "M1" } } }];
     replies.trades = [{ status: 200, body: { trades } }];
-    // The first answer, then one per press, each with a timeframe other than the one before.
+    // The first answer, then one per press, each with a timeframe other than the one before and
+    // its bars one bar of it apart.
     const timeframes = ["M1", "M5", "M15", "H1", "M1", "M5", "M15"];
     replies.chart = ["H1", ...timeframes].map((timeframe) => ({
       status: 200,
-      body: { ...CHART, timeframe },
+      body: {
+        ...CHART,
+        timeframe,
+        bars: { ...CHART.bars, time: [T0, T0 + (TIMEFRAME_SECONDS[timeframe] ?? 3600)] },
+      },
     }));
     open();
     const next = await screen.findByRole("button", { name: "Next trade" });
@@ -802,7 +958,6 @@ describe("run viewer empty range", () => {
     open();
     await screen.findByTestId("chart-area");
     await waitFor(() => expect(lw.onRange).not.toBeNull());
-    await new Promise((r) => setTimeout(r, 100));
     await emit(0, 1);
     await new Promise((r) => setTimeout(r, 350));
     expect(chartQueries.every((q) => Number(q.get("from")) > 0)).toBe(true);
@@ -916,7 +1071,9 @@ describe("run viewer phone legend sheet", () => {
     await userEvent.click(opener);
     const dialog = await screen.findByRole("dialog", { name: "Legend" });
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
-    const buttons = dialog.querySelectorAll<HTMLElement>('button, [role="checkbox"]');
+    const buttons = dialog.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [role="checkbox"]',
+    );
     const last = buttons[buttons.length - 1] as HTMLElement;
     const first = buttons[0] as HTMLElement;
     expect(first).toHaveFocus();

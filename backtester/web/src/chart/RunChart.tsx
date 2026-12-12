@@ -1,5 +1,6 @@
 import {
   AreaSeries,
+  type AutoscaleInfo,
   CandlestickSeries,
   createChart,
   createSeriesMarkers,
@@ -11,16 +12,26 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Chart, Trade } from "@/api/queries";
 import { useT } from "@/lib/i18n";
 import { crosshairTime, tickMark } from "@/lib/time";
-import { elementDrawings } from "./elements";
+import { type Drawing, type Element, elementDrawings, tooltipLines } from "./elements";
 import { type Equity, equityPoints, type Orders, orderSegments } from "./orders";
 import { type Segment, SegmentsPrimitive } from "./primitives/segments";
 import { DotsPrimitive, ZonePrimitive } from "./primitives/zone";
 import { indexTime, type Range, TIMEFRAME_SECONDS } from "./range";
+import {
+  autoRange,
+  clampFactor,
+  clampPan,
+  formatFactor,
+  type PriceRange,
+  type PriceSpan,
+  priceFactor,
+} from "./scale";
 import { type ChartColors, candles, markers, tradeSegments } from "./series";
+import { type Bars, timeIndex, ViewTracker } from "./view";
 
 /** The ids `setVisible` takes: `buy`, `short`, `exit`, `sltp`, `orders`, `equity`, `drawdown`
  * and `element:<name>` (AC-38). */
@@ -28,8 +39,12 @@ import { type ChartColors, candles, markers, tradeSegments } from "./series";
 export type RunChartHandle = {
   /** Replaces the drawn bars and everything on them; the visible time range stays. */
   setBars(chart: Chart, trades: Trade[]): void;
-  /** Moves the view; the load that may follow is the caller's (`onVisibleRangeChange` is called). */
-  setVisibleRange(range: Range): void;
+  /** Moves the view; the load that may follow is the caller's (`onVisibleRangeChange` is called).
+   * `resetPrice` turns the price auto-scale back on (Whole run, ‹ and ›: AC-85); − and + keep a
+   * manual price scale (AC-86). */
+  setVisibleRange(range: Range, opts?: { resetPrice?: boolean }): void;
+  /** Turns the price auto-scale back on (Auto, AC-85). */
+  autoScale(): void;
   /** Hides or shows one legend item, a pane as a whole, without a request (AC-38). */
   setVisible(id: string, visible: boolean): void;
 };
@@ -47,8 +62,59 @@ type Props = {
   /** Called after each pan or zoom, and by `setVisibleRange`; `zoomed` is a change of the number of
    * visible bars. */
   onVisibleRangeChange?: (range: Range, zoomed: boolean) => void;
+  /** Called when the price scale's mode or factor (AC-83, AC-84) changes as shown, after a pointer
+   * move or release, a wheel, a double click or a range change. */
+  onPriceScaleChange?: (state: PriceState) => void;
   handle?: Ref<RunChartHandle>;
 };
+
+/** The price scale as the header shows it: auto-scale, or manual with the factor of AC-84. */
+export type PriceState = { auto: boolean; factor: number };
+
+/** The limits of the factor of AC-84 a price-axis drag is held between (AC-87, D-6). */
+const MIN_PRICE_FACTOR = 0.25;
+const MAX_PRICE_FACTOR = 10;
+
+/** What the price auto-scale fits (AC-79), kept until the visible bars or the drawings change
+ * (plan 1.7): `auto` over the candles and every element's drawings, shown or hidden, and `candles`
+ * over the candles alone (AC-88). */
+type Fit = {
+  bars: Chart["bars"] | null;
+  drawings: Drawing[];
+  version: number;
+  logical: { from: number; to: number } | null;
+  from: number;
+  to: number;
+  fitted: number;
+  auto: PriceRange | null;
+  candles: PriceRange | null;
+  info: AutoscaleInfo | null;
+};
+
+/** `f` brought up to date with the bars the library counts as visible: those at least partly in
+ * the visible logical range. It allocates only when they or the drawings changed. */
+function refit(f: Fit, bars: Bars): Fit {
+  const { times, seconds } = bars;
+  if (!f.bars || !f.logical || times.length === 0) {
+    f.auto = null;
+    f.candles = null;
+    f.info = null;
+    return f;
+  }
+  const from = indexTime(times, Math.floor(f.logical.from), seconds);
+  const to = indexTime(times, Math.ceil(f.logical.to), seconds);
+  if (from !== f.from || to !== f.to || f.fitted !== f.version) {
+    f.auto = autoRange(f.bars, f.drawings, from, to);
+    f.candles = autoRange(f.bars, [], from, to);
+    f.info = f.auto ? { priceRange: { minValue: f.auto.min, maxValue: f.auto.max } } : null;
+    f.from = from;
+    f.to = to;
+    f.fitted = f.version;
+  }
+  return f;
+}
+
+const span = (r: PriceRange): PriceSpan => ({ from: r.min, to: r.max });
 
 type Handles = {
   chart: IChartApi;
@@ -58,6 +124,8 @@ type Handles = {
   sltp: SegmentsPrimitive;
   orders: SegmentsPrimitive;
   elements: DrawnElement[];
+  /** The drawn chart's elements, for the marker tooltip (AC-90). */
+  source: Element[];
   equity: ISeriesApi<"Line"> | null;
   drawdown: ISeriesApi<"Area"> | null;
   paneKey: string;
@@ -118,21 +186,80 @@ function usePalette(): ChartColors {
   return palette;
 }
 
-const IGNORE_MS = 80;
-/** A view up to this much wider than the whole period is rounding of bar times, not a zoom-out. */
-const MAX_OVER_WHOLE = 1.02;
-/** How long after a release or a wheel turn a range change still counts as the user's (kinetic scroll). */
-const USER_MS = 1000;
+/** The lowest bar spacing in px: every view the AC-9 rule allows (about 6,667 bars, 20,000 over
+ * the view and one width either side) fits in the 260 px plot of a 360 px wide screen, so a
+ * placed view is shown exactly; the library's default 0.5 px narrows a wider one, keeping its
+ * right end (founder, 2026-12-12). */
+const MIN_BAR_SPACING = 0.03;
 
-/** Shows `range` (UTC seconds); without bars there is nothing to place yet, and the next load
- * applies it. */
-function place(h: Handles | null, range: Range): void {
-  if (!h) return;
-  try {
-    h.chart.timeScale().setVisibleRange({ from: range[0] as Time, to: range[1] as Time });
-  } catch {
-    // No bars yet.
+/** Shows `range` (UTC seconds) as the logical range of the drawn `bars`, exactly: the library's
+ * `setVisibleRange` rounds both ends to whole bars. Without bars there is nothing to place yet,
+ * and the next load applies it. */
+function place(h: Handles | null, view: ViewTracker, bars: Bars, range: Range): void {
+  const { times, seconds } = bars;
+  if (!h || times.length === 0) return;
+  view.programmatic(() =>
+    h.chart.timeScale().setVisibleLogicalRange({
+      from: timeIndex(times, range[0], seconds),
+      to: timeIndex(times, range[1], seconds),
+    }),
+  );
+}
+
+/** Publishes what the library shows, read from it and not from React state, for the e2e tests:
+ * `data-from`/`data-to` (visible time range), `data-price-from`/`data-price-to`/`data-autoscale`
+ * (right price scale), `data-line-points` (line points in the visible range, in total and per
+ * element in `data-element-drawn`) and `data-painted-zones`/`data-painted-dots`. */
+function publish(h: Handles, el: HTMLElement): void {
+  const range = h.chart.timeScale().getVisibleRange();
+  if (range) {
+    el.dataset.from = String(range.from);
+    el.dataset.to = String(range.to);
   }
+  const price = h.chart.priceScale("right").getVisibleRange();
+  if (price) {
+    el.dataset.priceFrom = String(price.from);
+    el.dataset.priceTo = String(price.to);
+  }
+  el.dataset.autoscale = String(h.chart.priceScale("right").options().autoScale);
+  let points = 0;
+  let zones = 0;
+  let dots = 0;
+  const per: Record<string, number> = {};
+  for (const e of h.elements) {
+    // What is drawn for the element: the line segments that cross the visible range and the
+    // zones inside the pane; `points` counts only the points inside the range.
+    let n = 0;
+    for (const l of e.lines) {
+      let prev: number | null = null;
+      for (const d of l.data()) {
+        const time = d.time as number;
+        if (!("value" in d)) {
+          prev = null;
+          continue;
+        }
+        if (range && time >= (range.from as number) && time <= (range.to as number)) points++;
+        if (
+          range &&
+          prev !== null &&
+          prev <= (range.to as number) &&
+          time >= (range.from as number)
+        )
+          n++;
+        prev = time;
+      }
+    }
+    for (const p of e.prims) {
+      if (p instanceof ZonePrimitive) zones += p.painted;
+      else dots += p.painted;
+      n += p instanceof ZonePrimitive ? p.painted : 0;
+    }
+    per[e.id] = n;
+  }
+  el.dataset.linePoints = String(points);
+  el.dataset.paintedZones = String(zones);
+  el.dataset.paintedDots = String(dots);
+  el.dataset.elementDrawn = JSON.stringify(per);
 }
 
 /** Candlesticks, trade markers and connectors, initial SL/TP and recorded lines of one run
@@ -147,6 +274,7 @@ export function RunChart({
   digits,
   initialRange,
   onVisibleRangeChange,
+  onPriceScaleChange,
   handle,
 }: Props) {
   const t = useT();
@@ -161,16 +289,63 @@ export function RunChart({
   extra.current = { orders, equity };
   const hidden = useRef(new Set<string>());
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
-  const bars = useRef({ times: [] as number[], seconds: 60 });
-  // The time range the user wants to see; restored after every reload (plan 1.7).
-  const wanted = useRef<Range>(initialRange);
-  const wholeRange = useRef<Range>(initialRange);
-  wholeRange.current = initialRange;
-  const lastWidth = useRef(0);
-  const ignoreUntil = useRef(0);
-  // When the user last pressed, released or wheeled on the chart (`Infinity` while pressed): a
-  // range change without it is the layout's, not a pan or zoom, and the wanted range is put back.
-  const touched = useRef(Number.NEGATIVE_INFINITY);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const bars = useRef<Bars>({ times: [], seconds: 60 });
+  // The time range the user wants to see, restored after every reload (plan 1.7), and whether a
+  // range change is the user's (plan 1.4).
+  const view = useRef(new ViewTracker(initialRange));
+  view.current.whole = initialRange;
+  // What the price auto-scale fits (AC-79): the drawn bars and every element's drawings, shown or
+  // hidden, over the visible logical range; the answer is kept until one of them changes (1.7).
+  const fit = useRef<Fit>({
+    bars: null,
+    drawings: [],
+    version: 0,
+    logical: null,
+    from: Number.NaN,
+    to: Number.NaN,
+    fitted: -1,
+    auto: null,
+    candles: null,
+    info: null,
+  });
+  const onPrice = useRef(onPriceScaleChange);
+  onPrice.current = onPriceScaleChange;
+  // The price state last reported, as shown: `auto` or the formatted factor.
+  const shownPrice = useRef("auto");
+
+  /** Reports the price scale's state when what the header shows of it changed. */
+  const reportPrice = useCallback(() => {
+    const h = handles.current;
+    if (!h) return;
+    const scale = h.chart.priceScale("right");
+    const auto = scale.options().autoScale;
+    let factor = 1;
+    if (!auto) {
+      const visible = scale.getVisibleRange();
+      const fitted = refit(fit.current, bars.current).auto;
+      if (visible && fitted) factor = priceFactor(span(fitted), visible);
+    }
+    const shown = auto ? "auto" : formatFactor(factor);
+    if (shown === shownPrice.current) return;
+    shownPrice.current = shown;
+    onPrice.current?.({ auto, factor });
+  }, []);
+
+  const probe = useCallback(() => {
+    const h = handles.current;
+    const el = container.current;
+    if (!h || !el) return;
+    try {
+      publish(h, el);
+      // The visible candles' lowest low and highest high, which a vertical drag keeps (AC-88).
+      const candles = refit(fit.current, bars.current).candles;
+      el.dataset.lowHigh = candles ? `${candles.min},${candles.max}` : "";
+    } catch {
+      // A chart double without these reads (the unit tests') has nothing to publish.
+    }
+  }, []);
 
   useEffect(() => {
     const el = container.current;
@@ -181,26 +356,74 @@ export function RunChart({
     const resized =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(() => {
-            ignoreUntil.current = performance.now() + IGNORE_MS;
-            place(handles.current, wanted.current);
-          });
+        : new ResizeObserver(() =>
+            place(handles.current, view.current, bars.current, view.current.wanted),
+          );
     resized?.observe(el);
+    // In the capture phase, so the input is marked before the library's own handlers on the
+    // canvas move the view: else the first wheel after a pause looks like the layout's.
+    const mark = () => view.current.input();
+    const drag = (e: PointerEvent) => {
+      if (e.buttons !== 0) view.current.input();
+    };
+    const later = () =>
+      requestAnimationFrame(() => {
+        probe();
+        reportPrice();
+      });
+    const capture = { capture: true, passive: true } as const;
+    // Runs on every layout pass: it allocates only when the visible bars or the drawings change.
+    const autoscale = (): AutoscaleInfo | null => refit(fit.current, bars.current).info;
+    // A drag that started on this chart; the library follows it on the whole document.
+    let pressed = false;
     const press = () => {
-      touched.current = Number.POSITIVE_INFINITY;
+      pressed = true;
+    };
+    // The limits of a manual price scale (AC-87, AC-88), put back after each of the library's own
+    // moves of a drag: it handles a pressed move in a `mousemove` or `touchmove` listener on
+    // `<html>`, so these listeners on the document run after it, before the next paint. The
+    // library computes each move from the drag's start, so a held limit doesn't drift (plan 1.6).
+    const limit = () => {
+      const h = handles.current;
+      if (!pressed || !h) return;
+      const scale = h.chart.priceScale("right");
+      const options = scale.options();
+      const visible = scale.getVisibleRange();
+      if (options.autoScale || !visible) return;
+      const f = refit(fit.current, bars.current);
+      let next = f.auto
+        ? clampFactor(visible, span(f.auto), MIN_PRICE_FACTOR, MAX_PRICE_FACTOR)
+        : visible;
+      next = clampPan(next, f.candles, options.scaleMargins) ?? next;
+      if (next !== visible) scale.setVisibleRange(next);
+      reportPrice();
+      later();
     };
     const release = () => {
-      touched.current = performance.now();
+      if (!pressed) return;
+      pressed = false;
+      reportPrice();
     };
-    el.addEventListener("pointerdown", press);
-    el.addEventListener("pointerup", release);
-    el.addEventListener("pointercancel", release);
-    el.addEventListener("wheel", release, { passive: true });
+    const doc = el.ownerDocument;
+    el.addEventListener("wheel", mark, capture);
+    el.addEventListener("pointermove", drag, capture);
+    el.addEventListener("touchmove", mark, capture);
+    el.addEventListener("pointerdown", press, capture);
+    el.addEventListener("pointermove", later);
+    el.addEventListener("wheel", later, { passive: true });
+    el.addEventListener("dblclick", later);
+    doc.addEventListener("mousemove", limit);
+    doc.addEventListener("touchmove", limit, { passive: true });
+    doc.addEventListener("pointerup", release);
+    doc.addEventListener("pointercancel", release);
     const api = createChart(el, {
       autoSize: true,
       layout: { fontFamily: "'Geist Variable', system-ui, sans-serif", fontSize: 11 },
       timeScale: {
         timeVisible: true,
+        minBarSpacing: MIN_BAR_SPACING,
+        // A price axis that gets wider or narrower keeps the time range, not the bar width (R0.3).
+        lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: (time: Time, kind: number) => tickMark(seconds(time), zone, kind),
       },
       localization: { timeFormatter: (time: Time) => crosshairTime(seconds(time), zone) },
@@ -208,6 +431,7 @@ export function RunChart({
     const series = api.addSeries(CandlestickSeries, {
       priceFormat: { type: "price", precision: digits, minMove: 10 ** -digits },
       priceLineVisible: false,
+      autoscaleInfoProvider: autoscale,
     });
     const [connectors, sltp, orderLines] = [0, 1, 2].map(() => {
       const p = new SegmentsPrimitive();
@@ -222,6 +446,7 @@ export function RunChart({
       sltp,
       orders: orderLines,
       elements: [],
+      source: [],
       equity: null,
       drawdown: null,
       paneKey: "",
@@ -231,60 +456,56 @@ export function RunChart({
       points: null,
       drawn: false,
     };
-    // The text of a `marker` element's ● under the crosshair (AC-33).
+    // A line per ● or ring of a shown `marker` element on the crosshair's bar (AC-90, AC-91).
     api.subscribeCrosshairMove((param) => {
       const h = handles.current;
       const time = typeof param.time === "number" ? param.time : null;
-      const texts =
+      if (container.current)
+        container.current.dataset.crosshair = time === null ? "" : String(time);
+      const lines =
         h && time !== null && param.point
-          ? h.elements.flatMap((e) =>
-              e.prims.flatMap((p) => (p instanceof DotsPrimitive ? p.textAt(time) : [])),
-            )
+          ? tooltipLines(h.source, hidden.current, time, digits, tRef.current("tooltip_final"))
           : [];
       const point = param.point;
       setHover((old) => {
-        if (texts.length === 0 || !point) return old === null ? old : null;
-        const text = texts.join(" · ");
+        if (lines.length === 0 || !point) return old === null ? old : null;
+        const text = lines.join("\n");
         return old?.text === text && old.x === point.x && old.y === point.y
           ? old
           : { text, x: point.x, y: point.y };
       });
     });
     api.timeScale().subscribeVisibleLogicalRangeChange((logical) => {
-      if (!logical) return;
-      const width = logical.to - logical.from;
-      const zoomed = lastWidth.current > 0 && Math.abs(width - lastWidth.current) > width * 0.01;
-      lastWidth.current = width;
-      if (performance.now() < ignoreUntil.current) return;
-      if (performance.now() - touched.current > USER_MS) {
-        ignoreUntil.current = performance.now() + IGNORE_MS;
-        place(handles.current, wanted.current);
+      fit.current.logical = logical;
+      probe();
+      reportPrice();
+      const change = view.current.onLogical(logical, bars.current);
+      if (change === null) return;
+      if ("place" in change) {
+        place(handles.current, view.current, bars.current, change.place);
         return;
       }
-      const { times, seconds: bs } = bars.current;
-      // With no loaded bars the logical range has no times: keep the last requested range.
-      if (times.length === 0) return;
-      let range: Range = [indexTime(times, logical.from, bs), indexTime(times, logical.to, bs)];
-      // The whole period is the widest view (AC-28): a wider one is put back to it.
-      const [w0, w1] = wholeRange.current;
-      if (range[1] - range[0] > (w1 - w0) * MAX_OVER_WHOLE) {
-        range = [w0, w1];
-        ignoreUntil.current = performance.now() + IGNORE_MS;
-        place(handles.current, range);
-      }
-      wanted.current = range;
-      onRange.current?.(range, zoomed);
+      // The whole period is the widest view (AC-67): a wider one is put back to it.
+      if (change.clamped) place(handles.current, view.current, bars.current, change.user);
+      onRange.current?.(change.user, change.zoomed);
     });
     return () => {
       resized?.disconnect();
-      el.removeEventListener("pointerdown", press);
-      el.removeEventListener("pointerup", release);
-      el.removeEventListener("pointercancel", release);
-      el.removeEventListener("wheel", release);
+      el.removeEventListener("wheel", mark, capture);
+      el.removeEventListener("pointermove", drag, capture);
+      el.removeEventListener("touchmove", mark, capture);
+      el.removeEventListener("pointerdown", press, capture);
+      el.removeEventListener("pointermove", later);
+      el.removeEventListener("wheel", later);
+      el.removeEventListener("dblclick", later);
+      doc.removeEventListener("mousemove", limit);
+      doc.removeEventListener("touchmove", limit);
+      doc.removeEventListener("pointerup", release);
+      doc.removeEventListener("pointercancel", release);
       handles.current = null;
       api.remove();
     };
-  }, [zone, digits]);
+  }, [zone, digits, probe, reportPrice]);
 
   // Theme (AC-54): the chart's own colours; drawn things take them in the data effect.
   useEffect(() => {
@@ -312,7 +533,8 @@ export function RunChart({
 
   /** Puts the hidden set onto what is drawn; no data is loaded (AC-38). A pane with nothing shown
    * is removed, and added again with its data when shown. */
-  const applyVisible = () => {
+  const applyVisible = () => view.current.programmatic(showHidden);
+  const showHidden = () => {
     const h = handles.current;
     if (!h) return;
     const hid = hidden.current;
@@ -387,9 +609,12 @@ export function RunChart({
     }
     const el = container.current;
     if (el) el.dataset.hidden = [...hid].sort().join(",");
+    requestAnimationFrame(probe);
   };
 
-  const draw = (data: Chart, tradeRows: Trade[], colors: ChartColors) => {
+  const draw = (data: Chart, tradeRows: Trade[], colors: ChartColors) =>
+    view.current.programmatic(() => redraw(data, tradeRows, colors));
+  const redraw = (data: Chart, tradeRows: Trade[], colors: ChartColors) => {
     const h = handles.current;
     const el = container.current;
     if (!h || !el) return;
@@ -400,12 +625,16 @@ export function RunChart({
       for (const l of e.lines) h.chart.removeSeries(l);
       for (const p of e.prims) h.candles.detachPrimitive(p);
     }
-    const end = data.bars.time[data.bars.time.length - 1] ?? data.from;
+    const first = data.bars.time[0] ?? data.from;
+    const end = data.bars.time[data.bars.time.length - 1] ?? first;
     const price = { type: "price", precision: digits, minMove: 10 ** -digits } as const;
     const counts = { line: 0, zone: 0, dots: 0 };
+    const drawings: Drawing[] = [];
+    h.source = data.elements;
     h.elements = data.elements.map((element, i) => {
       const drawn: DrawnElement = { id: `element:${element.name}`, lines: [], prims: [] };
-      for (const d of elementDrawings(element, i, colors, end)) {
+      for (const d of elementDrawings(element, i, colors, first, end)) {
+        drawings.push(d);
         if (d.type === "line") {
           const s = h.chart.addSeries(LineSeries, {
             ...d.options,
@@ -414,6 +643,8 @@ export function RunChart({
             lastValueVisible: false,
             crosshairMarkerVisible: false,
             priceFormat: price,
+            // The candles' auto-scale counts every element (AC-79); a hidden line changes nothing.
+            autoscaleInfoProvider: () => null,
           });
           s.setData(d.data);
           drawn.lines.push(s);
@@ -424,6 +655,7 @@ export function RunChart({
               ? new ZonePrimitive(d.rects, d.color, d.dashed)
               : new DotsPrimitive(d.dots, d.color, d.hollow);
           h.candles.attachPrimitive(p);
+          p.onProject = probe;
           drawn.prims.push(p);
           counts[d.type] += 1;
         }
@@ -437,12 +669,17 @@ export function RunChart({
     h.points = equityRows ? equityPoints(equityRows, data) : null;
     applyVisible();
     // The same time range, whatever the new timeframe's bar count (plan 1.7).
-    ignoreUntil.current = performance.now() + IGNORE_MS;
-    place(handles.current, wanted.current);
-    if (!h.drawn) requestAnimationFrame(() => place(handles.current, wanted.current));
-    const logical = h.chart.timeScale().getVisibleLogicalRange?.();
-    if (logical) lastWidth.current = logical.to - logical.from;
+    place(h, view.current, bars.current, view.current.wanted);
+    if (!h.drawn)
+      requestAnimationFrame(() =>
+        place(handles.current, view.current, bars.current, view.current.wanted),
+      );
+    view.current.measure(h.chart.timeScale().getVisibleLogicalRange?.() ?? null);
     h.drawn = true;
+    const f = fit.current;
+    f.bars = data.bars;
+    f.drawings = drawings;
+    f.version += 1;
     el.dataset.bars = String(candleData.length);
     el.dataset.markers = String(h.marks.length);
     el.dataset.lines = String(counts.line);
@@ -451,6 +688,7 @@ export function RunChart({
     el.dataset.orders = String(h.orderSegs.length);
     el.dataset.equity = String(h.points?.balance.length ?? 0);
     el.dataset.timeframe = data.timeframe;
+    probe();
   };
 
   // `draw` reads only refs and its arguments; a new chart object (zone, digits) needs a redraw.
@@ -468,11 +706,16 @@ export function RunChart({
 
   useImperativeHandle(handle, () => ({
     setBars: (data, tradeRows) => draw(data, tradeRows, paletteRef.current),
-    setVisibleRange: (range) => {
-      wanted.current = range;
-      ignoreUntil.current = performance.now() + IGNORE_MS;
-      place(handles.current, range);
+    setVisibleRange: (range, opts) => {
+      view.current.wanted = range;
+      if (opts?.resetPrice) handles.current?.chart.priceScale("right").setAutoScale(true);
+      place(handles.current, view.current, bars.current, range);
       onRange.current?.(range, true);
+      reportPrice();
+    },
+    autoScale: () => {
+      handles.current?.chart.priceScale("right").setAutoScale(true);
+      reportPrice();
     },
     setVisible: (id, visible) => {
       if (visible) hidden.current.delete(id);
@@ -493,7 +736,7 @@ export function RunChart({
       {hover && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute z-10 max-w-64 rounded-md border bg-surface px-2 py-1 text-xs break-words shadow-none"
+          className="pointer-events-none absolute z-10 max-w-64 rounded-md border bg-surface px-2 py-1 text-xs break-words whitespace-pre-line shadow-none"
           style={{ left: hover.x + 12, top: hover.y + 12 }}
         >
           {hover.text}

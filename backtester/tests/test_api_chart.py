@@ -12,7 +12,17 @@ from pathlib import Path
 import httpx
 import pytest
 from api_server import api_client
-from big_run import FIVE_YEARS_M1, METRICS, record, write_big_run
+from big_run import (
+    FIVE_YEARS_M1,
+    METRICS,
+    SPARSE,
+    SPARSE_EVERY_DAYS,
+    SPARSE_FIRST_DAY,
+    record,
+    sparse_value,
+    write_big_run,
+)
+from big_run import START as BIG_START
 from fastapi.testclient import TestClient
 from test_api_runs import BARS, BROKERS, FULL, QUALITY, T_S, free_port, vm_hwm_kib, write_runs
 
@@ -237,6 +247,93 @@ def test_chart_range_must_be_integers(api: TestClient) -> None:
     assert r.status_code == 422
 
 
+# AC-95: values at the range's edges (D-8)
+
+DAY_M = 1440
+EDGE_FROM = 4 * DAY_M  # the range: minutes 5760-5769 after START
+EDGE_ELEMENTS = [
+    ElementRow("Zone", "zone", step(DAY_M), "used", low=1.0, high=1.1),  # 3 days before `from`
+    ElementRow("Roll", "marker", step(DAY_M), "used", value=1.05, text="a"),
+    ElementRow("SMA", "line", step(EDGE_FROM - 30), "used", value=1.01),
+    ElementRow("SMA", "line", step(EDGE_FROM - 30), "final", value=1.02),
+    ElementRow("SMA", "line", step(EDGE_FROM - 20), "used", value=1.03),
+    ElementRow("SMA", "line", step(EDGE_FROM - 20), "final"),  # a removed final value
+    ElementRow("SMA", "line", step(EDGE_FROM + 40), "used", value=1.04),
+    ElementRow("SMA", "line", step(EDGE_FROM + 50), "used", value=1.05),
+    ElementRow("Lvl", "level", step(EDGE_FROM + 5), "used", value=1.5),  # nothing before
+    ElementRow("Lvl", "level", step(EDGE_FROM + 100), "used", value=1.6),
+]
+
+
+def edge_client(tmp_path: Path, minutes: list[int], elements: list[ElementRow]) -> TestClient:
+    root = tmp_path / "runs"
+    write_run(root, RUN, bars(START, minutes), elements)
+    return api_client(
+        bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
+    )
+
+
+def test_chart_edge_values_are_the_last_before_and_the_first_after_the_range(
+    tmp_path: Path,
+) -> None:
+    minutes = list(range(0, 5 * DAY_M, 60)) + list(range(EDGE_FROM, EDGE_FROM + 10))
+    api = edge_client(tmp_path, sorted(set(minutes)), EDGE_ELEMENTS)
+    lo = START_S + EDGE_FROM * 60
+    body = chart(api, **{"from": lo, "to": lo + 600})
+    assert body["timeframe"] == "M1"
+    by_name = {e["name"]: e for e in body["elements"]}
+    none, empty_zone = {"time": [], "value": []}, {"time": [], "low": [], "high": []}
+    # Set 3 days before `from`: found by the widening search; no final rows, none after.
+    assert by_name["Zone"]["used"] == empty_zone
+    assert by_name["Zone"]["before"] == {
+        "used": {"time": [START_S + DAY_M * 60], "low": [1.0], "high": [1.1]},
+        "final": empty_zone,
+    }
+    assert by_name["Zone"]["after"] == {"used": empty_zone, "final": empty_zone}
+    # Values on both sides and none inside; the last final value before is a removed one.
+    assert by_name["SMA"]["used"] == none and by_name["SMA"]["final"] == none
+    assert by_name["SMA"]["before"] == {
+        "used": {"time": [lo - 20 * 60], "value": [1.03]},
+        "final": {"time": [lo - 20 * 60], "value": [None]},
+    }
+    assert by_name["SMA"]["after"] == {
+        "used": {"time": [lo + 40 * 60], "value": [1.04]},
+        "final": none,
+    }
+    # Nothing before: no row; the first value after `to`.
+    assert by_name["Lvl"]["used"] == {"time": [lo + 300], "value": [1.5]}
+    assert by_name["Lvl"]["before"] == {"used": none, "final": none}
+    lvl_after = {"time": [lo + 100 * 60], "value": [1.6]}
+    assert by_name["Lvl"]["after"] == {"used": lvl_after, "final": none}
+    # A marker before `from` gets neither key.
+    assert "before" not in by_name["Roll"] and "after" not in by_name["Roll"]
+    assert by_name["Roll"]["used"] == {"time": [], "value": [], "text": []}
+
+
+def test_chart_edge_values_snap_to_the_chart_bar_on_m5(tmp_path: Path) -> None:
+    # `from` is 2 minutes into the M5 bar of minutes 0-4, `to` 3 minutes into the bar of
+    # 20000-20004. Rows that snap to a bar opening before `from` are `before`, the last of that
+    # bar; `after` is the last row of the first bar opening at or after `to`.
+    elements = [
+        ElementRow("SMA", "line", step(1), "used", value=1.01),
+        ElementRow("SMA", "line", step(3), "used", value=1.03),  # after `from`, in bar 0
+        ElementRow("SMA", "line", step(7), "used", value=1.07),
+        ElementRow("SMA", "line", step(20_004), "used", value=1.2),  # after `to`, in bar 20000
+        ElementRow("SMA", "line", step(20_006), "used", value=1.21),
+        ElementRow("SMA", "line", step(20_008), "used", value=1.22),
+        ElementRow("SMA", "line", step(20_012), "used", value=1.23),
+    ]
+    minutes = list(range(10)) + list(range(20_000, 20_015))
+    api = edge_client(tmp_path, minutes, elements)
+    lo, hi = START_S + 120, START_S + 20_003 * 60
+    body = chart(api, **{"from": lo, "to": hi})
+    assert body["timeframe"] == "M5"
+    sma = next(e for e in body["elements"] if e["name"] == "SMA")
+    assert sma["used"] == {"time": [START_S + 300, START_S + 20_000 * 60], "value": [1.07, 1.2]}
+    assert sma["before"]["used"] == {"time": [START_S], "value": [1.03]}
+    assert sma["after"]["used"] == {"time": [START_S + 20_005 * 60], "value": [1.22]}
+
+
 WEEK = 7 * 86400
 DAY = 86400
 
@@ -256,12 +353,34 @@ def serve(root: Path, tmp_path: Path):  # noqa: ANN201
     return proc, port, log
 
 
+def assert_edges(body: dict, params: dict, before: int, after: int) -> None:
+    """The dense `SMA 10` has its edge values one bar before `from` and at `to`; the sparse line
+    its values `before` and `after` (`big_run.sparse_value`), with none inside."""
+    lo, hi = params["from"], params["to"]
+    by_name = {e["name"]: e for e in body["elements"]}
+    assert by_name["SMA 10"]["before"]["used"]["time"] == [lo - 60]
+    assert by_name["SMA 10"]["after"]["used"]["time"] == [hi]
+    zigzag = by_name[SPARSE]
+    assert zigzag["used"] == {"time": [], "value": []}
+    first = int(BIG_START.timestamp())
+    day = SPARSE_FIRST_DAY * DAY
+    every = SPARSE_EVERY_DAYS * DAY
+    assert zigzag["before"]["used"] == {
+        "time": [first + day + before * every],
+        "value": [sparse_value(before)],
+    }
+    assert zigzag["after"]["used"] == {
+        "time": [first + day + after * every],
+        "value": [sparse_value(after)],
+    }
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs Linux /proc")
 def test_api_serves_any_range_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: Path) -> None:
     root = tmp_path / "runs"
     big = "01JFZ00000000000000000B1G0"
-    write_big_run(root, big, bars=FIVE_YEARS_M1, elements=FIVE_YEARS_M1)
+    write_big_run(root, big, bars=FIVE_YEARS_M1, elements=FIVE_YEARS_M1, sparse=True)
     proc, port, log = serve(root, tmp_path)
     first = int(datetime(2021, 1, 4, tzinfo=UTC).timestamp())
     span = (FIVE_YEARS_M1 - 1) * 60
@@ -283,6 +402,9 @@ def test_api_serves_any_range_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: P
                 "week": ({"from": first + 30 * DAY, "to": first + 30 * DAY + WEEK}, "M1"),
                 "day": ({"from": first + 400 * DAY, "to": first + 401 * DAY}, "M1"),
             }
+            # The sparse line's values (days 15, 45, ... 375, 405, ...) around each range, as
+            # (k before, k after): none of them falls inside (AC-95).
+            sparse_edges = {"week": (0, 1), "day": (12, 13)}
             for _ in range(2):
                 for name, (params, tf) in cases.items():
                     t0 = time.monotonic()
@@ -293,6 +415,8 @@ def test_api_serves_any_range_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: P
                     assert body["timeframe"] == tf, name
                     assert 0 < len(body["bars"]["time"]) <= 20_000, name
                     assert took < 1.0, (name, took)
+                    if name in sparse_edges:
+                        assert_edges(body, params, *sparse_edges[name])
         assert vm_hwm_kib(proc.pid) < 300 * 1024
     finally:
         proc.terminate()
@@ -308,6 +432,7 @@ def test_chart_older_run_gives_line_elements_with_used_values_only(tmp_path: Pat
     r = old.get(f"/api/v1/runs/{FULL}/chart")
     assert r.status_code == 200
     none = {"time": [], "value": []}
+    nothing = {"used": none, "final": none}
     assert r.json() == {
         "timeframe": "H1",
         "from": T_S,  # the first bar's open, then the end of the period (AC-12)
@@ -321,9 +446,11 @@ def test_chart_older_run_gives_line_elements_with_used_values_only(tmp_path: Pat
         },
         "elements": [
             {"name": "SMA 2", "kind": "line", "has_final": False,
-             "used": {"time": [T_S + 3600, T_S + 7200], "value": [1.0805, 1.0815]}, "final": none},
+             "used": {"time": [T_S + 3600, T_S + 7200], "value": [1.0805, 1.0815]}, "final": none,
+             "before": nothing, "after": nothing},
             {"name": "SMA 3", "kind": "line", "has_final": False,
-             "used": {"time": [T_S + 7200, T_S + 10800], "value": [1.081, 1.082]}, "final": none},
+             "used": {"time": [T_S + 7200, T_S + 10800], "value": [1.081, 1.082]}, "final": none,
+             "before": nothing, "after": nothing},
         ],
     }  # fmt: skip
     assert T_S == 1740992400
@@ -338,8 +465,13 @@ def test_chart_older_run_lists_an_element_without_values_in_range(tmp_path: Path
     r = old.get(f"/api/v1/runs/{FULL}/chart", params={"from": T_S, "to": T_S + 7200})
     assert r.status_code == 200
     none = {"time": [], "value": []}
+    nothing = {"used": none, "final": none}
+    # Their next values, at T_S + 7200, are the `after` values, `used` only (AC-95).
     assert r.json()["elements"] == [
         {"name": "SMA 2", "kind": "line", "has_final": False,
-         "used": {"time": [T_S + 3600], "value": [1.0805]}, "final": none},
-        {"name": "SMA 3", "kind": "line", "has_final": False, "used": none, "final": none},
+         "used": {"time": [T_S + 3600], "value": [1.0805]}, "final": none, "before": nothing,
+         "after": {"used": {"time": [T_S + 7200], "value": [1.0815]}, "final": none}},
+        {"name": "SMA 3", "kind": "line", "has_final": False, "used": none, "final": none,
+         "before": nothing,
+         "after": {"used": {"time": [T_S + 7200], "value": [1.081]}, "final": none}},
     ]  # fmt: skip

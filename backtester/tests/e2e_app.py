@@ -40,6 +40,7 @@ PROJECT = Path(__file__).resolve().parent.parent
 WITH_TRADES = "01JFZ00000000000000000E2E1"
 NO_TRADES = "01JFZ00000000000000000E2E2"
 RICH = "01JFZ00000000000000000E2E3"  # zones, levels, markers, final values, orders and equity
+LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -51,6 +52,13 @@ QUALITY = {  # B1-market-data plan 1.9
     "short_history": None,
 }
 START = datetime(2025, 3, 3, tzinfo=UTC)  # a Monday
+LONG_START = datetime(2025, 1, 6, tzinfo=UTC)  # a Monday; 12 weeks of M1 to 2025-03-28
+LONG_PERIOD = {
+    "from": "2025-01-06",
+    "to": "2025-03-28",
+    "start_utc": "2025-01-06T00:00:00Z",
+    "end_utc": "2025-03-29T00:00:00Z",
+}
 
 
 def hourly(n: int) -> list[Bar]:
@@ -121,10 +129,16 @@ def rich_orders(bars: list[Bar]) -> list[OrderEvent]:
     ]
 
 
-def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams, extra: list[dict]) -> dict:
+def record(
+    run_id: str,
+    bars: list[Bar],
+    params: SampleMaCrossParams,
+    extra: list[dict],
+    long: bool = False,
+) -> dict:
     out = {
         "run_id": run_id,
-        "created_utc": "2026-12-07T10:00:00Z",
+        "created_utc": "2026-12-06T10:00:00Z" if long else "2026-12-07T10:00:00Z",
         "strategy": {"type": SampleMaCross.type_id, "version": SampleMaCross.version},
         "engine_version": "1",
         "app_version": "e2e",
@@ -136,8 +150,10 @@ def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams, extra: lis
             "contract_size": EURUSD.contract_size,
             "currency_profit": EURUSD.currency_profit,
         },
-        "timeframe": "H1",
-        "period": {
+        "timeframe": "M1" if long else "H1",
+        "period": LONG_PERIOD
+        if long
+        else {
             "from": "2025-03-03",
             "to": "2025-03-31",
             "start_utc": "2025-03-02T22:00:00Z",
@@ -153,7 +169,7 @@ def record(run_id: str, bars: list[Bar], params: SampleMaCrossParams, extra: lis
             "sha256": bars_sha256(bars),
         },
     }
-    out["timeframes"] = [out["bars"] | {"timeframe": "H1"}]
+    out["timeframes"] = [out["bars"] | {"timeframe": "M1" if long else "H1"}]
     out["chart_elements"] = [
         {"name": e.name, "kind": e.kind} for e in SampleMaCross.chart_elements(params)
     ] + extra
@@ -211,12 +227,81 @@ def write_run(
     index.add(index_row(run_id, rec, stats))
 
 
+LONG_ELEMENTS = [
+    {"name": "ZigZag", "kind": "line"},
+    {"name": "E50", "kind": "line"},
+    {"name": "Margin zone", "kind": "zone"},
+    {"name": "Daily close", "kind": "marker"},
+]
+
+
+def long_bars() -> list[Bar]:
+    """Monday to Friday M1 bars from 2025-01-06 to 2025-03-28: 86,400 of them."""
+    bars: list[Bar] = []
+    for day in range(12 * 7):
+        d = LONG_START + timedelta(days=day)
+        if d.weekday() >= 5:
+            continue
+        for minute in range(1440):
+            i = len(bars)
+            mid = 1.08 + 0.02 * math.sin(i / 9000) + 0.002 * math.sin(i / 300)
+            o = round(mid, 5)
+            c = round(mid + 0.0003 * math.sin(i), 5)
+            high, low = round(max(o, c) + 0.0002, 5), round(min(o, c) - 0.0002, 5)
+            bars.append(Bar(d + timedelta(minutes=minute), o, high, low, c, 50, 7))
+    return bars
+
+
+def long_elements(bars: list[Bar]) -> list[ElementRow]:
+    """margin_zone_e50's shapes (B1-mz-e50-core): a ZigZag value every 3 days (a final value on
+    every 2nd), an E50 line and a zone each H4 bar, a daily close marker with its text on every
+    5th (`True` or `False`) and a final ring on every 3rd."""
+    m = Timeframe.M1.bar
+    out: list[ElementRow] = []
+    per_day = 1440
+    for k, i in enumerate(range(0, len(bars), 3 * per_day)):
+        close = bars[i].time_utc + m
+        out.append(ElementRow("ZigZag", "line", close, "used", value=bars[i].close))
+        if k % 2 == 1:
+            out.append(ElementRow("ZigZag", "line", close, "final", value=bars[i].close + 0.002))
+    for i in range(0, len(bars), 240):
+        close = bars[i].time_utc + m
+        e50 = bars[i].close - 0.011  # about 110 pips from the price, as on a real run
+        out.append(ElementRow("E50", "line", close, "used", value=e50))
+        out.append(ElementRow("Margin zone", "zone", close, "used", low=e50 - 0.002, high=e50))
+    for k, i in enumerate(range(per_day - 1, len(bars), per_day)):
+        close = bars[i].time_utc + m
+        text = ("True" if k % 2 == 0 else "False") if k % 5 == 4 else None
+        value = bars[i].close
+        out.append(ElementRow("Daily close", "marker", close, "used", value=value, text=text))
+        if k % 3 == 0:
+            out.append(
+                ElementRow("Daily close", "marker", close, "final", value=bars[i].close + 0.001)
+            )
+    order = {e["name"]: n for n, e in enumerate(LONG_ELEMENTS)}
+    out.sort(key=lambda r: (order[r.name], r.time, r.view))
+    return out
+
+
+def write_long(root: Path, index: SqliteRunIndex) -> None:
+    """A run with no trades, so it needs no engine: only the bars and the elements."""
+    bars = long_bars()
+    rec = record(LONG, bars, SampleMaCrossParams(fast=10, slow=30), LONG_ELEMENTS, long=True)
+    rec["chart_elements"] = LONG_ELEMENTS
+    stats = metrics([], 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
+    RunFiles(root).write(
+        LONG, rec, stats, [], {Timeframe.M1: bars}, long_elements(bars), QUALITY, [], []
+    )
+    index.add(index_row(LONG, rec, stats))
+
+
 def write_runs(root: Path, db: Path) -> None:
     index = SqliteRunIndex(db)
     params = SampleMaCrossParams(fast=10, slow=30)
     write_run(root, WITH_TRADES, hourly(400), params, index)
     write_run(root, NO_TRADES, hourly(20), params, index)
     write_run(root, RICH, hourly(400), params, index, rich=True)
+    write_long(root, index)
     index.close()
 
 

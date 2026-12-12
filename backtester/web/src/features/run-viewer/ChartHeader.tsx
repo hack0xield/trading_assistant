@@ -1,7 +1,9 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Trade } from "@/api/queries";
+import type { PriceState } from "@/chart/RunChart";
 import { type Range, type Step, stepTrade, TIMEFRAME_SECONDS, unmoved } from "@/chart/range";
+import { formatFactor, zoomFactor } from "@/chart/scale";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { localParts } from "@/lib/time";
@@ -15,8 +17,12 @@ type Props = {
   trades: Trade[];
   /** The run's timeframes. */
   timeframes: string[];
-  onView: (range: Range) => void;
+  /** The price scale's state (AC-83, AC-84). */
+  price: PriceState;
+  /** Moves the view; `resetPrice` turns the price auto-scale back on (AC-85, AC-86). */
+  onView: (range: Range, opts?: { resetPrice?: boolean }) => void;
   onWhole: () => void;
+  onAuto: () => void;
 };
 
 const TARGET = "max-md:size-11";
@@ -24,8 +30,8 @@ const TARGET = "max-md:size-11";
 const WHOLE_TOLERANCE = 0.99;
 const MIN_VIEW_BARS = 10;
 
-/** `<symbol> · <chart timeframe>`, the visible days, ‹ › between trades, − + and Whole run
- * (AC-29). */
+/** `<symbol> · <chart timeframe>`, the visible days, the zoom and price-scale state, ‹ › between
+ * trades, − +, Auto and Whole run (AC-29, AC-81–AC-86). */
 export function ChartHeader({
   symbol,
   timeframe,
@@ -34,8 +40,10 @@ export function ChartHeader({
   zone,
   trades,
   timeframes,
+  price,
   onView,
   onWhole,
+  onAuto,
 }: Props) {
   const t = useT();
   const bar = TIMEFRAME_SECONDS[timeframe] ?? 60;
@@ -54,7 +62,7 @@ export function ChartHeader({
   const go = (step: Step | null) => {
     if (!step) return;
     setStepped(step);
-    onView(step.view);
+    onView(step.view, { resetPrice: true });
   };
   const width = visible[1] - visible[0];
   const wholeWidth = whole[1] - whole[0];
@@ -71,8 +79,21 @@ export function ChartHeader({
         <span className="text-xs text-muted-foreground tabular-nums">
           {localParts(visible[0], zone).date} – {localParts(visible[1], zone).date}
         </span>
+        <span
+          data-testid="chart-scale"
+          className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+        >
+          {t("chart_zoom_factor", { f: formatFactor(zoomFactor(whole, visible)) })} ·{" "}
+          {price.auto
+            ? t("chart_price_auto")
+            : t("chart_price_factor", { f: formatFactor(price.factor) })}
+        </span>
       </div>
-      <div role="toolbar" aria-label={t("chart_controls")} className="flex items-center gap-1">
+      <div
+        role="toolbar"
+        aria-label={t("chart_controls")}
+        className="flex flex-wrap items-center gap-1"
+      >
         <Button
           variant="ghost"
           size="icon"
@@ -113,9 +134,22 @@ export function ChartHeader({
         >
           <Plus />
         </Button>
-        <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onWhole}>
-          {t("chart_whole_run")}
-        </Button>
+        {/* Auto and Whole run wrap together on a narrow phone. */}
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-md:h-11"
+            aria-label={t("chart_auto_label")}
+            disabled={price.auto}
+            onClick={onAuto}
+          >
+            {t("chart_auto")}
+          </Button>
+          <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onWhole}>
+            {t("chart_whole_run")}
+          </Button>
+        </div>
       </div>
     </div>
   );

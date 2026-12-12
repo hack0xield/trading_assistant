@@ -1,7 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import {
   ApiError,
   type RunRow,
@@ -158,9 +158,26 @@ function usd(n: number): string {
   return `${n > 0 ? "+" : n < 0 ? "−" : ""}${text}`;
 }
 
+/** The whole row opens the run: a click or Enter in this tab, a Ctrl, Cmd or middle click in a new
+ * one (AC-73–AC-75). The Run cell's link keeps its own behaviour. */
 function RunTableRow({ run, zone }: { run: RunRow; zone: string }) {
+  const navigate = useNavigate();
+  const url = `/runs/${run.run_id}`;
+  const openTab = () => window.open(url, "_blank", "noopener");
   return (
-    <TableRow>
+    <TableRow
+      tabIndex={0}
+      className="cursor-pointer hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      onClick={(e) => (e.ctrlKey || e.metaKey ? openTab() : navigate(url))}
+      onAuxClick={(e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        openTab();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) navigate(url);
+      }}
+    >
       <TableCell className="tabular-nums">
         {formatLocal(isoSeconds(run.created_utc), zone)}
       </TableCell>
@@ -180,8 +197,10 @@ function RunTableRow({ run, zone }: { run: RunRow; zone: string }) {
       </TableCell>
       <TableCell>
         <Link
-          to={`/runs/${run.run_id}`}
+          to={url}
           translate="no"
+          onClick={(e) => e.stopPropagation()}
+          onAuxClick={(e) => e.stopPropagation()}
           className="block max-w-32 truncate font-mono text-xs underline"
         >
           {run.run_id}

@@ -14,10 +14,24 @@ const ELEMENTS: Chart["elements"] = [
   { name: "Margin zone", kind: "zone", has_final: false, used: none, final: none },
   { name: "Daily close", kind: "marker", has_final: false, used: none, final: none },
 ];
+const IDS = [
+  "buy",
+  "short",
+  "exit",
+  "sltp",
+  "orders",
+  "element:SMA 10",
+  "element:E50",
+  "element:Margin zone",
+  "element:Daily close",
+  "equity",
+  "drawdown",
+];
 
 function setup(hidden: string[] = [], placed: number | null = 4) {
   const onToggle = vi.fn();
   const onShowAll = vi.fn();
+  const onHideAll = vi.fn();
   render(
     <Legend
       typeName="margin_zone_e50"
@@ -27,9 +41,10 @@ function setup(hidden: string[] = [], placed: number | null = 4) {
       hidden={new Set(hidden)}
       onToggle={onToggle}
       onShowAll={onShowAll}
+      onHideAll={onHideAll}
     />,
   );
-  return { onToggle, onShowAll };
+  return { onToggle, onShowAll, onHideAll };
 }
 
 describe("Legend", () => {
@@ -94,6 +109,25 @@ describe("Legend", () => {
     const { onShowAll } = setup(["exit", "equity"]);
     await userEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(onShowAll).toHaveBeenCalledOnce();
+  });
+
+  it("AC-76: Hide all asks to hide every row, trades, elements and panes", async () => {
+    const { onHideAll } = setup(["exit"]);
+    await userEvent.click(screen.getByRole("button", { name: "Hide all" }));
+    expect(onHideAll).toHaveBeenCalledWith([...IDS]);
+  });
+
+  it("AC-77: Show all is disabled while every row is checked", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Show all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hide all" })).toBeEnabled();
+  });
+
+  it("AC-78: Hide all is disabled while no row is checked", () => {
+    setup([...IDS]);
+    expect(screen.getByRole("button", { name: "Hide all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show all" })).toBeEnabled();
+    for (const b of screen.getAllByRole("checkbox")) expect(b).not.toBeChecked();
   });
 
   it("7.4: rows take the keyboard focus and Space toggles", async () => {

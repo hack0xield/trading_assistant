@@ -92,8 +92,67 @@ test.describe("desktop", () => {
     await legend.getByRole("button", { name: "Show all" }).click();
     await expect(chart).toHaveAttribute("data-hidden", "");
     for (const box of await boxes.all()) await expect(box).toBeChecked();
+    await expect(legend.getByRole("button", { name: "Show all" })).toBeDisabled();
+    // Hide all leaves only the candles (AC-76, AC-78).
+    await legend.getByRole("button", { name: "Hide all" }).click();
+    await expect(chart).toHaveAttribute(
+      "data-hidden",
+      [
+        "buy",
+        "drawdown",
+        "element:Band",
+        "element:Peak",
+        "element:Pivot",
+        "element:SMA 10",
+        "element:SMA 30",
+        "equity",
+        "exit",
+        "orders",
+        "short",
+        "sltp",
+      ].join(","),
+    );
+    for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+    await expect(legend.getByRole("button", { name: "Hide all" })).toBeDisabled();
+    await legend.getByRole("button", { name: "Show all" }).click();
+    await expect(chart).toHaveAttribute("data-hidden", "");
     expect(chartRequests.length).toBe(before);
     expect(errors).toEqual([]);
+  });
+
+  test("a marker's bar shows a tooltip line naming it, and other bars none (AC-90, AC-91)", async ({
+    page,
+  }) => {
+    await page.goto(`/runs/${RICH}`);
+    const chart = page.getByTestId("run-chart");
+    await expect(chart).toHaveAttribute("data-bars", "400");
+    const box = await chart.boundingBox();
+    if (!box) throw new Error("no chart box");
+    // RICH's first Peak marker: bar 5, 2025-03-03 05:00 UTC, at its high 1.08395 with "peak 5".
+    const bar5 = Date.parse("2025-03-03T05:00:00Z") / 1000;
+    const y = box.y + 120;
+    /** The x of the bar opening at `time`: a sweep from the left until the crosshair is on it. */
+    const xOf = async (time: number) => {
+      for (let x = box.x + 1; x < box.x + 120; x += 1) {
+        await page.mouse.move(x, y);
+        if (Number(await chart.getAttribute("data-crosshair")) === time) return x;
+      }
+      throw new Error(`no x for ${time}`);
+    };
+    const x5 = await xOf(bar5);
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toHaveText("Peak · 1.08395 · peak 5");
+    await xOf(bar5 + 3600);
+    await expect(tooltip).toHaveCount(0);
+    // A hidden element has no tooltip line.
+    await page
+      .getByRole("region", { name: "Legend" })
+      .getByRole("checkbox", { name: "Peak" })
+      .click();
+    await page.mouse.move(x5 + 1, y);
+    await page.mouse.move(x5, y);
+    await expect(chart).toHaveAttribute("data-crosshair", String(bar5));
+    await expect(tooltip).toHaveCount(0);
   });
 
   test("the dark theme draws the same run (AC-54)", async ({ page }) => {
