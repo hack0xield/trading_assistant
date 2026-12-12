@@ -308,3 +308,76 @@ def test_the_diff_of_a_branch_merged_twice_spans_both_merges(run, tmp_path: Path
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "git diff: 2 files changed" in summary(result.stdout)
+
+
+REUSED_OUT = (
+    "verify-plan: same tree as the passing run of 2026-12-12 18:36:00 +0200, "
+    "output reused (fingerprint 0123456789ab)\nok     check.sh  ./check.sh --full\n"
+)
+
+
+def result(minute: int, tool_id: str, content: str) -> dict:
+    return {
+        "type": "user",
+        "timestamp": at(minute),
+        "gitBranch": BRANCH,
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": content}],
+        },
+    }
+
+
+def commands_row(stdout: str, name: str) -> list[str]:
+    """The agent's row of the Commands table, keyed by its header."""
+    table = stdout.split("## Commands")[1]
+    header = next(ln for ln in table.splitlines() if ln.startswith("| Agent |"))
+    keys = [cell.strip() for cell in header.strip("|").split("|")]
+    row = next(ln for ln in table.splitlines() if ln.startswith(f"| {name} |"))
+    return dict(zip(keys, [cell.strip() for cell in row.strip("|").split("|")], strict=True))
+
+
+def launched(job: str) -> str:
+    return f"Command running in background with ID: {job}. Output is being written to: /t/{job}.out"
+
+
+def test_a_verify_plan_call_that_reused_its_output_counts_apart_from_a_real_run(run) -> None:
+    """review-round-time 3.4: real and reused runs, in the foreground and in the background."""
+    verify = "python3 .claude/hooks/verify-plan.py docs/specs/p/spec-a"
+    real = "ok     check.sh  ./check.sh --full\nverify-plan: 1 ok (0 ran in check.sh), 0 failed\n"
+
+    def background(tool_id: str) -> dict:
+        return {**bash(tool_id, verify), "input": {"command": verify, "run_in_background": True}}
+
+    read = {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "/t/aaa1.out"}}
+    agent = {"type": "tool_use", "id": "g1", "name": "Agent", "input": {"prompt": "review"}}
+    records = [
+        assistant(5, "s1", bash("b1", verify)),
+        result(12, "b1", real),
+        assistant(13, "s2", bash("b2", verify)),
+        result(13, "b2", REUSED_OUT),
+        assistant(14, "s3", background("b3")),
+        result(14, "b3", launched("aaa1")),
+        assistant(14, "s4", background("b4")),
+        result(14, "b4", launched("bbb2")),
+        assistant(15, "s5", bash("b5", "cat /t/bbb2.out")),
+        result(15, "b5", REUSED_OUT),
+        assistant(16, "s6", bash("b6", "cat /t/bbb2.out")),
+        result(16, "b6", REUSED_OUT),
+        assistant(17, "s7", read),
+        result(17, "r1", real),
+        assistant(18, "s8", bash("b8", "grep -F 'output reused' .claude/agents/reviewer.md")),
+        result(18, "b8", "output reused"),
+        assistant(19, "s9", bash("b9", verify.replace(".py", ".py --changed"))),
+        result(19, "b9", "backtester/tests/test_a.py\n"),
+        assistant(20, "s10", agent),
+        result(20, "g1", "the reviewer's run printed: " + REUSED_OUT),
+    ]
+
+    out, _ = run(subagents=[("agent-r", "reviewer", records)])
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    row = commands_row(out.stdout, "reviewer")
+    assert row["verify-plan"].split(" / ")[0] == "2"
+    assert row["verify-plan reused"].split(" / ")[0] == "2"
+    assert row["other"].split(" / ")[0] == "4"

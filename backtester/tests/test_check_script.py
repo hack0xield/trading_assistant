@@ -40,15 +40,33 @@ OK_LINE = r"ok   {} \d+\.\d s"
 LAST_LINE = r"check\.sh {}: \d+\.\d s \(budget {} s\)"
 
 
-@pytest.fixture
-def project(tmp_path: Path) -> Path:
+def make_project(tmp_path: Path, *, real_web: bool) -> Path:
+    """A copy of the project. Its `web/` is a stub whose `check` only echoes, unless the test is
+    about the web stage: every real check.sh run already runs the real web check, and the stub
+    saves its 15 s per test (review-round-time 2.4)."""
     for name in ["pyproject.toml", "uv.lock", "check.sh"]:
         shutil.copy(PROJECT / name, tmp_path)
     shutil.copytree(PROJECT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("__pycache__"))
-    skip = shutil.ignore_patterns("node_modules", "dist", "test-results", "playwright-report")
-    shutil.copytree(PROJECT / "web", tmp_path / "web", ignore=skip)
-    (tmp_path / "web" / "node_modules").symlink_to(PROJECT / "web" / "node_modules")
+    if real_web:
+        skip = shutil.ignore_patterns("node_modules", "dist", "test-results", "playwright-report")
+        shutil.copytree(PROJECT / "web", tmp_path / "web", ignore=skip)
+        (tmp_path / "web" / "node_modules").symlink_to(PROJECT / "web" / "node_modules")
+    else:
+        (tmp_path / "web" / "node_modules").mkdir(parents=True)
+        (tmp_path / "web" / "package.json").write_text(
+            '{"private": true, "scripts": {"check": "echo stub web check"}}\n'
+        )
     return tmp_path
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    return make_project(tmp_path, real_web=False)
+
+
+@pytest.fixture
+def web_project(tmp_path: Path) -> Path:
+    return make_project(tmp_path, real_web=True)
 
 
 def plant(project: Path, *files: tuple[str, str]) -> None:
@@ -79,7 +97,8 @@ def run_check_script(project: Path, cwd: Path, *args: str) -> subprocess.Complet
 
 
 @pytest.mark.parametrize("failing", CHECKS)
-def test_stops_at_the_first_failed_check(project: Path, failing: str) -> None:
+def test_stops_at_the_first_failed_check(tmp_path: Path, failing: str) -> None:
+    project = make_project(tmp_path, real_web=failing == "web")
     path, content = PLANTED[failing]
     if CHECKS.index(failing) > CHECKS.index("pytest"):
         ok_path, ok_content = PASSING_TEST
@@ -102,8 +121,9 @@ def test_stops_at_the_first_failed_check(project: Path, failing: str) -> None:
         assert f"FAIL {later}" not in lines
 
 
-def test_web_check_needs_node_modules(project: Path) -> None:
+def test_web_check_needs_node_modules(web_project: Path) -> None:
     """B1-minimal-chart plan 1.17: check-only, so it never installs anything itself."""
+    project = web_project
     (project / "web" / "node_modules").unlink()
     ok_path, ok_content = PASSING_TEST
     (project / ok_path).parent.mkdir(exist_ok=True)
@@ -292,7 +312,7 @@ def test_full_tier_stops_at_a_failed_check_before_web_and_starts_no_slow_stage(
 
 def test_full_tier_without_node_modules_fails_web_and_starts_no_slow_stage(project: Path) -> None:
     """Spec 6.2: the slow stage never runs when `web` cannot."""
-    (project / "web" / "node_modules").unlink()
+    (project / "web" / "node_modules").rmdir()
     plant(project, PASSING_TEST, SLOW_PASSING)
 
     result = run_check_script(project, project, "--full")
