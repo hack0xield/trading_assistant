@@ -154,6 +154,9 @@ Improvements to finished stages, found in use; each item gets its own spec (foun
 
 - **B6.1** Crowded trade markers and refused orders: a chart bar with several entries of one side shows one marker with their count, a tooltip lists the bar's trades, and the run viewer says how many orders the broker refused and why (BTS-1.32, BTS-1.36). Found on a 5-year M1 run that ran out of margin in August 2021: about 50 trades a day on D1 stacked into columns of arrows.
 - **B6.2** Chart jumps: a table row, ‹ or › moves the chart once, to the same zoom wherever it starts, with no empty space for a closed market beside the target (BTS-1.35, BTS-1.32). Found in use: each order-row click zoomed in further, down to 20 M1 bars, and orders at Friday's close showed half an empty chart.
+- **B6.3** Table pager on top: the trades, orders and signals tables show the range and ‹ › above the rows as well as below them (BTS-1.35). Found in use: on a long page the founder scrolled to the bottom to turn it.
+- **B6.4** Sort by #: clicking the # header of the trades, orders and signals tables flips them between oldest and newest first, so a run can be read from its end (BTS-1.35). Found in use: the latest trades were on the last page only.
+- **B6.5** Chart to row: clicking a trade or order marker on the chart opens its tab, turns to its page and highlights its row, the reverse of a row click; on a crowded bar it opens the bar's first trade or order (BTS-1.32, BTS-1.35) (founder, 2026-12-12).
 
 **Done when:** each item is deployed and running on the server.
 
