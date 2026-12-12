@@ -210,6 +210,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prices
+         * @description The broker profiles, and one row per symbol of the given profile or else the first.
+         */
+        get: operations["prices_api_v1_data_prices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/prices/{profile}/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Months
+         * @description The symbol's months from January of its first year to the current UTC month.
+         */
+        get: operations["months_api_v1_data_prices__profile___symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/prices/{profile}/{symbol}/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gaps
+         * @description The symbol's gaps, longest first and the earlier of equal ones first.
+         */
+        get: operations["gaps_api_v1_data_prices__profile___symbol__gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/prices/{profile}/{symbol}/outliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Outliers
+         * @description The symbol's outlier bars in time order.
+         */
+        get: operations["outliers_api_v1_data_prices__profile___symbol__outliers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Datasets
+         * @description Every stored dataset name and scope with its latest version.
+         */
+        get: operations["datasets_api_v1_data_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data/datasets/{name}/{scope}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Versions
+         * @description Every version of the dataset, newest first.
+         */
+        get: operations["versions_api_v1_data_datasets__name___scope__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -326,6 +446,13 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /** CalendarOut */
+        CalendarOut: {
+            /** Version */
+            version: number;
+            /** Last Day */
+            last_day: string;
+        };
         /** ChartBarsOut */
         ChartBarsOut: {
             /**
@@ -405,6 +532,11 @@ export interface components {
             earliest_used: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** DatasetsOut */
+        DatasetsOut: {
+            /** Datasets */
+            datasets: components["schemas"]["ReferenceDatasetOut"][];
         };
         /**
          * ElementColumnsOut
@@ -492,6 +624,13 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** GapsOut */
+        GapsOut: {
+            /** Gaps */
+            gaps: components["schemas"]["PriceGapOut"][];
+            /** Total */
+            total: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -569,6 +708,15 @@ export interface components {
              */
             signal: number | null;
         };
+        /** LongestGapOut */
+        LongestGapOut: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Minutes */
+            minutes: number;
+        };
         /**
          * MetricsOut
          * @description `metrics.json` as stored, every key (B1-walking-skeleton AC-37, B2-run-panels AC-1);
@@ -620,6 +768,27 @@ export interface components {
             swap_usd?: number | null;
         } & {
             [key: string]: unknown;
+        };
+        /** MonthOut */
+        MonthOut: {
+            /** Month */
+            month: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "cached" | "not_cached" | "current" | "before_history";
+            /** Version */
+            version: number | null;
+            /** Gaps */
+            gaps: number | null;
+        };
+        /** MonthsOut */
+        MonthsOut: {
+            /** Months */
+            months: components["schemas"]["MonthOut"][];
+            /** Closed Weekdays */
+            closed_weekdays: string[] | null;
         };
         /**
          * OrdersColumnsOut
@@ -680,6 +849,13 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** OutliersOut */
+        OutliersOut: {
+            /** Outliers */
+            outliers: components["schemas"]["PriceOutlierOut"][];
+            /** Total */
+            total: number;
+        };
         /** PeriodOut */
         PeriodOut: {
             /**
@@ -696,6 +872,37 @@ export interface components {
             start_utc: string;
             /** End Utc */
             end_utc: string;
+        };
+        /** PriceGapOut */
+        PriceGapOut: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Minutes */
+            minutes: number;
+        };
+        /** PriceOutlierOut */
+        PriceOutlierOut: {
+            /** Time */
+            time: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "invalid" | "range";
+        };
+        /** PricesOut */
+        PricesOut: {
+            /** Profiles */
+            profiles: string[];
+            /** Profile */
+            profile: string | null;
+            /** Profile File */
+            profile_file: boolean;
+            calendar: components["schemas"]["CalendarOut"] | null;
+            /** Symbols */
+            symbols: components["schemas"]["SymbolOut"][];
         };
         /** QualityDaysOut */
         QualityDaysOut: {
@@ -805,6 +1012,29 @@ export interface components {
              * @description absent before B1-run-store
              */
             record_sha256?: string | null;
+        };
+        /** ReferenceDatasetOut */
+        ReferenceDatasetOut: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Scope */
+            scope: string;
+            /** Description */
+            description: string;
+            /** Latest */
+            latest: number;
+            /** Rows */
+            rows: number;
+            /** First Utc */
+            first_utc: string;
+            /** Last Utc */
+            last_utc: string;
+            /** Imported Utc */
+            imported_utc: string;
+            /** Source */
+            source: string;
         };
         /** RefusedOrderOut */
         RefusedOrderOut: {
@@ -950,6 +1180,26 @@ export interface components {
             /** Types */
             types: components["schemas"]["StrategyTypeOut"][];
         };
+        /** SymbolOut */
+        SymbolOut: {
+            /** Symbol */
+            symbol: string;
+            /** Cached From */
+            cached_from: string | null;
+            /** Cached To */
+            cached_to: string | null;
+            /** Months */
+            months: number;
+            /** History From */
+            history_from: string | null;
+            /** Gaps */
+            gaps: number | null;
+            longest_gap: components["schemas"]["LongestGapOut"] | null;
+            /** Closed Weekdays */
+            closed_weekdays: number | null;
+            /** Outliers */
+            outliers: number | null;
+        };
         /** TimeframeInfoOut */
         TimeframeInfoOut: {
             /** Timeframe */
@@ -1063,6 +1313,28 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VersionOut */
+        VersionOut: {
+            /** Version */
+            version: number;
+            /** Rows */
+            rows: number;
+            /** First Utc */
+            first_utc: string;
+            /** Last Utc */
+            last_utc: string;
+            /** Imported Utc */
+            imported_utc: string;
+            /** Source */
+            source: string;
+            /** Rows Sha256 */
+            rows_sha256: string;
+        };
+        /** VersionsOut */
+        VersionsOut: {
+            /** Versions */
+            versions: components["schemas"]["VersionOut"][];
         };
         /** WorstDayOut */
         WorstDayOut: {
@@ -1449,6 +1721,191 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prices_api_v1_data_prices_get: {
+        parameters: {
+            query?: {
+                profile?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    months_api_v1_data_prices__profile___symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    gaps_api_v1_data_prices__profile___symbol__gaps_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                profile: string;
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    outliers_api_v1_data_prices__profile___symbol__outliers_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                profile: string;
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutliersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    datasets_api_v1_data_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetsOut"];
+                };
+            };
+        };
+    };
+    versions_api_v1_data_datasets__name___scope__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionsOut"];
                 };
             };
             /** @description Validation Error */

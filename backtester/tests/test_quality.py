@@ -1,13 +1,19 @@
 """The data quality check, hand cases in server time `Europe/Athens` (B1-market-data AC-26–AC-31,
 AC-48). In January server time is UTC+2; 2025-01-13 is a Monday."""
 
-from datetime import date, datetime, timedelta
+import random
+import time
+from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from zoneinfo import ZoneInfo
 
+import pyarrow as pa
 import pytest
+import quality_reference
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
-from backtester.domain.market.broker import Bar, ServerTimeRule, format_time, run_range
+from backtester.domain.market.broker import Bar, ServerTimeRule, format_time, run_range, to_ms
 from backtester.domain.market.quality import QualityCheck, quality_line
 
 RULE = ServerTimeRule(zone="Europe/Athens")
@@ -313,3 +319,157 @@ def test_hours_round_half_up() -> None:
         "days": {"open": 1, "closed": 0, "unknown": 0, "after_calendar": 0},
     }  # fmt: skip
     assert "1 gaps, longest 1.3 h from" in str(quality_line(found, str))
+
+
+# AC-3: the column input gives the per-bar check's result (plan 1.3)
+
+# A broker on US daylight saving time with 17:00 New York as its midnight, beside `RULE`.
+US_RULE = ServerTimeRule(zone="America/New_York", shift_hours=7)
+# Weeks around a month end; 2025-03-28 and 2025-10-24 hold the EU, 2025-03-07 and 2025-10-30
+# the US daylight saving change.
+ANCHORS = [date(2024, 2, 27), date(2025, 3, 7), date(2025, 3, 28), date(2025, 10, 24),
+           date(2025, 10, 30)]  # fmt: skip
+BREAKS = [None, (23, 25), (0, 1), (17, 18)]  # server hours from the day's midnight
+INVALID = [(1.1, 1.2, 1.1, 1.05), (0.0, 1.1, 0.0, 1.1), (1.1, 1.05, 1.0, 1.1), (-1, 1, -1, 1)]
+# Ranges in points around 25 medians of 1, 1.5 and 2 points.
+WIDE = [25, 26, 37, 38, 50, 51, 300]
+
+
+def m1_table(m1: list[Bar]) -> pa.Table:
+    """Bars as the price cache stores them (`price_cache.SCHEMA`)."""
+    times = pa.array([to_ms(b.time_utc) for b in m1], pa.int64())
+    return pa.table(
+        {
+            "time": times.cast(pa.timestamp("ms", "UTC")),
+            "open": pa.array([b.open for b in m1], pa.float64()),
+            "high": pa.array([b.high for b in m1], pa.float64()),
+            "low": pa.array([b.low for b in m1], pa.float64()),
+            "close": pa.array([b.close for b in m1], pa.float64()),
+            "tick_volume": pa.array([b.tick_volume for b in m1], pa.int64()),
+            "spread": pa.array([b.spread for b in m1], pa.int64()),
+        }
+    )
+
+
+@st.composite
+def series(draw: st.DrawFn) -> tuple:
+    """A rule, calendar rows, the range and M1 bars cut into calls: by UTC month, then at a few
+    more points."""
+    rule = draw(st.sampled_from([RULE, US_RULE]))
+    first = draw(st.sampled_from(ANCHORS)) + timedelta(days=draw(st.integers(0, 3)))
+    n = draw(st.integers(1, 4))
+    last, last_day = first + timedelta(days=n - 1), first + timedelta(days=draw(st.integers(-1, n)))
+    start, end = run_range(rule, first, last)
+    rows: list[dict] = []
+    no_bars: set[date] = set()
+    flat: set[date] = set()
+    alternate: set[date] = set()
+    for i in range(-1, n + 1):
+        d = first + timedelta(days=i)
+        midnight = datetime(d.year, d.month, d.day)
+        status = draw(st.sampled_from(["open", "open", "open", "closed", "unknown", "no row"]))
+        if status != "open" and draw(st.booleans()):
+            no_bars.add(d)
+        kind = draw(st.sampled_from(["flat", "alternate", "random", "random"]))
+        {"flat": flat, "alternate": alternate}.get(kind, set()).add(d)
+        if status == "no row":
+            continue
+        brk = draw(st.sampled_from(BREAKS))
+        utc = [rule.to_utc(midnight + timedelta(hours=h)) for h in brk] if brk else [None, None]
+        rows.append({"symbol": "EURUSD", "valid_from": rule.to_utc(midnight), "status": status,
+                     "break_start": utc[0], "break_end": utc[1]})  # fmt: skip
+    t0 = start - timedelta(hours=2)
+    minutes = (end - start) // timedelta(minutes=1) + 240
+    holes = draw(st.lists(st.tuples(st.integers(0, minutes), st.integers(1, 300)), max_size=6))
+    missing = {m for a, k in holes for m in range(a, a + k)}
+    rng = random.Random(draw(st.integers(0, 2**32)))  # per bar: a seed, not drawn data
+    m1 = []
+    for m in range(minutes):
+        t = t0 + timedelta(minutes=m)
+        day = rule.to_server(t).date()
+        if m in missing or day in no_bars:
+            continue
+        if day in flat:
+            r = 0.0
+        elif day in alternate:  # an even count of bars has the median 1.5 points
+            r = (1 + m % 2) * P
+        else:
+            r = rng.choice([0, 1, 1, 2, 3]) * P
+        o, h, lo, c = 1.1, 1.1 + r, 1.1, 1.1 + r / 2
+        roll = rng.random()
+        if day in alternate and m % 2 == 0:
+            roll = 1.0  # a wide or invalid bar only in place of a 2: the halves stay equal
+        if roll < 0.003:
+            o, h, lo, c = rng.choice(INVALID)
+        elif roll < 0.006:
+            h = 1.1 + rng.choice(WIDE) * P
+        m1.append(Bar(t, o, h, lo, c, 1, 0))
+    cuts = {i for i in range(1, len(m1)) if m1[i].time_utc.month != m1[i - 1].time_utc.month}
+    cuts |= set(draw(st.lists(st.integers(1, max(1, len(m1) - 1)), max_size=3)))
+    bounds = [0, *sorted(c for c in cuts if c < len(m1)), len(m1)]
+    calls = [m1[a:b] for a, b in zip(bounds, bounds[1:], strict=False)]
+    return rule, rows, last_day, start, end, calls
+
+
+@pytest.mark.slow  # about 40 ms an example: thousands of bars through both checks
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(case=series())
+def test_the_column_input_gives_the_per_bar_result(case: tuple) -> None:
+    rule, rows, last_day, start, end, calls = case
+    reference = quality_reference.QualityCheck(rule, rows, last_day, start, end)
+    columns = QualityCheck(rule, rows, last_day, start, end)
+    for call in calls:
+        reference.add(call)
+        columns.add_columns(m1_table(call))
+    assert columns.result(None) == reference.result(None)
+
+
+def test_the_column_input_skips_bars_outside_the_range_and_takes_empty_tables() -> None:
+    q = QualityCheck(RULE, calendar(), SAT, *run_range(RULE, MON, FRI))
+    q.add_columns(m1_table([]))
+    q.add_columns(m1_table(bars(server(SUN, 23), server(SAT, 1))))
+    assert q.result(None) == check(week())
+
+
+def year_of_m1() -> tuple[list[dict], list[pa.Table], int]:
+    """2025 in server time `RULE`: weekdays open with every minute but a 45-minute gap on about
+    one day in five, weekends closed; one table a UTC month."""
+    rng = random.Random(1)
+    rows, times = [], []
+    d = date(2025, 1, 1)
+    while d.year == 2025:
+        weekday = d.weekday() < 5
+        rows.append(row(d, "open" if weekday else "closed"))
+        if weekday:
+            base = to_ms(RULE.to_utc(server(d, 0)))
+            hole = rng.randrange(1440) if rng.random() < 0.2 else 1440  # 1440: none
+            times += [base + m * 60_000 for m in range(1440) if not hole <= m < hole + 45]
+        d += timedelta(days=1)
+    months: dict[int, list[int]] = {}
+    for i, t in enumerate(times):
+        months.setdefault(datetime.fromtimestamp(t / 1000, UTC).month, []).append(i)
+    tables = []
+    for idx in months.values():
+        a, b = idx[0], idx[-1] + 1
+        ranges = [(1 + i % 7) * P for i in range(a, b)]
+        tables.append(pa.table({
+            "time": pa.array(times[a:b], pa.int64()).cast(pa.timestamp("ms", "UTC")),
+            "open": pa.array([1.1] * (b - a)), "high": pa.array([1.1 + r for r in ranges]),
+            "low": pa.array([1.1] * (b - a)), "close": pa.array([1.1 + r / 2 for r in ranges]),
+        }))  # fmt: skip
+    return rows, tables, len(times)
+
+
+@pytest.mark.slow
+def test_a_year_of_m1_takes_under_1_us_a_bar() -> None:
+    rows, tables, count = year_of_m1()
+    start, end = run_range(RULE, date(2025, 1, 1), date(2025, 12, 31))
+    q = QualityCheck(RULE, rows, date(2025, 12, 31), start, end)
+    began = time.perf_counter()
+    for table in tables:
+        q.add_columns(table)
+    found = q.result(None)
+    per_bar = (time.perf_counter() - began) / count
+    print(f"quality check: {count} bars, {per_bar * 1e6:.3f} µs a bar")
+    assert found["gaps"]
+    assert per_bar < 1e-6, f"{per_bar * 1e6:.3f} µs a bar"

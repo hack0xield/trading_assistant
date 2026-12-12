@@ -40,6 +40,13 @@ def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
         "/api/v1/runs/{run_id}/trades",
         "/api/v1/runs/{run_id}/chart",
         "/api/v1/strategy-types",  # B1-strategy-sdk AC-29
+        # B2-data-view AC-1–AC-10, D-2: read only
+        "/api/v1/data/prices",
+        "/api/v1/data/prices/{profile}/{symbol}",
+        "/api/v1/data/prices/{profile}/{symbol}/gaps",
+        "/api/v1/data/prices/{profile}/{symbol}/outliers",
+        "/api/v1/data/datasets",
+        "/api/v1/data/datasets/{name}/{scope}",
     ):
         assert set(paths[path]) == {"get"}
     assert all(p.startswith("/api/") for p in paths)

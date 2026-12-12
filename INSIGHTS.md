@@ -14,6 +14,7 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## What Doesn't Work
 
+- **2026-12-12**: A plan Verification `-k` filter can select a weak test and miss the one that proves the criterion, yet `verify-plan.py` prints `ok (ran in check.sh)`: B2-data-view AC-3's `-k "columns or stretch"` skipped the Hypothesis golden test. Check the selection with `pytest --collect-only -k …` when writing the plan. Ref: `.claude/hooks/verify-plan.py`
 - **2026-12-09**: Don't wait for a background check with `pgrep -f <pattern>` or stop it with `pkill -f`: both match the waiting shell, whose command line holds the pattern, so `while pgrep -f check.sh` never ends and `pkill -f` kills the caller (exit 144). Wait on a log file the command ends with `echo "exit $?"`, or on the job itself. Ref: review-b1-costs-margin 9.1, test-time-budgets D-7
 
 ## Codebase Patterns

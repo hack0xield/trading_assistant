@@ -11,13 +11,14 @@ times.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
 from backtester.domain.market.broker import ServerTimeRule, to_ms
+from backtester.domain.market.quality import offsets_ms
 from backtester.domain.market.timeframe import Timeframe
 
 CHART_TIMEFRAMES = (
@@ -29,7 +30,6 @@ CHART_TIMEFRAMES = (
     Timeframe.D1,
 )
 MAX_BARS = 20_000
-_HOUR_MS = 3_600_000
 _EPOCH = datetime(1970, 1, 1)
 
 
@@ -55,32 +55,11 @@ def _ms(column: pa.Array | pa.ChunkedArray) -> pa.Array:
     return column.cast(pa.int64())
 
 
-def _offsets_ms(times: pa.Array, rule: ServerTimeRule) -> pa.Array:
-    """Server time minus UTC for each UTC time, from `rule.offset` once per hour that holds a
-    change and once per other day (zone changes fall on whole UTC hours)."""
-    low_high = pc.min_max(times).as_py()
-    first = low_high["min"] // _HOUR_MS // 24
-    last = low_high["max"] // _HOUR_MS // 24
-
-    def at(hour: int) -> int:
-        utc = datetime.fromtimestamp(hour * 3600, UTC)
-        return rule.offset(utc) // timedelta(milliseconds=1)
-
-    table: list[int] = []
-    start = at(first * 24)
-    for day in range(first, last + 1):
-        end = at((day + 1) * 24)
-        table += [start] * 24 if start == end else [at(day * 24 + h) for h in range(24)]
-        start = end
-    hours = pc.subtract(pc.divide(times, _HOUR_MS), first * 24)
-    return pc.take(pa.array(table, pa.int64()), hours)
-
-
 def _server_keys(times: pa.Array, tf: Timeframe, rule: ServerTimeRule) -> pa.Array:
     """The server time (as ms since the epoch, zone ignored) of the start of the period of `tf`
     holding each UTC time."""
     step = _seconds(tf) * 1000
-    server = pc.add(times, _offsets_ms(times, rule))
+    server = pc.add(times, offsets_ms(times, rule))
     return pc.multiply(pc.divide(server, step), step)
 
 
