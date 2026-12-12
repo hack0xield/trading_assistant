@@ -159,6 +159,8 @@ type Handles = {
   orderSegs: Segment[];
   points: ReturnType<typeof equityPoints> | null;
   drawn: boolean;
+  /** The price axis width held as its minimum (`holdAxisWidth`). */
+  axisWidth: number;
 };
 
 type DrawnElement = {
@@ -226,6 +228,18 @@ function place(h: Handles | null, view: ViewTracker, bars: Bars, range: Range): 
       to: timeIndex(times, range[1], seconds),
     }),
   );
+}
+
+/** Holds the price axis at least as wide as it is drawn now: it widens for a longer label but never
+ * narrows again. The time range is kept on a resize, so a narrower axis after a reload or zoom
+ * would spread the same range over a wider plot and slide the bars under a still pointer (D-10).
+ * Run by every probe, so each drawn width is held: before a range change or a redraw is painted,
+ * and after the frame of a pane toggle, a wheel or a drag. */
+function holdAxisWidth(h: Handles | null): void {
+  const width = h?.chart.priceScale("right").width() ?? 0;
+  if (!h || width <= h.axisWidth) return;
+  h.axisWidth = width;
+  h.chart.applyOptions({ rightPriceScale: { minimumWidth: width } });
 }
 
 /** Publishes what the library shows, read from it and not from React state, for the e2e tests:
@@ -379,6 +393,7 @@ export function RunChart({
     const el = container.current;
     if (!h || !el) return;
     try {
+      holdAxisWidth(h);
       publish(h, el);
       // The visible candles' lowest low and highest high, which a vertical drag keeps (AC-88).
       const candles = refit(fit.current, bars.current).candles;
@@ -498,6 +513,7 @@ export function RunChart({
       orderSegs: [],
       points: null,
       drawn: false,
+      axisWidth: 0,
     };
     // The crosshair bar's trade lines, then a line per shown `marker` element (AC-5, AC-7, AC-90).
     api.subscribeCrosshairMove((param) => {
@@ -588,7 +604,6 @@ export function RunChart({
     const h = handles.current;
     if (!h) return;
     const hid = hidden.current;
-    h.markers.setMarkers(h.marks.filter((m) => !hid.has(m.id ?? "")));
     h.connectors.setSegments(hid.has("exit") ? [] : h.tradeSegs.filter((s) => !s.dashed));
     h.sltp.setSegments(hid.has("sltp") ? [] : h.tradeSegs.filter((s) => s.dashed));
     h.orders.setSegments(hid.has("orders") ? [] : h.orderSegs);
@@ -657,6 +672,10 @@ export function RunChart({
       h.equity?.setData(pts.balance);
       h.drawdown?.setData(pts.drawdown);
     }
+    // Last: the markers plugin keeps each marker as an index on the shared time scale and
+    // re-reads it only when the candles change, so the panes' series must hold their final
+    // points first; otherwise points of the previous load move the markers by as many bars.
+    h.markers.setMarkers(h.marks.filter((m) => !hid.has(m.id ?? "")));
     const el = container.current;
     if (el) el.dataset.hidden = [...hid].sort().join(",");
     requestAnimationFrame(probe);

@@ -19,6 +19,7 @@ const lw = vi.hoisted(() => ({
   times: [] as number[],
   autoScale: true,
   priceRange: null as null | { from: number; to: number },
+  axisWidth: 0,
 }));
 vi.mock("lightweight-charts", async () => {
   const { indexTime } = await import("@/chart/range");
@@ -56,6 +57,7 @@ vi.mock("lightweight-charts", async () => {
         getVisibleLogicalRange: () => ({ from: 0, to: 1 }),
       }),
       priceScale: () => ({
+        width: () => lw.axisWidth,
         options: () => ({ autoScale: lw.autoScale, scaleMargins: { top: 0.2, bottom: 0.1 } }),
         getVisibleRange: () => lw.priceRange,
         setVisibleRange: (r: { from: number; to: number }) => {
@@ -244,6 +246,7 @@ beforeEach(() => {
   lw.times = [];
   lw.autoScale = true;
   lw.priceRange = null;
+  lw.axisWidth = 0;
   replies = {
     run: [{ status: 200, body: RUN }],
     strategies: [{ status: 200, body: STRATEGIES }],
@@ -655,6 +658,46 @@ describe("run viewer chart", () => {
       [T0 + 3600, "circle", "atPriceMiddle", "exit ×2"],
     ]);
     expect(screen.queryByText("No trades in this run.")).not.toBeInTheDocument();
+  });
+
+  it("AC-30: markers are set after every other series' data, so the library's marker indexes hold", async () => {
+    replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
+    const equity = { time: [T0, T0 + 3600], balance: [1e5, 99_900], drawdown_usd: [0, 100] };
+    replies.equity = [{ status: 200, body: equity }];
+    open();
+    const el = await screen.findByTestId("run-chart");
+    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    const chart = chartApi();
+    const others = chart.addSeries.mock.results.slice(1).map((r: { value: unknown }) => r.value);
+    const plugin = vi.mocked(createSeriesMarkers).mock.results[0]?.value as {
+      setMarkers: { mock: { invocationCallOrder: number[] } };
+    };
+    const last = (f: { mock: { invocationCallOrder: number[] } }) =>
+      Math.max(0, ...f.mock.invocationCallOrder);
+    const changes = [chart.removeSeries, ...others.map((s: { setData: never }) => s.setData)];
+    expect(others.length).toBeGreaterThanOrEqual(2);
+    expect(last(plugin.setMarkers)).toBeGreaterThan(Math.max(...changes.map(last)));
+  });
+
+  it("D-10: the price axis keeps the widest width drawn and never narrows", async () => {
+    open();
+    await screen.findByTestId("chart-area");
+    await waitFor(() => expect(lw.onRange).not.toBeNull());
+    const held = () =>
+      chartApi()
+        .applyOptions.mock.calls.map(
+          ([o]: [{ rightPriceScale?: { minimumWidth?: number } }]) =>
+            o.rightPriceScale?.minimumWidth,
+        )
+        .filter((w: number | undefined) => w !== undefined);
+    lw.axisWidth = 80;
+    await emit(0.2, 1.2);
+    expect(held().at(-1)).toBe(80);
+    lw.axisWidth = 72;
+    await emit(0.25, 1.15);
+    lw.axisWidth = 90;
+    await emit(0.3, 1.1);
+    expect(held()).toEqual([80, 90]);
   });
 
   it("each line element is a Line series titled with its name", async () => {

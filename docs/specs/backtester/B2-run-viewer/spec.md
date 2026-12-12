@@ -5,6 +5,7 @@
 - Supersedes: `B1-minimal-chart` D-6 (D-1)
 - Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-90, AC-91, 6.8, 6.9
 - Changed later: B6-chart-jumps (2026-12-12, after this spec was done): AC-28, AC-61, D-1
+- Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-63
 
 ## 1. Problem and motivation
 
@@ -18,6 +19,7 @@
 - 1.8 The marker tooltip shows only the strategy's text. `margin_zone_e50` records its Daily close ● with no text except `True` or `False` on a cross, so the tooltip reads empty and never says what the dot is.
 - 1.9 Only the run ID cell of a History row opens the run. The legend has Show all but no Hide all. Nothing shows the zoom level. A price-axis drag turns auto-scale off with no visible way back (only a double-click on the axis), no limit, and can drag the picture out of sight.
 - 1.10 The chart answer holds only the element values inside its range (AC-11). At a close zoom a `line` recorded once per H4 bar gets one point or none, which draws nothing, a ZigZag recorded only on a new pivot disappears, and a zone starts part-way across the view (found while planning, 2026-12-11).
+- 1.11 Found after the B6 release (founder, 2026-12-12): after a zoom, the time under a still pointer sometimes moves a few bars once the new range loads (AC-93), and trade markers sit 1 to 3 bars after their trade's bar.
 
 ## 2. Goals
 
@@ -102,7 +104,7 @@
 - **AC-29** The chart header shall show `<symbol> · <chart timeframe>` and the visible range's first and last day, with buttons ‹ and › that move the view to the previous or next trade (AC-61–AC-64), − that doubles the visible span (zooms out) and + that halves it (zooms in) around its centre (AC-65–AC-69), and Whole run, which shows the whole period. (covers `B2.2`, `B2.4`)
 - **AC-61** WHEN ‹ or › moves the view to a trade, the chart shall show the trade's entry to its exit with half that span, and at least 10 chart bars, on each side. (covers `B2.2`) *Changed after this spec was done, by B6-chart-jumps AC-2, AC-4 (D-1, D-2), 2026-12-12: the padding is at least 10 bars of the run's highest timeframe, not of the chart timeframe, counted along the bars.*
 - **AC-62** WHEN ‹ or › is pressed and the view is not one a ‹ or › press set with no pan or zoom since, the run viewer shall count from the visible range's centre: › goes to the first trade whose entry is after the centre (of equal entries, the first in the trades' order), ‹ to the last trade whose exit is before it (of equal exits, the last). (covers `B2.2`)
-- **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`)
+- **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`) *Changed after this spec was done, by B6-table-navigation AC-16, 2026-12-12: after a click on a trade's chart bar selects trade n, with no pan or zoom since, ‹ and › also go to the previous or next trade from n.*
 - **AC-64** IF no trade meets AC-62 or AC-63 for ‹ or ›, THEN the chart header shall disable that button. (covers `B2.2`)
 - **AC-65** WHEN − is pressed, the run viewer shall double the visible span around its centre, or show the whole period if the doubled span would reach the whole period's length; Whole run is the widest view. (covers `B2.4`)
 - **AC-66** WHILE the visible span is the whole period's, the chart header shall disable −. (covers `B2.4`)
@@ -210,6 +212,7 @@
 - 6.27 A kept range end that falls inside a weekend or a data gap → it counts as kept when it lands on the bar on either side of the gap (AC-80, AC-92, AC-93; founder, 2026-12-11).
 - 6.28 A wheel or pinch zoom-out that would go past the whole period → the chart shows the whole period (AC-67), and the time under the pointer may move: AC-67 overrides AC-93 at that limit (founder, 2026-12-11).
 - 6.29 The densest views just before the chart timeframe steps up → candles narrower than a pixel, drawn as a band (D-9).
+- 6.30 A wheel or pinch zoom where a chart bar is narrower than a pixel (D-9), or that changes the chart timeframe there → the time under the pointer is kept to within a pixel, not one bar: a pixel holds several bars, and the crosshair shows the nearest bar of the new timeframe (AC-93; measured 2026-12-12: about 5 h at the H4 to H1 step of a 258-day view; founder, 2026-12-12).
 
 ## 7. Non-functional requirements
 
@@ -250,6 +253,7 @@
 
 - **D-8** **[P]** The chart answer carries, per `line`, `level` and `zone` element, its last used and final value before the range and its first after it, and the UI draws each element from the first loaded bar to the last: interpolated for `line`, held for `level` and `zone`; markers are point events and carry nothing (founder, 2026-12-11). Why: values are recorded sparsely (once per H4 bar, or once per ZigZag pivot), so at a close zoom the range holds one value or none and the element vanishes; the drawing must depend only on the range, not on the zoom path (AC-94). Rejected: keeping values from earlier loads in the UI — what is drawn would depend on the path of pans and zooms, and a run opened at a close range would still miss them; loading a wider range — a ZigZag pivot can be weeks away, past the 20,000-bar limit of D-1.
 - **D-9** The chart lets bars be narrower than a pixel (Lightweight Charts `timeScale.minBarSpacing` 0.03 px), so every view the AC-9 rule allows (about 6,667 bars: 20,000 over the view ± 1 width) fits from 360 px wide up and is shown exactly as asked (founder, 2026-12-12). Why: the library's default of 0.5 px silently cut any wider view to about 2,143 bars on a 1138 px desktop chart, keeping the right end, so a whole-period open started weeks late (AC-27, AC-89), reloads moved the view (AC-92) and wheel zoom-out stuck below the next timeframe; measured as the second cause of R0.1 on 2026-12-12. Rejected: the server picking the chart timeframe from the chart's pixel width — needs a new API input and changes AC-9 and D-1. Cost, accepted: just before the timeframe steps up, the densest views draw candles thinner than a pixel, as a band (6.29).
+- **D-10** The price axis keeps the widest width it has been drawn at during a visit: a longer label widens it, a shorter one never narrows it (Lightweight Charts `rightPriceScale.minimumWidth`) (founder, 2026-12-12). Why: a resize keeps the visible time range (AC-92), so an axis that narrows when a range load shortens a label spreads the same range over a wider plot and moves the bars under a still pointer (1.11); measured 2026-12-12: 80 to 72 px at a 54-day view moved the pointer's bar by 3 hours, against the one bar of AC-93. Rejected: keeping the bar width on a resize — the plot still slides by the same pixels, from the other side; keeping the time under the pointer on every resize — more code, and helps only while the pointer is on the chart. Cost, accepted: after labels get shorter, the axis keeps a few pixels of empty space until the page is reloaded.
 
 ## 11. Open questions
 
