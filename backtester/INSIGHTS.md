@@ -21,6 +21,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-11**: `table.slice(0, 0)` kept in a list holds its whole parent batch alive: the chart endpoint's peak rose from 260 to 535 MiB; use `table.schema.empty_table()`. `ds.ParquetFragmentScanOptions(pre_buffer=False)` cut about 35 MiB of RSS from a 32 k-row scan at no time cost. Ref: `run_files.py` `_snapped`, `_scan`
 - **2026-12-10**: A host probe through `docker run -v /:/host:ro backtester-app:current` runs as uid 10001, so a path under a 0700 parent looks absent (`[ -e ]` false) and a full folder passed `restore.sh`'s AC-46 check; probe with `--user 0`. Ref: `restore.sh`, `tests/test_backup_local.py`
 - **2026-12-11**: A WAL-mode SQLite file in a read-only folder (a `read_only` volume) refuses `file:…?mode=ro` (`attempt to write a readonly database`); `immutable=1` opens but skips locking and the WAL, so it misreads during writes. A reader mounts `db` read-write and opens with `mode=ro`. Ref: B2-run-viewer D-4, `compose.yaml` `backup`
+- **2026-12-12**: Compose (5.1.1, no Swarm) turns a `configs:`/`secrets:` `file:` into a bind mount, so through an SSH context it names a path on the server: the proxy failed with `bind source path does not exist`, after `up` had already stopped `api`. Bake such files into an image (`dockerfile_inline`, context with its own `.dockerignore`). Ref: `compose.yaml` `proxy`, `tests/test_mt5_compose.py`
 
 ## Codebase Patterns
 

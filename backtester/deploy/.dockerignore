@@ -1,0 +1,3 @@
+# The proxy image's build context is deploy/: send only the Caddyfile, never targets/*.env.
+*
+!Caddyfile

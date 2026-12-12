@@ -149,6 +149,30 @@ def test_keeps_containers_of_profiles_the_target_turns_on(project: Path) -> None
     assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup"]]
 
 
+def test_builds_the_proxy_image_on_every_deploy_with_public_host_only(project: Path) -> None:
+    """B2-run-viewer AC-45: the Caddyfile is built into the proxy image, so a changed one ships."""
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ["build", "proxy"] not in compose_calls(calls, "build")
+
+    target = project / "deploy" / "targets" / "local.env"
+    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
+    proxy = [
+        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
+        {
+            "match": ["inspect", "cid-proxy"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
+    ]
+    result, calls = deploy(project, "local", [*proxy, *healthy_status()])
+    assert result.returncode == 0, result.stdout + result.stderr
+    steps = [c[0] for c in compose_calls(calls, "build") + compose_calls(calls, "up")]
+    assert ["build", "proxy"] in compose_calls(calls, "build")
+    build_at = calls.index(next(c for c in calls if c[-2:] == ["build", "proxy"]))
+    up_at = calls.index(next(c for c in calls if "compose" in c and "up" in c))
+    assert build_at < up_at, steps
+
+
 def test_ac5_creates_the_missing_docker_context(project: Path) -> None:
     scenario = [{"match": ["context", "inspect", "server"], "exit": 1}, *healthy_status()]
     result, calls = deploy(project, "server", scenario)

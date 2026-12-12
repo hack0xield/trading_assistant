@@ -515,7 +515,8 @@ def test_proxy_publishes_80_and_443_on_every_interface(proxy: dict) -> None:
 
 @pytest.mark.slow
 def test_proxy_is_pinned_caddy_with_the_public_host_and_the_api_upstream(proxy: dict) -> None:
-    assert re.fullmatch(r"caddy:\d+\.\d+\.\d+-alpine", proxy["image"])
+    assert proxy["image"] == "backtester-proxy:current"
+    assert re.match(r"FROM caddy:\d+\.\d+\.\d+-alpine\n", proxy["build"]["dockerfile_inline"])
     assert proxy["environment"] == {
         "TZ": "UTC",
         "PUBLIC_HOST": "1.2.3.4.sslip.io",
@@ -528,11 +529,39 @@ def test_proxy_is_pinned_caddy_with_the_public_host_and_the_api_upstream(proxy: 
 @pytest.mark.slow
 def test_proxy_keeps_certificates_in_a_named_volume_and_checks_for_one(proxy: dict) -> None:
     assert proxy["volumes"] == [{"type": "volume", "source": "caddy-data", "target": "/data"}]
-    assert proxy["configs"][0]["target"] == "/etc/caddy/Caddyfile"
     test = proxy["healthcheck"]["test"]
     assert test[0] == "CMD-SHELL"
     assert "/data/caddy/certificates" in test[1]
     assert "$PUBLIC_HOST.crt" in test[1]  # compose escaped `$$`; the shell reads the variable
+
+
+@pytest.mark.slow
+def test_proxy_builds_the_caddyfile_into_its_image_from_a_context_without_secrets(
+    proxy: dict,
+) -> None:
+    build = proxy["build"]
+    assert Path(build["context"]) == PROJECT / "deploy"
+    assert "COPY Caddyfile /etc/caddy/Caddyfile" in build["dockerfile_inline"]
+    assert build["labels"] == {"backtester.image": "proxy"}
+    ignore = (PROJECT / "deploy" / ".dockerignore").read_text().splitlines()
+    assert [line for line in ignore if line and not line.startswith("#")] == ["*", "!Caddyfile"]
+
+
+@pytest.mark.slow
+def test_no_service_mounts_a_path_of_the_deploying_machine(tmp_path: Path) -> None:
+    """Through an SSH context a bind mount or a `configs:`/`secrets:` file is a path on the
+    server's own disk (skill deploy-ops 5.1); a `configs:` file was one and broke the proxy."""
+    values = {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io", "BACKUP_DIR": "/srv/backup"}
+    result = compose_config(tmp_path, values, profiles=("cli", "public", "backup"))
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)
+    assert "proxy" in config["services"]
+    assert not config.get("configs") and not config.get("secrets")
+    for name, service in config["services"].items():
+        assert not service.get("configs") and not service.get("secrets"), name
+        for volume in service.get("volumes", []):
+            if volume["type"] == "bind":
+                assert not volume["source"].startswith(str(PROJECT)), (name, volume["source"])
 
 
 @pytest.mark.slow
