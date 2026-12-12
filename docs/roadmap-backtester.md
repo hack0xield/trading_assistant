@@ -106,6 +106,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B2.11** The UI reads runs and data through REST endpoints that become part of the B4 API (ARCH-4.7).
 - **B2.12** Interface in English and Russian, with a switch in the top bar; a run link can name the language (BTS-1.45).
 - **B2.13** Run log in the viewer: each run records the warnings and errors it met, and the viewer shows them in a Log tab, filterable by level (BTS-1.46). Live runs add their order, terminal and restart events with B3.6 and B3.7.
+- **B2.14** Delete a run from the run viewer, behind a confirmation; never through MCP (BTS-1.47).
 
 **Done when:** every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps.
 
