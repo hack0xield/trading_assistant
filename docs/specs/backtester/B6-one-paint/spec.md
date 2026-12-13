@@ -1,6 +1,6 @@
 # B6: One paint per action: chart moves and table flips draw once
 
-- Status: draft
+- Status: done
 - Stage: `B6.6`, `B6.7` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B6-chart-jumps` D-4 (D-1)
 
@@ -54,7 +54,7 @@
 - **AC-6** WHEN the admin presses Whole run, − or +, the chart shall keep its view, bars and price scale until the answer to the new view's range (the new view plus one view width on each side) arrives, then draw it and move the view once to the whole period (Whole run) or to the span of `B2-run-viewer` AC-65 or AC-68, with the price scale of `B2-run-viewer` AC-85 or AC-86 (D-2). (covers `B6.7`)
 - **AC-7** WHEN the admin presses Whole run after the run's opening load has answered, the chart shall show the whole period at once, on the bars the run opened with, with no request. (covers `B6.7`)
 - **AC-8** WHILE a Whole run, − or + waits for its answer, WHEN the admin pans, zooms with the wheel or a pinch, presses Whole run, ‹ or ›, clicks a row, or clicks a chart bar that selects a trade (`B6-table-navigation` AC-14), the run viewer shall drop the waiting change, as `B6-chart-jumps` AC-11 drops a jump. (covers `B6.7`)
-- **AC-9** WHILE − or + waits for its answer, WHEN the admin presses − or + again, the run viewer shall compute the new span from the waiting view, so two quick presses of + show a quarter of the span **[P]**. (covers `B6.7`)
+- **AC-9** WHILE Whole run, − or + waits for its answer, WHEN the admin presses − or +, the run viewer shall compute the new span from the waiting view, so two quick presses of + show a quarter of the span **[P]**, and + while Whole run waits shows half the whole period. (covers `B6.7`)
 - **AC-10** IF the answer a waiting Whole run, − or + needs fails, THEN the run viewer shall keep it waiting, so the answer to Retry in the error strip (`B2-run-viewer` AC-41) lands it. (covers `B6.7`)
 - **AC-11** IF the view a Whole run, − or + would move to is the view the chart shows, THEN the run viewer shall neither move the view nor load. (covers `B6.7`)
 
@@ -97,6 +97,7 @@
 - 6.13 Flipping a table twice before its page arrives → the first order's page is held (it was shown), so the second flip shows it at once.
 - 6.14 A phone → the narrow sort button (`B6-table-navigation` AC-9) flips the same way; the chart scrolls into view on a row tap as before (`B6-chart-jumps` 6.10).
 - 6.15 Auto pressed while a view change waits → only the price scale changes; the change still lands (`B6-chart-jumps` 6.9).
+- 6.16 Whole run waiting → − is disabled, as on the whole period (AC-9, `B2-run-viewer` AC-65).
 
 ## 7. Non-functional requirements
 

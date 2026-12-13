@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B6.3`, `B6.4`, `B6.5` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-panels` D-3, for sorting by # only (D-1)
+- Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-15, 3.8, 6.18
 
 ## 1. Problem and motivation
 
@@ -28,7 +29,7 @@
 - 3.5 Turning to the highlighted row's page when its table flips — the highlight stays wherever the row shows (AC-12).
 - 3.6 Reaching a chart marker from the keyboard — every trade is reachable by keyboard through its row (`B2-run-panels` AC-26).
 - 3.7 An MCP tool for paged trades — that is B4.13; this spec adds `sort` to the REST endpoints only.
-- 3.8 A pan inside the drawn range while a jump waits leaves the chart request on the jump's range, so the late load, or a Retry after its failure, draws only the jump's bars under the panned view — a defect of `B6-chart-jumps` (with `B2-run-viewer` AC-28), not of this spec; copying it into the bar click would break AC-27; Later: `B6.6`.
+- 3.8 A pan inside the drawn range while a jump waits leaves the chart request on the jump's range, so the late load, or a Retry after its failure, draws only the jump's bars under the panned view — a defect of `B6-chart-jumps` (with `B2-run-viewer` AC-28), not of this spec; copying it into the bar click would break AC-27; Later: `B6.6`. *Changed after this spec was done, by B6-one-paint AC-12–AC-14, 2026-12-13: a pan that drops a waiting jump puts the request back on the drawn bars, so the jump's answer is never drawn and its failed load's strip goes.*
 
 ## 4. User stories
 
@@ -63,7 +64,7 @@
 ### Chart to row
 
 - **AC-14** WHEN the admin clicks a chart bar for which the trade tooltip of `B6-crowded-markers` AC-5 lists at least one trade, the run viewer shall open the Trades tab at the page that holds the trade on the tooltip's first line, in that table's current order, and highlight its row: for trade `n` of `N`, the page at offset `⌊(n−1)/50⌋·50` oldest first, or `⌊(N−n)/50⌋·50` newest first (D-2). (covers `B6.5`, `BTS-1.32`, `BTS-1.35`)
-- **AC-15** WHEN AC-14 selects a trade, the chart shall keep its view and price scale and make no load, except when the click drops a waiting jump (AC-27) and the drawn bars don't cover the kept view: then it shall load the view's range as a pan's load does (`B2-run-viewer` AC-28), and the dropped jump shall not land (6.20). (covers `B6.5`)
+- **AC-15** WHEN AC-14 selects a trade, the chart shall keep its view and price scale and make no load, except when the click drops a waiting jump (AC-27) and the drawn bars don't cover the kept view: then it shall load the view's range as a pan's load does (`B2-run-viewer` AC-28), and the dropped jump shall not land (6.20). (covers `B6.5`) *Changed after this spec was done, by B6-one-paint AC-12, 2026-12-13: the click also loads the view's range when the view was zoomed since the drawn bars were drawn, a zoom just before ‹ › included; a dropped Whole run, − or + counts as a dropped jump.*
 - **AC-16** WHEN AC-14 has selected trade `n` and the admin presses › or ‹ with no pan or zoom since, the run viewer shall move to trade `n+1` or `n−1`, as after a click on trade `n`'s row (`B2-run-viewer` AC-63). (covers `B6.5`, `BTS-1.32`)
 - **AC-17** WHILE the viewport is narrower than 768 px, WHEN AC-14 selects trade `n`, the chart header shall show `#<n> of <N>` (`B2-run-panels` AC-36). (covers `B6.5`)
 - **AC-18** WHILE the viewport is 768 px or wider, WHEN AC-14 highlights a row that is not wholly inside the viewport, the run viewer shall scroll the page only as far as brings the row wholly into view. (covers `B6.5`)
@@ -106,7 +107,7 @@
 - 6.15 An order, signal or log row is highlighted, then ‹ or › → that row loses its highlight and trade `n`'s row has it (AC-24), seen when the Trades tab is opened.
 - 6.16 ‹ or › disabled (`B2-run-viewer` AC-64) → nothing is pressed; the highlight and pages stay.
 - 6.17 › to a trade whose jump needs a load, then a bar click before the load answers → the jump is dropped (AC-27); when the load arrives the chart keeps the clicked view, and the highlight, the phone header `#<m> of <N>` and the next ‹ › follow the clicked trade `m` (AC-14, AC-16, AC-17).
-- 6.18 A bar click on a trade while the waiting jump's load has failed (`B6-chart-jumps` AC-12) → the failed jump is dropped (AC-27); the error strip and its Retry for that load go away; the drawn bars, view and price scale stay; no jump lands and no load is made, unless the drawn bars don't cover the kept view (AC-15, 6.20). This differs from a pan inside the drawn range, which keeps the failed load's strip (3.8).
+- 6.18 A bar click on a trade while the waiting jump's load has failed (`B6-chart-jumps` AC-12) → the failed jump is dropped (AC-27); the error strip and its Retry for that load go away; the drawn bars, view and price scale stay; no jump lands and no load is made, unless the drawn bars don't cover the kept view (AC-15, 6.20). This differs from a pan inside the drawn range, which keeps the failed load's strip (3.8). *Changed after this spec was done, by B6-one-paint AC-12, AC-14, 2026-12-13: the click also loads when the view was zoomed since the drawn bars were drawn; a pan that drops the failed jump removes its strip too.*
 - 6.19 A bar click with no trade while a jump waits → the jump stays and lands (AC-28); the highlight is already on the jump's trade when ‹ › started it (AC-24), so table and chart agree.
 - 6.20 A pan out of the loaded range, then ‹ or › within 200 ms (the jump's load replaces the pan's load not yet asked), then a bar click on trade `m` before the jump's load answers or after it fails → the jump is dropped (AC-27); the drawn bars don't cover the panned view, so the click loads the view's range as a pan's load does (`B2-run-viewer` AC-28); the view and price scale stay, `#m` is highlighted, and the dropped jump never lands (AC-15, founder, 2026-12-12).
 
