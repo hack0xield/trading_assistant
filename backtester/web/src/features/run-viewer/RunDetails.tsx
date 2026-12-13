@@ -37,7 +37,8 @@ function Group({
 }
 
 /** The Run details tab: record, account and costs, data quality and parameters (AC-18). A field
- * the run does not hold shows `—`. */
+ * the run does not hold shows `—`. Parameters leave out the config's `period`, which the run did
+ * not run on (fixes-2026-12-13 AC-12). */
 export function RunDetails({ run, zone }: { run: Run; zone: string }) {
   const t = useT();
   const { record, metrics, quality } = run;
@@ -114,7 +115,9 @@ export function RunDetails({ run, zone }: { run: Run; zone: string }) {
       </Group>
       <Group
         title={t("group_params")}
-        items={Object.entries(record.config).map<Item>(([k, v]) => [k, text(v)])}
+        items={Object.entries(record.config)
+          .filter(([k]) => k !== "period")
+          .map<Item>(([k, v]) => [k, text(v)])}
       />
     </div>
   );

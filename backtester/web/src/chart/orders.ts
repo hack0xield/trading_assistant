@@ -75,30 +75,28 @@ export function placedCount(orders: Orders | undefined): number {
   return orders.event.filter((e, i) => e === "placed" && (orders.type[i] as string) in KIND).length;
 }
 
-/** The equity curve on the chart bars: each point on the bar holding its time, the last one per
- * bar; a point before the loaded bars goes on the first bar, so the curve starts with the balance
- * then in force; one after them is dropped (AC-35, plan 1.8). Drawdown is `-drawdown_usd`. */
+/** The equity curve on the chart bars: a point on every loaded bar from the bar holding the run's
+ * first equity row on, at the balance of the last row in that bar or before it, so a row's value
+ * starts on the bar holding its time and runs flat to the next row or the last bar; a row before
+ * the loaded bars counts on the first bar, one at or after `chart.to` is dropped (AC-13–AC-15).
+ * One pass over bars and rows (plan 1.5). Drawdown is `-drawdown_usd`. */
 export function equityPoints(
   equity: Equity,
   chart: Chart,
 ): { balance: LineData<UTCTimestamp>[]; drawdown: LineData<UTCTimestamp>[] } {
   const times = chart.bars.time;
-  const first = times[0];
+  const rows = equity.time;
   const balance: LineData<UTCTimestamp>[] = [];
   const drawdown: LineData<UTCTimestamp>[] = [];
-  if (first === undefined) return { balance, drawdown };
-  equity.time.forEach((t, i) => {
-    if (t >= chart.to) return;
-    const time = (barAt(times, t) ?? first) as UTCTimestamp;
-    const b = { time, value: equity.balance[i] as number };
-    const d = { time, value: -(equity.drawdown_usd[i] as number) };
-    if (balance[balance.length - 1]?.time === time) {
-      balance[balance.length - 1] = b;
-      drawdown[drawdown.length - 1] = d;
-    } else {
-      balance.push(b);
-      drawdown.push(d);
-    }
+  let row = 0;
+  let last = -1;
+  times.forEach((t, k) => {
+    const end = Math.min(times[k + 1] ?? chart.to, chart.to);
+    while (row < rows.length && (rows[row] as number) < end) last = row++;
+    if (last < 0) return;
+    const time = t as UTCTimestamp;
+    balance.push({ time, value: equity.balance[last] as number });
+    drawdown.push({ time, value: -(equity.drawdown_usd[last] as number) });
   });
   return { balance, drawdown };
 }

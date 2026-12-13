@@ -35,6 +35,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
 | MCP tools over the public API, dataset reads in `v1.json`, `contract/mcp-v1.json`, the `trading` network | [B4-mcp](../docs/specs/backtester/B4-mcp/spec.md) |
 | Launch form, job page and Jobs block, rerun from the UI, Save as config…, the `saved-strategies` volume | [B4-launcher](../docs/specs/backtester/B4-launcher/spec.md) |
+| Fixes: Launch rows (type default, Undo edit / Set to default, fixed fields), `margin_zone_e50` default datasets, equity panes on every bar, Data page rows open on click, top bar on phones | [fixes-2026-12-13](../docs/specs/backtester/fixes-2026-12-13/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).

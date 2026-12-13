@@ -1,4 +1,5 @@
 import type { Order, useOrdersPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import {
   Table,
   TableBody,
@@ -9,16 +10,7 @@ import {
 } from "@/components/ui/table";
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import {
-  ClickRow,
-  clock,
-  PagedPanel,
-  PhoneRow,
-  priceText,
-  SortButton,
-  SortHeader,
-  sideKey,
-} from "./Pager";
+import { clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader, sideKey } from "./Pager";
 
 /** One order event of the page, read from the columns by index. */
 export type OrderRow = {

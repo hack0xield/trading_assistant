@@ -242,6 +242,9 @@ class Strategy:
     timeframe_count: ClassVar[tuple[int, int]] = (1, 1)
     # When set, a config lists exactly these timeframes, in any order (B1-mz-e50-core D-10).
     required_timeframes: ClassVar[tuple[Timeframe, ...]] = ()
+    # The datasets a config that leaves `datasets` out reads, each `<name>` or `<name>@<n>`
+    # (fixes-2026-12-13 D-7).
+    default_datasets: ClassVar[tuple[str, ...]] = ()
     # Whether the run's broker profile must have a `daily_close` (D-10).
     needs_daily_close: ClassVar[bool] = False
     # Whether a config may set `risk.mode` to `percent` or `money` (B1-shared-parts AC-18).

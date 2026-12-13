@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Order, Trade, useTradesPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -13,7 +14,7 @@ import { orDash, signedPoints, signedR, signedUsd, signOf } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { ClickRow, clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
+import { clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
 
 export type TableProps<T> = {
   page: ReturnType<typeof useTradesPage>;

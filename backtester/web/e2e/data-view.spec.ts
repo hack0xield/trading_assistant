@@ -32,19 +32,16 @@ test.describe("Data page", () => {
     ).toBeVisible();
     await expect(page.getByText("kept as the broker sent them")).toBeVisible();
 
-    await page.getByRole("button", { name: "Details: GBPUSD" }).click();
+    await page.getByRole("row", { name: /^GBPUSD / }).click();
     await expect(page.getByRole("heading", { name: /^GBPUSD · M1 by month/ })).toBeVisible();
     await expect(page.getByText("No gaps", { exact: true })).toBeVisible();
 
-    await page
-      .getByRole("button", { name: "Versions: trading_calendar (metaquotes-demo)" })
-      .click();
+    await page.getByRole("row", { name: /^trading_calendar .*metaquotes-demo/ }).click();
     await expect(page.getByText("trading_calendar · versions, newest first")).toBeVisible();
     await expect(page.getByText("v2 · latest")).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: /^v1/ })).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Versions: trading_calendar (other-broker)" }),
-    ).toBeVisible();
+    await expect(page.getByRole("row", { name: /^trading_calendar .*other-broker/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Details|Versions)/ })).toHaveCount(0);
 
     await page.getByRole("button", { name: "RU", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Данные", level: 1 })).toBeVisible();
@@ -59,7 +56,7 @@ test.describe("Data page", () => {
     ] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/data");
-      await page.getByRole("button", { name: "Versions: cme_margins (global)" }).click();
+      await page.getByRole("row", { name: /^cme_margins .*global/ }).click();
       await expect(page.getByText("cme_margins · versions, newest first")).toBeVisible();
       await expect(
         page.getByRole("img", { name: "2026-03, Cached, gaps, 1 gaps, v1" }),

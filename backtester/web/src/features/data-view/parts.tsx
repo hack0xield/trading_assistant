@@ -1,5 +1,4 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
@@ -31,18 +30,6 @@ export function Td({ className, ...props }: ComponentProps<typeof TableCell>) {
   return <TableCell className={cn("h-7 px-2.5 py-0", className)} {...props} />;
 }
 
-/** A row's button (Details, Versions) that fits a 28 px row. */
-export function RowButton({ className, ...props }: ComponentProps<typeof Button>) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      className={cn("h-6 px-2.5 text-xs", className)}
-      {...props}
-    />
-  );
-}
-
 type TitleProps = {
   /** `h2` for a page section, `h3` inside one. */
   level?: 2 | 3;
@@ -68,3 +55,7 @@ export function Title({ level = 2, title, meta, note }: TitleProps) {
     </div>
   );
 }
+
+/** The classes of a Data table row that opens a panel: the open row `surface-2`, its key cell at 600. */
+export const DATA_CLICK_ROW =
+  "hover:bg-surface-2 focus-visible:bg-surface-2 data-[selected=true]:bg-surface-2 data-[selected=true]:[&>td:first-child]:font-semibold";

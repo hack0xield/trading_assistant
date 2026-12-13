@@ -21,9 +21,10 @@ export function TopBar() {
   // Launch only where the API allows writes: never on the public proxy (B4-launcher AC-46).
   const writes = useAccess().data === true;
   return (
-    <header className="flex h-11 items-center gap-6 border-b bg-surface px-4">
-      <span className="font-mono text-sm">backtester</span>
-      <nav className="flex h-full flex-1 items-stretch gap-4 text-sm">
+    <header className="flex h-11 items-center gap-3 border-b bg-surface px-3 sm:gap-6 sm:px-4">
+      {/* Hidden on phones, so the admin's bar with Launch fits 360 px (B2-data-view 3.4). */}
+      <span className="hidden font-mono text-sm sm:inline">backtester</span>
+      <nav className="flex h-full flex-1 items-stretch gap-3 text-sm sm:gap-4">
         {NAV.filter((n) => writes || !n.write).map(({ to, label }) => (
           <NavLink
             key={to}

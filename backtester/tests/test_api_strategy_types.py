@@ -357,3 +357,13 @@ def test_the_risk_schema_has_one_closed_object_per_mode() -> None:
     assert modes["money"]["properties"]["money"]["maximum"] == 1_000_000
     for o in modes.values():
         assert all(p["description"] for p in o["properties"].values())
+
+
+# fixes-2026-12-13 AC-22, D-7
+
+
+def test_ac22_the_schema_gives_each_type_its_default_datasets() -> None:
+    types = client(STRATEGY_TYPES).get(PATH).json()["types"]
+    default = {t["type"]: t["config_schema"]["properties"]["datasets"]["default"] for t in types}
+    assert default["margin_zone_e50"] == ["cme_margins", "trading_calendar"]
+    assert default["sample_ma_cross"] == []

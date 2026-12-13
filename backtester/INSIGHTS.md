@@ -53,6 +53,7 @@ Rules: the `engineering-insights` skill (`../.claude/skills/engineering-insights
 - **2026-12-13**: To test a SQLite race between two openers without threads, patch `sqlite3.connect` with `factory=` a `Connection` subclass whose `execute` runs the rival write on a second connection after a chosen statement; fetch that statement's rows first, or its read lock blocks the rival. Ref: `tests/test_job_store.py` `test_old_jobs_table_migrated_by_two_openers_at_once`
 - **2026-12-13**: A run ID in a test fixture must be 26 Crockford characters (no I, L, O, U); otherwise `is_run_id` refuses it first and a "no such run" test passes without reaching the branch it means to test. Ref: `tests/test_api_jobs.py` `MISSING_RUN`
 - **2026-12-13**: Exact pins that a plan's `Files` must list: a new env var on a compose service breaks `tests/test_mt5_compose.py` (each service's whole `environment`, `slow`, so only `check.sh --full` shows it); a `catalog.SCHEMA_VERSION` bump breaks `tests/test_catalog.py` and `tests/test_run_index.py` (`user_version`). Ref: B4-api R1.1, R1.2
+- **2026-12-13**: A type whose `config_problem` needs datasets must also set `default_datasets` (`Strategy` class attribute); else Launch from its defaults sends none and `POST /api/v1/jobs` gives 422 though every schema field is valid. Ref: `src/backtester/domain/strategy/margin_zone_e50/strategy.py`, `config.py` `config_model`
 
 ## Tool & Library Notes
 

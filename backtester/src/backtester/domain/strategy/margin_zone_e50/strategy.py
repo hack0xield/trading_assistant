@@ -90,6 +90,7 @@ class MarginZoneE50(Strategy):
     Params = MarginZoneE50Params
     timeframe_count = (2, 2)
     required_timeframes = (Timeframe.M1, Timeframe.H4)
+    default_datasets = (MARGINS, CALENDAR)
     needs_daily_close = True
     sizes_by_risk = True
 

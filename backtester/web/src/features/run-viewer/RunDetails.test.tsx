@@ -18,7 +18,7 @@ const full = {
       { timeframe: "H4", count: 5120 },
     ],
     bars: { count: 1 },
-    config: { fast: 10, nested: { a: 1 } },
+    config: { fast: 10, nested: { a: 1 }, period: { from: "2024-01-01", to: "2024-12-31" } },
     config_sha256: "abc123",
     seed: 7,
     requester: "admin",
@@ -69,6 +69,11 @@ describe("RunDetails", () => {
     expect(value("Closed weekdays")).toBe("2");
     expect(value("Days after the calendar")).toBe("4");
     expect(value("nested")).toBe('{"a":1}');
+    // fixes-2026-12-13 AC-12: the config's period is not the one the run ran on.
+    const params = screen.getByRole("heading", { name: "Parameters" }).closest("section");
+    expect(within(params as HTMLElement).getByText("fast")).toBeTruthy();
+    expect(within(params as HTMLElement).queryByText("period")).toBeNull();
+    expect(screen.queryByText(/2024-12-31/)).toBeNull();
     const box = screen.getByRole("region", { name: "Gaps" });
     expect(within(box).getByText("2022-03-08 14:20 → 2022-03-08 16:25 · 2 h 05 m")).toBeTruthy();
   });

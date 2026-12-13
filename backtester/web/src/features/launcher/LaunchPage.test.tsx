@@ -272,9 +272,9 @@ describe("a type's defaults", () => {
       "Entry1 fields · params of demo",
       "Backtest",
     ]);
-    expect(row("params.zigzag_depth")).toHaveTextContent("Default 12 · 2 to 100");
-    expect(row("params.take_profit")).toHaveTextContent("Default mz0 · mz0, mz100");
-    expect(row("instruments")).toHaveTextContent("No default");
+    expect(row("params.zigzag_depth")).toHaveTextContent("demo default: 12 · 2 to 100");
+    expect(row("params.take_profit")).toHaveTextContent("demo default: mz0 · mz0, mz100");
+    expect(row("instruments")).toHaveTextContent("demo default: none");
     expect(runButton()).toBeDisabled();
     expect(row("instruments")).toHaveTextContent("Required: the schema gives no default");
 
@@ -383,7 +383,7 @@ describe("a config", () => {
     await userEvent.type(depth, "20");
     expect(row("params.zigzag_depth")).toHaveTextContent("edited");
     expect(
-      within(row("params.zigzag_depth")).getByRole("button", { name: "Reset to 12" }),
+      within(row("params.zigzag_depth")).getByRole("button", { name: "Undo edit: back to 12" }),
     ).toBeInTheDocument();
     const select = screen.getByRole("combobox", { name: "cme_margins" });
     await within(select).findByRole("option", { name: "Pinned to v3" });
@@ -553,5 +553,358 @@ describe("Save as config…", () => {
       datasets: ["cme_margins"],
       period: { from: "2020-10-01", to: "2026-09-30" },
     });
+  });
+});
+
+// fixes-2026-12-13: a type like `margin_zone_e50` (`config_model`): fixed `timeframes`, a boolean
+// with default On, a spread with no default and a floor with default 0, three risk modes.
+const MZ_SCHEMA = {
+  $defs: {
+    Costs: {
+      additionalProperties: false,
+      properties: {
+        spread_points: {
+          anyOf: [
+            { minimum: 0, type: "integer" },
+            { const: "bar", type: "string" },
+          ],
+          description: "Spread",
+        },
+        min_spread_points: { default: 0, description: "Floor", minimum: 0, type: "integer" },
+      },
+      required: ["spread_points"],
+      type: "object",
+    },
+    Params: {
+      additionalProperties: false,
+      properties: {
+        take_profit: {
+          default: "mz0",
+          description: "Take profit",
+          enum: ["mz0", "mz100"],
+          type: "string",
+          "x-category": "Exit",
+        },
+        early_exit: {
+          default: true,
+          description: "Close after two adverse daily closes",
+          type: "boolean",
+          "x-category": "Exit",
+        },
+      },
+      type: "object",
+    },
+    Risk: {
+      oneOf: [
+        {
+          additionalProperties: false,
+          properties: {
+            mode: { const: "fixed", default: "fixed", description: "How volume is set" },
+            volume: { default: 1.0, description: "Lots", exclusiveMinimum: 0, type: "number" },
+          },
+          type: "object",
+        },
+        {
+          additionalProperties: false,
+          properties: {
+            mode: { const: "money", description: "How volume is set" },
+            money: { description: "USD", exclusiveMinimum: 0, type: "number" },
+          },
+          required: ["mode", "money"],
+          type: "object",
+        },
+      ],
+    },
+  },
+  properties: {
+    type: { const: "margin_zone_e50", type: "string" },
+    instruments: { items: { type: "string" }, maxItems: 1, minItems: 1, type: "array" },
+    timeframes: {
+      items: { enum: ["M1", "H4"] },
+      maxItems: 2,
+      minItems: 2,
+      type: "array",
+      uniqueItems: true,
+    },
+    costs: { $ref: "#/$defs/Costs" },
+    params: { $ref: "#/$defs/Params" },
+    risk: { $ref: "#/$defs/Risk" },
+    period: { type: "object" },
+    // fixes-2026-12-13 AC-22: the type's default datasets.
+    datasets: {
+      default: ["cme_margins", "trading_calendar"],
+      items: { type: "string" },
+      type: "array",
+    },
+  },
+  required: ["type", "instruments", "timeframes", "costs", "params"],
+  type: "object",
+};
+
+const EURUSD_A = {
+  type: "margin_zone_e50",
+  instruments: ["EURUSD"],
+  timeframes: ["M1", "H4"],
+  risk: { volume: 1.0 },
+  costs: { spread_points: "bar", min_spread_points: 4 },
+  params: { take_profit: "mz100", early_exit: false },
+  datasets: ["cme_margins"],
+  period: { from: "2020-10-01", to: "2026-09-30" },
+};
+
+/** The Launch page's reads with `margin_zone_e50` and its configs `eurusd_a`, `eurusd_c_money`. */
+const serveMz = (replies: Record<string, Reply | Reply[]> = {}) =>
+  serve({
+    "GET /api/v1/strategy-types": json({
+      types: [
+        { type: "demo", version: 2, description: "Demo", config_schema: SCHEMA },
+        { type: "margin_zone_e50", version: 2, description: "MZ", config_schema: MZ_SCHEMA },
+      ],
+    }),
+    "GET /api/v1/strategies/margin_zone_e50/eurusd_a": json(EURUSD_A),
+    "GET /api/v1/strategies/margin_zone_e50/eurusd_c_money": json({
+      ...EURUSD_A,
+      risk: { mode: "money", money: 1000 },
+      params: { take_profit: "mz0", early_exit: true },
+    }),
+    ...replies,
+  });
+
+const mzForm = () => screen.findByRole("checkbox", { name: "params.early_exit" });
+const button = (key: string, name: string | RegExp) =>
+  within(row(key)).queryByRole("button", { name });
+const UNDO = /^Undo edit: back to/;
+const SET = /^Set to default: /;
+
+// AC-1–AC-3, AC-6, 6.2, 6.3
+describe("a type's defaults with fixed timeframes", () => {
+  it("shows the fixed value as text, names the type's default and sends M1 + H4 and its datasets (AC-3)", async () => {
+    const sent = serveMz({ "POST /api/v1/jobs": json({ ...job(), status: "queued" }, 201) });
+    const router = open("/launch?type=margin_zone_e50");
+    await mzForm();
+    const tf = within(row("timeframes"));
+    expect(row("timeframes")).toHaveTextContent("M1 + H4");
+    expect(row("timeframes")).toHaveTextContent("Fixed by margin_zone_e50");
+    expect(tf.queryByRole("button")).toBeNull();
+    expect(tf.queryByRole("combobox")).toBeNull();
+    expect(tf.queryByRole("textbox")).toBeNull();
+    expect(row("timeframes")).not.toHaveTextContent("Sent as it is");
+    expect(row("params.early_exit")).toHaveTextContent("margin_zone_e50 default: On");
+    expect(row("costs.spread_points")).toHaveTextContent("margin_zone_e50 default: none"); // 6.6
+    expect(row("period.from")).toHaveTextContent("margin_zone_e50 default: none · broker days");
+    // 6.2: untouched defaults: nothing edited, no row buttons, Undo all edits off
+    expect(document.body).not.toHaveTextContent("edited");
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+    expect(screen.queryByRole("button", { name: SET })).toBeNull();
+    expect(screen.getByRole("button", { name: "Undo all edits" })).toBeDisabled();
+    // 6.18: the type's default datasets, each at Latest, their aside naming no default
+    for (const name of ["cme_margins", "trading_calendar"]) {
+      expect(screen.getByRole("combobox", { name })).toHaveDisplayValue(
+        /^Latest when the run starts/,
+      );
+      expect(row(name)).toHaveTextContent("margin_zone_e50 default: none");
+    }
+
+    // 6.3: switched away from its default: edited and Undo edit only (AC-10)
+    await userEvent.click(screen.getByRole("checkbox", { name: "params.early_exit" }));
+    expect(row("params.early_exit")).toHaveTextContent("edited");
+    expect(button("params.early_exit", "Undo edit: back to On")).toBeInTheDocument();
+    expect(button("params.early_exit", SET)).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: "params.early_exit" }));
+
+    // The type gives no instrument or spread: pick them, set the period, and Run sends M1 + H4.
+    await screen.findByRole("option", { name: "EURUSD" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "instruments" }), "EURUSD");
+    await userEvent.click(button("costs.spread_points", "bar") as HTMLElement);
+    await userEvent.type(screen.getByRole("textbox", { name: "period.from" }), "2025-10-01");
+    await userEvent.type(screen.getByRole("textbox", { name: "period.to" }), "2026-09-30");
+    expect(runButton()).toBeEnabled();
+    await userEvent.click(runButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/jobs/${JOB}`));
+    expect(posts(sent)[0]?.body).toEqual({
+      config: {
+        type: "margin_zone_e50",
+        instruments: ["EURUSD"],
+        timeframes: ["M1", "H4"],
+        risk: { mode: "fixed", volume: 1 },
+        costs: { spread_points: "bar", min_spread_points: 0 },
+        params: { take_profit: "mz0", early_exit: true },
+        period: { from: "2025-10-01", to: "2026-09-30" },
+        datasets: ["cme_margins", "trading_calendar"],
+      },
+      from: "2025-10-01",
+      to: "2026-09-30",
+    });
+  });
+});
+
+// AC-8–AC-10, 6.1, 6.4–6.6
+describe("a config's rows", () => {
+  it("6.1, 6.5: a config's Off beside the type's On: Set to default, then Undo edit", async () => {
+    serveMz();
+    open("/launch?config=margin_zone_e50/eurusd_a");
+    const box = await mzForm();
+    expect(box).not.toBeChecked();
+    expect(row("params.early_exit")).toHaveTextContent("Off");
+    expect(row("params.early_exit")).toHaveTextContent("margin_zone_e50 default: On");
+    expect(row("params.early_exit")).not.toHaveTextContent("edited");
+    expect(button("params.early_exit", UNDO)).toBeNull();
+    const set = button("params.early_exit", "Set to default: On") as HTMLElement;
+    expect(set).toHaveAttribute("title", "Set to default: On");
+
+    await userEvent.click(set);
+    expect(box).toBeChecked();
+    expect(row("params.early_exit")).toHaveTextContent("edited");
+    expect(button("params.early_exit", SET)).toBeNull();
+    const undo = button("params.early_exit", "Undo edit: back to Off") as HTMLElement;
+    expect(undo).toHaveAttribute("title", "Undo edit: back to Off");
+    await userEvent.click(undo);
+    expect(box).not.toBeChecked();
+    expect(row("params.early_exit")).not.toHaveTextContent("edited");
+  });
+
+  it("6.4: a typed floor shows Undo edit back to 4 and Set to default 0", async () => {
+    serveMz();
+    open("/launch?config=margin_zone_e50/eurusd_a");
+    await mzForm();
+    const floor = screen.getByRole("textbox", { name: "costs.min_spread_points" });
+    expect(floor).toHaveValue("4");
+    await userEvent.clear(floor);
+    await userEvent.type(floor, "6");
+    expect(row("costs.min_spread_points")).toHaveTextContent("edited");
+    expect(button("costs.min_spread_points", "Set to default: 0")).toBeInTheDocument();
+    await userEvent.click(button("costs.min_spread_points", "Undo edit: back to 4") as HTMLElement);
+    expect(floor).toHaveValue("4");
+    await userEvent.clear(floor);
+    await userEvent.type(floor, "6");
+    await userEvent.click(button("costs.min_spread_points", "Set to default: 0") as HTMLElement);
+    expect(floor).toHaveValue("0");
+    expect(button("costs.min_spread_points", "Undo edit: back to 4")).toBeInTheDocument();
+  });
+
+  it("6.6: a field with no type default never offers Set to default", async () => {
+    serveMz();
+    open("/launch?config=margin_zone_e50/eurusd_a");
+    await mzForm();
+    expect(row("costs.spread_points")).toHaveTextContent("margin_zone_e50 default: none");
+    await userEvent.click(button("costs.spread_points", "Number") as HTMLElement);
+    expect(row("costs.spread_points")).toHaveTextContent("edited");
+    expect(button("costs.spread_points", "Undo edit: back to bar")).toBeInTheDocument();
+    expect(button("costs.spread_points", SET)).toBeNull();
+  });
+});
+
+// AC-22, AC-23, 6.18
+describe("a config that leaves datasets out", () => {
+  it("starts from the type's default datasets at Latest, unedited, and sends no datasets override", async () => {
+    const { datasets: _, ...withoutDatasets } = EURUSD_A;
+    const sent = serveMz({
+      "GET /api/v1/strategies/margin_zone_e50/eurusd_b": json(withoutDatasets),
+      "POST /api/v1/jobs": json({ ...job(), status: "queued" }, 201),
+    });
+    const router = open("/launch?config=margin_zone_e50/eurusd_b");
+    await mzForm();
+    for (const name of ["cme_margins", "trading_calendar"]) {
+      expect(screen.getByRole("combobox", { name })).toHaveDisplayValue(
+        /^Latest when the run starts/,
+      );
+      expect(row(name)).not.toHaveTextContent("edited");
+    }
+    expect(document.body).not.toHaveTextContent("edited");
+    expect(screen.getByRole("button", { name: "Undo all edits" })).toBeDisabled();
+
+    await userEvent.click(runButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/jobs/${JOB}`));
+    expect(posts(sent)[0]?.body).toEqual({
+      strategy: "margin_zone_e50/eurusd_b",
+      from: "2020-10-01",
+      to: "2026-09-30",
+    });
+  });
+});
+
+// AC-7, 6.7
+describe("the risk mode", () => {
+  it("restores the opened mode's values when it comes back, the type's default otherwise", async () => {
+    serveMz();
+    open("/launch?config=margin_zone_e50/eurusd_c_money");
+    await mzForm();
+    expect(screen.getByRole("textbox", { name: "risk.money" })).toHaveValue("1000");
+    await userEvent.click(button("risk.mode", "fixed") as HTMLElement);
+    expect(screen.getByRole("textbox", { name: "risk.volume" })).toHaveValue("1");
+    await userEvent.click(button("risk.mode", "money") as HTMLElement);
+    expect(screen.getByRole("textbox", { name: "risk.money" })).toHaveValue("1000");
+    expect(row("risk.money")).not.toHaveTextContent("Required");
+  });
+});
+
+// 6.8
+describe("a choice of timeframes", () => {
+  it("starts empty from defaults and keeps Run disabled until one is picked", async () => {
+    const schema = {
+      ...SCHEMA,
+      $defs: { ...SCHEMA.$defs, Timeframe: { enum: ["M1", "H1"], type: "string" } },
+      properties: {
+        ...SCHEMA.properties,
+        timeframes: {
+          items: { $ref: "#/$defs/Timeframe" },
+          maxItems: 1,
+          minItems: 1,
+          type: "array",
+          uniqueItems: true,
+        },
+      },
+      required: [...SCHEMA.required, "timeframes"],
+    };
+    serve({
+      "GET /api/v1/strategy-types": json({
+        types: [{ type: "demo", version: 2, description: "Demo", config_schema: schema }],
+      }),
+    });
+    open("/launch?type=demo");
+    await form();
+    await screen.findByRole("option", { name: "EURUSD" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "instruments" }), "EURUSD");
+    await userEvent.type(screen.getByRole("textbox", { name: "period.from" }), "2021-01-04");
+    await userEvent.type(screen.getByRole("textbox", { name: "period.to" }), "2021-06-30");
+    expect(row("timeframes")).toHaveTextContent("Required: the schema gives no default");
+    expect(button("timeframes", "M1")).toHaveAttribute("aria-pressed", "false");
+    expect(runButton()).toBeDisabled();
+    await userEvent.click(button("timeframes", "M1") as HTMLElement);
+    expect(runButton()).toBeEnabled();
+  });
+});
+
+// AC-11, 6.13, D-6
+describe("Edit and run again from a config", () => {
+  it("marks the job's values edited; Undo edit and Undo all edits go back to the config", async () => {
+    serveMz({
+      [`GET /api/v1/jobs/${JOB}`]: json(
+        job({
+          strategy: "margin_zone_e50/eurusd_a",
+          overrides: { params: { early_exit: true } },
+          from: "2025-10-01",
+          to: "2026-09-30",
+        }),
+      ),
+    });
+    open(`/launch?job=${JOB}`);
+    const box = await mzForm();
+    const from = screen.getByRole("textbox", { name: "period.from" });
+    expect(box).toBeChecked();
+    expect(row("params.early_exit")).toHaveTextContent("edited");
+    expect(from).toHaveValue("2025-10-01");
+    expect(row("period.from")).toHaveTextContent("edited");
+    expect(button("period.from", "Undo edit: back to 2020-10-01")).toBeInTheDocument();
+    expect(button("period.from", SET)).toBeNull();
+
+    await userEvent.click(button("params.early_exit", "Undo edit: back to Off") as HTMLElement);
+    expect(box).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "params.early_exit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Undo all edits" }));
+    expect(box).not.toBeChecked();
+    expect(from).toHaveValue("2020-10-01");
+    expect(document.body).not.toHaveTextContent("edited");
+    expect(screen.getByRole("button", { name: "Undo all edits" })).toBeDisabled();
   });
 });

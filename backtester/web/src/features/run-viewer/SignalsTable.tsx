@@ -1,4 +1,5 @@
 import type { Order, Signal, useSignalsPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import {
   Table,
   TableBody,
@@ -10,7 +11,7 @@ import {
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
-import { ClickRow, clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
+import { clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
 
 export const signalKey = (x: Pick<Signal, "number">) => `signal:${x.number}`;
 

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ApiError, type Order, retry, TABLE_PAGE } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TableHead, TableRow } from "@/components/ui/table";
+import { TableHead } from "@/components/ui/table";
 import { DASH } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { localParts } from "@/lib/time";
@@ -22,35 +22,6 @@ export const priceText = (v: number | null | undefined, digits: number) =>
 /** The ▲/▼ side text of an order row; a value this code does not know shows as it came. */
 export const sideKey = (side: string): Key | null =>
   side === "buy" ? "buy" : side === "sell" ? "sell" : null;
-
-/** A table row that is also a button: Enter or Space selects it (AC-21–AC-23). */
-export function ClickRow({
-  onSelect,
-  selected,
-  children,
-}: {
-  onSelect: () => void;
-  selected?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <TableRow
-      tabIndex={0}
-      aria-current={selected ? true : undefined}
-      data-selected={selected ? "true" : undefined}
-      className="cursor-pointer data-[selected=true]:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-    >
-      {children}
-    </TableRow>
-  );
-}
 
 /** A two-line row below 768 px (AC-37): `first` and `second` each hold a left and a right part. */
 export function PhoneRow({
