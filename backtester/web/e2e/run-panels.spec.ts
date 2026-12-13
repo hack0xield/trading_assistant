@@ -283,7 +283,7 @@ test("screenshots of Run details and the save dialog", async ({ page, isMobile }
       await page.getByRole("button", { name: "Save as config…" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Name" }).fill("test1");
-      await expect(dialog.getByText(/This run moves to the new config/)).toBeVisible();
+      await expect(dialog.getByText(/strategies\/.*\/test1\.json/)).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/Save${name}-${scheme}.png`, fullPage: true });
     }
   }

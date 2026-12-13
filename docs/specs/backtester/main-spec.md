@@ -359,6 +359,7 @@ Not specified now. What the design keeps open for each:
 - 8.6.6 B5.7 login and per-user limits: the requester is already on every run and job (B4.7).
 - 8.6.7 Broker-bar fallback (D-13): where a broker's M1 history is shorter than a timeframe's own bars, use the broker's bars before the symbol's first M1 bar, with a per-timeframe history start and the source of each range in the run's data snapshot. Not needed while M1 reaches as far back as D1 (`docs/guides/data-sources.md` 1.4); deferred by `B1-market-data` D-1 (founder, 2026-12-08).
 - 8.6.8 B5.8 multi-symbol: configs already take an `instruments` list and strategies read bars through their context, so neither changes; the run record, trades, quality summary, metrics in points, spreads and the run viewer gain a symbol (`B1-strategy-sdk` D-1).
+- 8.6.9 Config removal: delete a config saved with Save as config… from the web UI, through the REST API. **[P]** Only saved configs (the `saved-strategies` volume); repo configs in `backtester/strategies/` change through git. Its runs stay: each keeps its own config, and Run details already shows a deleted base as "no longer exists" (`run-origin-2026-12-13`) (founder, 2026-12-14).
 
 ### 8.7 Order at a glance
 

@@ -76,16 +76,12 @@ describe("Rerun and Save as config…", () => {
     ]);
   });
 
-  // run-origin-2026-12-13 AC-15, AC-21
-  it("says the run moves, and reads the run and the strategies again after the save", async () => {
+  // run-origin-2026-12-13 AC-15
+  it("reads the run and the strategies again after the save", async () => {
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Save as config…" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "mine");
-    const line = within(dialog).getByText(/^This run moves to the new config/);
-    expect(line.textContent).toBe(
-      "This run moves to the new config: Runs lists and counts it under mine, no longer under eurusd_h1.",
-    );
     const reread = (path: string) => reads.filter((r) => r === path).length;
     const run = reread(`/api/v1/runs/${RUN_ID}`);
     const strategies = reread("/api/v1/strategies");
