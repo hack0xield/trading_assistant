@@ -17,6 +17,7 @@ import {
   LONG_THEN_SHORT,
   line,
   open,
+  quiet,
   RUN,
   registerRunViewerHooks,
   replies,
@@ -70,21 +71,27 @@ describe("run viewer chart header", () => {
   });
 
   it("AC-29: − and + double and halve the span around its centre, Whole run restores it", async () => {
+    // − and + land on the answer to their own range (B6-one-paint AC-6).
+    replies.chart = [echo()];
     open();
     await screen.findByTestId("chart-area");
     await emit(0, 40);
     const centre = T0 + 20 * 3600;
     await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
-      from: centre - 40 * 3600,
-      to: centre + 40 * 3600,
-    });
+    await waitFor(() =>
+      expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+        from: centre - 40 * 3600,
+        to: centre + 40 * 3600,
+      }),
+    );
     await emit(0, 40);
     await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
-      from: centre - 10 * 3600,
-      to: centre + 10 * 3600,
-    });
+    await waitFor(() =>
+      expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+        from: centre - 10 * 3600,
+        to: centre + 10 * 3600,
+      }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
     expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({ from: START, to: END });
   });
@@ -125,14 +132,28 @@ describe("run viewer zoom and price scale", () => {
   });
 
   it("AC-86: − and + keep a manual price scale; AC-85: Whole run turns auto-scale back on", async () => {
+    replies.chart = [echo()];
     open();
     await screen.findByTestId("chart-area");
     await waitFor(() => expect(lw.onRange).not.toBeNull());
     await emit(0, 40);
     dragPrice(1.04, 1.042);
+    const centre = T0 + 20 * 3600;
     await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    await waitFor(() =>
+      expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+        from: centre - 40 * 3600,
+        to: centre + 40 * 3600,
+      }),
+    );
     expect(lw.autoScale).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await waitFor(() =>
+      expect(lw.visible.mock.calls.at(-1)?.[0]).toEqual({
+        from: centre - 20 * 3600,
+        to: centre + 20 * 3600,
+      }),
+    );
     expect(lw.autoScale).toBe(false);
     expect(scaleText()).toMatch(/Price 2\.0×$/);
     await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
@@ -252,7 +273,7 @@ describe("run viewer equal-time trades", () => {
     replies.run = [{ status: 200, body: { ...RUN, record: { ...RUN.record, timeframe: "M1" } } }];
     replies.trades = [{ status: 200, body: { trades } }];
     // As the server's rule would: H1 for the whole run, M1 for a jump's load of 8 days and more,
-    // and M5 for the load after each placed view, so each press changes the timeframe twice.
+    // M5 for a shorter range; a placed jump loads nothing after it (B6-one-paint AC-3).
     replies.chart = [echo((width) => (width > 30 * DAY ? "H1" : width > 7 * DAY ? "M1" : "M5"))];
     open();
     const next = await screen.findByRole("button", { name: "Next trade" });
@@ -263,32 +284,30 @@ describe("run viewer equal-time trades", () => {
       const v = lw.visible.mock.calls.at(-1)?.[0] as { from: number; to: number };
       return (v.from + v.to) / 2;
     };
-    // The run's M1 pads by 10 minutes, so H1 and M5 bars are too coarse and each jump loads,
-    // except one to the equal-time trade the view shows, unmoved since (B6 AC-13).
+    // Each jump lands on M1 bars, the answer to its own range: a request the first time, the held
+    // answer when the trade is visited again (B6-one-paint AC-4); a jump to the equal-time trade
+    // the view shows, unmoved since, does nothing (B6 AC-13).
     const presses: [HTMLElement, number, boolean][] = [
       [next, secs(9), true],
       [next, secs(10), true],
       [next, secs(10), false],
       [next, secs(14) + 1800, true],
-      [previous, secs(10), true],
       [previous, secs(10), false],
-      [previous, secs(9), true],
+      [previous, secs(10), false],
+      [previous, secs(9), false],
     ];
     for (const [button, m, loads] of presses) {
       const before = chartQueries.length;
       await userEvent.click(button);
-      if (loads) {
-        expect(await screen.findByText("EURUSD · M1")).toBeInTheDocument();
-        expect(centre()).toBe(m);
-        // The load after the placed view answers M5 and restores the same view.
-        expect(await screen.findByText("EURUSD · M5")).toBeInTheDocument();
-        // A revisited view shows its cached bars before the refetch it starts is counted.
-        await waitFor(() => expect(chartQueries).toHaveLength(before + 2));
-      }
+      expect(await screen.findByText("EURUSD · M1")).toBeInTheDocument();
+      await waitFor(() => expect(centre()).toBe(m));
+      await quiet();
+      expect(chartQueries).toHaveLength(before + (loads ? 1 : 0));
+      expect(screen.getByText("EURUSD · M1")).toBeInTheDocument();
       expect(centre()).toBe(m);
     }
     expect(previous).toBeDisabled();
-    expect(chartQueries).toHaveLength(11);
+    expect(chartQueries).toHaveLength(4);
   });
 });
 
@@ -345,6 +364,8 @@ describe("run viewer widest view", () => {
   const zoomOut = () => screen.getByRole("button", { name: "Zoom out" });
 
   it("AC-28, AC-29: − from half the period gives exactly the whole period, then is disabled", async () => {
+    // The whole period lands on the run's opening answer (B6-one-paint AC-7).
+    replies.chart = [echo()];
     open();
     await screen.findByTestId("chart-area");
     const quarter = (END - START) / 4;

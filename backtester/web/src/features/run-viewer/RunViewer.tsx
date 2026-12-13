@@ -161,20 +161,24 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
         : null,
     [data],
   );
-  // `cached`: the range of the bars drawn, asked again when a bar click dropped a waiting jump, so
-  // the jump's load never replaces them and the cache answers it with no load
-  // (B6-table-navigation AC-15, AC-27).
-  const [request, setRequest] = useState<{ range: Range; cached: boolean } | null>(null);
-  const asked = request?.range ?? (whole ? requestRange(whole) : null);
-  const chart = useChartRange(
-    runId,
-    asked?.[0] ?? null,
-    asked?.[1] ?? null,
-    hasChart && !request?.cached,
-  );
+  // The range the chart asks for; a held answer comes from the cache with no request
+  // (B6-one-paint Constraint 1.3, B6-table-navigation AC-15, AC-27).
+  const [request, setRequest] = useState<Range | null>(null);
+  const opening = useMemo(() => (whole ? requestRange(whole) : null), [whole]);
+  const asked = request ?? opening;
+  const chart = useChartRange(runId, asked?.[0] ?? null, asked?.[1] ?? null, hasChart);
+  // Observes the opening answer for the whole visit, so it is never dropped and Whole run lands
+  // on it with no request (B6-one-paint AC-7, Constraint 1.3).
+  useChartRange(runId, opening?.[0] ?? null, opening?.[1] ?? null, hasChart);
   // The range whose answer is drawn: placeholder data is the previous range's.
   const drawnAsk = useRef<Range | null>(null);
   if (chart.data && !chart.isPlaceholderData) drawnAsk.current = asked;
+  // Puts the request back on the drawn answer, held, so a dropped jump's or view change's answer
+  // is never drawn and its failed load's strip goes (B6-one-paint AC-12–AC-14).
+  const keepDrawn = useCallback(() => {
+    const range = drawnAsk.current;
+    if (range) setRequest(range);
+  }, []);
   // A failed range keeps the bars last drawn, so the chart keeps its layout and view (AC-41).
   const lastChart = useRef<{ runId: string; data: Chart } | null>(null);
   if (chart.data) lastChart.current = { runId, data: chart.data };
@@ -248,11 +252,8 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           orders={orders.data?.orders}
           equity={equity.data}
           equityFailed={equity.isError}
-          onRequest={(range) => setRequest({ range, cached: false })}
-          onKeepDrawn={() => {
-            const range = drawnAsk.current;
-            if (range) setRequest({ range, cached: true });
-          }}
+          onRequest={setRequest}
+          onKeepDrawn={keepDrawn}
           jump={jump}
           onPickTrade={(trade) => {
             showTrade(trade, !narrow);
@@ -306,7 +307,8 @@ function ChartArea({
   equity: Equity | undefined;
   equityFailed: boolean;
   onRequest: (range: Range) => void;
-  /** Asks again, from the cache, for the bars drawn (B6-table-navigation AC-15, AC-27). */
+  /** Asks again, from the cache, for the bars drawn: every drop of a waiting jump or view change
+   * (B6-table-navigation AC-15, AC-27, B6-one-paint AC-12). */
   onKeepDrawn: () => void;
   jump: Jump | null;
   /** A chart bar click picked this trade; the chart keeps its view (B6-table-navigation AC-14). */
@@ -368,24 +370,76 @@ function ChartArea({
   // view change the chart reports while a jump waits dropped that jump (AC-11), and with it the
   // step, which set no view (`B2-run-viewer` AC-62).
   const waiting = useRef(false);
+  // A Whole run, − or + waits for its answer; the header counts − and + from its view
+  // (B6-one-paint AC-6, AC-9). Like a jump's, any other view change reported meanwhile dropped it.
+  const changing = useRef(false);
+  const [pendingView, setPendingView] = useState<Range | null>(null);
+  /** Forgets a waiting jump, with its step, or a waiting view change; says whether one waited. */
+  const dropWaiting = useCallback(() => {
+    const was = waiting.current || changing.current;
+    if (waiting.current) {
+      waiting.current = false;
+      setStepped(null);
+    }
+    if (changing.current) {
+      changing.current = false;
+      setPendingView(null);
+    }
+    return was;
+  }, []);
   const startJump = useCallback(
     (target: Target, index: number | null) => {
       const h = handle.current;
       if (!h) return;
+      const dropped = dropWaiting();
       setStepped(index === null ? null : { index, view: latest.current });
       const range = h.jump(target);
       waiting.current = range !== null;
-      if (!range) return;
+      if (!range) {
+        // The dropped jump's or view change's answer is never drawn (B6-one-paint AC-13).
+        if (dropped) onKeepDrawn();
+        return;
+      }
       // The jump's own load replaces the one a view change before it still waits to make (AC-7).
+      // A zoom before it still counts if the jump is dropped (B6-one-paint AC-12, 6.8).
       clearTimeout(timer.current);
-      zoomed.current = false;
       onRequest(range);
     },
-    [onRequest],
+    [onRequest, onKeepDrawn, dropWaiting],
   );
+  /** Whole run, − or +: waits for the answer to its view's range and lands once (B6-one-paint
+   * AC-6, D-2). It drops a waiting jump or view change (AC-8); the view shown moves nothing
+   * (AC-11), and a change dropped for it is never drawn (AC-13). */
+  const startView = (range: Range, opts?: { resetPrice?: boolean }) => {
+    const h = handle.current;
+    if (!h) return;
+    const dropped = dropWaiting();
+    changing.current = true;
+    setPendingView(range);
+    // A change whose answer is drawn lands inside `view`, through `onViewed`.
+    const asked = h.view(range, opts);
+    if (asked === null) {
+      changing.current = false;
+      setPendingView(null);
+      if (dropped) onKeepDrawn();
+      return;
+    }
+    clearTimeout(timer.current);
+    onRequest(asked);
+  };
+  // A placed jump stands on the answer to its own range, so the range change it reports right
+  // after loads nothing (B6-one-paint AC-3, D-1).
+  const landed = useRef(false);
   const onJumped = useCallback((view: Range) => {
     waiting.current = false;
+    landed.current = true;
     setStepped((old) => old && { ...old, view });
+  }, []);
+  // A landed Whole run, − or + stands on the answer to its own range, as a jump does.
+  const onViewed = useCallback(() => {
+    changing.current = false;
+    landed.current = true;
+    setPendingView(null);
   }, []);
   const done = useRef<number>(0);
   useEffect(() => {
@@ -402,14 +456,23 @@ function ChartArea({
   // view with one width either side (AC-27, AC-28, plan 1.7). The rule of AC-9 stays on the server.
   const onRange = useCallback(
     (range: Range, wasZoomed: boolean) => {
-      latest.current = range;
-      setVisible(range);
-      if (waiting.current) {
-        waiting.current = false;
-        setStepped(null);
+      // A pan or zoom's view in whole seconds, so − and + halve and double it exactly and + then −
+      // finds its answer held (B6-one-paint 6.6); a landed view is exact already.
+      const view: Range = landed.current ? range : [Math.round(range[0]), Math.round(range[1])];
+      latest.current = view;
+      setVisible(view);
+      // A pan or zoom while a jump or view change waits dropped it: the request goes back to the
+      // drawn answer, so the dropped one is never drawn and its error strip goes, and the pan
+      // rule below loads the view if it needs bars (B6-one-paint AC-12–AC-14).
+      if (dropWaiting()) onKeepDrawn();
+      clearTimeout(timer.current);
+      if (landed.current) {
+        // Also forgets a zoom made before the jump: its view is gone.
+        landed.current = false;
+        zoomed.current = false;
+        return;
       }
       zoomed.current ||= wasZoomed;
-      clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         const now = latest.current;
         const have = loaded.current;
@@ -417,7 +480,7 @@ function ChartArea({
         zoomed.current = false;
       }, DEBOUNCE_MS);
     },
-    [onRequest],
+    [onRequest, onKeepDrawn, dropWaiting],
   );
 
   const toggle = useCallback((id: string, visible: boolean) => {
@@ -478,8 +541,9 @@ function ChartArea({
             onStepTrade(trade);
           }}
           price={price}
-          onView={(range) => handle.current?.setVisibleRange(range)}
-          onWhole={() => handle.current?.setVisibleRange(whole, { resetPrice: true })}
+          waiting={pendingView}
+          onView={(range) => startView(range)}
+          onWhole={() => startView(whole, { resetPrice: true })}
           onAuto={() => handle.current?.autoScale()}
           legend={
             <Button
@@ -507,6 +571,7 @@ function ChartArea({
           onVisibleRangeChange={onRange}
           onPriceScaleChange={setPrice}
           onJumped={onJumped}
+          onViewed={onViewed}
           onTradeClick={(index) => {
             const trade = trades[index];
             if (!trade) return;
@@ -515,12 +580,17 @@ function ChartArea({
             // waiting jump, so its load must neither clear this step nor set its view, nor replace
             // the bars of the kept view: they are asked again, or loaded as after a pan when they
             // don't cover it (AC-27, B2-run-viewer AC-28).
-            if (waiting.current) {
+            // A zoom since the drawn bars, before ‹ ›, counts as a pan's does (B6-one-paint AC-12).
+            if (waiting.current || changing.current) {
               waiting.current = false;
+              changing.current = false;
+              setPendingView(null);
+              clearTimeout(timer.current);
+              onKeepDrawn();
               const have = loaded.current;
               const now = latest.current;
-              if (have && needsLoad(now, have, false)) onRequest(requestRange(now));
-              else onKeepDrawn();
+              if (have && needsLoad(now, have, zoomed.current)) onRequest(requestRange(now));
+              zoomed.current = false;
             }
             setStepped({ index, view: latest.current });
             onPickTrade(trade);

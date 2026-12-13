@@ -4,8 +4,16 @@ import { indexTime } from "@/chart/range";
 // The chart library needs a canvas; this recorder keeps what the viewer asked of it (plan 1.15).
 // `visible` gets each placed view as times: the chart places a logical range of its candles, read
 // back here with the candles last set, as the library shows it. The right price scale keeps its
-// mode and its manual range in `autoScale` and `priceRange`.
+// mode and its manual range in `autoScale` and `priceRange`. `log` keeps, in order, every candle
+// draw, view placement and auto-scale switch, and the harness adds each chart load, so a test can
+// assert the whole path to the end state (B6-one-paint Constraint 1.1).
+export type LogEntry =
+  | { kind: "draw"; first: number | null; last: number | null; bars: number }
+  | { kind: "place"; from: number; to: number }
+  | { kind: "autoscale"; on: boolean }
+  | { kind: "load"; from: number; to: number };
 export const lw = {
+  log: [] as LogEntry[],
   onRange: null as null | ((r: { from: number; to: number } | null) => void),
   onClick: null as null | ((p: { time?: number; point?: { x: number; y: number } }) => void),
   visible: vi.fn(),
@@ -26,7 +34,14 @@ export function chartLibrary() {
     type,
     options,
     setData: vi.fn((data: { time: number }[]) => {
-      if (type === "Candlestick") lw.times = data.map((d) => d.time);
+      if (type !== "Candlestick") return;
+      lw.times = data.map((d) => d.time);
+      lw.log.push({
+        kind: "draw",
+        first: data[0]?.time ?? null,
+        last: data.at(-1)?.time ?? null,
+        bars: data.length,
+      });
     }),
     applyOptions: vi.fn(),
     attachPrimitive: vi.fn(),
@@ -49,8 +64,11 @@ export function chartLibrary() {
         subscribeVisibleLogicalRangeChange: (cb: typeof lw.onRange) => {
           lw.onRange = cb;
         },
-        setVisibleLogicalRange: (r: { from: number; to: number }) =>
-          lw.visible({ from: at(r.from), to: at(r.to) }),
+        setVisibleLogicalRange: (r: { from: number; to: number }) => {
+          const view = { from: at(r.from), to: at(r.to) };
+          lw.log.push({ kind: "place", ...view });
+          lw.visible(view);
+        },
         getVisibleLogicalRange: () => ({ from: 0, to: 1 }),
       }),
       priceScale: () => ({
@@ -62,6 +80,7 @@ export function chartLibrary() {
           lw.priceRange = r;
         },
         setAutoScale: (on: boolean) => {
+          lw.log.push({ kind: "autoscale", on });
           lw.autoScale = on;
         },
       }),

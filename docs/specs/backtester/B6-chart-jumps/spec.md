@@ -4,6 +4,7 @@
 - Stage: `B6.2` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-1, for the load of a jump only (D-4)
 - Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-11
+- Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-7, AC-9, AC-10, 3.7, 7.1, D-4
 
 ## 1. Problem and motivation
 
@@ -26,7 +27,7 @@
 - 3.4 A loading indicator while a jump waits — a jump's load takes 0.10–0.14 s locally (measured 2026-12-12), and the chart keeps its bars meanwhile.
 - 3.5 Closed markets longer than 4 days beside the target — rare; 6.1 says what shows.
 - 3.6 The zoom factor (`B2-run-viewer` D-7) — it stays the whole period over the visible time span, so two jumps with the same bars show different factors when one spans a weekend (6.4).
-- 3.7 Skipping a reload when the chart timeframe wouldn't change (was AC-14, dropped before planning; its number stays unused) (`B2-run-viewer` AC-28) — the UI would need the server's timeframe rule, which `B2-run-viewer` D-1 keeps on the server; the load after a placed jump keeps the view (`B2-run-viewer` AC-92), so it shows nothing; Later (founder, 2026-12-12).
+- 3.7 Skipping a reload when the chart timeframe wouldn't change (was AC-14, dropped before planning; its number stays unused) (`B2-run-viewer` AC-28) — the UI would need the server's timeframe rule, which `B2-run-viewer` D-1 keeps on the server; the load after a placed jump keeps the view (`B2-run-viewer` AC-92), so it shows nothing; Later (founder, 2026-12-12). *Changed after this spec was done, by B6-one-paint AC-3 (D-1), 2026-12-13: no reload follows a landed jump; the reload changed the bars and the price range, not only nothing.*
 
 ## 4. User stories
 
@@ -49,10 +50,10 @@
 
 ### One placement
 
-- **AC-7** WHILE the loaded range doesn't reach from 4 days before the padded target's start to 4 days after its end, or its chart timeframe is longer than a tenth of the padding, WHEN a jump starts, the run viewer shall load that range (D-4). (covers `B6.2`, `B2.4`)
+- **AC-7** WHILE the loaded range doesn't reach from 4 days before the padded target's start to 4 days after its end, or its chart timeframe is longer than a tenth of the padding, WHEN a jump starts, the run viewer shall load that range (D-4). (covers `B6.2`, `B2.4`) *Changed after this spec was done, by B6-one-paint AC-1 (D-1), 2026-12-13: a jump asks for the range its target padded in time loads as a view (one view width on each side), widened to 4 days past the padded target; it no longer reuses drawn bars.*
 - **AC-8** WHILE a jump waits for its load, the chart shall keep the view and the price scale it had. (covers `B6.2`)
-- **AC-9** WHEN the load a jump waits for arrives, the chart shall move the view once, to the view of AC-1 or AC-2 counted by AC-4, and turn price auto-scale on (`B2-run-viewer` AC-85); later loads keep that view by `B2-run-viewer` AC-92. (covers `B6.2`, `B2.4`)
-- **AC-10** WHILE the loaded range reaches as far as AC-7 asks and its chart timeframe is at most a tenth of the padding, WHEN a jump starts, the chart shall move the view at once, with no load first. (covers `B6.2`)
+- **AC-9** WHEN the load a jump waits for arrives, the chart shall move the view once, to the view of AC-1 or AC-2 counted by AC-4, and turn price auto-scale on (`B2-run-viewer` AC-85); later loads keep that view by `B2-run-viewer` AC-92. (covers `B6.2`, `B2.4`) *Changed after this spec was done, by B6-one-paint AC-2, AC-3 (D-1), 2026-12-13: the jump lands on its own answer's bars only, and no load follows until the admin pans or zooms.*
+- **AC-10** WHILE the loaded range reaches as far as AC-7 asks and its chart timeframe is at most a tenth of the padding, WHEN a jump starts, the chart shall move the view at once, with no load first. (covers `B6.2`) *Changed after this spec was done, by B6-one-paint AC-4, AC-5 (D-1), 2026-12-13: a jump lands at once only from a held answer to its own range, so it lands on the same bars from any view.*
 - **AC-11** WHEN the admin pans, zooms with the wheel or a pinch, presses −, + or Whole run, or starts another jump while a jump waits, the run viewer shall drop the waiting jump. (covers `B6.2`) *Changed after this spec was done, by B6-table-navigation AC-27, AC-28 (D-4), 2026-12-12: a chart-bar click that selects a trade (B6-table-navigation AC-14) also drops a waiting jump; a bar click that selects no trade leaves it waiting.*
 - **AC-12** IF the load a jump waits for fails, THEN the run viewer shall keep the jump waiting, so the answer to Retry in the error strip (`B2-run-viewer` AC-41) places it. (covers `B6.2`)
 - **AC-13** IF a jump targets the view the chart shows, unmoved since that same jump placed it, THEN the run viewer shall neither move the view nor load. (covers `B6.2`)
@@ -78,7 +79,7 @@
 
 ## 7. Non-functional requirements
 
-- 7.1 Performance: a jump makes at most two chart loads: its own (AC-7) and the one that follows any view change (`B2-run-viewer` AC-28).
+- 7.1 Performance: a jump makes at most two chart loads: its own (AC-7) and the one that follows any view change (`B2-run-viewer` AC-28). *Changed after this spec was done, by B6-one-paint 7.1, 2026-12-13: at most one chart load per jump, none when its answer is held.*
 - 7.2 Load on the terminal: none added. Chart loads read the run folder only.
 - 7.3 Accessibility: Enter on a row and the ‹ › buttons keep working from the keyboard (`B2-run-panels` AC-26, AC-27).
 
@@ -98,7 +99,7 @@ _None: the feature reads only times and numbers from run files the backtester wr
 - **D-1** **[P]** A jump's padding is 10 bars of the run's highest timeframe (a trade's half span when longer). Why: the chart timeframe follows the view, so padding by it narrows with every jump (1.1); the highest timeframe is the one a multi-timeframe strategy decides on in the runs there are (H4 in `margin_zone_e50`). Rejected: the chart timeframe — the bug; a fixed time span — too wide for an M1 strategy, too narrow for H4; a padding set per strategy type — more config for no known run (3.1).
 - **D-2** **[P]** The padding is counted along the drawn bars, not in hours. Why: the chart puts bars side by side with no space for closed hours, so a time padding next to a weekend shows an empty half (1.2). Rejected: trading-session data (`B1-reference-data`) to skip closed hours — a second source that misses data gaps; a time padding widened by a fixed amount — still empty at holidays and gaps.
 - **D-3** **[P]** A jump keeps the current view until the bars around its target have loaded, then places it once. Why: the quick fix's two-phase placement made the view and price scale jump up to three times per click (1.3); a load takes about 0.1 s locally. Rejected: placing by time first and correcting after the load — the jumping view the founder reported.
-- **D-4** **[P]** A jump loads 4 days past its padded target on each side, at least. This replaces `B2-run-viewer` D-1's "one visible width either side of the view" for the load of a jump only. Why: the padding can only be counted along bars that are loaded, and a weekend or a holiday beside the target needs up to 4 days more. Rejected: one visible width — a 20-minute view loads 1 hour, all inside the weekend.
+- **D-4** **[P]** A jump loads 4 days past its padded target on each side, at least. This replaces `B2-run-viewer` D-1's "one visible width either side of the view" for the load of a jump only. Why: the padding can only be counted along bars that are loaded, and a weekend or a holiday beside the target needs up to 4 days more. Rejected: one visible width — a 20-minute view loads 1 hour, all inside the weekend. *Replaced by B6-one-paint D-1, 2026-12-13.*
 - **D-5** **[P]** The chart component (`RunChart`) owns a jump's placement: it takes the target and the padding, places the view once the bars that AC-7 asks for are drawn, keeps it through later loads and drops it on the admin's own pan or zoom. Why: it already tells the admin's view changes from its own and restores the view after each load (`B2-run-viewer` AC-92). Rejected: the page waiting for the load with its own flag — the quick fix; a second place that has to tell programmatic view changes from the admin's.
 
 ## 11. Open questions

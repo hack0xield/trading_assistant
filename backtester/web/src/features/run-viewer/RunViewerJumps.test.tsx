@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Trade } from "@/api/queries";
@@ -15,6 +15,7 @@ import {
   LONG_THEN_SHORT,
   ORDERS,
   open,
+  quiet,
   RUN,
   registerRunViewerHooks,
   replies,
@@ -159,7 +160,7 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     await waitFor(() => expect(last()).toEqual({ from: T0, to: T0 + 7200 }));
   });
 
-  it("AC-7, AC-8, AC-9: a jump past the loaded bars loads its range, keeps the view and price scale meanwhile, then moves once with auto-scale on", async () => {
+  it("AC-7, AC-8, AC-9, B6-one-paint AC-1–AC-3: a jump loads its range, keeps the view and price scale meanwhile, then draws once, moves once with auto-scale on and loads nothing after", async () => {
     replies.log = [{ status: 200, body: [logRow("2025-03-03T02:00:00Z")] as never }];
     const jump = held(echo());
     replies.chart = [{ status: 200, body: CHART }, jump.reply, echo()];
@@ -167,7 +168,9 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     dragPrice(1.04, 1.042);
     const price = lw.priceRange;
     lw.visible.mockClear();
-    await userEvent.click(await logHello());
+    const hello = await logHello();
+    const mark = lw.log.length;
+    await userEvent.click(hello);
     await waitFor(() => expect(chartQueries).toHaveLength(2));
     expect(Number(chartQueries[1]?.get("from"))).toBe(AT - 36000 - 4 * DAY);
     expect(Number(chartQueries[1]?.get("to"))).toBe(AT + 36000 + 4 * DAY);
@@ -180,15 +183,47 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     expect(once(VIEW)).toBe(true);
     expect(lw.autoScale).toBe(true);
     expect(scaleText()).toMatch(/Price auto$/);
+    // The whole path: one load, one draw of its answer with the view placed on it, auto-scale
+    // on, and nothing after it until the run viewer is quiet (B6-one-paint AC-2, AC-3).
+    await quiet();
+    expect(lw.log.slice(mark)).toEqual([
+      { kind: "load", from: AT - 36000 - 4 * DAY, to: AT + 36000 + 4 * DAY },
+      { kind: "draw", first: T0, last: T0 + 3600, bars: 2 },
+      { kind: "place", ...VIEW },
+      { kind: "autoscale", on: true },
+    ]);
+    expect(chartQueries).toHaveLength(2);
   });
 
-  it("AC-10: with fine bars loaded around it, a jump moves the view at once with no load", async () => {
+  it("B6-one-paint AC-4: a jump whose answer is drawn moves at once, and one whose answer is held lands at once from it, with no request", async () => {
     replies.log = [{ status: 200, body: [logRow("2025-03-03T02:00:00Z")] as never }];
     replies.chart = [echo()];
     await opened();
-    await userEvent.click(await logHello());
-    expect(last()).toEqual(VIEW);
-    expect(chartQueries).toHaveLength(1);
+    const hello = await logHello();
+    await userEvent.click(hello);
+    await waitFor(() => expect(last()).toEqual(VIEW));
+    // A pan inside the drawn bars ends the placed jump: its answer stays drawn.
+    await emit(0.2, 1.2);
+    let mark = lw.log.length;
+    await userEvent.click(hello);
+    expect(lw.log.slice(mark)).toEqual([
+      { kind: "place", ...VIEW },
+      { kind: "autoscale", on: true },
+    ]);
+    // Whole run draws the opening answer; the jump's answer is still held.
+    await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
+    await quiet();
+    mark = lw.log.length;
+    const asked = chartQueries.length;
+    await userEvent.click(hello);
+    await waitFor(() => expect(last()).toEqual(VIEW));
+    await quiet();
+    expect(lw.log.slice(mark)).toEqual([
+      { kind: "draw", first: T0, last: T0 + 3600, bars: 2 },
+      { kind: "place", ...VIEW },
+      { kind: "autoscale", on: true },
+    ]);
+    expect(chartQueries).toHaveLength(asked);
   });
 
   it("AC-11: a wheel zoom while a jump waits drops it, so a covering answer doesn't place it", async () => {
@@ -223,9 +258,10 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     await waitFor(() => expect(chartQueries).toHaveLength(2));
     await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
     jump.release();
-    // The jump's answer, M30 bars that cover its load, is drawn and keeps the whole period.
-    expect(await screen.findByText("EURUSD · M30")).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
+    // The dropped jump's answer is never drawn (B6-one-paint AC-13): the opening bars stay.
+    await quiet();
+    expect(screen.getByText("EURUSD · H1")).toBeInTheDocument();
+    expect(lw.log.filter((e) => e.kind === "draw")).toHaveLength(1);
     expect(moves()).toEqual([]);
     expect(last()).toEqual({ from: START, to: END });
   });
@@ -251,15 +287,16 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     lw.visible.mockClear();
     const hello = await logHello();
     await userEvent.click(hello);
-    // The jump's own load, then the one after its placed view (7.1).
-    await waitFor(() => expect(chartQueries).toHaveLength(3));
+    // The jump's own load, and none after its placed view (B6-one-paint AC-3).
     await waitFor(() => expect(last()).toEqual(VIEW));
+    await quiet();
+    expect(chartQueries).toHaveLength(2);
     expect(once(VIEW)).toBe(true);
     lw.visible.mockClear();
     await userEvent.click(hello);
     await new Promise((r) => setTimeout(r, 350));
     expect(lw.visible).not.toHaveBeenCalled();
-    expect(chartQueries).toHaveLength(3);
+    expect(chartQueries).toHaveLength(2);
   });
 
   it("6.11: two quick › presses while the first jump waits go two trades on", async () => {
@@ -284,6 +321,61 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     await waitFor(() => expect(last()).toEqual({ from: secs(12) - 36000, to: secs(13) + 36000 }));
   });
 
+  describe("B6-one-paint AC-5: a jump lands on the same timeframe and view whatever view it starts from", () => {
+    const trade = (number: number, day: string): Trade => ({
+      ...(LONG_THEN_SHORT[0] as Trade),
+      number,
+      entry_time: `2025-06-${day}T10:00:00Z`,
+      exit_time: `2025-06-${day}T11:00:00Z`,
+    });
+    const at = (day: string, h: number) => Date.parse(`2025-06-${day}T${h}:00:00Z`) / 1000;
+    // As the server's rule would: H1 for the whole run's range, M5 for a jump's range of 10 days.
+    const setUp = () => {
+      replies.trades = [{ status: 200, body: { trades: [trade(1, "02"), trade(2, "05")] } }];
+      replies.chart = [echo((width) => (width > 30 * DAY ? "H1" : "M5"))];
+    };
+    const row = (n: number) =>
+      screen.getAllByRole("row").find((r) => r.querySelector("td")?.textContent === String(n));
+    // Trade 2, 1 h, with 10 H1 bars either side, on the answer to its own range only.
+    const view = { from: at("05", 10) - 36000, to: at("05", 11) + 36000 };
+    const pad = 36000;
+    const toTrade2 = async () => {
+      const mark = lw.log.length;
+      await userEvent.click(row(2) as HTMLElement);
+      await waitFor(() => expect(last()).toEqual(view));
+      await quiet();
+      expect(screen.getByText("EURUSD · M5")).toBeInTheDocument();
+      expect(lw.log.slice(mark)).toEqual([
+        { kind: "load", from: at("05", 10) - pad - 4 * DAY, to: at("05", 11) + pad + 4 * DAY },
+        { kind: "draw", first: T0, last: T0 + 300, bars: 2 },
+        { kind: "place", ...view },
+        { kind: "autoscale", on: true },
+      ]);
+    };
+
+    it("from Whole run", async () => {
+      setUp();
+      await opened();
+      await waitFor(() => expect(row(2)).toBeDefined());
+      expect(screen.getByText("EURUSD · H1")).toBeInTheDocument();
+      // The first draw puts the whole period back after the layout's frame.
+      await act(() => new Promise((r) => requestAnimationFrame(r)));
+      await toTrade2();
+    });
+
+    it("from trade 1's view", async () => {
+      setUp();
+      await opened();
+      await waitFor(() => expect(row(1)).toBeDefined());
+      await userEvent.click(row(1) as HTMLElement);
+      await waitFor(() =>
+        expect(last()).toEqual({ from: at("02", 10) - pad, to: at("02", 11) + pad }),
+      );
+      await quiet();
+      await toTrade2();
+    });
+  });
+
   it("AC-11, B2-run-viewer AC-62: Whole run while a › jump waits forgets its trade, so the next › counts from the centre", async () => {
     const trade = (h: number): Trade => ({
       ...(LONG_THEN_SHORT[0] as Trade),
@@ -303,14 +395,18 @@ describe("run viewer jumps (B6-chart-jumps)", () => {
     expect(screen.getByTestId("chart-trade")).toHaveTextContent("#1 of 4");
     await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
     jump.release();
-    expect(await screen.findByText("EURUSD · M30")).toBeInTheDocument();
+    // The dropped jump's answer is never drawn (B6-one-paint AC-13): the opening bars stay.
+    await quiet();
+    expect(screen.getByText("EURUSD · H1")).toBeInTheDocument();
     // The jump never set a view, so the header shows no trade and nothing moved.
     expect(screen.queryByTestId("chart-trade")).toBeNull();
     expect(moves()).toEqual([]);
-    // The next › counts from the centre again: the 10:00 trade, placed at once on the M30 bars
-    // its answer drew, not the 12:00 trade after it.
+    // The next › counts from the centre again: the 10:00 trade, not the 12:00 trade after it.
+    // Its answer is held, so it lands at once from the M30 bars with no request (AC-4).
     await userEvent.click(next);
     await waitFor(() => expect(last()).toEqual({ from: secs(10) - 36000, to: secs(11) + 36000 }));
     expect(screen.getByTestId("chart-trade")).toHaveTextContent("#1 of 4");
+    expect(screen.getByText("EURUSD · M30")).toBeInTheDocument();
+    expect(chartQueries).toHaveLength(2);
   });
 });

@@ -275,7 +275,7 @@ describe("RunTabs top bar and sort", () => {
     show();
     const head = await screen.findByRole("button", { name: "# ↑" });
     expect(head.closest("th")).toHaveAttribute("aria-sort", "ascending");
-    expect(lastOf(fetch, "trades")?.searchParams.get("sort")).toBe("asc");
+    expect(urls(fetch, "trades")[0]?.searchParams.get("sort")).toBe("asc");
     await userEvent.click(
       within(screen.getByTestId("pager-top")).getByRole("button", { name: "Next page" }),
     );
@@ -283,9 +283,10 @@ describe("RunTabs top bar and sort", () => {
     await userEvent.click(screen.getByRole("button", { name: "# ↑" }));
     const flipped = await screen.findByRole("button", { name: "# ↓" });
     expect(flipped.closest("th")).toHaveAttribute("aria-sort", "descending");
-    const last = lastOf(fetch, "trades");
-    expect(last?.searchParams.get("sort")).toBe("desc");
-    expect(last?.searchParams.get("offset")).toBe("0");
+    // the flip shows sort=desc&offset=0, asked once at open by the preload (B6-one-paint AC-16)
+    const desc = urls(fetch, "trades").filter((u) => u.searchParams.get("sort") === "desc");
+    expect(desc.map((u) => u.searchParams.get("offset"))).toEqual(["0"]);
+    await waitFor(() => expect(screen.getAllByRole("row")[1]).toHaveTextContent("60"));
     // the other tables keep order and page
     await userEvent.click(screen.getByRole("tab", { name: /Signals/ }));
     expect(await screen.findByText("No signals in this run.")).toBeTruthy();
@@ -435,7 +436,9 @@ describe("RunTabs top bar and sort", () => {
     });
     show();
     await userEvent.click(await screen.findByRole("button", { name: "# ↑" }));
-    expect(await screen.findByTestId("tab-loading")).toBeTruthy();
+    // placeholder rows under both bars while it loads (B6-one-paint AC-18)
+    expect(await screen.findAllByTestId("row-placeholder")).toHaveLength(50);
+    expect(screen.getAllByText("1–50 of 60")).toHaveLength(2);
     expect(screen.queryByText("2023-03-13 03:00")).toBeNull();
     release?.();
     expect(await screen.findByRole("button", { name: "# ↓" })).toBeTruthy();
