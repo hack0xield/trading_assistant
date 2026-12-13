@@ -1,6 +1,6 @@
 # Fixes 2026-12-13: Launch form rows, equity panes, Data page rows
 
-- Status: in progress
+- Status: done
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1, and the issues like them found in analysis.
 - Supersedes: —
 
