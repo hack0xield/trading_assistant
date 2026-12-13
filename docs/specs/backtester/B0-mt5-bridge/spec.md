@@ -5,6 +5,7 @@
 - Supersedes: —
 - Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-26, D-3 changes D-3 in part; each changed item says how.
 - Changed later: `B1-mz-e50-core` (2026-12-10, after this spec was done): D-2 changes D-4.
+- Changed later: `B3-live-runner` (2026-12-14, after this spec was done): AC-1, AC-5
 
 ## 1. Problem and motivation
 
@@ -43,11 +44,11 @@
 
 ### Bridge
 
-- **AC-1** The bridge shall accept only the operations `health`, `account`, `symbols`, `bars`, `ticks`, `positions`, `open` and `close`, and answer any other with `unknown operation: <name>`. (covers `B0.3`)
+- **AC-1** The bridge shall accept only the operations `health`, `account`, `symbols`, `bars`, `ticks`, `positions`, `open` and `close`, and answer any other with `unknown operation: <name>`. (covers `B0.3`) *Changed after this spec was done, by B3-live-runner AC-42 (D-3), 2026-12-14: the list gains the operations live runs need: pending orders, their change and cancel, stop loss and take profit changes, partial close, and reads of orders and deals.*
 - **AC-2** The `mt5` service shall publish no port for the bridge; the bridge shall listen on port 8100 **[P]** inside the compose network only. (covers `B0.3`)
 - **AC-3** WHEN `health` is requested, the bridge shall answer with whether the terminal is connected to the broker, the account's server and the terminal build, also while the terminal is not connected. (covers `B0.3`)
 - **AC-4** WHEN several clients send requests at once, the bridge shall pass them to the `MetaTrader5` package one at a time, with no two calls overlapping in time. (covers `B0.3`)
-- **AC-5** IF the account's trade mode is not demo, THEN the bridge shall answer every `open` and `close` request with `not a demo account, no order placed` and send no order to the terminal. (covers `B0.4`)
+- **AC-5** IF the account's trade mode is not demo, THEN the bridge shall answer every `open` and `close` request with `not a demo account, no order placed` and send no order to the terminal. (covers `B0.4`) *Changed after this spec was done, by B3-live-runner AC-42 (D-3), 2026-12-14: the refusal covers every operation that places, changes, cancels or closes an order or position, not only `open` and `close`.*
 - **AC-6** IF the terminal is not connected to the broker, THEN the bridge shall answer every request except `health` with `MT5 not connected`. (covers `B0.3`)
 - **AC-7** IF a `bars` or `ticks` request would return more than 100,000 bars or 1,000,000 ticks, THEN the bridge shall return no rows and answer `too many rows: <n> > <limit>, split the range`. (covers `B0.3`)
 - **AC-8** IF a symbol is unknown to the terminal, THEN the bridge shall answer `unknown symbol: <name>`. (covers `B0.4`)
