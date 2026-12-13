@@ -14,6 +14,8 @@ import {
   clock,
   PagedPanel,
   PhoneRow,
+  PlaceholderRows,
+  pageRows,
   priceText,
   SortButton,
   SortHeader,
@@ -60,6 +62,7 @@ export const orderKey = (x: OrderRow) => `order:${x.time}:${x.orderId}:${x.event
 /** Order events, 50 a page (AC-22, AC-31, AC-37). */
 export function OrdersTable({
   page,
+  total,
   offset,
   onPage,
   order,
@@ -71,6 +74,8 @@ export function OrdersTable({
   selected,
 }: {
   page: ReturnType<typeof useOrdersPage>;
+  /** The table's row count, the same in both orders (B6-one-paint D-4). */
+  total: number | undefined;
   offset: number;
   onPage: (offset: number) => void;
   order: Order;
@@ -83,6 +88,11 @@ export function OrdersTable({
 }) {
   const t = useT();
   const list = rows(page.data);
+  // A flipped page still loading: the bars stay and placeholders hold the rows' place (AC-18).
+  const waiting =
+    page.data === undefined && total ? (
+      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={12} />
+    ) : null;
   const side = (x: OrderRow) => {
     const k = sideKey(x.side);
     return k ? t(k) : x.side;
@@ -91,7 +101,7 @@ export function OrdersTable({
   return (
     <PagedPanel
       query={page}
-      total={page.data?.total}
+      total={total}
       what="what_orders"
       offset={offset}
       onPage={onPage}
@@ -101,6 +111,7 @@ export function OrdersTable({
     >
       {narrow ? (
         <ul>
+          {waiting}
           {list.map((x, i) => (
             <PhoneRow
               // biome-ignore lint/suspicious/noArrayIndexKey: rows have no unique ID, the page is fixed
@@ -133,6 +144,7 @@ export function OrdersTable({
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
+            {waiting}
             {list.map((x, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows have no unique ID, the page is fixed
               <ClickRow key={i} selected={selected === orderKey(x)} onSelect={() => onSelect(x)}>

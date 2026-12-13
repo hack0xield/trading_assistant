@@ -52,6 +52,7 @@ DELETE_DESKTOP = "01JFZ00000000000000000E2E6"  # runs the panels spec deletes, o
 DELETE_PHONE = "01JFZ00000000000000000E2E7"
 CROWDED = "01JFZ00000000000000000E2E8"  # 48 H1 bars, crowded entries, refused orders (B6)
 LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
+ONE_PAINT = "01JFZ00000000000000000E2E9"  # LONG's M1 bars, M1 and H4, 3 trades (B6-one-paint)
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -308,6 +309,35 @@ def write_long(root: Path, index: SqliteRunIndex) -> None:
     index.add(index_row(LONG, rec, stats))
 
 
+# Entry and exit of ONE_PAINT's trades, days apart. With 10 H4 bars of padding, trade 1's jump
+# range (about 19 days) answers M5, trade 2's (about 11 days) M1 and the whole run's M30
+# (B2-run-viewer AC-9: at most 20,000 bars), so trade 2 lands on a timeframe of its own.
+ONE_PAINT_TRADES = [
+    (datetime(2025, 2, 4, 10, tzinfo=UTC), datetime(2025, 2, 7, 10, tzinfo=UTC)),
+    (datetime(2025, 2, 12, 10, tzinfo=UTC), datetime(2025, 2, 12, 11, tzinfo=UTC)),
+    (datetime(2025, 2, 26, 10, tzinfo=UTC), datetime(2025, 2, 26, 12, tzinfo=UTC)),
+]
+
+
+def write_one_paint(root: Path, index: SqliteRunIndex) -> None:
+    """The run of the B6-one-paint frame checks: LONG's M1 bars, the record's timeframes M1 and
+    H4, a period equal to its bars and 3 hand-made long trades; no engine, no elements."""
+    bars = long_bars()
+    at = {b.time_utc: b for b in bars}
+    trades = []
+    for entry, exit_ in ONE_PAINT_TRADES:
+        a, b = at[entry].open, at[exit_].close
+        points = round((b - a) / EURUSD.point, 1)
+        trades.append(Trade(1, entry, a, exit_, b, 1.0, points, round(points * 0.1, 2), "signal"))
+    rec = record(ONE_PAINT, bars, SampleMaCrossParams(fast=10, slow=30), [], long=True)
+    h4 = rec["bars"] | {"timeframe": "H4", "count": len(bars) // 240, "sha256": "0" * 64}
+    rec["timeframes"] = [rec["bars"] | {"timeframe": "M1"}, h4]
+    rec["chart_elements"] = []
+    stats = metrics(trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
+    RunFiles(root).write(ONE_PAINT, rec, stats, trades, {Timeframe.M1: bars}, [], QUALITY, [], [])
+    index.add(index_row(ONE_PAINT, rec, stats))
+
+
 def panels_trades(bars: list[Bar]) -> list[Trade]:
     """60 trades, one every 6 bars, 3 bars long; the ninth is ambiguous (B2-run-panels AC-13)."""
     out = []
@@ -464,6 +494,7 @@ def write_runs(root: Path, db: Path) -> None:
     write_run(root, NO_TRADES, hourly(20), params, index)
     write_run(root, RICH, hourly(400), params, index, rich=True)
     write_long(root, index)
+    write_one_paint(root, index)
     write_panels(root, index)
     write_crowded(root, index)
     for run_id in (DELETE_DESKTOP, DELETE_PHONE):

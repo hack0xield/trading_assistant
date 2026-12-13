@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   barAt,
   CLOSED_REACH,
-  fine,
   highestSeconds,
   indexTime,
-  jumpLoad,
+  jumpRange,
   needsLoad,
   type Range,
   requestRange,
@@ -239,18 +238,21 @@ describe("jump targets", () => {
     const long = { entry_time: iso(1_000_000), exit_time: iso(1_100_000) };
     expect(tradeTarget(long, 3600)).toEqual({ from: 1_000_000, to: 1_100_000, pad: 50_000 });
   });
-  it("AC-7: a jump loads its padded target and 4 days more on each side, in whole seconds", () => {
+  it("B6-one-paint AC-1: a short target loads 4 days past its padded target on each side", () => {
     expect(CLOSED_REACH).toBe(345_600);
-    expect(jumpLoad({ from: 1_000_000, to: 1_000_000, pad: 36_000 })).toEqual([
-      1_000_000 - 36_000 - 345_600,
-      1_000_000 + 36_000 + 345_600,
+    // Padded target 964,000–1,036,000: one width either side (72,000) is less than 4 days.
+    expect(jumpRange({ from: 1_000_000, to: 1_000_000, pad: 36_000 })).toEqual([
+      1_000_000 - 36_000 - CLOSED_REACH,
+      1_000_000 + 36_000 + CLOSED_REACH,
     ]);
-    expect(jumpLoad({ from: 1_000_000, to: 1_000_001, pad: 0.5 })).toEqual([654_399, 1_345_602]);
   });
-  it("AC-7, AC-10: bars are fine when 10 of them fit in the padding", () => {
-    expect(fine(3600, 36_000)).toBe(true);
-    expect(fine(3601, 36_000)).toBe(false);
-    expect(fine(14_400, 36_000)).toBe(false);
-    expect(fine(60, 600)).toBe(true);
+  it("B6-one-paint AC-1: a long target loads one padded width on each side, as a view does", () => {
+    const t = { from: 1_000_000, to: 2_000_000, pad: 500_000 };
+    // Padded target 500,000–2,500,000, width 2,000,000: requestRange of that view.
+    expect(jumpRange(t)).toEqual([-1_500_000, 4_500_000]);
+    expect(jumpRange(t)).toEqual(requestRange([500_000, 2_500_000]));
+  });
+  it("B6-one-paint AC-1: rounds out to whole seconds", () => {
+    expect(jumpRange({ from: 1_000_000, to: 1_000_001, pad: 0.5 })).toEqual([654_399, 1_345_602]);
   });
 });

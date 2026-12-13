@@ -30,6 +30,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Merged trade markers per bar, trade tooltip, refused-orders strip and `refused_orders` on the run answer | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
 | Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | Table pager above the rows, newest-first `sort` on trades, orders and signals, chart bar click to its Trades row, ‹ › moving the row highlight | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
+| One paint per action: jumps, Whole run, − and + land once on their own answer, held chart answers and table pages, the other order preloaded, placeholder rows on a flip | [B6-one-paint](../docs/specs/backtester/B6-one-paint/spec.md) |
 | Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |

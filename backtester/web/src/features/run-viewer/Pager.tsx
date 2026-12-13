@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ApiError, type Order, retry, TABLE_PAGE } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TableHead, TableRow } from "@/components/ui/table";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { DASH } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { localParts } from "@/lib/time";
@@ -87,6 +87,45 @@ export function PhoneRow({
       </button>
     </li>
   );
+}
+
+/** How many rows the page at `offset` of `total` holds: `n` of `1–n of N` (B6-one-paint AC-18). */
+export const pageRows = (offset: number, total: number) =>
+  Math.max(0, Math.min(TABLE_PAGE, total - offset));
+
+/** `n` placeholder rows of a table row's height while a flipped page loads, hidden from screen
+ * readers (B6-one-paint AC-18, 7.5): desktop one text-sm line, phone the two lines of `PhoneRow`. */
+export function PlaceholderRows({
+  n,
+  narrow,
+  columns,
+}: {
+  n: number;
+  narrow: boolean;
+  columns: number;
+}) {
+  const keys = Array.from({ length: n }, (_, i) => i);
+  if (narrow)
+    return keys.map((i) => (
+      <li
+        key={i}
+        aria-hidden="true"
+        data-testid="row-placeholder"
+        className="border-b last:border-0"
+      >
+        <div className="flex min-h-11 flex-col gap-0.5 px-3 py-2">
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </li>
+    ));
+  return keys.map((i) => (
+    <TableRow key={i} aria-hidden="true" data-testid="row-placeholder">
+      <TableCell colSpan={columns}>
+        <Skeleton className="h-5 w-full" />
+      </TableCell>
+    </TableRow>
+  ));
 }
 
 /** The page of 50 that holds row `n` (from 1) of `total` in `order`: `⌊(n−1)/50⌋·50` oldest first,
@@ -205,7 +244,9 @@ export function TabError({ what, query }: { what: Key; query: UseQueryResult }) 
   );
 }
 
-/** What every paged tab shares: skeleton, error strip, empty text, caption, table and footer. */
+/** What every paged tab shares: skeleton, error strip, empty text, caption, table and footer.
+ * `total` is the table's, known in both orders: a flipped page still loading keeps both bars and
+ * the table shows placeholder rows (B6-one-paint AC-18). */
 export function PagedPanel({
   query,
   total,
@@ -229,7 +270,7 @@ export function PagedPanel({
   children: ReactNode;
 }) {
   const t = useT();
-  if (total === undefined) {
+  if (total === undefined || (query.data === undefined && query.isError)) {
     if (query.isError) return <TabError what={what} query={query} />;
     return (
       <div aria-hidden="true" data-testid="tab-loading" className="flex flex-col gap-2 p-3">

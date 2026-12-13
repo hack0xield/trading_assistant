@@ -1,5 +1,7 @@
 import {
   keepPreviousData,
+  type QueryClient,
+  queryOptions,
   type UseQueryResult,
   useMutation,
   useQuery,
@@ -95,8 +97,12 @@ export function useTrades(runId: string, enabled: boolean) {
 
 /** The chart of `[from, to)`; the previous answer stays in `data` while a new range loads
  * (AC-28, plan 1.7). */
+/** One chart answer by range. Run files never change, so a held answer is never fetched again;
+ * Retry's `refetch()` still asks again for a failed one (B6-one-paint Constraint 1.3,
+ * B2-run-viewer AC-41). An answer with no observer is dropped after the default 5 minutes. */
 export function useChartRange(runId: string, from: number | null, to: number | null, on = true) {
   return useQuery({
+    staleTime: Number.POSITIVE_INFINITY,
     queryKey: ["chart", runId, from, to],
     queryFn: () =>
       answer(() =>
@@ -181,9 +187,12 @@ const sameSort =
   <T>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
     previousQuery?.queryKey[2] === sort ? previous : undefined;
 
-/** One page of trades (AC-21); `total` counts the whole run. */
-export function useTradesPage(runId: string, offset: number, sort: Order = "asc") {
-  return useQuery({
+const otherOrder = (sort: Order): Order => (sort === "asc" ? "desc" : "asc");
+
+/** One page of a table, held for the visit like chart answers: run files never change
+ * (B6-one-paint 1.3, 7.1). */
+const tradesPage = (runId: string, offset: number, sort: Order) =>
+  queryOptions({
     queryKey: ["trades-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
@@ -191,13 +200,11 @@ export function useTradesPage(runId: string, offset: number, sort: Order = "asc"
           params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: sameSort(sort),
+    staleTime: Number.POSITIVE_INFINITY,
   });
-}
 
-/** One page of order events (AC-22). */
-export function useOrdersPage(runId: string, offset: number, sort: Order = "asc") {
-  return useQuery({
+const ordersPage = (runId: string, offset: number, sort: Order) =>
+  queryOptions({
     queryKey: ["orders-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
@@ -205,13 +212,11 @@ export function useOrdersPage(runId: string, offset: number, sort: Order = "asc"
           params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: sameSort(sort),
+    staleTime: Number.POSITIVE_INFINITY,
   });
-}
 
-/** One page of signals (AC-23). */
-export function useSignalsPage(runId: string, offset: number, sort: Order = "asc") {
-  return useQuery({
+const signalsPage = (runId: string, offset: number, sort: Order) =>
+  queryOptions({
     queryKey: ["signals-page", runId, sort, offset],
     queryFn: () =>
       answer(() =>
@@ -219,8 +224,45 @@ export function useSignalsPage(runId: string, offset: number, sort: Order = "asc
           params: { path: { run_id: runId }, query: { limit: TABLE_PAGE, offset, sort } },
         }),
       ),
-    placeholderData: sameSort(sort),
+    staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** Once a page of a table with rows arrives, loads that table's first page in the other order, once
+ * per run (B6-one-paint AC-16, D-4); none for an empty table (6.10). A failed preload shows nothing:
+ * the flip asks again (6.9). */
+function usePreload(
+  runId: string,
+  total: number | undefined,
+  prefetch: (client: QueryClient) => Promise<void>,
+) {
+  const client = useQueryClient();
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!total || done.current === runId) return;
+    done.current = runId;
+    void prefetch(client);
+  }, [client, runId, total, prefetch]);
+}
+
+/** One page of trades (AC-21); `total` counts the whole run. */
+export function useTradesPage(runId: string, offset: number, sort: Order = "asc") {
+  const q = useQuery({ ...tradesPage(runId, offset, sort), placeholderData: sameSort(sort) });
+  usePreload(runId, q.data?.total, (c) => c.prefetchQuery(tradesPage(runId, 0, otherOrder(sort))));
+  return q;
+}
+
+/** One page of order events (AC-22). */
+export function useOrdersPage(runId: string, offset: number, sort: Order = "asc") {
+  const q = useQuery({ ...ordersPage(runId, offset, sort), placeholderData: sameSort(sort) });
+  usePreload(runId, q.data?.total, (c) => c.prefetchQuery(ordersPage(runId, 0, otherOrder(sort))));
+  return q;
+}
+
+/** One page of signals (AC-23). */
+export function useSignalsPage(runId: string, offset: number, sort: Order = "asc") {
+  const q = useQuery({ ...signalsPage(runId, offset, sort), placeholderData: sameSort(sort) });
+  usePreload(runId, q.data?.total, (c) => c.prefetchQuery(signalsPage(runId, 0, otherOrder(sort))));
+  return q;
 }
 
 /** Deletes a run; on 204 forgets its queries, refreshes the lists and opens the Runs page of its

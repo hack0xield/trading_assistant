@@ -58,10 +58,14 @@ export class ViewTracker {
   wanted: Range;
   /** The widest view (AC-65, AC-67). */
   whole: Range;
-  /** The jump waiting for the bars around its target (AC-8, AC-9). */
+  /** The jump waiting for the answer to the range it asked for, `jumpRange(pending)`; it lands
+   * only on that answer (B6-one-paint AC-2, D-1). */
   pending: Target | null = null;
   /** The target of the last placed jump, while the view is unmoved since (AC-13). */
   placed: Target | null = null;
+  /** The Whole run, − or + waiting for the answer to `asked`, `requestRange(view)`; it lands only
+   * on that answer, with auto-scale on when `resetPrice` (B6-one-paint AC-6, Constraint 1.2). */
+  change: { view: Range; asked: Range; resetPrice: boolean } | null = null;
   private seq = 0;
   private lastInput = -1;
   private lastProgrammatic = 0;
@@ -78,10 +82,12 @@ export class ViewTracker {
     this.lastInput = ++this.seq;
   }
 
-  /** Forgets the waiting and the placed jump: the view was moved some other way (AC-11). */
+  /** Forgets the waiting and the placed jump and the waiting view change: the view was moved some
+   * other way (AC-11, B6-one-paint AC-8). */
   drop(): void {
     this.pending = null;
     this.placed = null;
+    this.change = null;
   }
 
   /** Runs a change the code makes; the range changes it causes are not the user's. */
@@ -109,7 +115,8 @@ export class ViewTracker {
     this.width = width;
     if (this.depth > 0) return null;
     if (this.lastInput < this.lastProgrammatic) return { place: this.wanted };
-    // The user's pan or zoom drops a waiting jump and ends the placed one (AC-11, AC-13).
+    // The user's pan or zoom drops a waiting jump or view change and ends the placed jump (AC-11,
+    // AC-13, B6-one-paint AC-8).
     this.drop();
     // With no loaded bars the logical range has no times: keep the last requested range (6.16).
     if (bars.times.length === 0) return null;

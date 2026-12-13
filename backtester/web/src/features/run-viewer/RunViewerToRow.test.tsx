@@ -16,6 +16,7 @@ import {
   ORDERS,
   open,
   pages,
+  quiet,
   registerRunViewerHooks,
   replies,
   START,
@@ -122,9 +123,12 @@ describe("run viewer chart to row (B6-table-navigation)", () => {
     const next = screen.getAllByRole("button", { name: "Next page" })[0] as HTMLElement;
     await userEvent.click(next);
     await waitFor(() => expect(lastPage()).toBe("desc 50"));
+    const asked = tradePages().length;
     await clickBar(barOf(55));
-    await waitFor(() => expect(lastPage()).toBe("desc 0"));
     await waitFor(() => expect(highlighted()).toEqual(["55"]));
+    // Offset 0 newest first is held from the preload (B6-one-paint AC-16): no page is asked.
+    expect(screen.getAllByTestId("pager-top")[0]).toHaveTextContent("1–50 of 60");
+    expect(tradePages()).toHaveLength(asked);
   });
 
   it("AC-16, AC-24: › after the click goes to trade 56 and highlights it", async () => {
@@ -249,13 +253,17 @@ describe("run viewer chart to row (B6-table-navigation)", () => {
     await clickBar(barOf(10));
     await waitFor(() => expect(lastPage()).toBe("desc 50"));
     await waitFor(() => expect(highlighted()).toEqual(["10"]));
+    const asked = tradePages().length;
     await userEvent.click(screen.getByRole("button", { name: "Next trade" }));
-    await waitFor(() => expect(lastPage()).toBe("desc 0"));
     await waitFor(() => expect(highlighted()).toEqual(["11"]));
+    // Offset 0 newest first is held from the preload (B6-one-paint AC-16): no page is asked.
+    expect(screen.getAllByTestId("pager-top")[0]).toHaveTextContent("1–50 of 60");
+    expect(tradePages()).toHaveLength(asked);
   });
 
   it("6.7, 6.14: a failed page shows its strip, and Retry shows the row highlighted and scrolled", async () => {
-    replies.tradesPage = [{ status: 200 }, { status: 500 }, { status: 200 }];
+    // The second answer goes to the preload of newest first (B6-one-paint AC-16).
+    replies.tradesPage = [{ status: 200 }, { status: 200 }, { status: 500 }, { status: 200 }];
     await opened();
     scroll.mockClear();
     await clickBar(barOf(55));
@@ -294,11 +302,11 @@ describe("run viewer chart to row (B6-table-navigation)", () => {
     await waitFor(() => expect(chartQueries).toHaveLength(asked + 1));
     await waitFor(() => expect(highlighted()).toEqual(["60"]));
   };
-  // Releases the held load and waits until its bars are drawn: the redraw places a view.
+  // Releases the held load and waits until the run viewer is quiet: a dropped jump's answer is
+  // never drawn, as the bars kept are held (B6-one-paint AC-13, Constraint 1.3).
   const answer = async (load: { release: () => void }) => {
     load.release();
-    await waitFor(() => expect(lw.visible).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
+    await quiet();
   };
   const views = () => lw.visible.mock.calls.map(([v]) => v as { from: number; to: number });
   // The whole run's view the run opened with, which the bar click keeps (AC-15).
@@ -492,9 +500,9 @@ describe("run viewer chart to row (B6-table-navigation)", () => {
     const el = await openRanged();
     await userEvent.click(tradeRow(30) as HTMLElement);
     await waitFor(() => expect(el.dataset.timeframe).toBe("H1"));
-    // The jump's own load, then the one after its placed view (B6-chart-jumps 7.1).
-    await waitFor(() => expect(chartQueries).toHaveLength(3));
-    await new Promise((r) => setTimeout(r, 300));
+    // The jump's own load, and none after its placed view (B6-one-paint AC-3).
+    await quiet();
+    expect(chartQueries).toHaveLength(2);
     dragPrice(1.04, 1.042);
     await clickBar(barOf(30));
     await waitFor(() => expect(highlighted()).toEqual(["30"]));
@@ -533,7 +541,9 @@ describe("run viewer ‹ › highlight (B6-table-navigation)", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Whole run" }));
     jump.release();
-    expect(await screen.findByText("EURUSD · M30")).toBeInTheDocument();
+    // The dropped jump's answer is never drawn (B6-one-paint AC-13).
+    await quiet();
+    expect(screen.getByText("EURUSD · H1")).toBeInTheDocument();
     expect(screen.queryByTestId("chart-trade")).toBeNull();
     expect(current().map((r) => r.querySelector("td")?.textContent)).toEqual(["1"]);
   });

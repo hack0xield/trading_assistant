@@ -59,8 +59,8 @@ export function tradeView(trade: Span, barSeconds: number): Range {
 
 /** A jump's padding in bars of the run's highest timeframe (D-1). */
 export const JUMP_BARS = 10;
-/** How far past its padded target a jump loads, so a weekend or holiday beside it has bars to
- * count the padding along (D-4). */
+/** How far past its padded target a jump loads at least, so a weekend or holiday beside it has
+ * bars to count the padding along (B6-one-paint D-1). */
 export const CLOSED_REACH = 4 * 86400;
 
 /** What a jump shows: `from` to `to` (UTC seconds) with `pad` seconds either side, counted along
@@ -107,16 +107,17 @@ export function tradeTarget(trade: Span, top: number): Target {
   return { from, to, pad: Math.max((to - from) / 2, JUMP_BARS * top) };
 }
 
-/** The chart range a jump loads: its padded target and 4 days more on each side, in whole
- * seconds (AC-7, D-4). */
-export function jumpLoad(t: Target): Range {
-  return [Math.floor(t.from - t.pad - CLOSED_REACH), Math.ceil(t.to + t.pad + CLOSED_REACH)];
-}
-
-/** Whether bars of `seconds` are fine enough to count a padding of `pad` along: at least 10 bars
- * of them in it (AC-7, AC-10). */
-export function fine(seconds: number, pad: number): boolean {
-  return seconds * 10 <= pad;
+/** The chart range a jump asks for: its padded target loaded as a view, one width either side
+ * (B2-run-viewer AC-27), widened to reach 4 days past the padded target on each side, in whole
+ * seconds (B6-one-paint AC-1, D-1). */
+export function jumpRange(t: Target): Range {
+  const a = t.from - t.pad;
+  const b = t.to + t.pad;
+  const w = b - a;
+  return [
+    Math.floor(Math.min(a - w, a - CLOSED_REACH)),
+    Math.ceil(Math.max(b + w, b + CLOSED_REACH)),
+  ];
 }
 
 /** What a ‹ or › press set: the index of the trade it went to and the exact view it set. */

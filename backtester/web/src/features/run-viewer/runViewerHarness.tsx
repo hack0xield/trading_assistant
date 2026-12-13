@@ -173,6 +173,29 @@ export let chartQueries: URLSearchParams[];
 // The tabs' paged table requests, in order.
 export let pages: URL[];
 
+// Chart loads asked and not yet answered; a held reply counts until it is released.
+let inFlight = 0;
+const DEBOUNCE_MS = 200;
+
+/** Waits until the run viewer is quiet: no chart load in flight and no change for longer than the
+ * 200 ms debounce, so no load is still to come (B6-one-paint spec 7.2). Throws when a held reply
+ * keeps it busy. */
+export async function quiet(): Promise<void> {
+  const start = Date.now();
+  let seen = -1;
+  let since = start;
+  while (Date.now() - start < 5000) {
+    if (inFlight > 0 || lw.log.length !== seen) {
+      seen = lw.log.length;
+      since = Date.now();
+    } else if (Date.now() - since > DEBOUNCE_MS + 20) return;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  }
+  throw new Error(`the run viewer is not quiet: ${inFlight} chart load(s) in flight`);
+}
+
 export function reply(endpoint: string): Reply {
   const queue = replies[endpoint] ?? [];
   return (queue.length > 1 ? queue.shift() : queue[0]) ?? { status: 500 };
@@ -184,6 +207,8 @@ export function registerRunViewerHooks() {
     calls = [];
     chartQueries = [];
     pages = [];
+    inFlight = 0;
+    lw.log = [];
     lw.onRange = null;
     lw.onClick = null;
     lw.visible.mockClear();
@@ -259,11 +284,22 @@ export function registerRunViewerHooks() {
                   ? "strategies"
                   : "run";
         calls.push(endpoint);
-        if (endpoint === "chart") chartQueries.push(url.searchParams);
+        const isChart = endpoint === "chart";
+        if (isChart) {
+          chartQueries.push(url.searchParams);
+          const [from, to] = ["from", "to"].map((k) => Number(url.searchParams.get(k)));
+          lw.log.push({ kind: "load", from: from as number, to: to as number });
+        }
         const r = reply(endpoint);
         if (r === "no answer") throw new TypeError("Failed to fetch");
+        // A load that never answers is not in flight for `quiet`: nothing will come of it.
         if (r === "pending") return new Promise<Response>(() => {});
-        await r.gate;
+        if (isChart) inFlight += 1;
+        try {
+          await r.gate;
+        } finally {
+          if (isChart) inFlight -= 1;
+        }
         const body = typeof r.body === "function" ? r.body(url.searchParams) : r.body;
         return new Response(JSON.stringify(body ?? { detail: "boom" }), {
           status: r.status,
