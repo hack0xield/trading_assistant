@@ -45,6 +45,64 @@ export function formatLocal(utcSeconds: number, zone: string): string {
   return `${p.date} ${p.time} ${p.offset}`;
 }
 
+/** The broker's server time: the wall time in the IANA `zone` plus `shift_hours` (the profile's
+ * `server_time`, `GET /api/v1/data/prices`). */
+export type ServerTime = { zone: string; shift_hours: number };
+
+const offsetSeconds = (offset: string) => {
+  const sign = offset.startsWith("-") ? -1 : 1;
+  const [h, m] = offset.slice(1).split(":").map(Number) as [number, number];
+  return sign * (h * 3600 + m * 60);
+};
+
+const offsetText = (seconds: number) => {
+  const abs = Math.abs(seconds);
+  const hh = String(Math.floor(abs / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((abs % 3600) / 60)).padStart(2, "0");
+  return `${seconds < 0 ? "-" : "+"}${hh}:${mm}`;
+};
+
+/** `zone`'s offset from UTC at a UTC time, in seconds. */
+export function zoneOffset(utcSeconds: number, zone: string): number {
+  return offsetSeconds(localParts(utcSeconds, zone).offset);
+}
+
+/** Unix seconds of 00:00 broker server time on `day`. A wall time the zone skips or repeats is
+ * read as the backend's `ServerTimeRule.to_utc` reads it (zoneinfo `fold=0`). */
+export function serverMidnight(day: string, server: ServerTime): number {
+  const wall = Date.parse(`${day}T00:00:00Z`) / 1000 - server.shift_hours * 3600;
+  const before = zoneOffset(wall - 86400, server.zone);
+  const after = zoneOffset(wall + 86400, server.zone);
+  const valid = [...new Set([before, after])]
+    .filter((o) => zoneOffset(wall - o, server.zone) === o)
+    .map((o) => wall - o);
+  return valid.length > 0 ? Math.min(...valid) : wall - before;
+}
+
+/** `YYYY-MM-DD HH:MM` and `±HH:MM` of a UTC time in broker server time. */
+export function serverParts(utcSeconds: number, server: ServerTime) {
+  const shift = server.shift_hours * 3600;
+  const p = localParts(utcSeconds + shift, server.zone);
+  return {
+    stamp: `${p.date} ${p.time}`,
+    offset: offsetText(zoneOffset(utcSeconds, server.zone) + shift),
+  };
+}
+
+/** The run's start (00:00 of `from`) or end (00:00 of the day after `to`) in broker server time and
+ * in `zone`: `YYYY-MM-DD HH:MM` and `±HH:MM` each (B4-launcher AC-9, main-spec 4.7.5). */
+export function periodEdge(day: string, edge: "from" | "to", server: ServerTime, zone: string) {
+  const at = serverMidnight(edge === "from" ? day : nextDay(day), server);
+  const s = serverParts(at, server);
+  const l = localParts(at, zone);
+  return {
+    server: s.stamp,
+    serverOffset: s.offset,
+    local: `${l.date} ${l.time}`,
+    localOffset: l.offset,
+  };
+}
+
 /** The calendar day after `YYYY-MM-DD`. */
 export function nextDay(day: string): string {
   const [y, m, d] = day.split("-").map(Number) as [number, number, number];

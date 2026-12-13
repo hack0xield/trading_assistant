@@ -147,7 +147,7 @@ def test_the_table_has_the_planned_indexes(tmp_path: Path) -> None:
     index = SqliteRunIndex(tmp_path / "x.sqlite3")
     names = {r[0] for r in index._db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"runs_type_name", "runs_symbol", "runs_requester", "runs_created"} <= names
-    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 6
     index.close()
 
 

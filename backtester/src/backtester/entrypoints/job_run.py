@@ -1,6 +1,6 @@
 """The job child: one job's run, started by the worker as
 `python -m backtester.entrypoints.job_run <job_id> <run_id>` (B4-jobs AC-8, AC-10–AC-12, AC-20,
-AC-29, plan 1.4).
+AC-29, plan 1.4; B4-launcher AC-22, AC-23, AC-27).
 
 It writes one JSON object per line on stdout: `{"progress": <line>}`, `{"loaded": true}` once the
 bars are loaded, then one outcome, `{"done": <run_id>, "reused": <bool>}` or
@@ -17,15 +17,19 @@ import re
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TextIO
 
 from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
+from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.run_index import SqliteRunIndex
-from backtester.app.backtest import RunRequest, RunResult, ShortHistory
+from backtester.app.backtest import FILL_MODEL, RunRequest, RunResult, ShortHistory
+from backtester.app.engine import ENGINE_VERSION
 from backtester.domain.runs.budget import too_large_text
+from backtester.domain.runs.record import pins_from_record, version_changes
 from backtester.domain.strategy.config import ConfigError, UnknownType, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data, run_exec
@@ -66,6 +70,9 @@ def _request(job_id: str) -> RunRequest:
         raise ConfigError("job", f"no job {job_id}")
     parsed = parse_config(job.config, STRATEGY_TYPES)
     login, server = cli_data.account_from_env()
+    rerun: dict = {}
+    if job.rerun_of is not None:
+        rerun = _rerun_facts(job.rerun_of, job.overrides, parsed.strategy.version)
     return RunRequest(
         parsed.config,
         parsed.params,
@@ -78,7 +85,33 @@ def _request(job_id: str) -> RunRequest:
         job.accept_short_history,
         name=job.name,
         requester=job.requester,
+        **rerun,
     )
+
+
+def _rerun_facts(run_id: str, overrides: dict | None, strategy_version: object) -> dict:
+    """`RunRequest` fields of a rerun job, as `bt rerun` sets them: the versions the run read,
+    read when the job starts (plan 1.7), and the `warning:` lines for versions that changed. An
+    overridden `datasets` keeps the month pins and drops the dataset pins (AC-23)."""
+    reader = RunReader(run_exec.env_path("BT_RUNS_DIR", "runs"))
+    try:
+        record = reader.record(run_id)
+    except (OSError, ValueError) as e:
+        raise ConfigError("rerun_of", f"run {run_id} is gone or unreadable: {e}") from e
+    pins = pins_from_record(record)
+    if overrides is not None and "datasets" in overrides:
+        pins = replace(pins, datasets={})
+    current = {
+        "engine_version": ENGINE_VERSION,
+        "strategy_version": strategy_version,
+        "fill_model_version": FILL_MODEL["version"],
+        "app_version": os.environ.get("APP_VERSION") or "dev",
+    }
+    return {
+        "rerun_of": run_id,
+        "pins": pins,
+        "warnings": tuple(version_changes(record, current)),
+    }
 
 
 def main(

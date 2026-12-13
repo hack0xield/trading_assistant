@@ -751,6 +751,75 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Save",
+        "description": "Saves the config object as `strategies/<type>/<name>.json`.",
+        "operationId": "save_api_v1_strategies__type___name__post",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Type"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
       }
     },
     "/api/v1/runs": {
@@ -1530,6 +1599,57 @@
               }
             },
             "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove",
+        "description": "Deletes a `failed` or `cancelled` job; its feed event stays (B4-launcher AC-44).",
+        "operationId": "remove_api_v1_jobs__job_id__delete",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "description": "Validation Error",
@@ -2836,7 +2956,33 @@
           "strategy": {
             "type": "string",
             "pattern": "^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$",
-            "title": "Strategy"
+            "title": "Strategy",
+            "description": "A config name `<type>/<name>`. Exactly one of `strategy`, `config` and `rerun_of` is given."
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config",
+            "description": "A whole config object in place of a name; the run has an empty strategy name. Not with `overrides`."
+          },
+          "rerun_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerun Of",
+            "description": "A stored run ID: the job reruns that run with its config, period, seed and strategy name, `overrides` merged over its config."
           },
           "from": {
             "anyOf": [
@@ -2867,6 +3013,7 @@
             "maximum": 9.223372036854776e+18,
             "minimum": -9.223372036854776e+18,
             "title": "Seed",
+            "description": "Default 0; a rerun without `seed` takes its run's seed.",
             "default": 0
           },
           "accept_short_history": {
@@ -2885,14 +3032,11 @@
               }
             ],
             "title": "Overrides",
-            "description": "Values merged over the strategy file's config: objects key by key, every other value replaced whole. `type` and `period` cannot be overridden."
+            "description": "Values merged over the base config (the strategy file's, or the run's for `rerun_of`): objects key by key, a `null` deletes the key from the base config, every other value replaced whole. `type` and `period` cannot be overridden."
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "strategy"
-        ],
         "title": "JobIn"
       },
       "JobListOut": {
@@ -2929,7 +3073,39 @@
           },
           "strategy": {
             "type": "string",
-            "title": "Strategy"
+            "title": "Strategy",
+            "description": "`<type>/<name>`, or `<type>` for a job from a `config`"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config",
+            "description": "The resolved config the job runs"
+          },
+          "overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides",
+            "description": "The overrides as sent, or null"
+          },
+          "rerun_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerun Of",
+            "description": "The run ID the job reruns, or null"
           },
           "from": {
             "type": "string",
@@ -3053,6 +3229,9 @@
           "job_id",
           "status",
           "strategy",
+          "config",
+          "overrides",
+          "rerun_of",
           "from",
           "to",
           "seed",
@@ -3865,6 +4044,16 @@
             },
             "type": "array",
             "title": "Symbols"
+          },
+          "server_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServerTimeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3873,7 +4062,8 @@
           "profile",
           "profile_file",
           "calendar",
-          "symbols"
+          "symbols",
+          "server_time"
         ],
         "title": "PricesOut"
       },
@@ -4578,6 +4768,37 @@
           "total"
         ],
         "title": "RunsOut"
+      },
+      "SavedOut": {
+        "properties": {
+          "config": {
+            "type": "string",
+            "title": "Config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "SavedOut"
+      },
+      "ServerTimeOut": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "title": "Zone"
+          },
+          "shift_hours": {
+            "type": "integer",
+            "title": "Shift Hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "shift_hours"
+        ],
+        "title": "ServerTimeOut"
       },
       "ShortHistoryOut": {
         "properties": {

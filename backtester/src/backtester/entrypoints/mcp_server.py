@@ -238,8 +238,9 @@ def build_mcp(
             dict[str, Any] | None,
             Field(
                 description="Config values to change, merged over the strategy file's config: "
-                "objects key by key, other values replaced whole. type and period cannot be "
-                "overridden. Read the type's schema with get_strategy_schema first."
+                "objects key by key, a null deletes the key from the base config, other values "
+                "replaced whole. type and period cannot be overridden. Read the type's schema "
+                "with get_strategy_schema first."
             ),
         ] = None,
         accept_short_history: Annotated[

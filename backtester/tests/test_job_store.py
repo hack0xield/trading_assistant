@@ -385,3 +385,103 @@ def test_event_ids_never_go_backwards_for_a_reader(tmp_path: Path) -> None:
         assert seen == [e["event_id"] for e in final.events(0, [], 1000)]
     finally:
         final.close()
+
+
+def test_overrides_and_rerun_of_round_trip_and_stay_out_of_the_hash(jobs: SqliteJobs) -> None:
+    plain = new("J1")
+    asked = NewJob(
+        "J2", "t", "n", {"a": 1}, "2025-01-01", "2025-12-31", 0, False, "admin", T0,
+        {"x": {"y": 1}}, "RUN1",
+    )  # fmt: skip
+    assert asked.request_sha256 == plain.request_sha256
+    job, _ = jobs.submit(asked, None, T0)
+    assert job is not None
+    assert (job.overrides, job.rerun_of) == ({"x": {"y": 1}}, "RUN1")
+    job, _ = jobs.submit(new("J3", seed=1), None, T0)
+    assert job is not None and (job.overrides, job.rerun_of) == (None, None)
+
+
+def test_old_jobs_table_gets_the_new_columns(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    SqliteJobs(path).close()
+    db = sqlite3.connect(path)
+    for column in ("overrides_json", "rerun_of"):  # the table as schema 5 made it
+        db.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
+    db.commit()
+    db.close()
+    SqliteJobs(path).close()
+    db = sqlite3.connect(path)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+    assert {"overrides_json", "rerun_of"} <= columns
+
+
+def test_old_jobs_table_migrated_by_two_openers_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another opener adds the columns right after this one read the table (code review N2)."""
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    SqliteJobs(path).close()
+    real_connect = sqlite3.connect
+
+    def migrate_elsewhere() -> None:
+        other = real_connect(path, isolation_level=None)
+        for column in ("overrides_json", "rerun_of"):
+            other.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+        other.close()
+
+    old = real_connect(path)
+    for column in ("overrides_json", "rerun_of"):  # the table as schema 5 made it
+        old.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
+    old.commit()
+    old.close()
+    raced = []
+
+    class Racing(sqlite3.Connection):
+        def execute(self, sql: str, *args: object) -> object:  # type: ignore[override]
+            cursor = super().execute(sql, *args)
+            if sql.startswith("PRAGMA table_info(jobs)") and not raced:
+                rows = cursor.fetchall()
+                raced.append(True)
+                migrate_elsewhere()
+                return iter(rows)
+            return cursor
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: real_connect(*a, factory=Racing, **k))
+    SqliteJobs(path).close()
+    monkeypatch.undo()
+    assert raced
+    db = sqlite3.connect(path)
+    columns = [row[1] for row in db.execute("PRAGMA table_info(jobs)")]
+    db.close()
+    assert (columns.count("overrides_json"), columns.count("rerun_of")) == (1, 1)
+
+
+def test_remove_deletes_ended_jobs_and_keeps_their_events(jobs: SqliteJobs) -> None:
+    jobs.submit(new("J1"), "key-1", T0)
+    jobs.cancel("J1", T0)  # queued -> cancelled, with an event
+    jobs.submit(new("J2", seed=1), None, T0)
+    jobs.claim_next(T0, 5)
+    jobs.finish("J2", JobStatus.FAILED, T0, error_code="run_error", error="x")
+    jobs.submit(new("J3", seed=2), None, T0)
+    jobs.submit(new("J4", seed=3), None, T0)
+    jobs.claim_next(T0, 5)  # J3 running
+    jobs.submit(new("J5", seed=4), None, T0)
+    events = len(jobs.events(0, [], 100))
+    assert jobs.remove("nope") == (None, False)
+    for open_id in ("J3", "J4", "J5"):
+        job, removed = jobs.remove(open_id)
+        assert job is not None and not removed
+        assert jobs.get(open_id) is not None
+    job, removed = jobs.remove("J1")
+    assert removed and job is not None and job.status == JobStatus.CANCELLED
+    assert jobs.get("J1") is None
+    assert jobs.remove("J2")[1] is True
+    assert jobs.get("J2") is None
+    assert len(jobs.events(0, [], 100)) == events
+    # the key of the removed job is gone: the same key now starts a new job
+    again, decision = jobs.submit(new("J6"), "key-1", T0)
+    assert decision == Create() and again is not None and again.job_id == "J6"

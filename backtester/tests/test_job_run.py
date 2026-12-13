@@ -15,7 +15,7 @@ from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_index import SqliteRunIndex
-from backtester.domain.jobs.jobs import NewJob
+from backtester.domain.jobs.jobs import JobStatus, NewJob
 from backtester.domain.runs.index import IndexRow
 from backtester.domain.runs.memory import MODEL
 from backtester.domain.strategy.config import config_dict, merge_overrides, parse_config
@@ -32,6 +32,7 @@ def submit(
     last: str = "2025-01-20",
     overrides: dict | None = None,
     accept_short_history: bool = False,
+    rerun_of: str | None = None,
 ) -> None:
     config = config_dict(
         parse_config(merge_overrides(CONFIG, overrides or {}), STRATEGY_TYPES).config
@@ -39,7 +40,7 @@ def submit(
     store = SqliteJobs(p.db)
     store.submit(
         NewJob(job_id, "sample_ma_cross", "eurusd_h1", config, first, last, 0, accept_short_history,
-               "trader-7", NOW),
+               "trader-7", NOW, overrides if rerun_of else None, rerun_of),
         None, NOW,
     )  # fmt: skip
     store.close()
@@ -247,3 +248,89 @@ def test_an_accepted_short_history_runs_from_the_history_start(
     assert record["period"]["from"] == "2025-01-06"
     quality = json.loads((p.runs / RUN_ID / "quality.json").read_text())
     assert quality["short_history"]["accepted"] is True
+
+
+# B4-launcher AC-22, AC-23, AC-27
+
+OLD_RUN = "01JOLD0000000000000000000A"
+MONTH = {"month": "2025-01", "version": 2, "sha256": "aa", "stored": True}
+CALENDAR = {"name": "calendar", "profile": "metaquotes-demo", "version": 3, "rows_sha256": "bb"}
+
+
+def stored_run(p: Paths, **record: object) -> None:
+    folder = p.runs / OLD_RUN
+    folder.mkdir(parents=True)
+    body = {
+        "engine_version": "0",
+        "strategy": {"name": "eurusd_h1", "version": 1},
+        "fill_model": {"version": 1},
+        "app_version": "old",
+        "broker_profile": {"id": "metaquotes-demo"},
+        "instrument": {"symbol": "EURUSD"},
+        "data_snapshot": {"months": [MONTH]},
+        "datasets": [CALENDAR],
+    }
+    (folder / "record.json").write_text(json.dumps(body | record))
+
+
+def test_a_rerun_job_takes_the_runs_pins_and_names_its_changed_versions(offline: Paths) -> None:
+    stored_run(offline)
+    submit(offline, "J1", rerun_of=OLD_RUN)
+    request = job_run._request("J1")
+    assert request.rerun_of == OLD_RUN
+    assert request.pins is not None
+    assert dict(request.pins.months) == {"2025-01": (2, "aa")}
+    assert dict(request.pins.datasets) == {"calendar": ("metaquotes-demo", 3, "bb")}
+    assert (request.pins.profile_id, request.pins.symbol) == ("metaquotes-demo", "EURUSD")
+    assert (
+        request.warnings[0] == "warning: engine version 0, now " + request.warnings[0].split()[-1]
+    )
+    assert "warning: app_version old, now 1a2b3c4" in request.warnings
+
+
+def test_a_plain_job_has_no_pins(offline: Paths) -> None:
+    submit(offline, "J1")
+    request = job_run._request("J1")
+    assert (request.rerun_of, request.pins, request.warnings) == (None, None, ())
+
+
+def test_overridden_datasets_drop_the_dataset_pins_and_keep_the_month_pins(
+    offline: Paths,
+) -> None:
+    stored_run(offline)
+    submit(offline, "J1", overrides={"datasets": []}, rerun_of=OLD_RUN)
+    request = job_run._request("J1")
+    assert request.pins is not None
+    assert dict(request.pins.months) == {"2025-01": (2, "aa")}
+    assert dict(request.pins.datasets) == {}
+
+
+def test_a_rerun_of_a_run_deleted_since_is_a_run_error(offline: Paths) -> None:
+    submit(offline, "J1", rerun_of=OLD_RUN)
+    code, lines = child("J1")
+    assert code == 0
+    assert lines[-1]["failed"] == "run_error"
+    assert lines[-1]["error"].startswith(f"rerun_of: run {OLD_RUN} is gone")
+
+
+@pytest.mark.slow
+def test_an_unchanged_rerun_job_gets_the_original_run_back(
+    tmp_path: Path, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, bridge.url)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
+    bridge.fake.rates["EURUSD"] = rates()
+    with_calendar(p)
+    submit(p, "J1")
+    assert child("J1")[1][-1] == {"done": RUN_ID, "reused": False}
+    record = json.loads((p.runs / RUN_ID / "record.json").read_text())
+    assert (record["period"]["from"], record["period"]["to"]) == ("2025-01-02", "2025-01-20")
+    store = SqliteJobs(p.db)  # J1 is over, so J2 is not its queued twin
+    store.claim_next(NOW, 1)
+    store.finish("J1", JobStatus.DONE, NOW, run_id=RUN_ID)
+    store.close()
+    submit(p, "J2", rerun_of=RUN_ID)
+    code, lines = child("J2", "01JRUN0000000000000000000B")
+    assert (code, lines[-1]) == (0, {"done": RUN_ID, "reused": True})
+    assert [f.name for f in p.run_folders()] == [RUN_ID]

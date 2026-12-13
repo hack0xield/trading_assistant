@@ -59,6 +59,7 @@ function serve(prices: Handler) {
       const p = url.pathname;
       // The symbol panel and the datasets section ask too; these tests look at the price table only.
       if (p === "/api/v1/data/datasets") return json({ datasets: [] });
+      if (p === "/api/v1/access") return json({}, 404); // the top bar asks on every page
       if (p.endsWith("/gaps")) return json({ gaps: [], total: 0 });
       if (p.endsWith("/outliers")) return json({ outliers: [], total: 0 });
       if (p.startsWith("/api/v1/data/prices/")) return json({ months: [], closed_weekdays: null });

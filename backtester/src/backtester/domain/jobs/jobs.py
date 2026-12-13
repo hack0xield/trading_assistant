@@ -36,6 +36,8 @@ class NewJob:
     accept_short_history: bool
     requester: str
     created_utc: datetime
+    overrides: dict | None = None
+    rerun_of: str | None = None
 
     @property
     def request_sha256(self) -> str:
@@ -72,6 +74,8 @@ class Job:
     requeued: bool = False
     cancel_requested: bool = False
     loaded_utc: str | None = None
+    overrides: dict | None = None
+    rerun_of: str | None = None
 
 
 def request_sha256(

@@ -531,6 +531,12 @@
                             ],
                             "title": "Available From"
                           },
+                          "config": {
+                            "additionalProperties": true,
+                            "description": "The resolved config the job runs",
+                            "title": "Config",
+                            "type": "object"
+                          },
                           "created_utc": {
                             "title": "Created Utc",
                             "type": "string"
@@ -587,6 +593,19 @@
                             ],
                             "title": "Link"
                           },
+                          "overrides": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": true,
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The overrides as sent, or null",
+                            "title": "Overrides"
+                          },
                           "progress": {
                             "anyOf": [
                               {
@@ -601,6 +620,18 @@
                           "requester": {
                             "title": "Requester",
                             "type": "string"
+                          },
+                          "rerun_of": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The run ID the job reruns, or null",
+                            "title": "Rerun Of"
                           },
                           "reused": {
                             "title": "Reused",
@@ -637,6 +668,7 @@
                             "type": "string"
                           },
                           "strategy": {
+                            "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                             "title": "Strategy",
                             "type": "string"
                           },
@@ -649,6 +681,9 @@
                           "job_id",
                           "status",
                           "strategy",
+                          "config",
+                          "overrides",
+                          "rerun_of",
                           "from",
                           "to",
                           "seed",
@@ -758,6 +793,19 @@
                     "title": "Accept Short History",
                     "type": "boolean"
                   },
+                  "config": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": true,
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "A whole config object in place of a name; the run has an empty strategy name. Not with `overrides`.",
+                    "title": "Config"
+                  },
                   "from": {
                     "anyOf": [
                       {
@@ -780,17 +828,31 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Values merged over the strategy file's config: objects key by key, every other value replaced whole. `type` and `period` cannot be overridden.",
+                    "description": "Values merged over the base config (the strategy file's, or the run's for `rerun_of`): objects key by key, a `null` deletes the key from the base config, every other value replaced whole. `type` and `period` cannot be overridden.",
                     "title": "Overrides"
+                  },
+                  "rerun_of": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "A stored run ID: the job reruns that run with its config, period, seed and strategy name, `overrides` merged over its config.",
+                    "title": "Rerun Of"
                   },
                   "seed": {
                     "default": 0,
+                    "description": "Default 0; a rerun without `seed` takes its run's seed.",
                     "maximum": 9.223372036854776e+18,
                     "minimum": -9.223372036854776e+18,
                     "title": "Seed",
                     "type": "integer"
                   },
                   "strategy": {
+                    "description": "A config name `<type>/<name>`. Exactly one of `strategy`, `config` and `rerun_of` is given.",
                     "pattern": "^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$",
                     "title": "Strategy",
                     "type": "string"
@@ -808,9 +870,6 @@
                     "title": "To"
                   }
                 },
-                "required": [
-                  "strategy"
-                ],
                 "title": "JobIn",
                 "type": "object"
               }
@@ -838,6 +897,12 @@
                         }
                       ],
                       "title": "Available From"
+                    },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "The resolved config the job runs",
+                      "title": "Config",
+                      "type": "object"
                     },
                     "created_utc": {
                       "title": "Created Utc",
@@ -895,6 +960,19 @@
                       ],
                       "title": "Link"
                     },
+                    "overrides": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The overrides as sent, or null",
+                      "title": "Overrides"
+                    },
                     "progress": {
                       "anyOf": [
                         {
@@ -909,6 +987,18 @@
                     "requester": {
                       "title": "Requester",
                       "type": "string"
+                    },
+                    "rerun_of": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The run ID the job reruns, or null",
+                      "title": "Rerun Of"
                     },
                     "reused": {
                       "title": "Reused",
@@ -945,6 +1035,7 @@
                       "type": "string"
                     },
                     "strategy": {
+                      "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                       "title": "Strategy",
                       "type": "string"
                     },
@@ -957,6 +1048,9 @@
                     "job_id",
                     "status",
                     "strategy",
+                    "config",
+                    "overrides",
+                    "rerun_of",
                     "from",
                     "to",
                     "seed",
@@ -1000,6 +1094,12 @@
                       ],
                       "title": "Available From"
                     },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "The resolved config the job runs",
+                      "title": "Config",
+                      "type": "object"
+                    },
                     "created_utc": {
                       "title": "Created Utc",
                       "type": "string"
@@ -1056,6 +1156,19 @@
                       ],
                       "title": "Link"
                     },
+                    "overrides": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The overrides as sent, or null",
+                      "title": "Overrides"
+                    },
                     "progress": {
                       "anyOf": [
                         {
@@ -1070,6 +1183,18 @@
                     "requester": {
                       "title": "Requester",
                       "type": "string"
+                    },
+                    "rerun_of": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The run ID the job reruns, or null",
+                      "title": "Rerun Of"
                     },
                     "reused": {
                       "title": "Reused",
@@ -1106,6 +1231,7 @@
                       "type": "string"
                     },
                     "strategy": {
+                      "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                       "title": "Strategy",
                       "type": "string"
                     },
@@ -1118,6 +1244,9 @@
                     "job_id",
                     "status",
                     "strategy",
+                    "config",
+                    "overrides",
+                    "rerun_of",
                     "from",
                     "to",
                     "seed",
@@ -1220,6 +1349,12 @@
                       ],
                       "title": "Available From"
                     },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "The resolved config the job runs",
+                      "title": "Config",
+                      "type": "object"
+                    },
                     "created_utc": {
                       "title": "Created Utc",
                       "type": "string"
@@ -1276,6 +1411,19 @@
                       ],
                       "title": "Link"
                     },
+                    "overrides": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The overrides as sent, or null",
+                      "title": "Overrides"
+                    },
                     "progress": {
                       "anyOf": [
                         {
@@ -1290,6 +1438,18 @@
                     "requester": {
                       "title": "Requester",
                       "type": "string"
+                    },
+                    "rerun_of": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The run ID the job reruns, or null",
+                      "title": "Rerun Of"
                     },
                     "reused": {
                       "title": "Reused",
@@ -1326,6 +1486,7 @@
                       "type": "string"
                     },
                     "strategy": {
+                      "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                       "title": "Strategy",
                       "type": "string"
                     },
@@ -1338,6 +1499,9 @@
                     "job_id",
                     "status",
                     "strategy",
+                    "config",
+                    "overrides",
+                    "rerun_of",
                     "from",
                     "to",
                     "seed",
@@ -1477,6 +1641,12 @@
                       ],
                       "title": "Available From"
                     },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "The resolved config the job runs",
+                      "title": "Config",
+                      "type": "object"
+                    },
                     "created_utc": {
                       "title": "Created Utc",
                       "type": "string"
@@ -1533,6 +1703,19 @@
                       ],
                       "title": "Link"
                     },
+                    "overrides": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The overrides as sent, or null",
+                      "title": "Overrides"
+                    },
                     "progress": {
                       "anyOf": [
                         {
@@ -1547,6 +1730,18 @@
                     "requester": {
                       "title": "Requester",
                       "type": "string"
+                    },
+                    "rerun_of": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The run ID the job reruns, or null",
+                      "title": "Rerun Of"
                     },
                     "reused": {
                       "title": "Reused",
@@ -1583,6 +1778,7 @@
                       "type": "string"
                     },
                     "strategy": {
+                      "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                       "title": "Strategy",
                       "type": "string"
                     },
@@ -1595,6 +1791,9 @@
                     "job_id",
                     "status",
                     "strategy",
+                    "config",
+                    "overrides",
+                    "rerun_of",
                     "from",
                     "to",
                     "seed",
@@ -1638,6 +1837,12 @@
                       ],
                       "title": "Available From"
                     },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "The resolved config the job runs",
+                      "title": "Config",
+                      "type": "object"
+                    },
                     "created_utc": {
                       "title": "Created Utc",
                       "type": "string"
@@ -1694,6 +1899,19 @@
                       ],
                       "title": "Link"
                     },
+                    "overrides": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The overrides as sent, or null",
+                      "title": "Overrides"
+                    },
                     "progress": {
                       "anyOf": [
                         {
@@ -1708,6 +1926,18 @@
                     "requester": {
                       "title": "Requester",
                       "type": "string"
+                    },
+                    "rerun_of": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The run ID the job reruns, or null",
+                      "title": "Rerun Of"
                     },
                     "reused": {
                       "title": "Reused",
@@ -1744,6 +1974,7 @@
                       "type": "string"
                     },
                     "strategy": {
+                      "description": "`<type>/<name>`, or `<type>` for a job from a `config`",
                       "title": "Strategy",
                       "type": "string"
                     },
@@ -1756,6 +1987,9 @@
                     "job_id",
                     "status",
                     "strategy",
+                    "config",
+                    "overrides",
+                    "rerun_of",
                     "from",
                     "to",
                     "seed",

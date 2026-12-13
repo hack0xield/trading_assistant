@@ -1,6 +1,8 @@
 import { Link } from "react-router";
-import type { Run, Strategies } from "@/api/queries";
+import { type Run, type Strategies, useAccess } from "@/api/queries";
+import { SaveConfigDialog } from "@/components/SaveConfigDialog";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
 import { formatLocal, isoSeconds, nextDay } from "@/lib/time";
@@ -23,6 +25,29 @@ function TierBadge({ tier }: { tier: Tier }) {
 
 const link = (type: string, name?: string) =>
   `/strategies/${encodeURIComponent(type)}${name === undefined ? "" : `/${encodeURIComponent(name || "-")}`}`;
+
+/** Rerun opens Launch filled from the run, and Save as config… stores its config and period; only
+ * where the API allows writes (B4-launcher AC-20, AC-29, AC-46). */
+function RunActions({ record }: { record: Run["record"] }) {
+  const t = useT();
+  const access = useAccess();
+  if (access.data !== true) return null;
+  return (
+    <>
+      <Link
+        to={`/launch?rerun=${encodeURIComponent(record.run_id)}`}
+        className={buttonVariants({ variant: "outline", className: "max-md:h-11" })}
+      >
+        {t("rerun_button")}
+      </Link>
+      <SaveConfigDialog
+        type={record.strategy.type}
+        config={record.config}
+        period={{ from: record.period.from, to: record.period.to }}
+      />
+    </>
+  );
+}
 
 type Props = {
   run: Run;
@@ -75,7 +100,8 @@ export function RunHeader({ run, zone, strategies }: Props) {
           strategies.isPending && <Skeleton className="h-5 w-16" />
         )}
         <span className="text-sm">{t("status_completed")}</span>
-        <div className="ml-auto">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <RunActions record={record} />
           <DeleteRun record={record} />
         </div>
       </div>

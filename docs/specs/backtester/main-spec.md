@@ -137,7 +137,8 @@ B1.28 left the run storage layout to B1 planning; `B1-run-store` D-1 and D-2 set
 - 4.3.3 **Run artifacts**: `runs/<run_id>/`, written once when a historical run finishes: `record.json`, `metrics.json`, `quality.json`, and Parquet tables for trades, orders, signals, events, equity and chart-element series. Live and signal runs append in chunks while they run and are sealed when they stop.
 - 4.3.4 **SQLite**: what is queried or changes: MT5 accounts with their broker profiles (`B1-walking-skeleton` D-3), the run index (strategy, type, instruments, period, requester, record hash, metric summary; stored runs only, `B4-jobs` D-1), jobs and idempotency keys, memory holds of running runs (`B4-jobs` D-3), live run state, signals, the dataset catalogue, and the last instrument specs snapshot (`B1-reference-data` D-7, D-9).
 - 4.3.5 **Run ID**: a ULID, sortable by time and hard to guess; the run link is `<base>/runs/<run_id>` (ARCH-5.4, BIZ-7.4).
-- 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache and datasets (B1.30); on the server's own disk until an off-server destination is chosen (`B1-run-store` D-7).
+- 4.3.6 Backups and disk watch cover the run folders, SQLite, the cache, datasets and saved strategy configs (B1.30, `B4-launcher` D-1); on the server's own disk until an off-server destination is chosen (`B1-run-store` D-7).
+- 4.3.7 **Saved strategy configs** (B4.17): configs saved from the UI live in their own volume, `data/saved-strategies/<type>/<name>.json`, apart from the configs copied into the image; the API lists and reads both as one, never overwrites, and the image's file wins a name clash (`B4-launcher` D-1).
 
 ### 4.4 Data flow
 

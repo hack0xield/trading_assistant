@@ -1,0 +1,96 @@
+import { ApiError } from "@/api/queries";
+import { Button } from "@/components/ui/button";
+import { type Translate, useT } from "@/lib/i18n";
+import { getPath, type Period, type Values } from "./form";
+
+export type Start =
+  | { kind: "config"; name: string }
+  | { kind: "defaults" }
+  | { kind: "rerun"; runId: string };
+
+const num = (v: unknown, digits: number) =>
+  typeof v === "number" ? v.toFixed(digits) : String(v ?? "–");
+
+function riskText(values: Values, t: Translate): string {
+  const mode = getPath(values, "risk.mode");
+  if (mode === "percent")
+    return t("risk_percent", { percent: num(getPath(values, "risk.percent"), 2) });
+  if (mode === "money") return t("risk_money", { money: num(getPath(values, "risk.money"), 2) });
+  return t("risk_fixed", { volume: num(getPath(values, "risk.volume"), 2) });
+}
+
+function editedText(n: number, from: Start, t: Translate): string {
+  if (from.kind === "config") return t("edited_from_config", { n, name: from.name });
+  if (from.kind === "rerun") return t("edited_from_run", { n, run: from.runId });
+  return t("edited_from_defaults", { n });
+}
+
+/** The summary panel: what Run sends, what is wrong and the API's refusal (AC-11, AC-16). */
+export function Summary({
+  type,
+  version,
+  name,
+  from,
+  values,
+  period,
+  edited,
+  wrong,
+  error,
+  pending,
+  onRun,
+}: {
+  type: string;
+  version: number;
+  /** The config name; empty for a type's defaults (D-2). */
+  name: string;
+  from: Start;
+  values: Values;
+  period: Period;
+  edited: number;
+  wrong: number;
+  error: unknown;
+  pending: boolean;
+  onRun: () => void;
+}) {
+  const t = useT();
+  const instruments = getPath(values, "instruments");
+  const timeframes = getPath(values, "timeframes");
+  const symbol = Array.isArray(instruments) ? instruments.join(", ") : "–";
+  const frames = Array.isArray(timeframes) ? timeframes.join(" + ") : "–";
+  const rows: [string, string][] = [
+    [t("summary_strategy"), `${type} v${version} / ${name || t("defaults")}`],
+    [t("summary_instrument"), `${symbol} · ${frames}`],
+    [t("summary_period"), `${period.from || "–"} – ${period.to || "–"}`],
+    [t("summary_risk"), riskText(values, t)],
+    [t("summary_edited"), editedText(edited, from, t)],
+  ];
+  const refused = error instanceof ApiError ? error : null;
+  return (
+    <aside className="flex flex-col gap-3 self-start rounded-sm border bg-surface p-4 xl:w-70 xl:shrink-0">
+      <h2 className="text-sm font-semibold">
+        {from.kind === "rerun" ? t("launch_title_rerun") : t("summary_backtest")}
+      </h2>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd translate="no" className="break-words tabular-nums">
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {wrong > 0 && <p className="text-xs text-error">✕ {t("summary_wrong", { n: wrong })}</p>}
+      {refused && (
+        <p role="alert" className="rounded-sm bg-error-bg px-3 py-2 text-sm break-words text-error">
+          {refused.status === null
+            ? t("job_no_answer")
+            : t("job_refused", { detail: refused.detail ?? "", status: refused.status })}
+        </p>
+      )}
+      <Button disabled={wrong > 0 || pending} onClick={onRun}>
+        {from.kind === "rerun" ? t("run_rerun") : t("run_backtest")}
+      </Button>
+    </aside>
+  );
+}

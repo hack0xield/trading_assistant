@@ -606,6 +606,15 @@ def test_merge_overrides() -> None:
     assert merge_overrides(base, {"n": {"k": 1}})["n"] == {"k": 1}
     assert merge_overrides(base, {"o": {"y": {"p": 2}}})["o"]["x"] == 1
     assert merge_overrides(base, {}) == base
+    # B4-launcher D-6, AC-50: a null deletes the key, at any depth
+    assert "a" not in merge_overrides(base, {"a": None})
+    assert merge_overrides(base, {"o": {"y": {"p": None}}})["o"] == {"x": 1, "y": {"q": 2}}
+    assert merge_overrides(base, {"o": {"x": None, "y": None}})["o"] == {}
+    assert merge_overrides(base, {"gone": None}) == base  # a key the base lacks: no change
+    # 6.18: a null inside an object for a missing or non-object key is left out (RFC 7386)
+    assert merge_overrides(base, {"z": {"k": None, "m": 1}})["z"] == {"m": 1}
+    assert merge_overrides(base, {"a": {"k": None}})["a"] == {}
+    assert merge_overrides(base, {"l": [None]})["l"] == [None]  # a list replaces whole
     assert json.dumps(base) == before
 
 

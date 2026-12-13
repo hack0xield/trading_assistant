@@ -4,6 +4,7 @@
 - Stage: `B4.1`, `B4.3`, `B4.7`, `B4.11`, `B4.13`, `B4.15`, `B4.18`, `B4.19` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B4-jobs` D-6, in part (D-2); `B1-strategy-sdk` D-7, in part (D-7)
 - Changed later: `B4-mcp` (2026-12-13, after this spec was done): AC-31, AC-34
+- Changed later: `B4-launcher` (2026-12-13, after this spec was done): AC-17
 
 ## 1. Problem and motivation
 
@@ -71,7 +72,7 @@
 
 ### Jobs: overrides, requester, list, short history (B4.3, B4.7, B4.11)
 
-- **AC-17** WHEN `POST /api/v1/jobs` gets `overrides`, a JSON object, the API shall merge it over the base config, objects key by key and every other value replaced whole, validate the result by the strategy type's schema with its ranges as `bt run` would, and store the job with the merged config. (covers `B4.3`, `BTS-1.4`)
+- **AC-17** WHEN `POST /api/v1/jobs` gets `overrides`, a JSON object, the API shall merge it over the base config, objects key by key and every other value replaced whole, validate the result by the strategy type's schema with its ranges as `bt run` would, and store the job with the merged config. (covers `B4.3`, `BTS-1.4`) *Changed after this spec was done, by `B4-launcher` AC-50 (D-6), 2026-12-13: a `null` value in `overrides` deletes that key from the base config (JSON merge patch, RFC 7386); objects still merge key by key and other values are replaced whole.*
 - **AC-18** IF the merged config fails its type's schema or a range, or `overrides` holds `type` or `period`, THEN the API shall answer 422 with a `detail` naming the field and saying it comes from `overrides`, and store no job. (covers `B4.3`, `BTS-1.4`)
 - **AC-19** WHEN a job with `overrides` ends `done`, its run shall carry the base config's strategy name and the merged config, so it counts toward that strategy's tier. (covers `B4.3`, `BTS-1.20`)
 - **AC-20** WHEN `POST /api/v1/jobs` carries an `X-Requester` header matching `^[a-z0-9_-]{1,64}$`, the job and its run shall record it as `requester`; without the header, `admin`. (covers `B4.7`, `BTS-1.22`)

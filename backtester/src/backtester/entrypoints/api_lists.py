@@ -19,13 +19,13 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from backtester.adapters.storage.configs import ConfigStore
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.runs.index import tier
 from backtester.domain.strategy.base import Strategy
 from backtester.entrypoints.api_jobs import Detail
-from backtester.entrypoints.cli_runs import config_names
 
 UNAVAILABLE = "run index unavailable"
 NO_NAME = "-"  # the shown name of an empty one (B1-run-store AC-55)
@@ -106,7 +106,7 @@ def _time(value: str | None, name: str) -> datetime | None:
 
 def lists_router(
     db_path: Path,
-    strategies_dir: Path,
+    store: ConfigStore,
     types: Mapping[str, type[Strategy]],
     tier_n: int,
     web_base_url: str | None = None,
@@ -129,7 +129,7 @@ def lists_router(
             raise HTTPException(503, UNAVAILABLE) from e
         finally:
             index.close()
-        configs = config_names(strategies_dir)
+        configs = store.names()
         out = []
         for type_ in sorted(set(types) | set(type_runs) | {t for t, _ in configs}):
             names = sorted({n for t, n in configs | set(counts) if t == type_})
@@ -158,8 +158,11 @@ def lists_router(
         missing = HTTPException(404, escape_controls(f"no strategy config {type}/{name}"))
         if not TYPE_RE.fullmatch(type) or not NAME_RE.fullmatch(name):
             raise missing
+        path = store.path(type, name)
+        if path is None:
+            raise missing
         try:
-            data = json.loads((strategies_dir / type / f"{name}.json").read_text("utf-8"))
+            data = json.loads(path.read_text("utf-8"))
             json.dumps(data, allow_nan=False)  # NaN or Infinity could not be answered
         except (OSError, ValueError, RecursionError):
             raise missing from None

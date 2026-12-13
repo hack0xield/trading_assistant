@@ -29,10 +29,10 @@ COPY --chown=app:app brokers /app/brokers
 COPY --chown=app:app strategies /app/strategies
 COPY --chown=app:app datasets /app/datasets
 COPY --from=web --chown=app:app /web/dist /app/web/dist
-# Mount points of the price-cache, db, runs and datasets volumes: a new volume takes their owner
+# Mount points of the price-cache, db, runs, datasets and saved-strategies volumes: a new volume takes their owner
 # (B1-walking-skeleton AC-48).
 RUN install -d -o app -g app /app/data /app/data/price-cache /app/data/db /app/runs \
-    /app/data/datasets
+    /app/data/datasets /app/data/saved-strategies
 # `restic` for the backup service (B1-run-store D-10), pinned by tag and digest.
 COPY --from=restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76 /usr/bin/restic /usr/local/bin/restic
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1

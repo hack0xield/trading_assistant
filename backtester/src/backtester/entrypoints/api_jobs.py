@@ -1,9 +1,12 @@
-"""`POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}` and `POST /api/v1/jobs/{job_id}/cancel`
-(B4-jobs AC-1–AC-7, AC-24–AC-26, AC-28, AC-30–AC-33).
+"""`POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel` and
+`DELETE /api/v1/jobs/{job_id}` (B4-jobs AC-1–AC-7, AC-24–AC-26, AC-28, AC-30–AC-33; B4-launcher
+AC-17–AC-19, AC-22, AC-24, AC-25, AC-44, AC-45).
 
 The body is validated by pattern and type first (AC-3, answered by `jobs_validation_handler`), then
 the config file is read and checked as `bt run` checks it (AC-4). The strategy name matches
 `<type>/<name>` patterns with no `.` or `/` in a part, so it only picks a file under `strategies/`.
+A `rerun_of` run ID passes `is_run_id` before it builds a path. The remove route stays outside the
+v1 contract (B4-launcher AC-48).
 """
 
 from __future__ import annotations
@@ -12,7 +15,6 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from datetime import date, datetime
-from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -21,7 +23,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from backtester.adapters.storage.configs import ConfigStore
 from backtester.adapters.storage.jobs import SqliteJobs
+from backtester.adapters.storage.run_files import RunReader
+from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.jobs.jobs import (
     Create,
     Job,
@@ -33,6 +38,7 @@ from backtester.domain.jobs.jobs import (
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import (
     ConfigError,
+    ParsedConfig,
     UnknownType,
     config_dict,
     config_file_problem,
@@ -46,19 +52,47 @@ KEY = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 DAY = r"^\d{4}-\d{2}-\d{2}$"
 
 
+def _no_default(schema: dict) -> None:
+    schema.pop("default", None)
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=False)
 
-    strategy: str = Field(pattern=r"^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$")
+    # A plain `str` with an empty default, not `str | None`: the v1 contract check reads a type
+    # that gains `null` as a break (B4-launcher AC-48).
+    strategy: str = Field(
+        "",
+        pattern=r"^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$",
+        json_schema_extra=_no_default,
+        description="A config name `<type>/<name>`. Exactly one of `strategy`, `config` and "
+        "`rerun_of` is given.",
+    )
+    config: dict | None = Field(
+        None,
+        description="A whole config object in place of a name; the run has an empty strategy "
+        "name. Not with `overrides`.",
+    )
+    rerun_of: str | None = Field(
+        None,
+        description="A stored run ID: the job reruns that run with its config, period, seed and "
+        "strategy name, `overrides` merged over its config.",
+    )
     from_: str | None = Field(None, alias="from", pattern=DAY)
     to: str | None = Field(None, pattern=DAY)
-    seed: int = Field(0, ge=-(2**63), le=2**63 - 1)  # a SQLite integer holds 64 bits
+    seed: int = Field(
+        0,
+        ge=-(2**63),
+        le=2**63 - 1,  # a SQLite integer holds 64 bits
+        description="Default 0; a rerun without `seed` takes its run's seed.",
+    )
     accept_short_history: bool = False
     overrides: dict | None = Field(
         None,
         description=(
-            "Values merged over the strategy file's config: objects key by key, every other "
-            "value replaced whole. `type` and `period` cannot be overridden."
+            "Values merged over the base config (the strategy file's, or the run's for "
+            "`rerun_of`): objects key by key, a `null` deletes the key from the base config, "
+            "every other value replaced whole. `type` and `period` cannot be overridden."
         ),
     )
 
@@ -68,7 +102,10 @@ class JobOut(BaseModel):
 
     job_id: str
     status: str
-    strategy: str
+    strategy: str = Field(description="`<type>/<name>`, or `<type>` for a job from a `config`")
+    config: dict = Field(description="The resolved config the job runs")
+    overrides: dict | None = Field(description="The overrides as sent, or null")
+    rerun_of: str | None = Field(description="The run ID the job reruns, or null")
     from_: str = Field(alias="from")
     to: str
     seed: int
@@ -99,7 +136,10 @@ def job_out(job: Job) -> dict:
     return JobOut(
         job_id=job.job_id,
         status=str(job.status),
-        strategy=f"{job.type}/{job.name}",
+        strategy=f"{job.type}/{job.name}" if job.name else job.type,
+        config=job.config,
+        overrides=job.overrides,
+        rerun_of=job.rerun_of,
         from_=job.from_day,
         to=job.to_day,
         seed=job.seed,
@@ -148,7 +188,8 @@ def _day(value: str | None, field: str, fallback: date | None) -> date:
 
 def jobs_router(
     jobs: Callable[[], SqliteJobs],
-    configs_root: Path,
+    store: ConfigStore,
+    runs: RunReader,
     types: Mapping[str, type[Strategy]],
     now: Callable[[], datetime],
     new_id: Callable[[], str],
@@ -161,6 +202,65 @@ def jobs_router(
         422: {"model": Detail},
         429: {"model": Detail},
     }
+
+    def _from_file(type_id: str, name: str, overrides: dict) -> ParsedConfig:
+        shown = f"strategies/{type_id}/{name}.json"
+        path = store.path(type_id, name)
+        if path is None:
+            raise HTTPException(422, f"no strategy config {type_id}/{name}")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as e:
+            detail = f"{shown}: not a readable JSON file: {e}"
+            raise HTTPException(422, escape_controls(detail)) from e
+        problem = config_file_problem(shown, data, types)
+        if problem is not None:
+            raise HTTPException(422, escape_controls(problem))
+        try:
+            return parse_config(merge_overrides(data, overrides), types)
+        except ConfigError as e:
+            detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
+            raise HTTPException(422, escape_controls(detail)) from e
+        except UnknownType as e:  # config_file_problem passed, so not reached
+            raise HTTPException(422, escape_controls(f"{shown}: {e}")) from e
+
+    def _from_config(config: dict) -> ParsedConfig:
+        """A whole config as `bt run` reads a file (AC-17, AC-18)."""
+        try:
+            return parse_config(config, types)
+        except ConfigError as e:
+            raise HTTPException(422, escape_controls(f"config: {e.field}: {e.message}")) from e
+        except UnknownType as e:
+            raise HTTPException(422, escape_controls(f"config: {e}")) from e
+
+    def _from_run(run_id: str, overrides: dict) -> tuple[ParsedConfig, str, tuple[date, date], int]:
+        """The stored run's config with `overrides` merged, its strategy name, period and seed
+        (AC-22, AC-24, AC-25)."""
+        shown = escape_controls(run_id)
+        if not is_run_id(run_id) or not runs.exists(run_id):
+            raise HTTPException(422, f"rerun_of: no run {shown}")
+        try:
+            record = runs.record(run_id)
+            config = record["config"]
+            period = record["period"]
+            stored = (date.fromisoformat(period["from"]), date.fromisoformat(period["to"]))
+            seed = record["seed"]
+            strategy = record.get("strategy")
+            name = (strategy.get("name") or "") if isinstance(strategy, dict) else ""
+            if type(seed) is not int or not isinstance(config, dict) or not isinstance(name, str):
+                raise ValueError("wrong type")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            detail = f"rerun_of: run {shown}: record.json is not usable: {e}"
+            raise HTTPException(422, escape_controls(detail)) from e
+        try:
+            parsed = parse_config(merge_overrides(config, overrides), types)
+        except ConfigError as e:
+            raise HTTPException(
+                422, escape_controls(f"rerun_of: config {e.field}: {e.message}")
+            ) from e
+        except UnknownType as e:
+            raise HTTPException(422, escape_controls(f"rerun_of: config {e}")) from e
+        return parsed, name, stored, seed
 
     @router.get(JOBS_PATH, responses={422: {"model": Detail}})
     def list_jobs(
@@ -196,39 +296,45 @@ def jobs_router(
         if x_requester is not None and not REQUESTER.fullmatch(x_requester):
             raise HTTPException(422, "bad X-Requester")
         requester = x_requester or "admin"
+        given = [
+            f for f, v in (("strategy", body.strategy or None), ("config", body.config),
+                           ("rerun_of", body.rerun_of)) if v is not None
+        ]  # fmt: skip
+        if len(given) != 1:
+            raise HTTPException(422, "strategy: give exactly one of strategy, config and rerun_of")
+        if body.config is not None and body.overrides is not None:
+            raise HTTPException(422, "overrides: not allowed with config")
         overrides = body.overrides or {}
         for key in ("type", "period"):
             if key in overrides:
                 raise HTTPException(422, f"overrides.{key}: cannot be overridden")
-        type_id, name = body.strategy.split("/")
-        shown = f"strategies/{type_id}/{name}.json"
-        path = configs_root / type_id / f"{name}.json"
-        if not path.is_file():
-            raise HTTPException(422, f"no strategy config {type_id}/{name}")
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError) as e:
-            detail = f"{shown}: not a readable JSON file: {e}"
-            raise HTTPException(422, escape_controls(detail)) from e
-        problem = config_file_problem(shown, data, types)
-        if problem is not None:
-            raise HTTPException(422, escape_controls(problem))
-        try:
-            parsed = parse_config(merge_overrides(data, overrides), types)
-        except ConfigError as e:
-            detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
-            raise HTTPException(422, escape_controls(detail)) from e
-        except UnknownType as e:  # config_file_problem passed, so not reached
-            raise HTTPException(422, escape_controls(f"{shown}: {e}")) from e
+        name = ""
+        seed = body.seed
+        stored: tuple[date, date] | None = None  # a rerun's period
+        if body.strategy:
+            type_id, name = body.strategy.split("/")
+            parsed = _from_file(type_id, name, overrides)
+        elif body.config is not None:
+            parsed = _from_config(body.config)
+        else:
+            assert body.rerun_of is not None
+            parsed, name, stored, record_seed = _from_run(body.rerun_of, overrides)
+            seed = body.seed if "seed" in body.model_fields_set else record_seed
+        type_id = parsed.strategy.type_id
         period = parsed.config.period
-        first = _day(body.from_, "from", period.first if period else None)
-        last = _day(body.to, "to", period.last if period else None)
+        if stored is not None:
+            first_default, last_default = stored
+        else:
+            first_default, last_default = (period.first, period.last) if period else (None, None)
+        first = _day(body.from_, "from", first_default)
+        last = _day(body.to, "to", last_default)
         if first > last:
             raise HTTPException(422, "from: is after to")
         at = now()
         new = NewJob(
             new_id(), type_id, name, config_dict(parsed.config), first.isoformat(),
-            last.isoformat(), body.seed, body.accept_short_history, requester, at,
+            last.isoformat(), seed, body.accept_short_history, requester,
+            at, body.overrides, body.rerun_of,
         )  # fmt: skip
         job, decision = jobs().submit(new, idempotency_key, at)
         if isinstance(decision, QueueFull):
@@ -260,5 +366,21 @@ def jobs_router(
         if outcome == "ended":
             raise HTTPException(409, f"job {shown} is {job.status}")
         return JSONResponse(job_out(job), status_code=200 if outcome == "cancelled" else 202)
+
+    @router.delete(
+        JOBS_PATH + "/{job_id}",
+        status_code=204,
+        response_model=None,
+        responses={404: {"model": Detail}, 409: {"model": Detail}},
+    )
+    def remove(job_id: str) -> Response:
+        """Deletes a `failed` or `cancelled` job; its feed event stays (B4-launcher AC-44)."""
+        job, removed = jobs().remove(job_id)
+        shown = escape_controls(job_id)
+        if job is None:
+            raise HTTPException(404, f"no job {shown}")
+        if not removed:
+            raise HTTPException(409, f"job {shown} is {job.status}")
+        return Response(status_code=204)
 
     return router

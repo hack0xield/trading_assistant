@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backtester.adapters.mt5.client import BridgeClient, Mt5, Mt5Error, Mt5Unavailable, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
+from backtester.adapters.storage.configs import ConfigStore
 from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.price_cache import ParquetPriceCache
@@ -47,6 +48,7 @@ from backtester.domain.market.terminal import (
 )
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data
+from backtester.entrypoints.api_configs import configs_router
 from backtester.entrypoints.api_data import data_router
 from backtester.entrypoints.api_events import declare_webhooks, events_router
 from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
@@ -157,6 +159,7 @@ def create_app(
     runs_dir: Path | str | None = None,
     db_path: Path | str | None = None,
     strategies_dir: Path | str | None = None,
+    saved_strategies_dir: Path | str | None = None,
     web_dist: Path | str | None = None,
     cache_dir: Path | str | None = None,
     datasets_dir: Path | str | None = None,
@@ -171,7 +174,10 @@ def create_app(
     clock: Now = now or (lambda: datetime.now(UTC))
     runs_root = Path(runs_dir or os.environ.get("BT_RUNS_DIR") or "runs")
     index_path = Path(db_path or os.environ.get("BT_DB_PATH") or "data/db/backtester.sqlite3")
-    configs_root = Path(strategies_dir or "strategies")
+    configs = ConfigStore(
+        Path(strategies_dir or "strategies"),
+        Path(saved_strategies_dir or "data/saved-strategies"),
+    )
     dist = Path(web_dist or os.environ.get("BT_WEB_DIST") or "web/dist")
     prices_root = Path(cache_dir or os.environ.get("BT_CACHE_DIR") or "data/price-cache")
     datasets_root = Path(datasets_dir) if datasets_dir else cli_data.datasets_dir()
@@ -226,7 +232,7 @@ def create_app(
     app.add_middleware(RequestLog, now=clock)
     app.include_router(runs_router(RunReader(runs_root), profiles, index_path, base_url, tier_n()))
     app.include_router(types_router(STRATEGY_TYPES))
-    app.include_router(lists_router(index_path, configs_root, STRATEGY_TYPES, tier_n(), base_url))
+    app.include_router(lists_router(index_path, configs, STRATEGY_TYPES, tier_n(), base_url))
     app.include_router(data_router(view, clock))
     thread_jobs = threading.local()
 
@@ -237,8 +243,11 @@ def create_app(
             thread_jobs.store = SqliteJobs(index_path)
         return thread_jobs.store
 
-    app.include_router(jobs_router(jobs_store, configs_root, STRATEGY_TYPES, clock, new_run_id))
+    app.include_router(
+        jobs_router(jobs_store, configs, RunReader(runs_root), STRATEGY_TYPES, clock, new_run_id)
+    )
     app.include_router(events_router(jobs_store))
+    app.include_router(configs_router(configs, STRATEGY_TYPES))
     declare_webhooks(app.webhooks)
     app.add_exception_handler(RequestValidationError, jobs_validation_handler)
 

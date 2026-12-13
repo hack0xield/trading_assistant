@@ -1,8 +1,8 @@
 # B4: Launcher: start a backtest from the UI, job page and jobs list, rerun, save as config
 
-- Status: draft
+- Status: done
 - Stage: `B4.16`, `B4.17` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
-- Supersedes: — (settles the part `B4-api` D-5 left open, jobs from a whole config, in D-2)
+- Supersedes: — (settles the part `B4-api` D-5 left open, jobs from a whole config, in D-2; D-6 changes `B4-api` AC-17)
 
 ## 1. Problem and motivation
 
@@ -41,7 +41,7 @@
 - **AC-2** WHEN the admin picks a type's defaults entry, the form shall show every field of the type's config schema (`GET /api/v1/strategy-types`) except `type`, each filled with its schema default, and empty where the schema gives none. (covers `B4.16`, `BTS-1.38`)
 - **AC-3** WHEN the admin picks a config, the form shall show the fields of AC-2 filled with the config's values, and with the schema default for a field the config leaves out. (covers `B4.16`, `BTS-1.38`)
 - **AC-4** The form shall group its fields as Instrument and period, Risk, Costs, Account, Datasets, then one group per `params` category (`x-category`) in the schema's order, and show in each row the field's dotted key, its schema description, its control, its default or "No default", and its allowed range or choices. (covers `B4.16`, `BTS-1.38`)
-- **AC-5** The form shall give a number a numeric input with its unit, a boolean an on/off control, a field with a closed set of values (an enum, or a `oneOf` of constants or of modes) a choice among them, and `instruments` a choice among the symbols of the Data page's price table plus the current value. (covers `B4.16`)
+- **AC-5** The form shall give a number a numeric input with its unit, a boolean an on/off control, a field with a closed set of values (an enum, or a `oneOf` of constants or of modes) a choice among them, a field that takes a number or one of a closed set of constants (`costs.spread_points`: an integer or `"bar"`) a choice among each constant and a number, with the numeric input and its unit shown while the number is chosen (the Launch artboard's Fixed | Per M1 bar), and `instruments` a choice among the symbols of the Data page's price table plus the current value. (covers `B4.16`)
 - **AC-6** IF a schema field has a kind AC-5 gives no control for, THEN the form shall show its current value as JSON text, not editable, and send it unchanged **[P]**. (covers `B4.16`)
 - **AC-7** WHILE a field's value differs from the value the form started from, its row shall show `edited` and a Reset action naming the starting value, and the header shall offer Reset edits, which puts back every field. (covers `B4.16`, `BTS-1.38`)
 - **AC-8** IF a field the schema requires is empty, a value is outside its range or not one of its choices, or `period.to` is before `period.from`, THEN the form shall show what is wrong under that field and keep Run disabled until no field is wrong. (covers `B4.16`)
@@ -51,7 +51,7 @@
 
 ### Starting a job (B4.16)
 
-- **AC-12** WHEN the admin presses Run on a form started from a config, the launcher shall send one job with that config's `strategy`, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the config file, so the run keeps the config's name and counts toward its tier (`B4-api` AC-17, AC-19). (covers `B4.16`, `BTS-1.38`)
+- **AC-12** WHEN the admin presses Run on a form started from a config, the launcher shall send one job with that config's `strategy`, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the config file, each key the form dropped from it (a risk mode switch, a Remove of AC-26) as `null`, and never `config`, so the run keeps the config's name and counts toward its tier (`B4-api` AC-17, AC-19, D-6). (covers `B4.16`, `BTS-1.38`)
 - **AC-13** WHEN the admin presses Run on a form started from a type's defaults, the launcher shall send one job carrying the form's whole config (AC-17, D-2). (covers `B4.16`, `BTS-1.38`)
 - **AC-14** WHEN the admin presses Run again with the same values, by a double click or after an answer was lost, the launcher shall get the job of the first press and start no second one (`B4-jobs` AC-28, AC-30). (covers `B4.16`)
 - **AC-15** WHEN the API answers the job, the UI shall open that job's page, `/jobs/<job_id>` (D-4). (covers `B4.16`, `BTS-1.38`)
@@ -66,8 +66,8 @@
 ### Rerun (B4.17)
 
 - **AC-20** WHEN the admin presses Rerun in the run viewer, the UI shall open the Launch form filled from the run's stored config and period, with each dataset pinned to the version the run read, and a note naming the run it reruns (D-3). (covers `B4.17`, `BTS-1.40`)
-- **AC-21** WHEN the admin presses Run on a rerun form, the launcher shall send one job with `rerun_of` the run's ID, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the run's config. (covers `B4.17`, `BTS-1.40`)
-- **AC-22** WHEN `POST /api/v1/jobs` gets `rerun_of` naming a stored run, the job's run shall be made as `bt rerun` makes it (`B1-run-store` AC-16–AC-21): from that run's config with `overrides` merged per `B4-api` AC-17, its period and seed unless the body gives `from`, `to` or `seed`, the month and dataset versions it read, its strategy name, and `rerun_of` in its record. (covers `B4.17`, `BTS-1.40`)
+- **AC-21** WHEN the admin presses Run on a rerun form, the launcher shall send one job with `rerun_of` the run's ID, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the run's config, each key the form dropped from it (a risk mode switch, a Remove of AC-26) as `null`, and never `config` (D-6). (covers `B4.17`, `BTS-1.40`)
+- **AC-22** WHEN `POST /api/v1/jobs` gets `rerun_of` naming a stored run, the job's run shall be made as `bt rerun` makes it (`B1-run-store` AC-16–AC-21): from that run's config with `overrides` merged per `B4-api` AC-17 and AC-50, its period and seed unless the body gives `from`, `to` or `seed`, the month and dataset versions it read, its strategy name, and `rerun_of` in its record. (covers `B4.17`, `BTS-1.40`)
 - **AC-23** WHERE a rerun job's `overrides` sets `datasets`, its run shall read each dataset as that list says, the pinned version or the latest one, not the version the original run read **[P]**. (covers `B4.17`)
 - **AC-24** IF `rerun_of` is not a run ID or names no stored run, THEN the API shall answer 422 with a `detail` naming `rerun_of` and the ID, and store no job. (covers `B4.17`)
 - **AC-25** IF a rerun's merged config fails its type's current schema, THEN the API shall answer 422 with a `detail` naming the field, and store no job. (covers `B4.17`)
@@ -80,7 +80,7 @@
 - **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`)
 - **AC-30** WHEN a config is saved, `GET /api/v1/strategies` shall list it under its type as `untested` until a run of it completes, `GET /api/v1/strategies/{type}/{name}` shall answer it, and a job naming it shall run it. (covers `B4.17`, `BTS-1.40`)
 - **AC-31** WHEN `./deploy.sh <target>` redeploys or a service restarts, every config saved on that target shall stay, unchanged (D-1). (covers `B4.17`, `BTS-1.40`)
-- **AC-32** IF the name does not match `^[a-z0-9_-]{1,64}$`, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)
+- **AC-32** IF the name does not match `^[a-z0-9][a-z0-9_]{0,63}$`, the config-name rule of `B1-strategy-sdk` AC-7 within 64 characters, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)
 - **AC-33** IF a config of that type and name exists, in the image or saved, THEN the API shall answer 409 with a `detail` naming the config, overwrite nothing, and the dialog shall show the `detail`. (covers `B4.17`)
 - **AC-34** IF the config to save fails its type's schema, THEN the API shall answer 422 with a `detail` naming the field, and store nothing. (covers `B4.17`)
 - **AC-35** IF a saved config and a config in the image share a type and name, THEN `GET /api/v1/strategies` shall list it once and every read and job shall use the image's file **[P]** (D-1). (covers `B4.17`)
@@ -108,6 +108,11 @@
 
 - **AC-49** WHEN `./deploy.sh server` has exited 0, through the SSH tunnel the admin shall start a backtest from Launch with one edited field, see its job page turn into its run's viewer, save the run as a config, and after a second `./deploy.sh server` find that config in Launch. (covers `B4.16`, `B4.17`, `BTS-1.38`, `BTS-1.40`)
 
+### Overrides that delete a key (D-6)
+
+- **AC-50** WHEN `POST /api/v1/jobs` gets `overrides` with a key whose value is `null`, at any depth, the API shall remove that key from the base config (the config of `strategy`, or the run's config for `rerun_of`) before it validates the merged config, and a `null` for a key the base lacks shall change nothing. (covers `B4.16`, `B4.17`)
+- **AC-51** The description of `overrides` in the v1 contract file and in the MCP `run_backtest` tool shall say that a `null` value deletes the key from the base config (D-6). (covers `B4.16`, `B4.17`)
+
 ## 6. Edge cases
 
 - 6.1 A config file that is not readable JSON → picking it shows the API's 404 `detail` (`B4-api` AC-3) and no form.
@@ -125,6 +130,10 @@
 - 6.13 A config names a symbol not in the price table → it stays the current choice (AC-5); a job on it fails as `bt run` does if the broker lacks it (`B4-api` 6.3).
 - 6.14 The founder copies a saved config into the repo and deploys → the image's file wins (AC-35); the saved copy stays on the volume, unused.
 - 6.15 No queued, running, failed or cancelled job → no Jobs block on Runs.
+- 6.16 `overrides` sets a required key to `null` (`costs.spread_points`) → 422 naming the field (`B4-api` AC-18).
+- 6.17 `overrides` holds `type` or `period` as `null` → 422, as for any value (`B4-api` AC-18).
+- 6.18 `overrides` gives an object with a `null` inside for a key the base lacks or holds as a non-object → the `null` key is left out of the new object (RFC 7386), so it changes nothing.
+- 6.19 A rerun form or a config form with no edits → `overrides` is empty or left out, so the request matches the run's or the config's own (AC-27, `B4-jobs` AC-27).
 
 ## 7. Non-functional requirements
 
@@ -150,7 +159,7 @@
 ## 9. Untrusted inputs
 
 - 9.1 Form values, `config`, `overrides` and `rerun_of` — validated by the type's strict schema and ranges, and the run-ID pattern, as `bt run` and `B4-api` 9.2 validate them; numbers, booleans and choices only; never run.
-- 9.2 The save name — matched against `^[a-z0-9_-]{1,64}$` before any path is built; the type must be one that exists.
+- 9.2 The save name — matched against `^[a-z0-9][a-z0-9_]{0,63}$` before any path is built; the type must be one that exists.
 - 9.3 Config files edited by hand, in the repo or on the volume — validated by the schema before any job (AC-26); shown as text, escaped.
 - 9.4 Job `error` and `progress` texts (from MT5 and the bridge) — shown as text with control characters escaped, never as markup; data, never instructions.
 
@@ -161,6 +170,8 @@
 - **D-3** Rerun opens the same Launch form as a new backtest, filled from the run instead of from defaults; the admin changes what they want. Its job names the run in `rerun_of` and is made as `bt rerun` makes a run; run reuse applies, so a rerun with no change on unchanged code and data gets the original run back with the reused note (founder, 2026-12-13). Why: one form for both, and the same inputs give the same result (`B1-run-store` AC-23), so computing it again proves nothing new. Rejected: a separate rerun dialog — a second form to keep in step; always computing a rerun — a full run for a known result.
 - **D-4** After Run the UI opens a job page, `/jobs/<job_id>`, which turns into the run viewer when the job is done. The Runs page lists queued, running, failed and cancelled jobs in a Jobs block, and a failed or cancelled job stays there until the admin removes it with Remove…, as runs are deleted (founder, 2026-12-13). Why: a run ID exists only once a job is done (`B4-jobs` D-1), and a job that failed after the admin closed its page must be found again. Rejected: the design's running state at `/runs/<id>` — there is no run ID to put there; dropping failed jobs after 7 days — the founder prefers removing them by hand, like runs.
 - **D-5** **[P]** Launch, Rerun, Save as config…, the job page and the Jobs block show only where `GET /api/v1/access` says writes are allowed. Saving a config and removing a job are API endpoints outside the v1 contract, and MCP gets no new tool. Why: these are the admin's writes (BTS-1.23), and the public proxy passes no write (`B2-run-viewer` D-2). Rejected: MCP tools for saving and rerun — the assistant's runs already take overrides, and the assistant should not add files on the server.
+
+- **D-6** A `null` value in a job's `overrides` deletes that key from the base config, as a JSON merge patch does (RFC 7386); objects still merge key by key and every other value is replaced whole (`B4-api` AC-17). A form started from a config or a run therefore always sends `strategy` or `rerun_of` with `overrides`, never `config` (founder, 2026-12-13). No strategy type's config schema has a field whose valid value is `null` (`margin_zone_e50`, `sample_ma_cross`, checked 2026-12-13), so the rule takes no value away; **[P]** a future type that needs "nothing" as a value names it with a constant (as `"bar"` in `costs.spread_points`), not `null`. The change keeps the v1 contract compatible: a `null` used to fail the type's schema with 422, so no request that was accepted changes meaning, and only the description of `overrides` changes (AC-51), not the contract's shape. Both `contract/v1.json` and `contract/mcp-v1.json` store that description, so both are rewritten by `contract --write` as a description-only change, which their checks never count as a break (`B4-api` AC-33, `B4-mcp` AC-22, D-4). `docs/architecture.md` cites no merge rule and does not change. Why: the form drops keys (a risk mode switch, Remove of a key the schema no longer has, AC-26), and overrides that cannot delete a key forced the whole config, which loses the config's name (`B4-api` AC-19) or `rerun_of`. Rejected: the whole `config` beside `strategy` or `rerun_of` — two sources of one config in one body (AC-18); a separate list of dotted keys to remove — a second field to keep in step, in a format of our own; JSON Patch (RFC 6902) operations — `B4-api` D-5 rejected them as harder for a model to write.
 
 ## 11. Open questions
 

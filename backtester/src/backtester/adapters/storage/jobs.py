@@ -31,7 +31,7 @@ COLUMNS = (
     "job_id, status, type, name, config_json, from_day, to_day, seed, accept_short_history, "
     "requester, request_sha256, created_utc, started_utc, finished_utc, progress, run_id, link, "
     "reused, error_code, error, available_from, attempt_run_id, requeued, cancel_requested, "
-    "loaded_utc"
+    "loaded_utc, overrides_json, rerun_of"
 )
 FINISH_FIELDS = ("run_id", "link", "reused", "error_code", "error", "available_from")
 # A stored time may or may not carry milliseconds; without the `Z` the shorter one sorts first.
@@ -47,6 +47,7 @@ def _job(row: tuple) -> Job:
         run_id=row[15], link=row[16], reused=bool(row[17]), error_code=row[18], error=row[19],
         available_from=row[20], attempt_run_id=row[21], requeued=bool(row[22]),
         cancel_requested=bool(row[23]), loaded_utc=row[24],
+        overrides=None if row[25] is None else json.loads(row[25]), rerun_of=row[26],
     )  # fmt: skip
 
 
@@ -140,12 +141,15 @@ class SqliteJobs:
         self._db.execute(
             f"INSERT INTO jobs ({COLUMNS}) VALUES "
             "(?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, 0, "
-            "NULL, NULL, NULL, NULL, 0, 0, NULL)",
+            "NULL, NULL, NULL, NULL, 0, 0, NULL, ?, ?)",
             (
                 new.job_id, new.type, new.name,
                 json.dumps(new.config, sort_keys=True, separators=(",", ":")),
                 new.from_day, new.to_day, new.seed, int(new.accept_short_history),
                 new.requester, new.request_sha256, iso_utc(new.created_utc),
+                None if new.overrides is None
+                else json.dumps(new.overrides, sort_keys=True, separators=(",", ":")),
+                new.rerun_of,
             ),
         )  # fmt: skip
 
@@ -173,6 +177,18 @@ class SqliteJobs:
             else:
                 return job, "ended"
             return self._get(job_id), outcome
+
+    def remove(self, job_id: str) -> tuple[Job | None, bool]:
+        """Delete a `failed` or `cancelled` job and its idempotency keys, and keep its events
+        (B4-launcher AC-44). The job is None with no such job; the flag is false for a job in any
+        other status (AC-45), which stays."""
+        with self._transaction():
+            job = self._get(job_id)
+            if job is None or job.status not in (JobStatus.FAILED, JobStatus.CANCELLED):
+                return job, False
+            self._db.execute("DELETE FROM idempotency_keys WHERE job_id = ?", (job_id,))
+            self._db.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
+            return job, True
 
     def claim_next(self, now: datetime, limit: int) -> Job | None:
         """The oldest queued job, set running, while fewer than `limit` run (AC-8)."""

@@ -34,6 +34,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
 | MCP tools over the public API, dataset reads in `v1.json`, `contract/mcp-v1.json`, the `trading` network | [B4-mcp](../docs/specs/backtester/B4-mcp/spec.md) |
+| Launch form, job page and Jobs block, rerun from the UI, Save as config…, the `saved-strategies` volume | [B4-launcher](../docs/specs/backtester/B4-launcher/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -82,7 +83,7 @@ flowchart LR
 
 ## API
 
-Read-only except deleting a run and the job endpoints; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
+Read-only except deleting a run, saving a config and the job endpoints; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
 
 - `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it ([B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md)).
 - `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
@@ -97,6 +98,7 @@ Read-only except deleting a run and the job endpoints; full shapes and errors in
 - `POST /api/v1/jobs` (optional `Idempotency-Key` header), `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`: queue a backtest of a saved strategy config, read its status and run link, cancel it; only through the SSH tunnel, the public `proxy` answers 404 ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)).
 - `GET /api/v1/strategies/{type}/{name}`, `GET /api/v1/runs` with `symbol&timeframe&requester&from&to&created_after&mode&status&sort`, `GET /api/v1/runs/{run_id}/summary?since`, `GET /api/v1/runs/compare?ids`: a stored config, run search, a run's summary and a comparison of 2–10 runs ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
 - `POST /api/v1/jobs` takes `overrides` and the `X-Requester` header; `GET /api/v1/jobs?status&requester&limit&offset`, `GET /api/v1/events?after&type&limit`: the job list and the event feed, only through the SSH tunnel ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
+- `POST /api/v1/strategies/{type}/{name}`: save a config; `DELETE /api/v1/jobs/{job_id}`; jobs from `config` or `rerun_of`. Tunnel only ([B4-launcher](../docs/specs/backtester/B4-launcher/spec.md)).
 - `contract/v1.json`: the agent-facing subset of the schema, frozen as v1. `uv run python -m backtester.entrypoints.contract` compares it with the API; `--write` rewrites it after additions and refuses a breaking change ([B4-api](../docs/specs/backtester/B4-api/spec.md)). The same command checks and rewrites `contract/mcp-v1.json`, the MCP tool set (names, input schemas, annotations), and `--write` writes neither file when either breaks ([B4-mcp](../docs/specs/backtester/B4-mcp/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
@@ -115,7 +117,7 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each stored event there (three tries). Empty means no webhook.
 - `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
 
-Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.
+Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_SAVED_STRATEGIES_DIR` (`data/saved-strategies`, read by `backup`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.
 
 ## `bt` commands
 
@@ -144,7 +146,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 
 ## Web UI (`web/`)
 
-- `/strategies` lists strategy types, strategies and runs; a run opens at `/runs/<run_id>`, the link `bt run` prints. `?lang=en|ru` picks the language; the top bar switches language and theme. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
+- `/strategies` lists strategy types, strategies and runs, with a Jobs block; a run opens at `/runs/<run_id>`, the link `bt run` prints. `/launch` starts a backtest, `/jobs/<job_id>` follows it (tunnel only). `?lang=en|ru` picks the language; the top bar switches language and theme. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
 - In `web/`: `npm ci` (once, and after `package-lock.json` changes); `npm run dev` (dev server, `/api` proxied to `http://127.0.0.1:8000`); `npm run build` (into `web/dist`); `npm run test` (Vitest); `npm run e2e` (Playwright against `tests/e2e_app.py` on port 8765; needs `npm run build` first); `npm run check` (Biome, `tsc`, Vitest, schema check).
 - After an API change: `uv run python -m backtester.entrypoints.openapi > web/openapi.json`, then `npm run gen:api` in `web/`. A stale schema fails `tests/test_openapi_schema.py` and `npm run check:api`; a changed agent-facing operation also needs `uv run python -m backtester.entrypoints.contract --write` (`tests/test_contract.py`).
 - The app image builds the UI in a `node:22-slim` stage and copies only `web/dist`; it has no Node.

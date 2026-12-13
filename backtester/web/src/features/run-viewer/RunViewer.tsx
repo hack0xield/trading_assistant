@@ -40,6 +40,7 @@ import { Legend } from "./Legend";
 import { type LogRow, logKey } from "./LogTab";
 import { type OrderRow, orderKey } from "./OrdersTable";
 import { RefusedStrip } from "./RefusedStrip";
+import { ReusedNote } from "./ReusedNote";
 import { RunHeader } from "./RunHeader";
 import { type Reveal, RunTabs, type TabId, useNarrow } from "./RunTabs";
 import { signalKey } from "./SignalsTable";
@@ -221,6 +222,7 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
   return (
     <main className="flex flex-1 flex-col gap-3 p-4">
       {data ? <RunHeader run={data} zone={zone} strategies={strategies} /> : <HeaderSkeleton />}
+      {data && <ReusedNote created={data.record.created_utc} zone={zone} />}
       {failed.length > 0 && <ErrorStrip failed={failed} />}
       {data && (
         <WarningStrip

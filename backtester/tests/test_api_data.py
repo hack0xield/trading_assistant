@@ -132,6 +132,7 @@ def test_prices_profiles_default_to_the_first_with_its_calendar(api: TestClient)
     assert body["profiles"] == [P, OTHER]
     assert (body["profile"], body["profile_file"]) == (P, True)
     assert body["calendar"] == {"version": 2, "last_day": "2025-03-02"}
+    assert body["server_time"] == {"zone": "UTC", "shift_hours": 0}  # B4-launcher 1.6
 
 
 def test_prices_summary_rows_per_symbol(api: TestClient) -> None:
@@ -167,6 +168,7 @@ def test_prices_summary_rows_per_symbol(api: TestClient) -> None:
 def test_prices_summary_of_a_cache_only_profile_has_nulls(api: TestClient) -> None:
     body = api.get("/api/v1/data/prices", params={"profile": OTHER}).json()
     assert (body["profile"], body["profile_file"], body["calendar"]) == (OTHER, False, None)
+    assert body["server_time"] is None
     [eur] = body["symbols"]
     assert (eur["symbol"], eur["months"], eur["cached_from"]) == ("EURUSD", 1, "2025-03")
     assert [eur[k] for k in ("history_from", "gaps", "longest_gap", "closed_weekdays")] == [
@@ -190,6 +192,7 @@ def test_prices_profiles_empty_when_nothing_is_stored(tmp_path: Path) -> None:
         "profile_file": False,
         "calendar": None,
         "symbols": [],
+        "server_time": None,
     }
     assert api.get("/api/v1/data/datasets").json() == {"datasets": []}
 

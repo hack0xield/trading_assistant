@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/table";
 import { type Key, type Translate, useT } from "@/lib/i18n";
 import { browserZone, formatLocal, isoSeconds } from "@/lib/time";
+import { JobsBlock } from "./JobsBlock";
 
 export const PAGE_SIZE = 50;
 
@@ -335,6 +336,7 @@ export function RunsPage() {
         <h1 translate="no" className="text-base font-semibold break-all">
           {type === undefined ? t("all_runs") : name === undefined ? type : `${type} / ${name}`}
         </h1>
+        <JobsBlock />
         <History key={`${type}/${name}`} type={type} name={name} />
       </main>
     </div>

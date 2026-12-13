@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { api } from "./client";
 import type { components } from "./schema";
@@ -18,6 +19,9 @@ export type LogPage = components["schemas"]["LogOut"];
 export type Signal = components["schemas"]["SignalOut"];
 export type Prices = components["schemas"]["PricesOut"];
 export type PriceSymbol = components["schemas"]["SymbolOut"];
+export type StrategyType = components["schemas"]["StrategyTypeOut"];
+export type Job = components["schemas"]["JobOut"];
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 export type LogLevel = "info" | "warning" | "error";
 
 /** An answer that is not 2xx (`status`), or no answer at all (`status` null). */
@@ -319,6 +323,168 @@ export function useDatasetVersions(name: string, scope: string, enabled = true) 
         api.GET("/api/v1/data/datasets/{name}/{scope}", { params: { path: { name, scope } } }),
       ),
     enabled,
+  });
+}
+
+/** Every strategy type with its config schema (B4-launcher AC-2). */
+export function useStrategyTypes() {
+  return useQuery({
+    queryKey: ["strategy-types"],
+    staleTime: STILL,
+    queryFn: () => answer(() => api.GET("/api/v1/strategy-types")),
+  });
+}
+
+/** One config as stored, image or saved (B4-launcher AC-3, 6.1). */
+export function useStrategyConfig(type: string, name: string, enabled = true) {
+  return useQuery({
+    queryKey: ["strategy-config", type, name],
+    queryFn: () =>
+      answer(() =>
+        api.GET("/api/v1/strategies/{type}/{name}", { params: { path: { type, name } } }),
+      ),
+    enabled,
+  });
+}
+
+const LIVE_JOB: readonly string[] = ["queued", "running"];
+
+/** One job, asked again every second while it is queued or running (B4-launcher AC-39). */
+export function useJob(jobId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["job", jobId],
+    queryFn: () =>
+      answer(() => api.GET("/api/v1/jobs/{job_id}", { params: { path: { job_id: jobId } } })),
+    enabled,
+    refetchInterval: (q) => (LIVE_JOB.includes(q.state.data?.status ?? "") ? 1000 : false),
+  });
+}
+
+/** The jobs in `status`, newest first, asked again every 5 s while mounted (B4-launcher AC-43). */
+export function useJobs(status: JobStatus) {
+  return useQuery({
+    queryKey: ["jobs", status],
+    queryFn: () =>
+      answer(() => api.GET("/api/v1/jobs", { params: { query: { status, limit: 200 } } })),
+    refetchInterval: 5000,
+  });
+}
+
+/** The queued, running, failed and cancelled lists, each asked again every 5 s, so a job another
+ * client sent that ended between two polls still shows (B4-launcher AC-43). When a job seen in
+ * the queued or running list leaves them, the failed and cancelled lists are also asked again at
+ * once, so the job shows in its new status even if those lists answered before it ended. */
+export function useJobLists() {
+  const client = useQueryClient();
+  const queued = useJobs("queued");
+  const running = useJobs("running");
+  const failed = useJobs("failed");
+  const cancelled = useJobs("cancelled");
+  const live =
+    queued.data && running.data
+      ? [...queued.data.jobs, ...running.data.jobs].map((j) => j.job_id).join(" ")
+      : null;
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (live === null) return;
+    const now = new Set(live.split(" "));
+    const before = seen.current === null ? [] : seen.current.split(" ").filter(Boolean);
+    seen.current = live;
+    if (before.some((id) => !now.has(id))) {
+      void client.invalidateQueries({ queryKey: ["jobs", "failed"] });
+      void client.invalidateQueries({ queryKey: ["jobs", "cancelled"] });
+    }
+  }, [live, client]);
+  return [queued, running, failed, cancelled];
+}
+
+/** A write's answer: its body, or an `ApiError` with the answer's `detail`. */
+async function sent<T>(request: () => Promise<Answer<T>>): Promise<T | undefined> {
+  let r: Answer<T>;
+  try {
+    r = await request();
+  } catch {
+    throw new ApiError(null, null);
+  }
+  if (!r.response.ok) {
+    const detail = (r.error as { detail?: unknown } | undefined)?.detail;
+    throw new ApiError(r.response.status, typeof detail === "string" ? detail : null);
+  }
+  return r.data;
+}
+
+export type JobRequest = Partial<components["schemas"]["JobIn"]>;
+
+/** Sends a job with its `Idempotency-Key` (B4-launcher AC-14); a refusal throws an `ApiError`
+ * with the `detail` (AC-16). `seed` and `accept_short_history` go only when given. */
+export function useSubmitJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ body, key }: { body: JobRequest; key: string }) =>
+      (await sent(() =>
+        api.POST("/api/v1/jobs", {
+          body: body as components["schemas"]["JobIn"],
+          params: { header: { "idempotency-key": key } },
+        }),
+      )) as Job,
+    onSuccess: (job) => {
+      client.setQueryData(["job", job.job_id], job);
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
+/** Cancels a queued or running job (B4-jobs AC-24, AC-25). */
+export function useCancelJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (jobId: string) =>
+      (await sent(() =>
+        api.POST("/api/v1/jobs/{job_id}/cancel", { params: { path: { job_id: jobId } } }),
+      )) as Job,
+    onSuccess: (job) => {
+      client.setQueryData(["job", job.job_id], job);
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
+/** Removes a failed or cancelled job (B4-launcher AC-44, AC-45). */
+export function useRemoveJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (jobId: string) => {
+      await sent(() =>
+        api.DELETE("/api/v1/jobs/{job_id}", { params: { path: { job_id: jobId } } }),
+      );
+    },
+    onSuccess: (_, jobId) => {
+      client.removeQueries({ queryKey: ["job", jobId] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
+/** Saves a config as `strategies/<type>/<name>.json` (B4-launcher AC-28, AC-32, AC-33). */
+export function useSaveConfig() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      type,
+      name,
+      config,
+    }: {
+      type: string;
+      name: string;
+      config: Record<string, unknown>;
+    }) =>
+      (await sent(() =>
+        api.POST("/api/v1/strategies/{type}/{name}", {
+          params: { path: { type, name } },
+          body: config,
+        }),
+      )) as components["schemas"]["SavedOut"],
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["strategies"] }),
   });
 }
 
