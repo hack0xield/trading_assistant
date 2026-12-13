@@ -3,8 +3,9 @@ AC-42, AC-43, AC-47, D-10).
 
 `python -m backtester.entrypoints.backup` runs the loop. It copies the SQLite database with
 SQLite's backup API (a file copy of a live database can be torn), backs up the run folders, the
-dataset versions, the price cache and that copy, and prunes old snapshots. One JSON line per
-backup goes to stdout; a failed backup is logged and the next day's still runs.
+dataset versions, the price cache, the saved strategy configs and that copy, and prunes old
+snapshots. One JSON line per backup goes to stdout; a failed backup is logged and the next
+day's still runs.
 
 Flags: `--once` (one backup now), `--status`, `--health` (the loop touched its heartbeat within
 180 s), `--restore <snapshot|latest> <dir>`.
@@ -69,6 +70,7 @@ class Job:
     runs_dir: Path
     datasets_dir: Path
     cache_dir: Path
+    saved_dir: Path  # saved strategy configs (B4-launcher AC-36)
     db_path: Path
     work_dir: Path  # `<work_dir>/db` holds the database copy; `<work_dir>/heartbeat`
     run: Run = run_command
@@ -130,6 +132,7 @@ class Job:
             str(self.runs_dir),
             str(self.datasets_dir),
             str(self.cache_dir),
+            str(self.saved_dir),
             str(self.copy_dir),
         )
         snapshot = None
@@ -314,6 +317,7 @@ def make_job() -> Job:
         runs_dir=cli._env_path("BT_RUNS_DIR", "runs").resolve(),
         datasets_dir=cli_data.datasets_dir().resolve(),
         cache_dir=cli._env_path("BT_CACHE_DIR", "data/price-cache").resolve(),
+        saved_dir=cli._env_path("BT_SAVED_STRATEGIES_DIR", "data/saved-strategies").resolve(),
         db_path=cli._db_path().resolve(),
         work_dir=Path(os.environ.get("BT_BACKUP_DIR") or "/tmp/backup"),
     )

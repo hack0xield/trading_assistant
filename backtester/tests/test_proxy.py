@@ -83,8 +83,9 @@ WRITE_PATHS = [
     "/api/v1/runs/abc",
     "/api/v1/runs/01JFZ0000000000000000000AB",
     "/api/v1/health",
-    "/api/v1/jobs",
-    "/api/v1/jobs/01JFZ0000000000000000000AB",
+    "/api/v1/jobs",  # the job start (B4-launcher AC-47)
+    "/api/v1/jobs/01JFZ0000000000000000000AB",  # the job remove
+    "/api/v1/strategies/sample_ma_cross/my_copy",  # the save as config
     "/api/v1/data/prices",
     "/api/v1/data/datasets",
     "/mcp",

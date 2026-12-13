@@ -5,6 +5,8 @@ import {
   formatLocal,
   isoSeconds,
   nextDay,
+  periodEdge,
+  serverMidnight,
   TickKind,
   tickMark,
 } from "./time";
@@ -105,5 +107,66 @@ describe("crosshairTime", () => {
     const a = crosshairTime(utc(2025, 11, 2, 5, 30), "America/New_York");
     const b = crosshairTime(utc(2025, 11, 2, 6, 30), "America/New_York");
     expect(a).not.toBe(b);
+  });
+});
+
+// B4-launcher AC-9: a period day as broker server time and as the browser's time.
+describe("serverMidnight", () => {
+  const athens = { zone: "Europe/Athens", shift_hours: 0 };
+
+  it("is 00:00 of the day in the broker's zone", () => {
+    expect(serverMidnight("2020-10-01", athens)).toBe(utc(2020, 9, 30, 21));
+    expect(serverMidnight("2025-01-15", athens)).toBe(utc(2025, 1, 14, 22));
+  });
+
+  it("adds the shift: New York + 7 h", () => {
+    expect(serverMidnight("2025-01-14", { zone: "America/New_York", shift_hours: 7 })).toBe(
+      utc(2025, 1, 13, 22),
+    );
+  });
+
+  it("reads a skipped wall time with the offset before the gap, as zoneinfo fold=0", () => {
+    // 2025-03-30 03:00 does not exist in Athens; 2025-10-26 03:00 comes twice.
+    const shifted = { zone: "Europe/Athens", shift_hours: -3 };
+    expect(serverMidnight("2025-03-30", shifted)).toBe(utc(2025, 3, 30, 1));
+    expect(serverMidnight("2025-10-26", shifted)).toBe(utc(2025, 10, 26, 0));
+  });
+});
+
+describe("periodEdge", () => {
+  const athens = { zone: "Europe/Athens", shift_hours: 0 };
+
+  it("shows the start in server time and in the browser's zone, with offsets", () => {
+    expect(periodEdge("2020-10-01", "from", athens, "Europe/Kyiv")).toEqual({
+      server: "2020-10-01 00:00",
+      serverOffset: "+03:00",
+      local: "2020-10-01 00:00",
+      localOffset: "+03:00",
+    });
+    expect(periodEdge("2020-10-01", "from", athens, "America/New_York")).toEqual({
+      server: "2020-10-01 00:00",
+      serverOffset: "+03:00",
+      local: "2020-09-30 17:00",
+      localOffset: "-04:00",
+    });
+  });
+
+  it("ends at 00:00 of the day after the last day", () => {
+    expect(periodEdge("2026-09-30", "to", athens, "UTC")).toEqual({
+      server: "2026-10-01 00:00",
+      serverOffset: "+03:00",
+      local: "2026-09-30 21:00",
+      localOffset: "+00:00",
+    });
+  });
+
+  it("shows a shifted server time's own offset", () => {
+    const ny7 = { zone: "America/New_York", shift_hours: 7 };
+    expect(periodEdge("2025-07-14", "from", ny7, "UTC")).toEqual({
+      server: "2025-07-14 00:00",
+      serverOffset: "+03:00",
+      local: "2025-07-13 21:00",
+      localOffset: "+00:00",
+    });
   });
 });

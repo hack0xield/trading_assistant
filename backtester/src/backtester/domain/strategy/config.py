@@ -396,16 +396,18 @@ def config_dict(config: RunConfig) -> dict:
 
 
 def merge_overrides(base: dict, overrides: dict) -> dict:
-    """`overrides` over `base`: objects merge key by key, every other value replaces whole
-    (B4-api AC-17). Neither argument is changed."""
+    """`overrides` over `base` as a JSON merge patch (RFC 7386): objects merge key by key, a
+    `null` deletes its key, every other value replaces whole (B4-api AC-17, B4-launcher D-6).
+    Neither argument is changed."""
     merged = dict(base)
     for key, value in overrides.items():
-        old = merged.get(key)
-        merged[key] = (
-            merge_overrides(old, value)
-            if isinstance(old, dict) and isinstance(value, dict)
-            else value
-        )
+        if value is None:
+            merged.pop(key, None)
+        elif isinstance(value, dict):
+            old = merged.get(key)
+            merged[key] = merge_overrides(old if isinstance(old, dict) else {}, value)
+        else:
+            merged[key] = value
     return merged
 
 

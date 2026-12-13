@@ -152,6 +152,14 @@ def test_ac1_lists_exactly_the_tools_of_the_table_each_described(world: McpApp) 
             assert prop.get("description"), (tool.name, name)
 
 
+def test_b4_launcher_ac51_run_backtest_says_a_null_override_deletes_the_key(
+    world: McpApp,
+) -> None:
+    tool = next(t for t in world.list_tools().tools if t.name == "run_backtest")
+    text = tool.input_schema["properties"]["overrides"]["description"]
+    assert "null deletes the key from the base config" in text
+
+
 def test_ac3_no_tool_starts_stops_deletes_or_reads_mt5(world: McpApp) -> None:
     for tool in world.list_tools().tools:
         assert not re.search(r"live|signal_run|delete|stop|start|mt5|price|account", tool.name)

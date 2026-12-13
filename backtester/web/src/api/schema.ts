@@ -247,7 +247,11 @@ export interface paths {
          */
         get: operations["strategy_config_api_v1_strategies__type___name__get"];
         put?: never;
-        post?: never;
+        /**
+         * Save
+         * @description Saves the config object as `strategies/<type>/<name>.json`.
+         */
+        post: operations["save_api_v1_strategies__type___name__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -428,7 +432,11 @@ export interface paths {
         get: operations["get_job_api_v1_jobs__job_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove
+         * @description Deletes a `failed` or `cancelled` job; its feed event stays (B4-launcher AC-44).
+         */
+        delete: operations["remove_api_v1_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1003,14 +1011,30 @@ export interface components {
         };
         /** JobIn */
         JobIn: {
-            /** Strategy */
-            strategy: string;
+            /**
+             * Strategy
+             * @description A config name `<type>/<name>`. Exactly one of `strategy`, `config` and `rerun_of` is given.
+             */
+            strategy?: string;
+            /**
+             * Config
+             * @description A whole config object in place of a name; the run has an empty strategy name. Not with `overrides`.
+             */
+            config?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Rerun Of
+             * @description A stored run ID: the job reruns that run with its config, period, seed and strategy name, `overrides` merged over its config.
+             */
+            rerun_of?: string | null;
             /** From */
             from?: string | null;
             /** To */
             to?: string | null;
             /**
              * Seed
+             * @description Default 0; a rerun without `seed` takes its run's seed.
              * @default 0
              */
             seed: number;
@@ -1021,7 +1045,7 @@ export interface components {
             accept_short_history: boolean;
             /**
              * Overrides
-             * @description Values merged over the strategy file's config: objects key by key, every other value replaced whole. `type` and `period` cannot be overridden.
+             * @description Values merged over the base config (the strategy file's, or the run's for `rerun_of`): objects key by key, a `null` deletes the key from the base config, every other value replaced whole. `type` and `period` cannot be overridden.
              */
             overrides?: {
                 [key: string]: unknown;
@@ -1043,8 +1067,30 @@ export interface components {
             job_id: string;
             /** Status */
             status: string;
-            /** Strategy */
+            /**
+             * Strategy
+             * @description `<type>/<name>`, or `<type>` for a job from a `config`
+             */
             strategy: string;
+            /**
+             * Config
+             * @description The resolved config the job runs
+             */
+            config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Overrides
+             * @description The overrides as sent, or null
+             */
+            overrides: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Rerun Of
+             * @description The run ID the job reruns, or null
+             */
+            rerun_of: string | null;
             /** From */
             from: string;
             /** To */
@@ -1332,6 +1378,7 @@ export interface components {
             calendar: components["schemas"]["CalendarOut"] | null;
             /** Symbols */
             symbols: components["schemas"]["SymbolOut"][];
+            server_time: components["schemas"]["ServerTimeOut"] | null;
         };
         /** QualityDaysOut */
         QualityDaysOut: {
@@ -1623,6 +1670,18 @@ export interface components {
             runs: components["schemas"]["RunRowOut"][];
             /** Total */
             total: number;
+        };
+        /** SavedOut */
+        SavedOut: {
+            /** Config */
+            config: string;
+        };
+        /** ServerTimeOut */
+        ServerTimeOut: {
+            /** Zone */
+            zone: string;
+            /** Shift Hours */
+            shift_hours: number;
         };
         /** ShortHistoryOut */
         ShortHistoryOut: {
@@ -2385,6 +2444,53 @@ export interface operations {
             };
         };
     };
+    save_api_v1_strategies__type___name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
     runs_api_v1_runs_get: {
         parameters: {
             query?: {
@@ -2725,6 +2831,53 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_api_v1_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

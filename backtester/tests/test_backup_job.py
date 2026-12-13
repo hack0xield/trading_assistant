@@ -55,6 +55,7 @@ def job(tmp_path: Path) -> Job:
         runs_dir=tmp_path / "runs",
         datasets_dir=tmp_path / "datasets",
         cache_dir=tmp_path / "cache",
+        saved_dir=tmp_path / "saved",
         db_path=db,
         work_dir=tmp_path / "work",
     )
@@ -68,10 +69,11 @@ def test_backup_copies_the_database_backs_up_and_prunes(job: Job) -> None:
     assert argv[2] == "--json"
     assert argv.count("--exclude") == 2
     assert ".partial" in argv and "*.tmp" in argv
-    assert argv[-4:] == [
+    assert argv[-5:] == [
         str(job.runs_dir),
         str(job.datasets_dir),
         str(job.cache_dir),
+        str(job.saved_dir),
         str(job.work_dir / "db"),
     ]
     assert restic.calls[2][2:] == [
@@ -311,6 +313,7 @@ def test_entrypoint_with_the_fake_restic(tmp_path: Path, job: Job) -> None:
         "BT_RUNS_DIR": str(job.runs_dir),
         "BT_DATASETS_DIR": str(job.datasets_dir),
         "BT_CACHE_DIR": str(job.cache_dir),
+        "BT_SAVED_STRATEGIES_DIR": str(job.saved_dir),
         "BT_BACKUP_DIR": str(job.work_dir),
     }
     done = subprocess.run(
@@ -372,9 +375,15 @@ def test_backup_service_settings(tmp_path: Path) -> None:
         "/app/runs",
         "/app/data/datasets",
         "/app/data/price-cache",
+        "/app/data/saved-strategies",
         "/backup",
     }
-    for target in ("/app/runs", "/app/data/datasets", "/app/data/price-cache"):
+    for target in (
+        "/app/runs",
+        "/app/data/datasets",
+        "/app/data/price-cache",
+        "/app/data/saved-strategies",
+    ):
         assert mounts[target]["read_only"] is True
     assert not mounts["/app/data/db"].get("read_only")
     assert not mounts["/backup"].get("read_only")

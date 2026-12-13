@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -71,7 +71,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     attempt_run_id TEXT,
     requeued INTEGER NOT NULL DEFAULT 0,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
-    loaded_utc TEXT
+    loaded_utc TEXT,
+    overrides_json TEXT,
+    rerun_of TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, created_utc);
 CREATE INDEX IF NOT EXISTS jobs_request ON jobs (request_sha256);
@@ -108,6 +110,28 @@ CREATE TABLE IF NOT EXISTS worker_heartbeat (
 """
 
 
+def _add_job_columns(db: sqlite3.Connection) -> None:
+    """The `jobs` columns schema 6 added, for a table an older version created (B4-launcher
+    AC-19). Another connection may migrate at the same time, so the columns are read again under
+    the write lock before any is added."""
+    columns = ("overrides_json", "rerun_of")
+
+    def missing() -> list[str]:
+        have = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+        return [c for c in columns if c not in have]
+
+    if not missing():
+        return
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for column in missing():
+            db.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    db.execute("COMMIT")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     """A connection for the job tables: WAL, a 5 s busy timeout, manual transactions; the schema
     is created when missing. One per thread."""
@@ -116,6 +140,7 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA busy_timeout = 5000")
     db.execute("PRAGMA journal_mode = WAL")
     db.executescript(SCHEMA)
+    _add_job_columns(db)
     db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return db
 
@@ -127,6 +152,7 @@ class SqliteCatalog:
         self._db.execute("PRAGMA busy_timeout = 5000")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
+        _add_job_columns(self._db)
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:

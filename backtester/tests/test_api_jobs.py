@@ -1,4 +1,5 @@
-"""The job endpoints (B4-jobs AC-1–AC-7, AC-24–AC-26, AC-28, AC-30–AC-33)."""
+"""The job endpoints (B4-jobs AC-1–AC-7, AC-24–AC-26, AC-28, AC-30–AC-33; B4-launcher AC-17–AC-19,
+AC-22, AC-24, AC-25, AC-44, AC-45)."""
 
 import json
 import shutil
@@ -48,8 +49,14 @@ def db(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def client(db: Path, configs: Path, clock: Clock) -> TestClient:
-    return api_client(db_path=db, strategies_dir=configs, now=clock)
+def client(db: Path, configs: Path, clock: Clock, tmp_path: Path) -> TestClient:
+    return api_client(
+        db_path=db,
+        strategies_dir=configs,
+        saved_strategies_dir=tmp_path / "saved",
+        runs_dir=tmp_path / "runs",
+        now=clock,
+    )
 
 
 def count(db: Path) -> int:
@@ -68,6 +75,9 @@ def test_create_returns_201_with_every_key(client: TestClient) -> None:
         "job_id": body["job_id"],
         "status": "queued",
         "strategy": "sample_ma_cross/eurusd_h1",
+        "config": body["config"],
+        "overrides": None,
+        "rerun_of": None,
         "from": "2025-01-01",
         "to": "2025-12-31",
         "seed": 3,
@@ -84,6 +94,8 @@ def test_create_returns_201_with_every_key(client: TestClient) -> None:
         "error": None,
         "available_from": None,
     }
+    assert body["config"]["type"] == "sample_ma_cross"
+    assert (body["config"]["params"]["fast"], body["config"]["params"]["slow"]) == (10, 30)
     assert client.get(f"/api/v1/jobs/{body['job_id']}").json() == body
 
 
@@ -110,18 +122,16 @@ BAD_BODIES = [
     ({"strategy": S, "to": "2025-04-30"}, "from: " + MISSING),
     ({"strategy": S, "from": "2025-04-30"}, "to: " + MISSING),
     ({"strategy": S, "seed": "1"}, "seed: Input should be a valid integer"),
-    ({}, "strategy: Field required"),
+    ({}, "strategy: give exactly one of strategy, config and rerun_of"),
     ({"strategy": "nope/x", "from": "2025-01-01", "to": "2025-01-02"}, "no strategy config nope/x"),
 ]
 
 
-@pytest.mark.parametrize(("body", "detail"), BAD_BODIES)
-def test_bad_body_is_422_and_stores_nothing(
-    client: TestClient, db: Path, body: dict, detail: str
-) -> None:
-    r = client.post("/api/v1/jobs", json=body)
-    assert (r.status_code, r.json()["detail"]) == (422, detail)
-    assert count(db) == 0
+def test_bad_body_is_422_and_stores_nothing(client: TestClient, db: Path) -> None:
+    for body, detail in BAD_BODIES:
+        r = client.post("/api/v1/jobs", json=body)
+        assert (r.status_code, r.json()["detail"]) == (422, detail), body
+        assert count(db) == 0, body
 
 
 @pytest.mark.parametrize("seed", [10**20, 2**63, -(2**63) - 1])
@@ -298,6 +308,10 @@ OVERRIDE_REFUSALS = [
     ({"costs": {"spread_points": -1}}, "overrides: costs.spread_points: "),
     ({"bogus": 1}, "overrides: bogus: "),
     ({"params": 5}, "overrides: params: "),
+    # B4-launcher 6.16, 6.17: a null deletes the key, so a required one is missing
+    ({"costs": {"spread_points": None}}, "overrides: costs.spread_points: "),
+    ({"type": None}, "overrides.type: cannot be overridden"),
+    ({"period": None}, "overrides.period: cannot be overridden"),
 ]
 
 
@@ -322,7 +336,18 @@ def test_overrides_are_merged_validated_and_stored(client: TestClient, db: Path)
     assert empty.json()["job_id"] == base["job_id"]
     again = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"fast": 5}}})
     assert again.json()["job_id"] == r.json()["job_id"]
-    assert count(db) == 2
+    # B4-launcher AC-50: a null deletes the key before validation; one the base lacks is a no-op
+    absent = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"nope": None}}})
+    assert (absent.status_code, absent.json()["job_id"]) == (200, base["job_id"])
+    switch = {
+        "risk": {"mode": "money", "money": 50, "volume": None},
+        "params": {"stop_points": 100},
+    }
+    money = client.post("/api/v1/jobs", json=GOOD | {"overrides": switch})
+    assert money.status_code == 201, money.json()
+    assert stored_config(db, money.json()["job_id"])["risk"] == {"mode": "money", "money": 50}
+    assert (money.json()["strategy"], money.json()["overrides"]) == (S, switch)
+    assert count(db) == 3
 
 
 def test_override_refusals_store_nothing(client: TestClient, db: Path) -> None:
@@ -330,7 +355,7 @@ def test_override_refusals_store_nothing(client: TestClient, db: Path) -> None:
         r = client.post("/api/v1/jobs", json=GOOD | {"overrides": overrides})
         assert r.status_code == 422, overrides
         assert r.json()["detail"].startswith(detail), (overrides, r.json())
-    assert count(db) == 0
+        assert count(db) == 0, overrides
 
 
 def test_requester_header(client: TestClient, db: Path) -> None:
@@ -374,3 +399,184 @@ def test_job_list_refusals(client: TestClient) -> None:
         r = client.get("/api/v1/jobs", params=params)
         assert r.status_code == 422, params
         assert r.json()["detail"].startswith(name + ": "), r.json()
+
+
+# B4-launcher AC-17–AC-19, AC-22, AC-24, AC-25, AC-44, AC-45
+
+RUN = "01JEXAMP4E0000000000000000"  # 26 characters of the run ID alphabet
+BROKEN = "01JBRKEN000000000000000000"
+BADSEED = "01JBADSEED0000000000000000"
+MISSING_RUN = "01JABSENT00000000000000000"  # well formed, no stored run
+BIG_SEED = 424242
+
+
+def write_run(tmp_path: Path, run_id: str = RUN, name: str = "eurusd_h1", **record: object) -> None:
+    config = json.loads(SAMPLE.read_text())
+    folder = tmp_path / "runs" / run_id
+    folder.mkdir(parents=True)
+    body = {
+        "strategy": {"name": name, "type": "sample_ma_cross", "version": 1},
+        "period": {"from": "2025-02-01", "to": "2025-02-28"},
+        "config": config,
+        "seed": BIG_SEED,
+    }
+    (folder / "record.json").write_text(json.dumps(body | record))
+
+
+def test_job_from_a_whole_config(client: TestClient, db: Path) -> None:
+    config = json.loads(SAMPLE.read_text())
+    r = client.post(
+        "/api/v1/jobs", json={"config": config, "from": "2025-01-01", "to": "2025-02-01"}
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert (body["strategy"], body["overrides"], body["rerun_of"]) == (
+        "sample_ma_cross",
+        None,
+        None,
+    )
+    assert body["config"]["params"]["fast"] == 10
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT type, name FROM jobs").fetchone() == ("sample_ma_cross", "")
+    twin = client.post(
+        "/api/v1/jobs", json={"config": config, "from": "2025-01-01", "to": "2025-02-01"}
+    )
+    assert (twin.status_code, twin.json()["job_id"]) == (200, body["job_id"])
+    period = config | {"period": {"from": "2025-03-01", "to": "2025-03-31"}}
+    r = client.post("/api/v1/jobs", json={"config": period})
+    assert (r.json()["from"], r.json()["to"]) == ("2025-03-01", "2025-03-31")
+
+
+def test_body_forms_and_bad_configs_are_422(client: TestClient, db: Path, tmp_path: Path) -> None:
+    write_run(tmp_path)
+    config = json.loads(SAMPLE.read_text())
+    days = {"from": "2025-01-01", "to": "2025-02-01"}
+    cases = [
+        ({"config": config, "strategy": S}, "strategy: give exactly one"),
+        ({"config": config, "rerun_of": RUN}, "strategy: give exactly one"),
+        ({"strategy": S, "rerun_of": RUN}, "strategy: give exactly one"),
+        ({"config": config, "overrides": {}}, "overrides: not allowed with config"),
+        ({"config": config | {"params": {"fast": 0, "slow": 30}}}, "config: params.fast: "),
+        ({"config": config | {"type": "nope"}}, "config: unknown strategy type: nope"),
+        ({"config": config | {"bogus": 1}}, "config: bogus: "),
+    ]
+    for body, detail in cases:
+        r = client.post("/api/v1/jobs", json=days | body)
+        assert r.status_code == 422, body
+        assert r.json()["detail"].startswith(detail), (body, r.json())
+    assert count(db) == 0
+
+
+def test_rerun_takes_the_runs_config_period_seed_and_name(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    write_run(tmp_path)
+    r = client.post("/api/v1/jobs", json={"rerun_of": RUN, "overrides": {"params": {"fast": 4}}})
+    assert r.status_code == 201
+    body = r.json()
+    assert (body["strategy"], body["rerun_of"], body["seed"]) == (S, RUN, BIG_SEED)
+    assert (body["from"], body["to"]) == ("2025-02-01", "2025-02-28")
+    assert body["overrides"] == {"params": {"fast": 4}}
+    assert (body["config"]["params"]["fast"], body["config"]["params"]["slow"]) == (4, 30)
+    # AC-50: a null deletes a key of the run's config
+    switch = {
+        "risk": {"mode": "percent", "percent": 1, "volume": None},
+        "params": {"stop_points": 100},
+    }
+    pct = client.post("/api/v1/jobs", json={"rerun_of": RUN, "overrides": switch})
+    assert pct.status_code == 201, pct.json()
+    assert pct.json()["config"]["risk"] == {"mode": "percent", "percent": 1}
+    assert pct.json()["rerun_of"] == RUN
+    r = client.post(
+        "/api/v1/jobs",
+        json={"rerun_of": RUN, "from": "2025-02-05", "seed": 0, "accept_short_history": True},
+    )
+    assert (r.json()["from"], r.json()["to"], r.json()["seed"]) == ("2025-02-05", "2025-02-28", 0)
+    # the hash ignores rerun_of: the same request by name is the rerun's twin
+    twin = client.post(
+        "/api/v1/jobs",
+        json={
+            "strategy": S,
+            "from": "2025-02-01",
+            "to": "2025-02-28",
+            "seed": BIG_SEED,
+            "overrides": {"params": {"fast": 4}},
+        },
+    )
+    assert (twin.status_code, twin.json()["job_id"]) == (200, body["job_id"])
+    assert count(db) == 3  # with the risk switch
+
+
+def test_rerun_of_a_run_with_no_name_has_the_type_as_strategy(
+    client: TestClient, tmp_path: Path
+) -> None:
+    write_run(tmp_path, name="")
+    r = client.post("/api/v1/jobs", json={"rerun_of": RUN})
+    assert (r.status_code, r.json()["strategy"]) == (201, "sample_ma_cross")
+
+
+def test_rerun_refusals_store_nothing(client: TestClient, db: Path, tmp_path: Path) -> None:
+    write_run(tmp_path)
+    write_run(
+        tmp_path,
+        BROKEN,
+        config={"type": "sample_ma_cross", "params": {"old": 1}},
+    )
+    write_run(tmp_path, BADSEED, seed="x")
+    cases = [
+        ({"rerun_of": "not-an-id"}, "rerun_of: no run not-an-id"),
+        ({"rerun_of": MISSING_RUN}, f"rerun_of: no run {MISSING_RUN}"),
+        ({"rerun_of": RUN + "0"}, f"rerun_of: no run {RUN}0"),
+        ({"rerun_of": "a\nb"}, "rerun_of: no run a\\x0ab"),
+        ({"rerun_of": BROKEN}, "rerun_of: config "),
+        (
+            {"rerun_of": BADSEED},
+            f"rerun_of: run {BADSEED}: record.json is not usable",
+        ),
+        ({"rerun_of": RUN, "overrides": {"params": {"fast": 0}}}, "rerun_of: config params.fast"),
+        ({"rerun_of": RUN, "overrides": {"type": "x"}}, "overrides.type: cannot be overridden"),
+    ]
+    for body, detail in cases:
+        r = client.post("/api/v1/jobs", json=body)
+        assert r.status_code == 422, body
+        assert r.json()["detail"].startswith(detail), (body, r.json())
+    assert count(db) == 0
+
+
+def test_remove(client: TestClient, db: Path) -> None:
+    ids = {
+        status: client.post("/api/v1/jobs", json=GOOD | {"seed": n}).json()["job_id"]
+        for n, status in enumerate(["queued", "running", "done", "failed", "cancelled"])
+    }
+    with sqlite3.connect(db) as c:
+        for status in ("running", "done", "failed", "cancelled"):
+            c.execute("UPDATE jobs SET status = ? WHERE job_id = ?", (status, ids[status]))
+    for status in ("queued", "running", "done"):
+        r = client.delete(f"/api/v1/jobs/{ids[status]}")
+        assert (r.status_code, r.json()) == (409, {"detail": f"job {ids[status]} is {status}"})
+        assert client.get(f"/api/v1/jobs/{ids[status]}").status_code == 200
+    for status in ("failed", "cancelled"):
+        r = client.delete(f"/api/v1/jobs/{ids[status]}")
+        assert (r.status_code, r.content) == (204, b"")
+        assert client.get(f"/api/v1/jobs/{ids[status]}").status_code == 404
+        assert ids[status] not in [j["job_id"] for j in client.get("/api/v1/jobs").json()["jobs"]]
+    r = client.delete(f"/api/v1/jobs/{ids['failed']}")
+    assert (r.status_code, r.json()) == (404, {"detail": f"no job {ids['failed']}"})
+    assert client.delete("/api/v1/jobs/a%0Ab").json() == {"detail": "no job a\\x0ab"}
+    assert client.get("/api/v1/jobs").json()["total"] == 3
+
+
+def test_remove_keeps_the_feed_event(client: TestClient) -> None:
+    job_id = client.post("/api/v1/jobs", json=GOOD).json()["job_id"]
+    assert client.post(f"/api/v1/jobs/{job_id}/cancel").status_code == 200
+    before = client.get("/api/v1/events").json()
+    assert client.delete(f"/api/v1/jobs/{job_id}").status_code == 204
+    assert client.get("/api/v1/events").json() == before
+    assert [e["job_id"] for e in before["events"]] == [job_id]
+
+
+def test_ac51_the_contract_says_a_null_override_deletes_the_key() -> None:
+    contract = json.loads((SAMPLE.parents[2] / "contract" / "v1.json").read_text())
+    body = contract["paths"]["/api/v1/jobs"]["post"]["requestBody"]
+    text = body["content"]["application/json"]["schema"]["properties"]["overrides"]["description"]
+    assert "`null` deletes the key from the base config" in text

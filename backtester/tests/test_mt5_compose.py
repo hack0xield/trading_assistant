@@ -384,6 +384,31 @@ def test_api_mounts_the_price_cache_and_datasets_read_only_where_app_writes_them
 
 
 @pytest.mark.slow
+def test_saved_strategies_volume_is_written_by_api_and_read_by_backup(
+    tmp_path: Path, services: dict
+) -> None:
+    """B4-launcher AC-31, AC-36, D-1: only `api` (read-write) and `backup` (read-only) mount it."""
+    target = "/app/data/saved-strategies"
+    result = compose_config(tmp_path, {**DUMMY, "BACKUP_DIR": "/srv/backup"}, profiles=("backup",))
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)
+    assert config["volumes"]["saved-strategies"]["name"] == "backtester_saved-strategies"
+    mounted = {
+        name: [v for v in s.get("volumes", []) if v.get("source") == "saved-strategies"]
+        for name, s in config["services"].items()
+    }
+    assert mounted["api"] == [{"type": "volume", "source": "saved-strategies", "target": target}]
+    assert [(v["target"], v["read_only"]) for v in mounted["backup"]] == [(target, True)]
+    assert {n for n, v in mounted.items() if v} == {"api", "backup"}
+
+
+def test_image_creates_the_saved_strategies_folder_owned_by_app() -> None:
+    """AC-31: a fresh volume takes the owner of its mount point, so uid 10001 can write it."""
+    dockerfile = (PROJECT / "Dockerfile").read_text()
+    assert "/app/data/saved-strategies" in dockerfile.split("install -d -o app -g app")[1][:200]
+
+
+@pytest.mark.slow
 def test_api_gets_no_mt5_credentials(api: dict) -> None:
     assert api["environment"] == {
         "TZ": "UTC",

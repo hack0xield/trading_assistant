@@ -46,12 +46,18 @@ class SymbolOut(BaseModel):
     outliers: int | None
 
 
+class ServerTimeOut(BaseModel):
+    zone: str
+    shift_hours: int
+
+
 class PricesOut(BaseModel):
     profiles: list[str]
     profile: str | None
     profile_file: bool
     calendar: CalendarOut | None
     symbols: list[SymbolOut]
+    server_time: ServerTimeOut | None
 
 
 class MonthOut(BaseModel):
@@ -139,16 +145,25 @@ def data_router(view: DataView, now: Now) -> APIRouter:
         chosen = profile if profile is not None else (profiles[0] if profiles else None)
         if chosen is None:
             return PricesOut(
-                profiles=profiles, profile=None, profile_file=False, calendar=None, symbols=[]
+                profiles=profiles,
+                profile=None,
+                profile_file=False,
+                calendar=None,
+                symbols=[],
+                server_time=None,
             )
         try:
             summary = view.summary(chosen, now())
         except NotFound as e:
             raise _not_found("profile") from e
         calendar = summary.calendar
+        rule = view.profiles[chosen].server_time if chosen in view.profiles else None
         return PricesOut(
             profiles=profiles,
             profile=chosen,
+            server_time=None
+            if rule is None
+            else ServerTimeOut(zone=rule.zone, shift_hours=rule.shift_hours),
             profile_file=summary.profile_file,
             calendar=None
             if calendar is None

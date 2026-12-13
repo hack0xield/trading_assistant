@@ -92,6 +92,10 @@ services:
         source: datasets
         target: /app/data/datasets
         read_only: true
+      # Saved strategy configs: the API is the only writer (B4-launcher D-1, AC-31)
+      - type: volume
+        source: saved-strategies
+        target: /app/data/saved-strategies
     networks: # `trading` is the network the agents project joins (B4-mcp AC-23–AC-27, D-6)
       default:
       trading:
@@ -267,6 +271,10 @@ services:
         source: price-cache
         target: /app/data/price-cache
         read_only: true
+      - type: volume # saved strategy configs (B4-launcher AC-36)
+        source: saved-strategies
+        target: /app/data/saved-strategies
+        read_only: true
       - type: bind # the placeholder only lets the file parse while the profile is off
         source: ${BACKUP_DIR:-/nonexistent-backup-dir}
         target: /backup
@@ -336,3 +344,4 @@ volumes:
   db:
   runs:
   datasets: # dataset versions (B1-reference-data D-3, D-7)
+  saved-strategies: # configs saved from the UI (B4-launcher D-1)

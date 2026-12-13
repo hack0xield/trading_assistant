@@ -1,6 +1,8 @@
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { TopBar } from "@/components/TopBar";
 import { DataPage } from "@/features/data-view/DataPage";
+import { JobPage } from "@/features/jobs/JobPage";
+import { LaunchPage } from "@/features/launcher/LaunchPage";
 import { RunViewer } from "@/features/run-viewer/RunViewer";
 import { RunsPage } from "@/features/runs/RunsPage";
 import { useT } from "@/lib/i18n";
@@ -30,6 +32,8 @@ export const routes: RouteObject[] = [
       { path: "/strategies/:type", element: <RunsPage /> },
       { path: "/strategies/:type/:name", element: <RunsPage /> },
       { path: "/data", element: <DataPage /> },
+      { path: "/launch", element: <LaunchPage /> },
+      { path: "/jobs/:jobId", element: <JobPage /> },
       { path: "/runs/:runId", element: <RunViewer /> },
       { path: "*", element: <NotFound /> },
     ],
