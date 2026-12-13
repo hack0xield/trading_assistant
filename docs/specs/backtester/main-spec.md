@@ -343,6 +343,7 @@ Bugs found in use are listed in `specs/backtester/bugs/bugs_<date>.md`. A fix sp
 | Spec folder | Fixes | Needs | Delivers |
 |---|---|---|---|
 | `fixes-2026-12-13` | `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1 | 19, 20, 21, 26 | Launch from a type's defaults runs (fixed timeframes filled, empty required fields block Run); rows name the type's default (`<type> default: …`), Reset splits into Undo edit and Set to default, switching risk mode back keeps the opened values; Run details shows only the run's period; equity panes span every loaded bar; Data page rows open on a click; canvas and `DESIGN.md` first |
+| `run-origin-2026-12-13` | `bugs_2026-12-13.md` 3.1, 3.2 | `fixes-2026-12-13`, 20, 26 | the record keeps the base a run was compared with, as it was at launch; Run details opens with what the run changed from its config ("Edited from …", type defaults named as in Launch) and lists every parameter on its own line; Save as config… renames the run to the new config (listed, counted and reused under it); canvas and `DESIGN.md` first |
 
 ### 8.6 Stage B5: later
 
