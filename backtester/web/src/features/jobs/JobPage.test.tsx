@@ -297,8 +297,8 @@ describe("a failed job", () => {
     expect(post?.body).toEqual({ ...CONFIG, period: { from: "2020-10-01", to: "2026-09-30" } });
   });
 
-  // run-origin-2026-12-13 AC-17, AC-18, AC-21
-  it("Save as config… on a queued job says its run moves and sends the job; on a failed job it does not", async () => {
+  // run-origin-2026-12-13 AC-17, AC-18
+  it("Save as config… on a queued job sends the job; on a failed job it does not", async () => {
     const save = {
       "POST /api/v1/strategies/demo/mine": json({ config: "strategies/demo/mine.json" }, 201),
     };
@@ -307,9 +307,6 @@ describe("a failed job", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Save as config…" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "mine");
-    expect(within(dialog).getByText(/^When this job finishes, its run moves/).textContent).toBe(
-      "When this job finishes, its run moves to the new config: Runs lists and counts it under mine, no longer under eurusd_c.",
-    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText("strategies/demo/mine.json");
     expect(sent.some((s) => s.path === `/api/v1/strategies/demo/mine?job_id=${JOB}`)).toBe(true);
@@ -323,7 +320,6 @@ describe("a failed job", () => {
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Save as config…" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByText(/moves to the new config/)).toBeNull();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "mine");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText("strategies/demo/mine.json");

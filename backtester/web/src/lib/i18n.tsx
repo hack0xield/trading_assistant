@@ -399,7 +399,6 @@ export const en = {
   run_backtest: "Run backtest",
   run_rerun: "Rerun",
   save_title: "Save as config",
-  save_body: "Writes the values, period included, as a new config of {type}. Runs never change it.",
   save_saved: "Saved as",
   origin_edited_from: "Edited from",
   origin_defaults_word: "defaults",
@@ -419,10 +418,6 @@ export const en = {
   origin_col_base: "{base} at launch",
   origin_col_run: "This run",
   origin_to: "to",
-  save_moves_run:
-    "This run moves to the new config: Runs lists and counts it under {name}, no longer under {old}.",
-  save_moves_job:
-    "When this job finishes, its run moves to the new config: Runs lists and counts it under {name}, no longer under {old}.",
   save_name: "Name",
   save_file: "File",
   save_cancel: "Cancel",
@@ -884,8 +879,6 @@ export const ru: Record<Key, string> = {
   run_backtest: "Запустить бэктест",
   run_rerun: "Повторить",
   save_title: "Сохранить как конфиг",
-  save_body:
-    "Записывает значения, включая период, как новый конфиг типа {type}. Запуски его не меняют.",
   save_saved: "Сохранено как",
   origin_edited_from: "Изменён относительно",
   origin_defaults_word: "по умолчанию",
@@ -905,10 +898,6 @@ export const ru: Record<Key, string> = {
   origin_col_base: "{base} при старте",
   origin_col_run: "Этот запуск",
   origin_to: "в",
-  save_moves_run:
-    "Этот запуск переходит в новый конфиг: в Запусках он числится под {name}, а не под {old}.",
-  save_moves_job:
-    "Когда задание завершится, его запуск перейдёт в новый конфиг: в Запусках он будет числиться под {name}, а не под {old}.",
   save_name: "Имя",
   save_file: "Файл",
   save_cancel: "Отмена",

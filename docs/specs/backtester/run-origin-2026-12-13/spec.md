@@ -3,6 +3,7 @@
 - Status: done
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs/bugs_2026-12-13.md` 3.1, 3.2, and the issues like them found in analysis.
 - Supersedes: `B1-run-store` D-1, in part (D-3); `B2-run-panels` D-5, in part (D-3)
+- Changed later: founder (2026-12-14, after this spec was done): AC-21
 
 ## 1. Problem and motivation
 
@@ -67,7 +68,7 @@ Terms used below: the run's **strategy** is the config named by its `strategy.na
 - **AC-18** WHEN Save as config… is used on Launch, or on the page of a `failed` or `cancelled` job, the API shall store the config and rename no run. (covers `B4.17`)
 - **AC-19** WHEN a renamed run is saved as a config again, it shall be renamed to the latest name. (covers `B4.17`)
 - **AC-20** IF the run was deleted before the save, THEN the API shall still store the config and rename nothing. (covers `B4.17`)
-- **AC-21** WHEN the Save as config… dialog is opened from a run or a running job, it shall say that the run will be listed under the new name. (covers `B4.17`, `BTS-1.40`)
+- **AC-21** WHEN the Save as config… dialog is opened from a run or a running job, it shall say that the run will be listed under the new name. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by the founder, 2026-12-14: the dialog shows no explanatory text; the run still moves (AC-14, AC-17).*
 - **AC-22** WHEN a job reruns a renamed run, or names the new config with no `overrides`, its run shall carry the new name, so a job that matches the renamed run in every input reuses it (`B4-jobs` AC-29). (covers `B4.17`, `B4.8`, `BTS-1.40`)
 
 ### Design
