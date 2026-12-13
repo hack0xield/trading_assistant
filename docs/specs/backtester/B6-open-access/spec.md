@@ -1,6 +1,6 @@
 # B6: Open access: a switch for the public proxy's read-only mode, and config removal
 
-- Status: draft
+- Status: approved
 - Stage: `B6.8`, `B6.9` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-2, in part (D-1)
 
@@ -52,7 +52,7 @@
 - **AC-12** WHEN a saved config and its runs are deleted, `GET /api/v1/strategies/{type}/{name}` shall answer 404, `GET /api/v1/strategies` and `GET /api/v1/runs` shall not list the name, and each deleted run's link shall open Not found; runs saved under another name stay, even when their base was this config. (covers `B6.9`, `B4.17`, `BTS-1.47`)
 - **AC-13** The API shall give each strategy of `GET /api/v1/strategies` a field `saved`: true for a config saved from the UI, false for a config that comes with the image, null for a name with runs and no config. (covers `B6.9`, `B4.17`)
 - **AC-14** WHILE Launch shows the form of a config with `saved` true and `GET /api/v1/access` answers `{"writes": true}`, the form header shall show an outline `Delete…` button; for any other config, a type's defaults, a rerun or a job, or where writes are not allowed, it shall show none. (covers `B6.9`, `B4.17`, `BTS-1.23`)
-- **AC-15** WHEN the admin presses `Delete…`, Launch shall open a dialog titled with the config `<type>/<name>`, showing its file `strategies/<type>/<name>.json` and the number of runs it deletes with it (its run count in `GET /api/v1/strategies`), or that it has none, with Cancel and a `Delete config` button. (covers `B6.9`, `B4.17`, `BTS-1.47`)
+- **AC-15** WHEN the admin presses `Delete…`, Launch shall open a dialog titled with the config `<type>/<name>`, showing its file `strategies/<type>/<name>.json` and the number of runs it deletes with it (the `total` of `GET /api/v1/runs?type=<type>&name=<name>`, every run AC-9 deletes, not the tier count of `GET /api/v1/strategies`, which counts identical runs once), or that it has none, with Cancel and a `Delete config` button. (covers `B6.9`, `B4.17`, `BTS-1.47`)
 - **AC-16** WHEN the admin confirms and the API answers 204, Launch shall close the dialog and show the entry of the type's defaults, with the tree read again and the deleted config gone from it, and the Runs page shall no longer list its name. (covers `B6.9`, `B4.17`)
 - **AC-17** IF the delete request fails, THEN the dialog shall stay open and show the reason and the HTTP status. (covers `B6.9`, `B4.17`)
 - **AC-18** WHEN a config is saved under the name of a deleted config of the same type, the API shall save it as any free name, and the name shall start with no runs. (covers `B6.9`, `B4.17`, `BTS-1.40`)
