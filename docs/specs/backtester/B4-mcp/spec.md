@@ -1,6 +1,6 @@
 # B4: MCP tools over the public API, reference data reads and the shared network
 
-- Status: approved
+- Status: done
 - Stage: `B4.5`, `B4.14` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: —
 
