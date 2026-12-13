@@ -17,9 +17,9 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 
 ## deploy.sh steps
 
-1. Preflight: the target file exists; the git tree is clean (otherwise refuse on any target but `local`, which tags `<tag>-dirty` and says so, B0-deploy-skeleton D-9); the context reaches the daemon (`docker --context <ctx> info`); a compose command reads the target file, so a missing variable stops the deploy before any image moves.
-2. Images: a clean tag already on the target is reused with `docker tag <repo>:<tag> <repo>:current`; a missing or dirty one is built with `compose build <service>` and `APP_TAG`/`MT5_TAG` set. `up` runs without them, so an unchanged service keeps its container.
-3. Start: `compose up -d --remove-orphans --wait --wait-timeout <s>`. `--wait` blocks until every service with a health check is healthy, so a broken release fails the deploy instead of passing it.
+1. Preflight: the target file exists; the git tree is clean (otherwise refuse on any target but `local`, which tags `<tag>-dirty` and says so, B0-deploy-skeleton D-9); the context reaches the daemon (`docker --context <ctx> info`); a compose command reads the target file, so a missing variable stops the deploy before any image moves. The real target file lags its `.env.example` (`local.env` had no `RUN_MEMORY_MIB`, and `worker` restart-looped on the empty value): before deploying a service that needs a new variable, diff the target file's keys against the example.
+2. Images: a clean tag already on the target is reused with `docker tag <repo>:<tag> <repo>:current`; a missing or dirty one is built with `compose build <service>` and `APP_TAG`/`MT5_TAG` set. `up` runs without them, so an unchanged service keeps its container. `up` doesn't recreate a container when only `build:` (args, tags) changes, and a fully cached `compose build` gives the same image ID, so `mt5` keeps running when its `-dirty` tag is rebuilt.
+3. Start: `compose up -d --remove-orphans --wait --wait-timeout <s>`. `--wait` blocks until every service with a health check is healthy, so a broken release fails the deploy instead of passing it. `--remove-orphans` never removes a container whose profile is now off; `compose rm -s -f <service>` does.
 4. On failure: print `compose ps`, the last 100 log lines of each unhealthy service, and the rollback command with the SHA from step 1 (6.3). Exit non-zero.
 5. On success: prune this project's images, keeping the last 3 tags of each and never one a container uses, plus the project's untagged leftovers. The running image's tag is the deployed one, so no state file is needed.
 6. Print status: the same output as `status.sh`.
@@ -53,7 +53,7 @@ The contract is ARCH-6: one command per target, targets are files, Docker contex
 
 ## Data and backups
 
-- **5.1** Persistent data lives in named volumes (ARCH-6.6), never inside an image or in bind mounts to paths on the dev machine. Through an SSH context, a bind-mount path refers to the server's disk, not the laptop's.
+- **5.1** Persistent data lives in named volumes (ARCH-6.6), never inside an image or in bind mounts to paths on the dev machine. Through an SSH context, a bind-mount path refers to the server's disk, not the laptop's. Compose without Swarm also turns a `configs:` or `secrets:` `file:` into a bind mount: the proxy failed with `bind source path does not exist`, after `up` had already stopped `api`. Bake such files into an image (`dockerfile_inline`, a context with its own `.dockerignore`).
 - **5.2** Never run `compose down -v`, `docker volume prune` or `docker system prune --volumes` on a target. `stop.sh` runs `compose stop` (or `down` without `-v`).
 - **5.3** **[P]** Back up SQLite with `sqlite3 <db> ".backup <file>"` or `VACUUM INTO`, run inside the container on a schedule; never copy the live file. Back up run folders and datasets as files. Back up the Parquet cache too: the broker may stop serving old history (B0.5), so the cache can't always be fetched again.
 - **5.4** A daily `restic` job keeps snapshots in a repository at `BACKUP_DIR` on the server's own disk, outside the Docker volumes, until the founder picks an off-server destination; that move changes only the repository setting in the target file (`B1-run-store` D-7). A backup counts only once a restore has been tried into a scratch folder. On restore, delete any stale `-wal` and `-shm` files next to the database first.
@@ -82,8 +82,8 @@ An idempotent `deploy/bootstrap.sh <target>`, run from the founder's machine: it
 - **7.1** `status.sh <target>`: the deployed SHA (the image tag), `compose ps` with health, the health endpoint's body, the last restart time of each container in the caller's local time zone with its UTC offset (B1-walking-skeleton AC-45), and disk use.
 - **7.2** `logs.sh <target> [service] [--since 1h]`: `compose logs -f --tail 200`.
 - **7.3** `stop.sh <target>`: stops everything; data stays (5.2).
-- **7.4** All the ops scripts are `bash` with `set -euo pipefail`, read the target file the same way, and print the command they run before running it.
-- **7.5** `bt.sh <target> <bt arguments>`: `compose run --rm app bt …` on that target, with `BT_TIMEZONE` set to the caller's machine time zone, so `bt` shows the caller's local time (B1-walking-skeleton AC-43, D-1). Without a known zone it says so and `bt` shows UTC.
+- **7.4** All the ops scripts are `bash` with `set -euo pipefail`, read the target file the same way, and print the command they run before running it. Compose interpolation prefers a variable from the caller's shell over `--env-file`, so an exported `RESTIC_PASSWORD` or `BACKUP_DIR` silently overrides the target file; the scripts don't guard against it.
+- **7.5** `bt.sh <target> <bt arguments>`: `compose run --rm app bt …` on that target, with `BT_TIMEZONE` set to the caller's machine time zone, so `bt` shows the caller's local time (B1-walking-skeleton AC-43, D-1). Without a known zone it says so and `bt` shows UTC. SIGTERM to `bt.sh` (exit 143) stops only the compose client: the `backtester-app-run-*` container keeps running the run, so `docker --context <ctx> stop` it (`ps --filter name=backtester-app-run`).
 
 ## Done and debugging
 
