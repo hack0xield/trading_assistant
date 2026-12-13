@@ -310,9 +310,26 @@ code{font-family:'Geist Mono',monospace;font-size:12px}
 </div>
 </section>
 
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">12 · Decided · round 5 approved 2026-12-13</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol start="19" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Field row aside</strong> names whose default it is: <code>margin_zone_e50 default: On · …</code>, the value as its control shows it, then the range. The type gives none: <code>margin_zone_e50 default: none</code> (instruments, period, spread, risk percent and money, dataset choices); no Set to default there.</li>
+<li><strong style="font-weight:600">edited</strong> means changed since the page opened. <strong style="font-weight:600">Undo edit</strong> puts back the opened value; <strong style="font-weight:600">Set to default</strong> sets the type's default. When both would set the same value, only Undo edit. Small outline buttons under the aside; the value is in their tooltip ("Undo edit: back to 4").</li>
+<li><strong style="font-weight:600">Undo all edits</strong> in the header (was Reset edits) puts back every field, the period and the datasets; disabled while nothing is edited.</li>
+<li><strong style="font-weight:600">A value the type fixes</strong> shows as text, with no control: timeframes <code>M1 + H4</code>, "Fixed by margin_zone_e50".</li>
+</ol>
+<ol start="23" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li>A <strong style="font-weight:600">segmented control</strong> in a field row is as wide as its buttons.</li>
+<li><strong style="font-weight:600">Data rows</strong>: a Price data or Reference datasets row opens its panel on click, Enter or Space; no Details or Versions button. The open row: background, bold key and <code>aria-current</code>, as in the run viewer. Focus: a 2 px primary ring inside the row. Captions say "Click a row to show its months / versions."</li>
+<li>Russian: «margin_zone_e50 по умолчанию: Вкл.», «… по умолчанию: нет», «Отменить правку», «Значение по умолчанию», «Отменить все правки», «Задано типом margin_zone_e50».</li>
+</ol>
+</div>
+</section>
+
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":5000}}'>
 class Component extends DCLogic {
   renderVals() {
     const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea;--buy:#2563eb;--short:#e8590c;--profit:#0b7285;--loss:#c92a2a;--exit:#57606a;--el1:#7048e8;--el2:#9c6d00;--el3:#c2255c;--el4:#2f9e44;--el5:#8d5a3b;--candle:#7d8590;--grid:#eef0f2';
