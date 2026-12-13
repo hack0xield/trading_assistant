@@ -19,11 +19,11 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## Codebase Patterns
 
-- **2026-12-12**: When a tooling rule narrows a shared term to an exclusive list ("a spec problem is only: …", `docs/README.md` 7.13), grep `.claude/` for the term and the reviewer kind it maps to before review: on spec-outcomes, `implement` Limits 3 and `reviewer.md` Method 1 kept the older, wider meaning, which cost a review round.
+- **2026-12-12**: When a tooling rule narrows a shared term to an exclusive list ("a spec problem is only: …", `docs/README.md` 7.13), grep `.claude/` for the term and the reviewer kind it maps to before review: on spec-outcomes, `implement` Limits 3 and `reviewer.md` Method 1 kept the older, wider meaning, which cost a review round. Same for a new state or row form in Open findings (`[!]` founder items, `- Rulings:` lines, a `(code-reviewer)` tag): on spec-anchored-flow each one opened a hole in `implement` Start and Review 1–4, `reviewer` Method 2 or `docs/README.md` 8.7, and cost a round (2026-12-13).
 
 ## Tool & Library Notes
 
-- **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. Ref: `.claude/agents/reviewer.md`
+- **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. A new agent file isn't a usable `subagent_type` until the harness reloads agents (minutes later on 2026-12-13): start a registered read-only type told to follow the new file. Ref: `.claude/agents/reviewer.md`
 - **2026-12-12**: The Vultr server sits behind a Vultr Firewall Group that allowed only SSH: with ufw open, packets for 80/443 never reached `enp1s0` (tcpdump). A new public port needs the group's rule (HTTP/HTTPS presets) and a rerun of `deploy/bootstrap.sh server` for ufw. Ref: B2-run-viewer AC-45, AC-49
 - **2026-12-12**: `.claude/hooks/verify-plan.py` parses only `AC-n` Verification lines, so a plan line such as `7.1 — <command>` is never run or listed; B6-table-navigation's 7.1 was covered only because its slow test runs in `check.sh --full`. Ref: `verify-plan.py`
 

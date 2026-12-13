@@ -1,6 +1,6 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. These tables are the one place that says when a skill applies. `spec-creator`, `implementation-planner`, plan steps and the `reviewer` all use them.
+Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. These tables are the one place that says when a skill applies. `spec-creator`, `implementation-planner`, plan steps, `reviewer` and `code-reviewer` all use them.
 
 Claude Code finds skills only one folder deep (`.claude/skills/<name>/SKILL.md`), so the groups live here, not in subfolders.
 

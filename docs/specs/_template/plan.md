@@ -15,7 +15,7 @@
 - After: <step numbers it needs> (multi-agent only; leave out to need the step before)
 - Files: `<path>` (new | change | remove)
 - Skills: <matching project rules; a reference only for its own subject (`.claude/skills/README.md`)>
-- Do: <1–3 lines: names, signatures, data shapes>
+- Do: <1–3 lines: names, signatures, data shapes; cite each need by ID (spec 5.1, AC-3, D-2, ARCH-4.7), never restate it; name a `done` spec item the step makes untrue>
 - Check: `<command run from the project dir>`
 
 ## 3. Verification
