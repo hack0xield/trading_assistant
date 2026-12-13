@@ -62,7 +62,7 @@ A step is ready when every step on its `After:` line (or the step before it, wit
 
 ## Checks
 
-Run `python3 .claude/hooks/verify-plan.py <folder>` once, in the background. It runs the project's `./check.sh --full`, then each step `Check` and Verification command, once each (a pytest command that only selects tests `check.sh` already ran just gets a `--collect-only` check and prints `(ran in check.sh)`; the rule is in the script), and lists the Verification lines without a command as `manual`. If the project has no `check.sh` yet (the script exits 2), run its lint, import and test commands in check-only form and the plan's commands by hand. Compare the changed files (`git diff --name-only` against the merge base, plus untracked files) with the plan's `Files`. A `[!]` step stops here: report it to the founder.
+Run `python3 .claude/hooks/verify-plan.py <folder>` once, in the background. It runs the project's `./check.sh --full`, then each step `Check` and Verification command, once each (a pytest command that only selects tests `check.sh` already ran just gets a `--collect-only` check and prints `(ran in check.sh)`, and an e2e run of named files only gets `playwright test --list` after `check.sh`'s whole-suite `e2e` stage and prints `(e2e ran in check.sh)`; the rule is in the script), and lists the Verification lines without a command as `manual`. If the project has no `check.sh` yet (the script exits 2), run its lint, import and test commands in check-only form and the plan's commands by hand. Compare the changed files (`git diff --name-only` against the merge base, plus untracked files) with the plan's `Files`. A `[!]` step stops here: report it to the founder.
 
 ## Review
 

@@ -85,11 +85,101 @@ def test_a_covered_command_collects_only_and_a_slow_selection_is_still_covered()
     assert vp.covered("uv run pytest -q -m slow tests/test_a.py") is None
 
 
-def make_project(tmp_path: Path, check_output: str, *, in_git: bool = True) -> Path:
+@pytest.mark.parametrize(
+    ("command", "listed"),
+    [
+        (
+            "cd web && npm run test -- src/features/launcher && npm run build"
+            " && npm run e2e -- e2e/launch.spec.ts",
+            "cd web && npm run test -- src/features/launcher"
+            " && npx playwright test --list e2e/launch.spec.ts",
+        ),
+        (
+            "cd web && npm run build && npm run e2e -- e2e/a.spec.ts e2e/b.spec.ts:12",
+            "cd web && npx playwright test --list e2e/a.spec.ts e2e/b.spec.ts:12",
+        ),
+        ("cd web && npm run build && npm run e2e", "cd web && npx playwright test --list"),
+    ],
+)
+def test_an_e2e_run_check_sh_covered_is_only_listed(command: str, listed: str) -> None:
+    assert vp.e2e_listed(command) == listed
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd web && npm run build",
+        "cd web && npm run test -- src/features/launcher",
+        "cd web && npm run e2e -- --project=phone e2e/a.spec.ts",
+        "cd web && npm run e2e -- -g zoom",
+        "cd web && npm run e2e --silent",
+        "cd web && npm run e2e -- e2e/../x.spec.ts",
+        "cd web && npm run e2e -- e2e/a.spec.ts; rm -rf x",
+        "cd web && npm run e2e -- e2e/a.spec.ts || true",
+        "cd web && npm run e2e -- e2e/a.spec.ts > out",
+        "cd web && && npm run e2e",
+        "cd web && npx playwright test e2e/a.spec.ts",
+        "npm run e2e -- 'e2e/a.spec.ts",
+    ],
+)
+def test_any_other_command_is_not_listed(command: str) -> None:
+    assert vp.e2e_listed(command) is None
+
+
+E2E_PLAN = """# Plan
+
+- Project: backtester
+
+## 2. Steps
+
+### 2.1 [ ] One
+- Check: `cd web && npm run test -- src/a.test.ts && npm run build && npm run e2e -- e2e/a.spec.ts`
+
+## 3. Verification
+
+- AC-1 — `cd web && npm run build && npm run e2e -- e2e/b.spec.ts`
+"""
+STEP_E2E = (
+    "cd web && npm run test -- src/a.test.ts && npm run build && npm run e2e -- e2e/a.spec.ts"
+)
+AC_E2E = "cd web && npm run build && npm run e2e -- e2e/b.spec.ts"
+
+
+def test_main_only_lists_e2e_runs_when_check_sh_ran_the_e2e_stage(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH + "ok   e2e 75.0 s\n", plan=E2E_PLAN)
+
+    code, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert code == 0
+    step = "cd web && npm run test -- src/a.test.ts && npx playwright test --list e2e/a.spec.ts"
+    assert repr(step) in out
+    assert "'cd web && npx playwright test --list e2e/b.spec.ts'" in out
+    assert "npm run e2e" not in out.split("\n[")[-1]
+    assert out.count("(e2e ran in check.sh)") == 2
+    assert "verify-plan: 3 ok (2 ran in check.sh), 0 failed, 0 manual" in out
+
+
+def test_main_runs_e2e_commands_as_written_without_the_e2e_stage(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    plan_dir = make_project(tmp_path, BOTH + "FAIL e2e\n", plan=E2E_PLAN)
+
+    code, out = run_main(plan_dir, tmp_path, monkeypatch, capsys)
+
+    assert code == 0
+    assert repr(STEP_E2E) in out and repr(AC_E2E) in out
+    assert "ran in check.sh)" not in out.replace("(0 ran in check.sh)", "")
+
+
+def make_project(
+    tmp_path: Path, check_output: str, *, in_git: bool = True, plan: str = PLAN
+) -> Path:
     """A repo copy whose backtester/check.sh prints `check_output` and exits 0."""
     plan_dir = tmp_path / "docs" / "specs" / "p" / "x-y"
     plan_dir.mkdir(parents=True)
-    (plan_dir / "plan.md").write_text(PLAN)
+    (plan_dir / "plan.md").write_text(plan)
     project = tmp_path / "backtester"
     project.mkdir()
     script = project / "check.sh"

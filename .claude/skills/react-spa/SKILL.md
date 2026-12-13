@@ -42,6 +42,7 @@ Routes live in `src/routes.tsx`. Features never import each other; a part two fe
 - Pure mapping (run result → series data, markers, legend entries), formatting and time: Vitest unit tests with fixtures typed by the generated schema.
 - Components with behaviour (legend toggles, table row → chart jump, forms): Testing Library, with fetch stubbed at the API client. No mocking of the project's own modules.
 - The chart canvas isn't unit-tested. Playwright runs the built app, served by FastAPI with fixture runs, at desktop (1440×900) and phone (390×844) sizes: the run opens from its link, the chart draws, the legend hides an element, live updates arrive.
+- The fast `./check.sh` runs no e2e test, so a step that adds or changes an e2e spec runs that file in its `Check`. `./check.sh --full` builds and runs the whole suite once, after the `slow` tests, so a change to a shared part (top bar, `components/`, `lib/`) shows in every page's tests: B4-launcher's Launch link overflowed the top bar at 390 px and broke 10 tests in six e2e files that no step ran (2026-12-13).
 - No pixel-snapshot assertions unless a spec asks for them; screenshots are for design checks (`ui-design`).
 - Test the path, not only the end state (`backtester/main-spec.md` 2.10). An action's test records every chart load, chart draw, view placement and table render from the action until the UI is quiet (no load in flight, debounces over) and asserts the whole sequence: Vitest with a recorder (`chartRecorder.ts`, a `MutationObserver` over the panel); Playwright with a `requestAnimationFrame` loop that records per frame what the screen shows (`e2e/one-paint.spec.ts`). Press at a button's place in those checks: a locator click on a phone scrolls the button into view first.
 
@@ -50,7 +51,7 @@ Routes live in `src/routes.tsx`. Features never import each other; a part two fe
 - Install `npm ci` · dev server `npm run dev` (proxies API and SSE paths to the local FastAPI) · build `npm run build`
 - Unit and component tests `npm run test` (`vitest run`, single run; `npm run test -- <file>` for one file) · lint and format `npx biome check --write <files>`
 - `npm run check`: `biome ci`, `tsc -p tsconfig.app.json --noEmit` (the root tsconfig only holds references), `vitest run`, and the schema freshness check. `backtester/check.sh` runs it.
-- E2E `npm run e2e`
+- E2E `npm run build && npm run e2e` (one file: `npm run e2e -- e2e/<file>.spec.ts`); `../check.sh --full` runs the whole suite
 
 ## Serving and deploy
 

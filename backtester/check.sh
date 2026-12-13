@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Check-only: changes no files and needs no MT5.
-# ./check.sh runs the fast tier; ./check.sh --full adds the tests marked slow.
+# Check-only: changes no tracked files and needs no MT5. The full tier's e2e stage writes only
+# git-ignored output: web/dist, web/test-results and web/e2e/screenshots.
+# ./check.sh runs the fast tier; ./check.sh --full adds the tests marked slow, then builds the web
+# UI and runs the whole browser (e2e) suite once, so a change to a shared part can't break
+# another page's e2e test unseen.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export LC_ALL=C  # the host locale prints decimal commas
@@ -45,7 +48,7 @@ elapsed() {
 check() {
     local name=$1 start=$EPOCHREALTIME rc=0
     shift
-    output=$(uv run --locked "$@" 2>&1) || rc=$?
+    output=$("$@" 2>&1) || rc=$?
     if [[ $name == pytest-slow && $rc -eq 5 ]]; then
         rc=0 # no slow test selected
     fi
@@ -76,10 +79,10 @@ if [[ -d web/node_modules ]]; then
     set +m
 fi
 
-check ruff-check ruff check .
-check ruff-format ruff format --check .
-check lint-imports lint-imports --no-cache
-check pytest pytest -q -m "not slow and not mt5" --durations=0
+check ruff-check uv run --locked ruff check .
+check ruff-format uv run --locked ruff format --check .
+check lint-imports uv run --locked lint-imports --no-cache
+check pytest uv run --locked pytest -q -m "not slow and not mt5" --durations=0
 collect_durations
 awk '{
     d = $1; sub(/s$/, "", d)
@@ -103,8 +106,11 @@ fi
 echo "ok   web $web_seconds s"
 
 if [[ $tier == full ]]; then
-    check pytest-slow pytest -q -m "slow and not mt5" --durations=0
+    check pytest-slow uv run --locked pytest -q -m "slow and not mt5" --durations=0
     collect_durations
+    # One after the other, not beside pytest-slow: its real timeouts and the e2e tests' timing
+    # (a 500 ms double click) would share the CPU. The line reporter prints only failures.
+    check e2e bash -c 'cd web && npm run --silent build && npm run --silent e2e -- --reporter=line'
 fi
 
 total=$(elapsed "$script_start")

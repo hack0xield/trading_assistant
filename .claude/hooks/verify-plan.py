@@ -8,8 +8,12 @@ command, each once. A command is covered when it is `uv run [--frozen|--locked] 
 only `-q`, `-x`, `--tb=<style>`, `-k <expr>` and paths under `tests/`: it selects tests that
 the full run's two pytest stages (fast and `slow`) already ran. If check.sh printed both
 `ok   pytest` and `ok   pytest-slow`, a covered command runs only with `--collect-only`, to
-prove it still selects tests, and prints `(ran in check.sh)`. Every `WARN` line check.sh
-printed shows indented under its line, pass or fail.
+prove it still selects tests, and prints `(ran in check.sh)`. Likewise, when check.sh printed
+`ok   e2e` (the whole Playwright suite, after a build), a command whose `&&` parts include
+`npm run e2e` with only `-- e2e/<file>` paths runs without its `npm run build` part and with that
+part as `npx playwright test --list <paths>`, to prove the paths still select tests; its other
+parts run as written, and it prints `(e2e ran in check.sh)`. Every `WARN` line check.sh printed
+shows indented under its line, pass or fail.
 A step Check ending in `&& ./check.sh` (older plans) keeps only the part before it, since
 check.sh has just run; a step Check that is only `./check.sh` folds into the check.sh line.
 A Verification line that does not start with a backticked command is listed as manual.
@@ -51,6 +55,9 @@ CHECK_SH_SUFFIX = re.compile(r"^(?:(.*?)\s*&&\s*)?\./check\.sh(?:\s+--full)?\s*$
 CHECK_SH = "./check.sh --full"
 FAST_STAGE_OK = re.compile(r"^ok\s+pytest\s", re.MULTILINE)
 SLOW_STAGE_OK = re.compile(r"^ok\s+pytest-slow\s", re.MULTILINE)
+E2E_STAGE_OK = re.compile(r"^ok\s+e2e\s", re.MULTILINE)
+E2E_PATH = re.compile(r"e2e/[\w./-]+\.spec\.ts(?::\d+)?")
+SHELL_SYNTAX = re.compile(r"[;|&<>$`()\\*?{}\[\]~'\"]")
 COVERED_FLAGS = {"-q", "-x"}
 STORE = "verify-plan-last.json"
 ABSENT = "absent"
@@ -92,6 +99,47 @@ def covered(command: str) -> list[str] | None:
         else:
             return None
     return argv[: start + 1] + ["--collect-only"] + args
+
+
+def e2e_listed(command: str) -> str | None:
+    """The command with the e2e run check.sh's e2e stage covered only listed, else None.
+
+    Splits on `&&` only. `npm run build` is dropped, `npm run e2e` or `npm run e2e -- <e2e/ paths>`
+    becomes `npx playwright test --list [paths]`, every other part stays. None when no part is
+    such an e2e run, when an e2e run has any other argument (it may select beyond the whole-suite
+    run), or when a token holds other shell syntax.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return None
+    if any(t != "&&" and SHELL_SYNTAX.search(t) for t in tokens):
+        return None
+    parts: list[list[str]] = [[]]
+    for token in tokens:
+        if token == "&&":
+            parts.append([])
+        else:
+            parts[-1].append(token)
+    if not all(parts):
+        return None
+    out, listed = [], False
+    for part in parts:
+        if part == ["npm", "run", "build"]:
+            continue
+        if part[:3] == ["npm", "run", "e2e"]:
+            paths = part[3:]
+            if paths[:1] == ["--"]:
+                paths = paths[1:]
+            elif paths:
+                return None
+            if not all(E2E_PATH.fullmatch(p) and ".." not in p for p in paths):
+                return None
+            out.append(["npx", "playwright", "test", "--list", *paths])
+            listed = True
+        else:
+            out.append(part)
+    return " && ".join(shlex.join(part) for part in out) if listed else None
 
 
 def collect(plan: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -273,14 +321,17 @@ def main() -> int:
         labels.setdefault(command, []).append(label)
 
     failed = skipped = 0
-    pytest_ok = False
+    pytest_ok = e2e_ok = False
     for command, names in labels.items():
         label = ",".join(names)
         collect_argv = covered(command) if pytest_ok else None
-        ok, output = run(collect_argv or command, project)
+        listed = e2e_listed(command) if e2e_ok and not collect_argv else None
+        ok, output = run(collect_argv or listed or command, project)
         if command == CHECK_SH:
             pytest_ok = full_passed(output)
+            e2e_ok = bool(E2E_STAGE_OK.search(output))
         suffix = " (ran in check.sh)" if collect_argv and ok else ""
+        suffix = " (e2e ran in check.sh)" if listed and ok else suffix
         skipped += bool(suffix)
         say(f"{'ok' if ok else 'FAIL':<6} {label:<9} {command}{suffix}")
         if command == CHECK_SH:

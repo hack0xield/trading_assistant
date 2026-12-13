@@ -148,7 +148,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 ## Web UI (`web/`)
 
 - `/strategies` lists strategy types, strategies and runs, with a Jobs block; a run opens at `/runs/<run_id>`, the link `bt run` prints. `/launch` starts a backtest, `/jobs/<job_id>` follows it (tunnel only). `?lang=en|ru` picks the language; the top bar switches language and theme. Stack: React 19, TypeScript, Vite, TanStack Query, React Router, shadcn, Lightweight Charts 5; versions pinned in `web/package.json`.
-- In `web/`: `npm ci` (once, and after `package-lock.json` changes); `npm run dev` (dev server, `/api` proxied to `http://127.0.0.1:8000`); `npm run build` (into `web/dist`); `npm run test` (Vitest); `npm run e2e` (Playwright against `tests/e2e_app.py` on port 8765; needs `npm run build` first); `npm run check` (Biome, `tsc`, Vitest, schema check).
+- In `web/`: `npm ci` (once, and after `package-lock.json` changes); `npm run dev` (dev server, `/api` proxied to `http://127.0.0.1:8000`); `npm run build` (into `web/dist`); `npm run test` (Vitest); `npm run e2e` (Playwright against `tests/e2e_app.py` on port 8765; needs `npm run build` first; `./check.sh --full` runs the whole suite); `npm run check` (Biome, `tsc`, Vitest, schema check).
 - After an API change: `uv run python -m backtester.entrypoints.openapi > web/openapi.json`, then `npm run gen:api` in `web/`. A stale schema fails `tests/test_openapi_schema.py` and `npm run check:api`; a changed agent-facing operation also needs `uv run python -m backtester.entrypoints.contract --write` (`tests/test_contract.py`).
 - The app image builds the UI in a `node:22-slim` stage and copies only `web/dist`; it has no Node.
 
@@ -183,7 +183,7 @@ Never print `docker compose config`: it shows the password.
 
 ## Checks and tests
 
-- `./check.sh`: ruff, ruff format, `lint-imports`, the tests marked neither `slow` nor `mt5`, and `npm run check` in `web/`, which runs in the background beside them and is reported after pytest (budget 50 s). `./check.sh --full` adds the `slow` tests (budget 500 s). Over budget, or a fast test phase over 0.2 s, prints a `WARN` line and still exits 0. A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink.
+- `./check.sh`: ruff, ruff format, `lint-imports`, the tests marked neither `slow` nor `mt5`, and `npm run check` in `web/`, which runs in the background beside them and is reported after pytest (budget 50 s). `./check.sh --full` adds the `slow` tests, then `npm run build` and the whole Playwright suite in `web/`, one after the other (budget 500 s). Over budget, or a fast test phase over 0.2 s, prints a `WARN` line and still exits 0. A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink.
 - `uv run pytest -m mt5`: container tests; need `deploy/targets/local.env`, take a few minutes, and delete and recreate the `backtester_mt5-terminal` volume. One of them places a demo order and skips while the market is closed.
 - Golden results: `tests/golden/<type>/case/` and one expected result per type version and engine version. After raising a type's version, or the engine version when that changes an unchanged type's result: `uv run python tests/golden.py write <type>`.
 - Script tests run the deploy and ops scripts in a git copy of the project with a fake `docker` and `ssh` (`tests/bin/`), never against real Docker or the server.
