@@ -22,6 +22,7 @@
 - 2.7 **Deep modules, few seams.** Few modules with small interfaces (skill `codebase-design`). A port exists only where two real adapters exist; an in-memory test fake counts (skill `onion-architecture`).
 - 2.8 **One terminal.** All MT5 access goes through one gateway. Everything else reads the local cache (ARCH-3.1, ARCH-3.6).
 - 2.9 **The UI shows, never computes.** Every number on screen and in MCP comes from stored run results through the API (ARCH-7.3, skill `react-spa` rule 2).
+- 2.10 **One action, one paint.** An action changes the screen once: the UI never paints an intermediate state, such as bars of another range or timeframe under the target view or a placeholder of another size than what it replaces. One rule decides each thing shown, whatever path led there; tests check the path to the end state, not only the end state (`B6-one-paint` D-1, D-3).
 
 ## 3. Core concepts
 
@@ -335,6 +336,7 @@ Improvements to finished stages, found in use; it comes before B5 (`roadmap-back
 | 33 | `B6-crowded-markers` | B6.1 | 19, 20 | entries of one side on a chart bar merged into one marker with a count, one exit label per bar, a tooltip listing the bar's trades; refused-order counts on the run endpoint and a strip under the run header |
 | 34 | `B6-chart-jumps` | B6.2 | 19, 20 | table rows and ‹ › move the chart once, padded by 10 bars of the run's highest timeframe, counted along the bars so a closed market beside the target takes no space; the chart component owns the waiting jump |
 | 35 | `B6-table-navigation` | B6.3, B6.4, B6.5 | 33, 34 | the range and ‹ › above each table too; the # header flips oldest-first and newest-first, with the API paging in either order; a click on a trade or order marker selects its row (tab, page in the current order, highlight), and on a crowded bar the bar's first trade or order |
+| 36 | `B6-one-paint` | B6.6, B6.7 | 34, 35 | one load rule for every view the chart moves to by itself, so a row click, ‹ ›, Whole run, − or + lands once on the bars of its view, the same from any start; a dropped jump never draws its bars; tables load both orders' first page and keep their height while a flip loads; per-frame tests of the path, not only the end state |
 
 ### 8.6 Stage B5: later
 
