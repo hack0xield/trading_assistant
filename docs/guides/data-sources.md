@@ -83,6 +83,7 @@ Where the admin gets each kind of history the first strategy needs, how to fetch
   3. Take a screenshot of the Quotes and Trade rows for Monday to Sunday, and save it as `backtester/data/sources/mt5/sessions/<symbol>-<YYYY-MM-DD>.png`. Don't press Algo Trading, don't trade, and change no setting.
   The MT5 Python package has no function for sessions, so this read stays manual.
 - **3.7** Broker holiday notices (candidate 3): none found. No page by MetaQuotes lists holidays or early closes for `MetaQuotes-Demo`. The MQL5 forum threads that ask for its XAUUSD sessions and rollover have no official answer ([515646](https://www.mql5.com/en/forum/515646), [520282](https://www.mql5.com/en/forum/520282), [516433](https://www.mql5.com/en/forum/516433)). The terminal's own news is off in the startup config (`NewsEnable=0`). Early closes on holidays can't be told apart from data holes with these sources; `B1-reference-data` needs them for its trading calendar (B1.7.1).
+- **3.8** The first `bt data infer-calendar` on an empty M1 cache walks EURUSD back to 1971-01 (one bar a day before 1999): 1,347 period fetches, 533 s and a peak RSS of 256 MiB on `local`, 3,589 s on `server` (about 6× slower per fetch). A rerun on the cache takes 140 s on `local` (measured on 2026-12-08, B1-reference-data AC-53).
 
 ## 4. CME maintenance margins
 

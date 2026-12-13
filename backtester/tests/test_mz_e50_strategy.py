@@ -94,7 +94,11 @@ def bar_time(m: int) -> datetime:
 
 def level(m: int) -> float:
     """The default price of bar `m`: the rise, then 1.100 to Thursday's last H4 bar, whose last
-    two bars are at F = 1.096, then 1.0955 (the entry level) until the test changes it."""
+    two bars are at F = 1.096, then 1.0955 (the entry level) until the test changes it.
+
+    A flat plateau after the rise becomes a new 12-bar low once the pre-peak lows leave the
+    window, which kills the zone: keep plateau lows above the last rising bars' lows, and let
+    only the E50-crossing bar make a window low."""
     if m < RISE_END:
         return round(1.0 + 0.000125 * (m + 1), 5)
     if m < 904:

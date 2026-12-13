@@ -1,7 +1,16 @@
 """The chain of `margin_zone_e50`: a child zone after each take profit, entered on a daily
 crossing or a limit retest (B1-mz-e50-chain AC-1, AC-4 to AC-19, AC-22). Prices are those of the
 synthetic series of `test_mz_e50_strategy` (plan 1.8): its short trade (H 1.102, E50 1.09675)
-gives the child E50 1.0915, MZ0 1.08675, MZ100 1.08575."""
+gives the child E50 1.0915, MZ0 1.08675, MZ100 1.08575.
+
+Priority tests need their own setups on this series. A take profit always makes a newer extreme,
+and so a newer zone. The gate refuses a regular cross for "close known before the last exit" only
+while the TP bar's H4 bar is still open (TP in bar 1000). A regular cross supersedes a sell limit
+only with a zone whose E50 is below the limit (second margin row, dFMZ 0.005). A child
+`insufficient_margin` needs `terms_at` to change the contract size after the TP: a plain small
+account gains enough from the TP. A regular and a chain cross at one step need a spike above the
+12-bar window (a new short zone) and a TP bar low below Monday's close; otherwise that close is a
+new low and flips the zone long."""
 
 import random
 from datetime import datetime

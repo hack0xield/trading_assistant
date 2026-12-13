@@ -22,7 +22,7 @@ The approved design is the source of truth: the Design artifact until it is appr
 5. Numbers use tabular figures and are right-aligned in tables. Prices use the instrument's digits, P&L carries its sign and currency, R multiples end in `R`, and units sit in column headers. The same metric looks the same everywhere.
 6. The stats panel always shows the strategy tier (BTS-1.36).
 7. Every data view has designed states: loading, empty, error, partial (gaps, warnings), and for live runs, live with the last update time and disconnected.
-8. Density: compact on desktop (about 32 px controls, tight tables). On phones: one column, 44 px touch targets, chart full width, then stats, then tables.
+8. Density: compact on desktop (about 32 px controls, tight tables). On phones: one column, 44 px touch targets, chart full width, then stats, then tables. shadcn `Button` `size="sm"` is 28 px and `size="icon"` 32 px, so a button shown on phones adds `max-md:h-11` or `max-md:size-11`. The shared `components/ui/table.tsx` (`TableHead h-10 … text-foreground`) doesn't meet DESIGN.md's table rule (28 px rows, headers 12/500 muted); meet it as the Data page's wrappers in `features/data-view/parts.tsx` do.
 9. Light and dark themes come from one token set; both are designed and checked.
 10. Mock numbers appear only in mockups, labelled as mock. Built screens show only API values.
 
