@@ -18,6 +18,7 @@
 | `specs/agent-workflow/<slug>/` | One piece of repo tooling work (6.4): a temporary `plan.md`, and a permanent `spec.md` when the founder asks for one | `AC-1`, `D-1` |
 | `specs/_template/` | Templates for `spec.md` and `plan.md` | — |
 | `strategies/<type>/` | The founder's strategy descriptions, one folder per strategy type: `README.md` and the verbatim `source/` files (read-only). Conventions: [strategies/README.md](strategies/README.md) | — |
+| `specs/<project>/bugs/bugs_<YYYY-MM-DD>.md` | Bugs found in use in one project on one day, not yet fixed, until each moves to a B6 item or a spec fix | — |
 | `guides/<slug>.md` | How-to guides, one task each. Result doc (3.5) | — |
 | `../<project>/README.md` | Project overview, API, env vars, ops and runbook commands. Result doc (3.5). API reference is generated from the OpenAPI schema (B4.15), not hand-written | — |
 | `original_context/promt.txt` | The founder's original brief, in Russian. Read-only | — |
