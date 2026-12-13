@@ -14,7 +14,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 4700,
+      "h": 5000,
       "title": "Foundations"
     },
     "RunViewer.dc.html": {
@@ -303,6 +303,14 @@
       "size": "m",
       "fill": "green",
       "text": "Round 4 · approved 2026-12-11\n\n1. Log tab beside Run details, desktop and phone, backtest and live: warnings and errors the run met, with a level filter. Live adds rejected and requoted orders, terminal lost/reconnected, restarts.\n2. Run not found: its own page (unknown ID, cut-off link); try Mock state on the desktop board.\n3. Launch: period.from and period.to show the local time under the field as you type.\n4. Reused run (B4.8): Run with the same inputs as an earlier run opens that run with a neutral note (board right of this sticky).\n\nAlso: the partial-data strip opens the Log; Run details › Same-bar rule fixed to B1.24.\n\nDecisions: Foundations, section 11."
+    },
+    "round5open": {
+      "x": 6080,
+      "y": 5780,
+      "w": 600,
+      "size": "m",
+      "fill": "green",
+      "text": "Round 5 · approved 2026-12-13 (spec fixes-2026-12-13)\n\nDecisions: Foundations, section 12.\n\nChanged: Launch, LaunchRerunSave and LaunchLiveDark (field rows), Data and DataDark (rows), Foundations section 12.\n\nLaunch now opens eurusd_a with two edits:\n• early_exit: Off · margin_zone_e50 default: On · Set to default, not edited\n• costs.min_spread_points 4 → 6: edited · Undo edit and Set to default\n• take_profit mz0 → mz100: edited · Undo edit only (the opened value is the default)\n• costs.spread_points: default: none, no Set to default; the switch hugs its buttons\n• timeframes: M1 + H4 · Fixed by margin_zone_e50\nHeader: Undo all edits (was Reset edits).\n\nData: a click, Enter or Space on a row opens it; no Details or Versions button. The open row has a background and a bold key; DataDark shows the focus ring on GBPUSD.\n\nTry it: in Launch press Set to default on early_exit, then Undo edit; switch risk.mode away and back."
     }
   },
   "designSystems": []

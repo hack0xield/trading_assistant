@@ -23,6 +23,9 @@ a{color:inherit}a:hover{opacity:.8}
 .dv .ib:hover{background:var(--surface2)}
 .dv .btn{height:32px;padding:0 12px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 13px Geist,sans-serif;cursor:pointer;white-space:nowrap}
 .dv .sm{height:24px;padding:0 8px;font-size:12px}
+.dv .t tbody tr.rw{cursor:pointer}
+.dv .t tbody tr.rw:hover th,.dv .t tbody tr.rw:hover td{background:var(--surface2)}
+.dv .t tbody tr.rw:focus-visible,.dv .t tbody tr.ring{outline:2px solid var(--primary);outline-offset:-2px}
 .dv .cell{height:20px;border-radius:2px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;font-variant-numeric:tabular-nums}
 .dv .sk{background:var(--surface2);border-radius:2px}
 </style>
@@ -68,16 +71,16 @@ a{color:inherit}a:hover{opacity:.8}
 <section aria-labelledby="pd-h" style="display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
 <h2 id="pd-h" style="margin:0;font-size:13px;font-weight:600">Price data <span style="font-weight:400;color:var(--muted)">4 profile symbols</span></h2>
-<span style="font-size:12px;color:var(--muted)">Only M1 is cached; every timeframe is built from it, so one row covers all timeframes of an instrument. Weekends, holidays and daily breaks are not gaps.</span>
+<span style="font-size:12px;color:var(--muted)">Only M1 is cached; every timeframe is built from it, so one row covers all timeframes of an instrument. Weekends, holidays and daily breaks are not gaps. Click a row to show its months.</span>
 </div>
 <div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow-x:auto">
 <table class="t">
-<thead><tr><th scope="col" style="width:10%">Symbol</th><th scope="col" style="width:10%">Cached from</th><th scope="col" style="width:9%">Cached to</th><th scope="col" style="width:7%;text-align:right">Months</th><th scope="col" style="width:11%">History from</th><th scope="col" style="width:7%;text-align:right">Gaps</th><th scope="col" style="width:10%;text-align:right">Longest gap</th><th scope="col" style="width:11%;text-align:right">Closed weekdays</th><th scope="col" style="width:9%;text-align:right">Outlier bars</th><th scope="col" style="width:9%">Calendar</th><th scope="col" style="width:7%;text-align:right"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Details</span></th></tr></thead>
+<thead><tr><th scope="col" style="width:11%">Symbol</th><th scope="col" style="width:11%">Cached from</th><th scope="col" style="width:10%">Cached to</th><th scope="col" style="width:7%;text-align:right">Months</th><th scope="col" style="width:12%">History from</th><th scope="col" style="width:7%;text-align:right">Gaps</th><th scope="col" style="width:10%;text-align:right">Longest gap</th><th scope="col" style="width:12%;text-align:right">Closed weekdays</th><th scope="col" style="width:10%;text-align:right">Outlier bars</th><th scope="col" style="width:10%">Calendar</th></tr></thead>
 <tbody>
-<tr><th scope="row" style="{{rowSel.EURUSD}}">EURUSD</th><td style="{{rowSel.EURUSD}}">2015-01</td><td style="{{rowSel.EURUSD}}">2026-11</td><td style="text-align:right;{{rowSel.EURUSD}}">143</td><td style="{{rowSel.EURUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.EURUSD}}"><span style="color:var(--warn)">⚠ </span>12</td><td style="text-align:right;{{rowSel.EURUSD}}">2 h 05 m</td><td style="text-align:right;{{rowSel.EURUSD}}">41</td><td style="text-align:right;{{rowSel.EURUSD}}">2</td><td style="{{rowSel.EURUSD}}">v7</td><td style="text-align:right;{{rowSel.EURUSD}}"><button class="btn sm" aria-pressed="{{pressed.EURUSD}}" onClick="{{pick.EURUSD}}">Details</button></td></tr>
-<tr><th scope="row" style="{{rowSel.GBPUSD}}">GBPUSD</th><td style="{{rowSel.GBPUSD}}">2020-10</td><td style="{{rowSel.GBPUSD}}">2026-11</td><td style="text-align:right;{{rowSel.GBPUSD}}">74</td><td style="{{rowSel.GBPUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.GBPUSD}}"><span style="color:var(--warn)">⚠ </span>4</td><td style="text-align:right;{{rowSel.GBPUSD}}">48 m</td><td style="text-align:right;{{rowSel.GBPUSD}}">25</td><td style="text-align:right;{{rowSel.GBPUSD}}">0</td><td style="{{rowSel.GBPUSD}}">v7</td><td style="text-align:right;{{rowSel.GBPUSD}}"><button class="btn sm" aria-pressed="{{pressed.GBPUSD}}" onClick="{{pick.GBPUSD}}">Details</button></td></tr>
-<tr><th scope="row" style="{{rowSel.XAUUSD}}">XAUUSD</th><td style="{{rowSel.XAUUSD}}">2020-10</td><td style="{{rowSel.XAUUSD}}">2026-11</td><td style="text-align:right;{{rowSel.XAUUSD}}">74</td><td style="{{rowSel.XAUUSD}}">2017-06-12</td><td style="text-align:right;{{rowSel.XAUUSD}}"><span style="color:var(--warn)">⚠ </span>31</td><td style="text-align:right;{{rowSel.XAUUSD}}">1 h 10 m</td><td style="text-align:right;{{rowSel.XAUUSD}}">27</td><td style="text-align:right;{{rowSel.XAUUSD}}">5</td><td style="{{rowSel.XAUUSD}}">v7</td><td style="text-align:right;{{rowSel.XAUUSD}}"><button class="btn sm" aria-pressed="{{pressed.XAUUSD}}" onClick="{{pick.XAUUSD}}">Details</button></td></tr>
-<tr><th scope="row" style="{{rowSel.USDJPY}}">USDJPY</th><td style="color:var(--muted);{{rowSel.USDJPY}}">not cached</td><td style="color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;{{rowSel.USDJPY}}">0</td><td style="{{rowSel.USDJPY}}">2015-01-02</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="{{rowSel.USDJPY}}">v7</td><td style="text-align:right;{{rowSel.USDJPY}}"><button class="btn sm" aria-pressed="{{pressed.USDJPY}}" onClick="{{pick.USDJPY}}">Details</button></td></tr>
+<tr class="rw {{ring.EURUSD}}" tabindex="0" aria-current="{{pressed.EURUSD}}" onClick="{{pick.EURUSD}}" onKeyDown="{{key.EURUSD}}"><th scope="row" style="{{keySel.EURUSD}}">EURUSD</th><td style="{{rowSel.EURUSD}}">2015-01</td><td style="{{rowSel.EURUSD}}">2026-11</td><td style="text-align:right;{{rowSel.EURUSD}}">143</td><td style="{{rowSel.EURUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.EURUSD}}"><span style="color:var(--warn)">⚠ </span>12</td><td style="text-align:right;{{rowSel.EURUSD}}">2 h 05 m</td><td style="text-align:right;{{rowSel.EURUSD}}">41</td><td style="text-align:right;{{rowSel.EURUSD}}">2</td><td style="{{rowSel.EURUSD}}">v7</td></tr>
+<tr class="rw {{ring.GBPUSD}}" tabindex="0" aria-current="{{pressed.GBPUSD}}" onClick="{{pick.GBPUSD}}" onKeyDown="{{key.GBPUSD}}"><th scope="row" style="{{keySel.GBPUSD}}">GBPUSD</th><td style="{{rowSel.GBPUSD}}">2020-10</td><td style="{{rowSel.GBPUSD}}">2026-11</td><td style="text-align:right;{{rowSel.GBPUSD}}">74</td><td style="{{rowSel.GBPUSD}}">2015-01-02</td><td style="text-align:right;{{rowSel.GBPUSD}}"><span style="color:var(--warn)">⚠ </span>4</td><td style="text-align:right;{{rowSel.GBPUSD}}">48 m</td><td style="text-align:right;{{rowSel.GBPUSD}}">25</td><td style="text-align:right;{{rowSel.GBPUSD}}">0</td><td style="{{rowSel.GBPUSD}}">v7</td></tr>
+<tr class="rw {{ring.XAUUSD}}" tabindex="0" aria-current="{{pressed.XAUUSD}}" onClick="{{pick.XAUUSD}}" onKeyDown="{{key.XAUUSD}}"><th scope="row" style="{{keySel.XAUUSD}}">XAUUSD</th><td style="{{rowSel.XAUUSD}}">2020-10</td><td style="{{rowSel.XAUUSD}}">2026-11</td><td style="text-align:right;{{rowSel.XAUUSD}}">74</td><td style="{{rowSel.XAUUSD}}">2017-06-12</td><td style="text-align:right;{{rowSel.XAUUSD}}"><span style="color:var(--warn)">⚠ </span>31</td><td style="text-align:right;{{rowSel.XAUUSD}}">1 h 10 m</td><td style="text-align:right;{{rowSel.XAUUSD}}">27</td><td style="text-align:right;{{rowSel.XAUUSD}}">5</td><td style="{{rowSel.XAUUSD}}">v7</td></tr>
+<tr class="rw {{ring.USDJPY}}" tabindex="0" aria-current="{{pressed.USDJPY}}" onClick="{{pick.USDJPY}}" onKeyDown="{{key.USDJPY}}"><th scope="row" style="{{keySel.USDJPY}}">USDJPY</th><td style="color:var(--muted);{{rowSel.USDJPY}}">not cached</td><td style="color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;{{rowSel.USDJPY}}">0</td><td style="{{rowSel.USDJPY}}">2015-01-02</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="text-align:right;color:var(--muted);{{rowSel.USDJPY}}">—</td><td style="{{rowSel.USDJPY}}">v7</td></tr>
 </tbody>
 </table>
 </div>
@@ -155,15 +158,15 @@ a{color:inherit}a:hover{opacity:.8}
 <section aria-labelledby="rd-h" style="display:flex;flex-direction:column;gap:8px">
 <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
 <h2 id="rd-h" style="margin:0;font-size:13px;font-weight:600">Reference datasets <span style="font-weight:400;color:var(--muted)">3</span></h2>
-<span style="font-size:12px;color:var(--muted)">Each import is a new version; versions never change. A run records the version it read; a config may pin one.</span>
+<span style="font-size:12px;color:var(--muted)">Each import is a new version; versions never change. A run records the version it read; a config may pin one. Click a row to show its versions.</span>
 </div>
 <div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow-x:auto">
 <table class="t">
-<thead><tr><th scope="col" style="width:14%">Dataset</th><th scope="col" style="width:11%">Kind</th><th scope="col" style="width:12%">Scope</th><th scope="col" style="width:6%">Latest</th><th scope="col" style="width:8%;text-align:right">Rows</th><th scope="col" style="width:9%">From</th><th scope="col" style="width:9%">To</th><th scope="col" style="width:12%">Imported</th><th scope="col" style="width:12%">Source</th><th scope="col" style="width:7%;text-align:right"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Versions</span></th></tr></thead>
+<thead><tr><th scope="col" style="width:16%">Dataset</th><th scope="col" style="width:12%">Kind</th><th scope="col" style="width:14%">Scope</th><th scope="col" style="width:7%">Latest</th><th scope="col" style="width:8%;text-align:right">Rows</th><th scope="col" style="width:10%">From</th><th scope="col" style="width:10%">To</th><th scope="col" style="width:12%">Imported</th><th scope="col" style="width:11%">Source</th></tr></thead>
 <tbody>
-<tr><th scope="row" translate="no" style="{{dsSel.cme_margins}}">cme_margins</th><td style="{{dsSel.cme_margins}}">effective-dated</td><td style="{{dsSel.cme_margins}}">global</td><td style="{{dsSel.cme_margins}}">v4</td><td style="text-align:right;{{dsSel.cme_margins}}">1,284</td><td style="{{dsSel.cme_margins}}">2010-01-04</td><td style="{{dsSel.cme_margins}}">2026-12-01</td><td style="{{dsSel.cme_margins}}">2026-12-02 14:10</td><td style="{{dsSel.cme_margins}}">stdin</td><td style="text-align:right;{{dsSel.cme_margins}}"><button class="btn sm" aria-pressed="{{dsPressed.cme_margins}}" onClick="{{dsPick.cme_margins}}">Versions</button></td></tr>
-<tr><th scope="row" translate="no" style="{{dsSel.instrument_specs}}">instrument_specs</th><td style="{{dsSel.instrument_specs}}">effective-dated</td><td style="{{dsSel.instrument_specs}}" translate="no">metaquotes-demo</td><td style="{{dsSel.instrument_specs}}">v3</td><td style="text-align:right;{{dsSel.instrument_specs}}">12</td><td style="{{dsSel.instrument_specs}}">2026-11-12</td><td style="{{dsSel.instrument_specs}}">2026-12-05</td><td style="{{dsSel.instrument_specs}}">2026-12-05 09:00</td><td style="{{dsSel.instrument_specs}}">snapshot-specs</td><td style="text-align:right;{{dsSel.instrument_specs}}"><button class="btn sm" aria-pressed="{{dsPressed.instrument_specs}}" onClick="{{dsPick.instrument_specs}}">Versions</button></td></tr>
-<tr><th scope="row" translate="no" style="{{dsSel.trading_calendar}}">trading_calendar</th><td style="{{dsSel.trading_calendar}}">effective-dated</td><td style="{{dsSel.trading_calendar}}" translate="no">metaquotes-demo</td><td style="{{dsSel.trading_calendar}}">v7</td><td style="text-align:right;{{dsSel.trading_calendar}}">11,862</td><td style="{{dsSel.trading_calendar}}">2015-01-02</td><td style="{{dsSel.trading_calendar}}">2026-11-30</td><td style="{{dsSel.trading_calendar}}">2026-12-01 03:00</td><td style="{{dsSel.trading_calendar}}">infer-calendar</td><td style="text-align:right;{{dsSel.trading_calendar}}"><button class="btn sm" aria-pressed="{{dsPressed.trading_calendar}}" onClick="{{dsPick.trading_calendar}}">Versions</button></td></tr>
+<tr class="rw" tabindex="0" aria-current="{{dsPressed.cme_margins}}" onClick="{{dsPick.cme_margins}}" onKeyDown="{{dsKey.cme_margins}}"><th scope="row" translate="no" style="{{dsKeySel.cme_margins}}">cme_margins</th><td style="{{dsSel.cme_margins}}">effective-dated</td><td style="{{dsSel.cme_margins}}">global</td><td style="{{dsSel.cme_margins}}">v4</td><td style="text-align:right;{{dsSel.cme_margins}}">1,284</td><td style="{{dsSel.cme_margins}}">2010-01-04</td><td style="{{dsSel.cme_margins}}">2026-12-01</td><td style="{{dsSel.cme_margins}}">2026-12-02 14:10</td><td style="{{dsSel.cme_margins}}">stdin</td></tr>
+<tr class="rw" tabindex="0" aria-current="{{dsPressed.instrument_specs}}" onClick="{{dsPick.instrument_specs}}" onKeyDown="{{dsKey.instrument_specs}}"><th scope="row" translate="no" style="{{dsKeySel.instrument_specs}}">instrument_specs</th><td style="{{dsSel.instrument_specs}}">effective-dated</td><td style="{{dsSel.instrument_specs}}" translate="no">metaquotes-demo</td><td style="{{dsSel.instrument_specs}}">v3</td><td style="text-align:right;{{dsSel.instrument_specs}}">12</td><td style="{{dsSel.instrument_specs}}">2026-11-12</td><td style="{{dsSel.instrument_specs}}">2026-12-05</td><td style="{{dsSel.instrument_specs}}">2026-12-05 09:00</td><td style="{{dsSel.instrument_specs}}">snapshot-specs</td></tr>
+<tr class="rw" tabindex="0" aria-current="{{dsPressed.trading_calendar}}" onClick="{{dsPick.trading_calendar}}" onKeyDown="{{dsKey.trading_calendar}}"><th scope="row" translate="no" style="{{dsKeySel.trading_calendar}}">trading_calendar</th><td style="{{dsSel.trading_calendar}}">effective-dated</td><td style="{{dsSel.trading_calendar}}" translate="no">metaquotes-demo</td><td style="{{dsSel.trading_calendar}}">v7</td><td style="text-align:right;{{dsSel.trading_calendar}}">11,862</td><td style="{{dsSel.trading_calendar}}">2015-01-02</td><td style="{{dsSel.trading_calendar}}">2026-11-30</td><td style="{{dsSel.trading_calendar}}">2026-12-01 03:00</td><td style="{{dsSel.trading_calendar}}">infer-calendar</td></tr>
 </tbody>
 </table>
 </div>
@@ -195,7 +198,7 @@ a{color:inherit}a:hover{opacity:.8}
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"view":{"editor":"enum","options":["ready","loading","error","empty"],"default":"ready"},"$preview":{"width":1440,"height":1400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"view":{"editor":"enum","options":["ready","loading","error","empty"],"default":"ready"},"focusRow":{"editor":"enum","options":["none","EURUSD","GBPUSD","XAUUSD","USDJPY"],"default":"none"},"$preview":{"width":1440,"height":1400}}'>
 class Component extends DCLogic {
   renderVals() {
     const st = this.state || {};
@@ -256,8 +259,12 @@ class Component extends DCLogic {
       years.push({ year: y, cells });
     }
     const selStyle = 'background:var(--surface2)';
-    const rowSel = {}, pressed = {}, pick = {};
-    Object.keys(SYMS).forEach((k) => { rowSel[k] = k === symName ? selStyle : ''; pressed[k] = k === symName; pick[k] = () => this.setState({ sym: k }); });
+    const keyStyle = selStyle + ';font-weight:600';
+    // A row opens on click, Enter or Space, like the run viewer's rows; the open row: background, bold key, aria-current.
+    const onKey = (go) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+    const focusRow = this.props.focusRow || 'none';
+    const rowSel = {}, keySel = {}, pressed = {}, pick = {}, key = {}, ring = {};
+    Object.keys(SYMS).forEach((k) => { rowSel[k] = k === symName ? selStyle : ''; keySel[k] = k === symName ? keyStyle : ''; pressed[k] = k === symName; pick[k] = () => this.setState({ sym: k }); key[k] = onKey(pick[k]); ring[k] = k === focusRow ? 'ring' : ''; });
 
     const DS = {
       cme_margins: { desc: 'CME maintenance margin per contract in USD, front month of EC (6E), BP (6B) and GC', versions: [['v4', '1,284', '2010-01-04', '2026-12-01', '2026-12-02 14:10', 'stdin', '9f3c1e0a…41d2'], ['v3', '1,262', '2010-01-04', '2026-11-03', '2026-11-04 10:22', 'stdin', '1b7e88c4…0a9f'], ['v2', '1,240', '2010-01-04', '2026-10-01', '2026-10-02 18:05', 'margins_2026-10.csv', 'c40d2b91…77e3'], ['v1', '1,218', '2010-01-04', '2026-09-01', '2026-09-03 12:40', 'margins_2026-09.csv', '5a2f9d13…e6b0']] },
@@ -265,15 +272,15 @@ class Component extends DCLogic {
       trading_calendar: { desc: 'Open, closed or unknown per symbol and broker day, with the daily break, inferred from cached M1 bars', versions: [['v7', '11,862', '2015-01-02', '2026-11-30', '2026-12-01 03:00', 'infer-calendar', 'e5b1f3c9…18a7'], ['v6', '11,840', '2015-01-02', '2026-10-31', '2026-11-01 03:00', 'infer-calendar', '44c0de27…b2e1'], ['v5', '6,712', '2015-01-02', '2026-09-30', '2026-10-01 03:00', 'infer-calendar', '8d19a6f0…5c3e']] },
     };
     const dsName = st.ds || 'cme_margins';
-    const dsSel = {}, dsPressed = {}, dsPick = {};
-    Object.keys(DS).forEach((k) => { dsSel[k] = k === dsName ? selStyle : ''; dsPressed[k] = k === dsName; dsPick[k] = () => this.setState({ ds: k }); });
+    const dsSel = {}, dsKeySel = {}, dsPressed = {}, dsPick = {}, dsKey = {};
+    Object.keys(DS).forEach((k) => { dsSel[k] = k === dsName ? selStyle : ''; dsKeySel[k] = k === dsName ? keyStyle : ''; dsPressed[k] = k === dsName; dsPick[k] = () => this.setState({ ds: k }); dsKey[k] = onKey(dsPick[k]); });
     const months = years.reduce((a, y) => a + y.cells.filter((c) => c.title.indexOf('cached,') > 0).length, 0);
 
     return {
       vars: theme === 'dark' ? D : L,
       toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
       isLoading: view === 'loading', isError: view === 'error', isReady: view === 'ready', isEmpty: view === 'empty',
-      rowSel, pressed, pick, dsSel, dsPressed, dsPick,
+      rowSel, keySel, pressed, pick, key, ring, dsSel, dsKeySel, dsPressed, dsPick, dsKey,
       sym: {
         name: symName, meta: S.meta, years, notCached: !S.cached,
         gridLabel: symName + ' M1 coverage by month, 2015 to 2026: ' + months + ' months cached, ' + S.gapCount + ' gaps',

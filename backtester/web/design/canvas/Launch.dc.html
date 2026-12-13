@@ -19,6 +19,8 @@ a{color:inherit}a:hover{opacity:.8}
 .ln .btn:disabled{opacity:.4;cursor:not-allowed}
 .ln .pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
 .ln .ghost{border-color:transparent;background:transparent}
+.ln .ghost:not(:disabled):hover{background:var(--surface2)}
+.ln .rb{height:24px;padding:0 8px;font-size:12px}
 .ln .tr{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:4px;background:transparent;color:var(--fg);font:13px Geist,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
 .ln .tr:hover{background:var(--surface2)}
 .ln .in{height:32px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:13px Geist,sans-serif;font-variant-numeric:tabular-nums}
@@ -71,7 +73,7 @@ a{color:inherit}a:hover{opacity:.8}
 <span translate="no" style="font-size:16px;font-weight:600;color:var(--muted)">{{head.strategy}}</span>
 <sc-if value="{{head.hasTier}}" hint-placeholder-val="{{ true }}"><span class="bdg" style="{{head.tierStyle}}">{{head.tier}}</span></sc-if>
 <div style="margin-left:auto;display:flex;gap:8px">
-<button class="btn ghost" onClick="{{resetAll}}" disabled="{{noEdits}}">Reset edits</button>
+<button class="btn ghost" onClick="{{resetAll}}" disabled="{{noEdits}}" title="Put back every field, the period and the datasets as the page opened">Undo all edits</button>
 <button class="btn" onClick="{{openSave}}">Save as config…</button>
 <button class="btn pri" onClick="{{start}}" disabled="{{blocked}}">{{primaryLabel}}</button>
 </div>
@@ -121,7 +123,7 @@ a{color:inherit}a:hover{opacity:.8}
 <select id="{{f.id}}" class="in" value="{{f.val}}" onChange="{{f.change}}" style="width:100%"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select>
 </sc-if>
 <sc-if value="{{f.isSeg}}" hint-placeholder-val="{{ false }}">
-<div class="seg" role="group" aria-label="{{f.label}}" id="{{f.id}}"><sc-for list="{{f.segs}}" as="o" hint-placeholder-count="3"><button aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div>
+<div class="seg" role="group" aria-label="{{f.label}}" id="{{f.id}}" style="align-self:flex-start"><sc-for list="{{f.segs}}" as="o" hint-placeholder-count="3"><button aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div>
 </sc-if>
 <sc-if value="{{f.isBool}}" hint-placeholder-val="{{ false }}">
 <label style="display:inline-flex;align-items:center;gap:8px;height:32px"><input id="{{f.id}}" type="checkbox" checked="{{f.checked}}" onChange="{{f.change}}" style="width:16px;height:16px;margin:0;accent-color:var(--primary)">{{f.boolText}}</label>
@@ -132,9 +134,9 @@ a{color:inherit}a:hover{opacity:.8}
 <sc-if value="{{f.err}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:var(--err)">{{f.err}}</span></sc-if>
 <sc-if value="{{f.hint}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">{{f.hint}}</span></sc-if>
 </div>
-<div style="display:flex;align-items:center;gap:8px;min-height:32px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex-wrap:wrap">
-<span>{{f.meta}}</span>
-<sc-if value="{{f.edited}}" hint-placeholder-val="{{ false }}"><button class="btn ghost" onClick="{{f.reset}}" style="height:24px;padding:0 6px;font-size:12px;margin-left:auto">Reset to {{f.baseText}}</button></sc-if>
+<div style="display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-height:32px;min-width:0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">
+<span>{{f.a.pre}}<sc-if value="{{f.a.type}}" hint-placeholder-val="{{ true }}"><span class="mono" translate="no">{{f.a.type}}</span></sc-if>{{f.a.mid}}<span style="{{f.a.valStyle}}">{{f.a.val}}</span>{{f.a.rest}}</span>
+<sc-if value="{{f.hasBtns}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:6px;flex-wrap:wrap"><sc-if value="{{f.showUndo}}" hint-placeholder-val="{{ false }}"><button class="btn rb" onClick="{{f.undo}}" title="{{f.undoTip}}" aria-label="{{f.undoTip}}">Undo edit</button></sc-if><sc-if value="{{f.showSet}}" hint-placeholder-val="{{ false }}"><button class="btn rb" onClick="{{f.setDef}}" title="{{f.setTip}}" aria-label="{{f.setTip}}">Set to default</button></sc-if></div></sc-if>
 </div>
 </div>
 </sc-for>
@@ -284,17 +286,21 @@ class Component extends DCLogic {
       trading_calendar: { latest: 7, kind: 'effective-dated · metaquotes-demo', desc: 'Open, closed or unknown per symbol and broker day, with the daily break' },
       instrument_specs: { latest: 3, kind: 'effective-dated · metaquotes-demo', desc: 'MT5 symbol properties: digits, contract size, margins, tick value' },
     };
-    const sel = st.sel || { type: 'margin_zone_e50', name: 'eurusd_c' };
+    const sel = st.sel || { type: 'margin_zone_e50', name: 'eurusd_a' };
     const T = TYPES[sel.type];
 
     // The values a type or config starts from.
     const base = { symbol: '', tf: T.tfFixed ? T.tfFixed : '', from: '', to: '', risk_mode: 'fixed', volume: '1.00', percent: '', money: '', spread_mode: 'fixed', spread_points: '', min_spread_points: '0', commission_per_lot: '0.00', slippage_points: '0', balance: '100000.00', leverage: '100', ds_cme_margins: 'off', ds_trading_calendar: 'latest' };
     T.params.forEach((p) => { base[p.k] = p.kind === 'bool' ? p.def : String(p.def); });
     T.dsRequired.forEach((d) => { base['ds_' + d] = 'latest'; });
+    // The type's own defaults; keys in NODEF and the dataset choices have none.
+    const typeBase = Object.assign({}, base);
+    const NODEF = { symbol: 1, tf: 1, from: 1, to: 1, spread_mode: 1, spread_points: 1, percent: 1, money: 1 };
     if (sel.name) {
       base.symbol = sel.name.slice(0, 6).toUpperCase();
       if (sel.type === 'margin_zone_e50') {
         Object.assign(base, { from: '2020-10-01', to: '2026-09-30', spread_mode: 'bar', min_spread_points: '4' });
+        if (sel.name === 'eurusd_a') base.early_exit = false;
         if (sel.name.endsWith('_money')) Object.assign(base, { risk_mode: 'money', volume: '', money: '1000.00' });
       } else {
         const m1 = sel.name.indexOf('_m1') > 0;
@@ -305,8 +311,8 @@ class Component extends DCLogic {
     }
     if (rerun) Object.assign(base, { ds_cme_margins: 'v4', ds_trading_calendar: 'v7' });
 
-    const preset = { form: { take_profit: 'mz100' }, invalid: { take_profit: 'mz100', zigzag_depth: '1', from: '2027-01-04' }, shortHistory: { from: '2010-01-01' }, starting: {}, startError: {}, save: { take_profit: 'mz100' }, saveError: { take_profit: 'mz100' } };
-    const edits = st.edits || (sel.type === 'margin_zone_e50' && sel.name === 'eurusd_c' ? (preset[mock] || {}) : {});
+    const preset = { form: { take_profit: 'mz100', min_spread_points: '6' }, invalid: { take_profit: 'mz100', zigzag_depth: '1', from: '2027-01-04' }, shortHistory: { from: '2010-01-01' }, starting: {}, startError: {}, save: { take_profit: 'mz100', min_spread_points: '6' }, saveError: { take_profit: 'mz100' } };
+    const edits = st.edits || (sel.type === 'margin_zone_e50' && sel.name === 'eurusd_a' ? (preset[mock] || {}) : {});
     const val = (k) => (k in edits ? edits[k] : base[k]);
     const setEdit = (k, v) => this.setState({ edits: Object.assign({}, edits, { [k]: v }) });
     const unEdit = (k) => { const e = Object.assign({}, edits); delete e[k]; this.setState({ edits: e }); };
@@ -339,13 +345,24 @@ class Component extends DCLogic {
       const v = o.kind === 'info' ? o.value : val(k);
       const b = base[k];
       const edited = o.kind !== 'info' && String(v) !== String(b);
+      const hasDef = o.kind !== 'info' && !NODEF[k] && k.indexOf('ds_') !== 0 && k in typeBase;
+      const d = hasDef ? typeBase[k] : undefined;
+      const disp = (x) => (x === true ? 'On' : x === false ? 'Off' : x === '' || x == null ? 'empty' : o.show ? o.show(x) : o.opts ? ((o.opts.find((y) => y.v === String(x)) || {}).label || String(x)) : String(x));
+      // Set to default hides when Undo edit would set the same value (AC-10).
+      const showUndo = edited;
+      const showSet = hasDef && String(v) !== String(d) && !(edited && String(b) === String(d));
+      const a = o.kind === 'info'
+        ? (o.fixedBy ? { pre: 'Fixed by ', type: sel.type, mid: '', val: '', valStyle: '', rest: '' } : { pre: '', type: '', mid: '', val: '', valStyle: '', rest: o.meta || '' })
+        : { pre: '', type: sel.type, mid: ' default: ', val: hasDef ? disp(d) : 'none', valStyle: hasDef ? 'color:var(--fg)' : '', rest: o.range ? ' · ' + o.range : '' };
       let err = o.check ? o.check(v) : '';
       if (o.extra && !err) err = o.extra(v);
       if (err) errs.push({ text: (o.label || k) + ': ' + err, href: '#f-' + k });
       const r = {
-        id: 'f-' + k, label: o.label || k, desc: o.desc || '', meta: o.meta || '', edited, err, hint: !err && o.hint ? o.hint(v) : '',
-        baseText: b === true ? 'on' : b === false ? 'off' : (b === '' ? 'empty' : (o.optLabel ? o.optLabel(b) : String(b))),
-        reset: () => unEdit(k), val: v, unit: o.unit || '', prefix: o.prefix || '',
+        id: 'f-' + k, label: o.label || k, desc: o.desc || '', a, edited, err, hint: !err && o.hint ? o.hint(v) : '',
+        hasBtns: showUndo || showSet, showUndo, showSet,
+        undo: () => unEdit(k), setDef: () => (String(b) === String(d) ? unEdit(k) : setEdit(k, d)),
+        undoTip: 'Undo edit: back to ' + disp(b), setTip: 'Set to default: ' + (hasDef ? disp(d) : ''),
+        val: v, unit: o.unit || '', prefix: o.prefix || '',
         isInput: ['int', 'float', 'date', 'text'].indexOf(o.kind) >= 0, isSelect: o.kind === 'select', isSeg: o.kind === 'seg', isBool: o.kind === 'bool', isInfo: o.kind === 'info',
         inputmode: o.kind === 'int' ? 'numeric' : o.kind === 'float' ? 'decimal' : 'text',
         inputClass: o.kind === 'date' || o.kind === 'text' ? 'in' : 'in num',
@@ -361,10 +378,10 @@ class Component extends DCLogic {
       };
       return r;
     };
-    const intRow = (p) => row({ k: p.k, kind: 'int', desc: p.desc, unit: p.unit, check: intCheck(p.min, p.max), meta: 'Default ' + fmt(p.def) + ' · ' + fmt(p.min) + ' to ' + fmt(p.max), extra: p.extra });
+    const intRow = (p) => row({ k: p.k, kind: 'int', desc: p.desc, unit: p.unit, check: intCheck(p.min, p.max), range: fmt(p.min) + ' to ' + fmt(p.max), extra: p.extra });
     const paramRow = (p) => {
-      if (p.kind === 'bool') return row({ k: p.k, kind: 'bool', desc: p.desc, meta: 'Default ' + (p.def ? 'on' : 'off') });
-      if (p.kind === 'enum') return row({ k: p.k, kind: p.opts.length > 3 ? 'select' : 'seg', desc: p.desc, opts: p.opts.map((x) => ({ v: x, label: x })), meta: 'Default ' + p.def + ' · ' + p.opts.length + ' choices' });
+      if (p.kind === 'bool') return row({ k: p.k, kind: 'bool', desc: p.desc });
+      if (p.kind === 'enum') return row({ k: p.k, kind: p.opts.length > 3 ? 'select' : 'seg', desc: p.desc, opts: p.opts.map((x) => ({ v: x, label: x })), range: p.opts.length + ' choices' });
       const extra = p.k === 'slow' ? (s) => (Number(s) <= Number(val('fast')) ? 'Must be above fast (' + val('fast') + ')' : '') : p.k === 'max_atr_points' ? (s) => (Number(s) > 0 && Number(s) < Number(val('min_atr_points')) ? 'Must not be below min_atr_points' : '') : null;
       return intRow(Object.assign({}, p, { extra }));
     };
@@ -379,17 +396,17 @@ class Component extends DCLogic {
 
     // Instrument and period
     const inst = [
-      row({ k: 'symbol', label: 'instruments', kind: 'select', desc: 'One instrument per run; multi-symbol runs come with B5.8', opts: [{ v: '', label: 'Pick an instrument' }].concat(T.symbols.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), meta: sel.type === 'margin_zone_e50' ? 'No default · EURUSD, GBPUSD or XAUUSD' : 'No default · any profile symbol' }),
+      row({ k: 'symbol', label: 'instruments', kind: 'select', desc: 'One instrument per run; multi-symbol runs come with B5.8', opts: [{ v: '', label: 'Pick an instrument' }].concat(T.symbols.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), range: sel.type === 'margin_zone_e50' ? 'EURUSD, GBPUSD or XAUUSD' : 'any profile symbol' }),
       T.tfFixed
-        ? row({ k: 'tf', label: 'timeframes', kind: 'info', value: 'M1 + H4', desc: 'Signals on H4 closes; M1 for fills and daily closes', meta: 'Fixed by the type' })
-        : row({ k: 'tf', label: 'timeframes', kind: 'select', desc: 'The bars the strategy reads; fills always use M1', opts: [{ v: '', label: 'Pick a timeframe' }].concat(T.tfOptions.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), meta: 'No default · exactly 1' }),
+        ? row({ k: 'tf', label: 'timeframes', kind: 'info', value: 'M1 + H4', desc: 'Signals on H4 closes; M1 for fills and daily closes', fixedBy: true })
+        : row({ k: 'tf', label: 'timeframes', kind: 'select', desc: 'The bars the strategy reads; fills always use M1', opts: [{ v: '', label: 'Pick a timeframe' }].concat(T.tfOptions.map((s) => ({ v: s, label: s }))), check: (s) => (s ? '' : 'Required'), range: 'exactly 1' }),
     ];
     if (!live) {
       // Broker days are in server time (Europe/Athens for metaquotes-demo); shown with the browser's zone as typed (main-spec 4.7.5).
       const euOff = (d) => { const y = d.getUTCFullYear(); const lastSun = (m) => { const t = new Date(Date.UTC(y, m + 1, 0)); t.setUTCDate(t.getUTCDate() - t.getUTCDay()); return t; }; return d >= lastSun(2) && d < lastSun(9) ? 3 : 2; };
       const dayHint = (word, plus) => (s) => { if (!s || dateCheck(s)) return ''; const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + plus); const day = d.toISOString().slice(0, 10); const o = 'UTC+' + euOff(d); return word + ' ' + day + ' 00:00 server (' + o + ') = ' + day + ' 00:00 Europe/Kyiv (' + o + ')'; };
-      inst.push(row({ k: 'from', label: 'period.from', kind: 'date', desc: 'First broker day of the run', check: dateCheck, hint: dayHint('Starts', 0), meta: 'No default · broker days' }));
-      inst.push(row({ k: 'to', label: 'period.to', kind: 'date', desc: 'Last broker day of the run', check: dateCheck, hint: dayHint('Ends', 1), extra: (s) => (val('from') && s && val('from') > s ? 'from is after to' : ''), meta: 'No default · not before from' }));
+      inst.push(row({ k: 'from', label: 'period.from', kind: 'date', desc: 'First broker day of the run', check: dateCheck, hint: dayHint('Starts', 0), range: 'broker days' }));
+      inst.push(row({ k: 'to', label: 'period.to', kind: 'date', desc: 'Last broker day of the run', check: dateCheck, hint: dayHint('Ends', 1), extra: (s) => (val('from') && s && val('from') > s ? 'from is after to' : ''), range: 'not before from' }));
     } else {
       inst.push(row({ k: 'live_start', label: 'start', kind: 'info', value: 'With the next ' + (T.tfFixed ? 'H4' : (val('tf') || 'bar')) + ' bar after Start', desc: 'A live run has no period: it runs until you stop it', meta: 'Live runs only' }));
     }
@@ -397,24 +414,24 @@ class Component extends DCLogic {
 
     // Risk
     const rm = val('risk_mode');
-    const riskRows = [row({ k: 'risk_mode', label: 'risk.mode', kind: 'seg', desc: 'How an order’s volume is set', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'percent', label: 'Percent' }, { v: 'money', label: 'Money' }], meta: 'Default fixed', optLabel: (x) => x })];
+    const riskRows = [row({ k: 'risk_mode', label: 'risk.mode', kind: 'seg', desc: 'How an order’s volume is set', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'percent', label: 'Percent' }, { v: 'money', label: 'Money' }], })];
     const sizingNeedsStop = sel.type === 'sample_ma_cross' && rm !== 'fixed' && Number(val('stop_points')) === 0;
-    if (rm === 'fixed') riskRows.push(row({ k: 'volume', label: 'risk.volume', kind: 'float', unit: 'lots', desc: 'Lots of every order, above 0', check: posCheck(0), meta: 'Default 1.00 · above 0' }));
-    if (rm === 'percent') riskRows.push(row({ k: 'percent', label: 'risk.percent', kind: 'float', unit: '%', desc: 'Percent of the account balance a trade risks between its entry and its stop', check: posCheck(10), extra: () => (sizingNeedsStop ? 'percent needs stop_points above 0' : ''), meta: 'No default · above 0, at most 10' }));
-    if (rm === 'money') riskRows.push(row({ k: 'money', label: 'risk.money', kind: 'float', unit: 'USD', desc: 'USD a trade risks between its entry and its stop', check: posCheck(1000000), extra: () => (sizingNeedsStop ? 'money needs stop_points above 0' : ''), meta: 'No default · above 0, at most 1,000,000' }));
+    if (rm === 'fixed') riskRows.push(row({ k: 'volume', label: 'risk.volume', kind: 'float', unit: 'lots', desc: 'Lots of every order, above 0', check: posCheck(0), range: 'above 0' }));
+    if (rm === 'percent') riskRows.push(row({ k: 'percent', label: 'risk.percent', kind: 'float', unit: '%', desc: 'Percent of the account balance a trade risks between its entry and its stop', check: posCheck(10), extra: () => (sizingNeedsStop ? 'percent needs stop_points above 0' : ''), range: 'above 0, at most 10' }));
+    if (rm === 'money') riskRows.push(row({ k: 'money', label: 'risk.money', kind: 'float', unit: 'USD', desc: 'USD a trade risks between its entry and its stop', check: posCheck(1000000), extra: () => (sizingNeedsStop ? 'money needs stop_points above 0' : ''), range: 'above 0, at most 1,000,000' }));
     sec('Risk', riskRows);
 
     if (!live) {
       const sm = val('spread_mode');
-      const costRows = [row({ k: 'spread_mode', label: 'costs.spread_points', kind: 'seg', desc: 'A fixed spread, or the spread of each M1 bar', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'bar', label: 'Per M1 bar' }], meta: 'No default · every config states it', optLabel: (x) => (x === 'bar' ? 'per M1 bar' : 'fixed') })];
-      if (sm === 'fixed') costRows.push(row({ k: 'spread_points', label: 'spread, fixed', kind: 'int', unit: 'pts', desc: 'Spread in points for every fill', check: intCheck(0, 1000000000), meta: 'No default · 0 or more' }));
-      if (sm === 'bar') costRows.push(row({ k: 'min_spread_points', label: 'costs.min_spread_points', kind: 'int', unit: 'pts', desc: 'Floor of the spread in points; only with the per-bar spread', check: intCheck(0, 1000000000), meta: 'Default 0 · 0 or more' }));
-      costRows.push(row({ k: 'commission_per_lot', label: 'costs.commission_per_lot', kind: 'float', unit: 'USD', desc: 'Commission per lot per side: entry and exit each pay it', check: nonNeg, meta: 'Default 0.00 · 0 or more' }));
-      costRows.push(row({ k: 'slippage_points', label: 'costs.slippage_points', kind: 'int', unit: 'pts', desc: 'Points a market, stop entry or stop loss fill moves against the account', check: intCheck(0, 1000000000), meta: 'Default 0 · 0 or more' }));
+      const costRows = [row({ k: 'spread_mode', label: 'costs.spread_points', kind: 'seg', desc: 'A fixed spread, or the spread of each M1 bar', opts: [{ v: 'fixed', label: 'Fixed' }, { v: 'bar', label: 'Per M1 bar' }], range: 'every config states it' })];
+      if (sm === 'fixed') costRows.push(row({ k: 'spread_points', label: 'spread, fixed', kind: 'int', unit: 'pts', desc: 'Spread in points for every fill', check: intCheck(0, 1000000000), range: '0 or more' }));
+      if (sm === 'bar') costRows.push(row({ k: 'min_spread_points', label: 'costs.min_spread_points', kind: 'int', unit: 'pts', desc: 'Floor of the spread in points; only with the per-bar spread', check: intCheck(0, 1000000000), range: '0 or more' }));
+      costRows.push(row({ k: 'commission_per_lot', label: 'costs.commission_per_lot', kind: 'float', unit: 'USD', desc: 'Commission per lot per side: entry and exit each pay it', check: nonNeg, range: '0 or more' }));
+      costRows.push(row({ k: 'slippage_points', label: 'costs.slippage_points', kind: 'int', unit: 'pts', desc: 'Points a market, stop entry or stop loss fill moves against the account', check: intCheck(0, 1000000000), range: '0 or more' }));
       sec('Costs', costRows);
       sec('Account', [
-        row({ k: 'balance', label: 'account.balance', kind: 'float', unit: 'USD', desc: 'Account balance at the start of the run', check: posCheck(0), meta: 'Default 100,000.00 · above 0' }),
-        row({ k: 'leverage', label: 'account.leverage', kind: 'int', prefix: '1 :', desc: 'Account leverage', check: intCheck(1, 1000), meta: 'Default 1:100 · 1 to 1,000' }),
+        row({ k: 'balance', label: 'account.balance', kind: 'float', unit: 'USD', desc: 'Account balance at the start of the run', check: posCheck(0), range: 'above 0', show: (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2 }) }),
+        row({ k: 'leverage', label: 'account.leverage', kind: 'int', prefix: '1 :', desc: 'Account leverage', check: intCheck(1, 1000), range: '1 to 1,000', show: (x) => '1:' + x }),
       ]);
     } else {
       const info = 'font-variant-numeric:tabular-nums';
@@ -433,7 +450,7 @@ class Component extends DCLogic {
       const def = DATASETS[d];
       const opts = (req ? [] : [{ v: 'off', label: 'Not used' }]).concat([{ v: 'latest', label: 'Latest when the run starts (v' + def.latest + ')' }]);
       for (let n = def.latest; n >= 1; n--) opts.push({ v: 'v' + n, label: 'Pinned to v' + n });
-      dsRows.push(row({ k: 'ds_' + d, label: d, kind: 'select', desc: def.desc, opts, meta: (T.dsRequired.indexOf(d) >= 0 ? 'Required by ' + sel.type : d === 'trading_calendar' ? 'Every run reads it' : 'Optional') + ' · ' + def.kind, optLabel: (x) => (x === 'latest' ? 'latest' : x === 'off' ? 'not used' : x) }));
+      dsRows.push(row({ k: 'ds_' + d, label: d, kind: 'select', desc: def.desc, opts, range: (T.dsRequired.indexOf(d) >= 0 ? 'required' : d === 'trading_calendar' ? 'every run reads it' : 'optional') + ' · ' + def.kind }));
     });
     dsRows.push(row({ k: 'ds_instrument_specs', label: 'instrument_specs', kind: 'info', value: rerun ? 'v3, as in the run' : 'Latest when the run starts (v3)', desc: DATASETS.instrument_specs.desc, meta: 'Every run reads it · effective-dated · metaquotes-demo' }));
     sec('Datasets', dsRows, 'versions from Data');
