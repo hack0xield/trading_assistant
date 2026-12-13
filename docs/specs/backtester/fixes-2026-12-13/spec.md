@@ -55,11 +55,11 @@
 ### Launch: defaults and undo (bug 1.3)
 
 - **AC-6** The aside of each Launch row shall name the type's default with the type's name (`margin_zone_e50 default: On`), or say that the type gives none. (covers `B4.16`, `BTS-1.38`)
-- **AC-7** WHEN the admin switches `risk.mode` away from the mode the page opened with and back, the form shall restore that mode's fields to the values the page opened with (`eurusd_c_money`: `risk.money` 1000, which today comes back empty and blocks Run), not to the type's defaults. (covers `B4.16`)
-- **AC-8** WHILE a field's value differs from the value the page opened with, its row shall show `edited` and Undo edit, which puts back the value the page opened with. (covers `B4.16`, `BTS-1.38`)
+- **AC-7** WHEN the admin switches `risk.mode` away from the mode the page opened with and back, the form shall restore that mode's fields to the values the page opened with (D-6; `eurusd_c_money`: `risk.money` 1000, which today comes back empty and blocks Run), not to the type's defaults. (covers `B4.16`)
+- **AC-8** WHILE a field's value differs from the value the page opened with (D-6), its row shall show `edited` and Undo edit, which puts back the value the page opened with. (covers `B4.16`, `BTS-1.38`)
 - **AC-9** WHILE a field's value differs from the type's default, its row shall show Set to default, which sets the type's default named in the aside. (covers `B4.16`, `BTS-1.38`)
 - **AC-10** IF Undo edit and Set to default would set the same value, THEN the row shall show only Undo edit. (covers `B4.16`)
-- **AC-11** WHILE any field differs from the value the page opened with, the form header shall offer Undo all edits, which puts back every field, the period and the dataset choices to the values the page opened with. (covers `B4.16`)
+- **AC-11** WHILE any field differs from the value the page opened with, the form header shall offer Undo all edits, which puts back every field, the period and the dataset choices to the values the page opened with (D-6). (covers `B4.16`)
 
 ### Run details: the run's period only (like bug 1.3)
 
@@ -67,7 +67,7 @@
 
 ### Equity panes (bug 2.2)
 
-- **AC-13** WHILE the run's equity is shown, the `Equity, USD` and `Drawdown, USD` panes shall have a value at every loaded chart bar from the run's first equity row on: the `balance` and `−drawdown_usd` of the last equity row at or before that bar. (covers `BTS-1.8`, `B2.2`)
+- **AC-13** WHILE the run's equity is shown, the `Equity, USD` and `Drawdown, USD` panes shall have a value at every loaded chart bar from the run's first equity row on: the `balance` and `−drawdown_usd` of the last equity row whose time falls in that bar or before it, so a row's value starts on the bar holding its time, the bar of its exit marker (`B2-run-viewer` AC-35). (covers `BTS-1.8`, `B2.2`)
 - **AC-14** WHEN the view holds bars after the run's last trade, the panes shall run flat at the last balance and drawdown to the last loaded bar: for a historical run the last bar of its period, for a live run its latest bar. (covers `BTS-1.8`, `B2.2`)
 - **AC-15** WHEN the view lies between two trades, with no equity row in the loaded bars, the panes shall draw a flat line across the view at the balance and drawdown then in force. (covers `BTS-1.8`, `B2.2`)
 
@@ -97,6 +97,9 @@
 - 6.10 A view wholly before the run's first equity row → the panes show nothing there.
 - 6.11 Clicking the open row again → its panel stays open, nothing reloads (3.5).
 - 6.12 A click on text inside a row (to select and copy a symbol) → opens the row's panel, as in the run viewer.
+- 6.13 Edit and run again on a failed job started from `eurusd_a` with `early_exit` On and its own period → the form opens with On and the job's period, both marked `edited` (`B4-launcher` AC-41); Undo edit on `early_exit` puts back Off, and Undo all edits puts back `eurusd_a`'s values and period (D-6).
+- 6.14 A trade exits at 10:30 while the chart shows H1 bars → the panes take its new balance from the 10:00 bar, the bar of its exit marker. On a chart timeframe coarser than the run's, a balance can show up to one chart bar before its exit (founder, 2026-12-13).
+- 6.15 A live run gets a new bar → the panes extend flat to it at the last balance and drawdown (AC-14). No live run view exists yet (B3 builds it), so a historical run proves the rule here.
 
 ## 7. Non-functional requirements
 
@@ -111,7 +114,7 @@
 - 8.4 The run's equity rows (period start, then one per trade exit) and its chart bars — [reused: `B1-run-store` AC-9, `B2-run-viewer` AC-35, D-1]
 - 8.5 The run record's config and period — [reused: `B2-run-panels` AC-18]
 - 8.6 Price data and reference dataset tables and panels — [reused: `B2-data-view` AC-16–AC-21, AC-32]
-- 8.7 Design canvas "Backtester web UI design" and its repo copy — [reused: `backtester/web/DESIGN.md`, `backtester/web/design/canvas/`]
+- 8.7 Design canvas "Backtester web UI design", round 5 approved 2026-12-13 (Foundations section 12), and its repo copy — [reused: `backtester/web/DESIGN.md`, `backtester/web/design/canvas/`, `design/screens/`]
 
 ## 9. Untrusted inputs
 
@@ -120,10 +123,11 @@
 ## 10. Decisions
 
 - **D-1** Only the form fills a value the type fixes; config files, `bt run` and `POST /api/v1/jobs` still require `timeframes`. Why: a config says what it runs on, and the API contract (`contract/v1.json`) stays as it is. Rejected: the API fills a missing fixed `timeframes` — a contract change that hides what a config runs on.
-- **D-2** The design changes first: the implementing session changes the artboards of AC-19 on the Design canvas (skill `ui-design`), and the founder approves them. Then it updates `DESIGN.md` and the repo copy (`design-sync`), and the code follows the approved artboards. Waiting for this approval is the one point where `implement` waits for the founder. Why: `DESIGN.md` is the source of truth, and it changes only after the canvas is approved (skill `ui-design`; founder, 2026-12-13). Rejected: `DESIGN.md` only, canvas in a later round — the canvas and its pictures would show the Details button and the old Field row.
+- **D-2** The design changed first, in its own session before `implement`: design round 5 on the Design canvas (Foundations section 12), approved by the founder on 2026-12-13, then `DESIGN.md` and the repo copy (`design-sync`), commit `54c57d8`. `implement` builds from the approved `DESIGN.md` and `design/screens/`; a design gap it finds goes back to the canvas in a design session, not into the code. Why: `DESIGN.md` is the source of truth and changes only after the canvas is approved (skill `ui-design`; founder, 2026-12-13), and `implement` runs its steps in subagents that can't edit the canvas or wait for the founder (planning review, 2026-12-13). Rejected: the implementing session changing the canvas and waiting for approval — the flow has no step for it; `DESIGN.md` only, canvas in a later round — the canvas and its pictures would show the Details button and the old Field row.
 - **D-3** The panes' flat ends and spans are drawn from the equity rows the API already serves; the equity file and the API stay as they are. Why: runs stored before the fix get it too, and no run artifact changes. Rejected: adding an end-of-period row to `equity.parquet` — it changes the run artifacts and leaves old runs as they are.
 - **D-4** Run details leaves the config's `period` out of Parameters. Why: the run never used that period, and a labelled copy would still invite the misreading of 1.4. Rejected: labelling it "config period" — the run-origin spec (3.2) will show what a run changed from its config.
 - **D-5** The default stays the type's default; the row names the type (`margin_zone_e50 default: On`), and the old Reset splits into Undo edit (back to the opened value) and Set to default (founder, 2026-12-13). Why: the founder read the unnamed "Default" as the opened config's value and "Reset" as going to that default. Rejected: "Default" as the opened value — it hides the type's default (founder, 2026-12-13, after first choosing it); "strategy default" — in the glossary a strategy is a named config, the very confusion; the type's name on the buttons — too long for a button (founder). The controls keep their wording (On/Off): the founder found the meaning of "default" was the cause, not the wording (2026-12-13). Rejected: `true`/`false` or `early_exit = false` in the control — a change that fixes nothing.
+- **D-6** The value a Launch row "opened with" is the value of the config, the type's defaults or the run the form started from (`B4-launcher` AC-2, AC-3, AC-20), for every entry. Edit and run again (`B4-launcher` AC-41) opens with the job's values, but they count as edits of what the job started from: its overrides stay marked `edited`, and Undo edit and Undo all edits go back to that config, defaults or run, never to the job's values (founder, 2026-12-13). Why: one baseline for every entry keeps the form simple, and AC-41 keeps showing what the job changed. Rejected: the job's values as the baseline — nothing would show what the failed job changed, and AC-41 would no longer hold.
 
 ## 11. Open questions
 
