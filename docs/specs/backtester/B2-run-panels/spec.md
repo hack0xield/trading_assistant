@@ -7,6 +7,7 @@
 - Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-4, AC-5, AC-26, AC-36, D-3
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-18
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-18, D-5
+- Changed later: B6-open-access (2026-12-14, after this spec was done): AC-42, AC-47
 
 ## 1. Problem and motivation
 
@@ -103,12 +104,12 @@
 - **AC-39** WHEN `DELETE /api/v1/runs/{run_id}` names a stored run, the API shall remove the run's row from the run index and its folder, then answer 204; after it, `GET /api/v1/runs/{run_id}` shall answer 404, and the run shall be in no list or tier count of `B2-run-viewer` AC-1 and AC-2 (D-5). (covers `B2.14`, `BTS-1.47`)
 - **AC-40** IF `DELETE /api/v1/runs/{run_id}` names an ID that is not a run ID or no stored run, THEN the API shall answer 404 and delete no stored run. (covers `B2.14`)
 - **AC-41** IF removing the run fails, THEN the API shall answer 500 with `delete failed: <reason>`, and the run shall either still open and be listed as before, or be in no list and answer 404 (D-5). (covers `B2.14`)
-- **AC-42** WHEN `GET /api/v1/access` is called, the API shall answer 200 with `{"writes": true}`; the public proxy of `B2-run-viewer` D-2 shall answer it 404, as it answers every path off its allowlist (D-5). (covers `B2.14`, `BTS-1.47`)
+- **AC-42** WHEN `GET /api/v1/access` is called, the API shall answer 200 with `{"writes": true}`; the public proxy of `B2-run-viewer` D-2 shall answer it 404, as it answers every path off its allowlist (D-5). (covers `B2.14`, `BTS-1.47`) *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`, empty or absent; with `open` the proxy passes every request to `api`.*
 - **AC-43** WHILE `GET /api/v1/access` answers `{"writes": true}`, the run viewer shall show an outline `Delete…` button in the title row; otherwise it shall show none. (covers `B2.14`, `BTS-1.47`)
 - **AC-44** WHEN the admin presses `Delete…`, the run viewer shall open a dialog `Delete run <run_id>?` with `This removes the run and its files. Its link will open Not found. Backups keep it until they rotate.`, a Cancel button and a `Delete run` button. (covers `B2.14`, `BTS-1.47`)
 - **AC-45** WHEN the admin confirms the dialog and the API answers 204, the run viewer shall open the Runs page of the run's strategy type. (covers `B2.14`, `BTS-1.47`)
 - **AC-46** IF the delete request fails, THEN the dialog shall stay open and show the reason and the HTTP status, with the run unchanged on the page. (covers `B2.14`)
-- **AC-47** WHEN a `DELETE` request reaches the public proxy, the proxy shall answer 405 and pass nothing on (`B2-run-viewer` D-2). (covers `B2.14`, `BTS-1.47`)
+- **AC-47** WHEN a `DELETE` request reaches the public proxy, the proxy shall answer 405 and pass nothing on (`B2-run-viewer` D-2). (covers `B2.14`, `BTS-1.47`) *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`, empty or absent; with `open` the proxy passes every request to `api`.*
 - **AC-48** The MCP server shall expose no tool that deletes a run. (covers `B2.14`, `BTS-1.47`)
 
 ### Languages and server
