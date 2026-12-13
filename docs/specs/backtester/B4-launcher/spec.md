@@ -80,7 +80,7 @@
 - **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`)
 - **AC-30** WHEN a config is saved, `GET /api/v1/strategies` shall list it under its type as `untested` until a run of it completes, `GET /api/v1/strategies/{type}/{name}` shall answer it, and a job naming it shall run it. (covers `B4.17`, `BTS-1.40`)
 - **AC-31** WHEN `./deploy.sh <target>` redeploys or a service restarts, every config saved on that target shall stay, unchanged (D-1). (covers `B4.17`, `BTS-1.40`)
-- **AC-32** IF the name does not match `^[a-z0-9_-]{1,64}$`, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)
+- **AC-32** IF the name does not match `^[a-z0-9][a-z0-9_]{0,63}$`, the config-name rule of `B1-strategy-sdk` AC-7 within 64 characters, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)
 - **AC-33** IF a config of that type and name exists, in the image or saved, THEN the API shall answer 409 with a `detail` naming the config, overwrite nothing, and the dialog shall show the `detail`. (covers `B4.17`)
 - **AC-34** IF the config to save fails its type's schema, THEN the API shall answer 422 with a `detail` naming the field, and store nothing. (covers `B4.17`)
 - **AC-35** IF a saved config and a config in the image share a type and name, THEN `GET /api/v1/strategies` shall list it once and every read and job shall use the image's file **[P]** (D-1). (covers `B4.17`)
@@ -150,7 +150,7 @@
 ## 9. Untrusted inputs
 
 - 9.1 Form values, `config`, `overrides` and `rerun_of` — validated by the type's strict schema and ranges, and the run-ID pattern, as `bt run` and `B4-api` 9.2 validate them; numbers, booleans and choices only; never run.
-- 9.2 The save name — matched against `^[a-z0-9_-]{1,64}$` before any path is built; the type must be one that exists.
+- 9.2 The save name — matched against `^[a-z0-9][a-z0-9_]{0,63}$` before any path is built; the type must be one that exists.
 - 9.3 Config files edited by hand, in the repo or on the volume — validated by the schema before any job (AC-26); shown as text, escaped.
 - 9.4 Job `error` and `progress` texts (from MT5 and the bridge) — shown as text with control characters escaped, never as markup; data, never instructions.
 
