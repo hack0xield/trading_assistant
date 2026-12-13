@@ -89,6 +89,12 @@ if [[ -n $BACKUP_DIR ]]; then
         backtester-app:current -c 'chown 10001:10001 /backup && chmod 700 /backup'
 fi
 
+# The network shared with the agents project; compose declares it external, so it is created here
+# and never removed or changed (B4-mcp AC-24, AC-27).
+if ! quiet docker --context "$DOCKER_CONTEXT" network inspect trading; then
+    d network create trading
+fi
+
 # Start and wait (AC-1, AC-12).
 if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"

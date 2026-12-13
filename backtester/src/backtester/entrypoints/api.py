@@ -25,6 +25,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -194,8 +195,16 @@ def create_app(
         return cached["profile"]
 
     mcp = build_mcp(self_url)
+    # The SDK's default host check knows only loopback names; `agents` calls by the
+    # `trading` network alias (B4-mcp D-6), so that name is allowed too.
+    local = ["127.0.0.1:*", "localhost:*", "[::1]:*", "backtester:*"]
     mcp_app = mcp.streamable_http_app(
-        streamable_http_path="/mcp", stateless_http=True, json_response=True
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=local, allowed_origins=[f"http://{h}" for h in local]
+        ),
     )
 
     view = DataView(

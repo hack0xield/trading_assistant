@@ -40,7 +40,7 @@ def test_file_holds_exactly_the_agent_operations_and_the_event() -> None:
     stored = json.loads(raw)
     ops = {(m, p) for p, methods in stored["paths"].items() for m in methods}
     assert ops == set(OPERATIONS)
-    assert len(OPERATIONS) == 13  # AC-31: 11 GET, 2 POST
+    assert len(OPERATIONS) == 15  # AC-31: 11 GET, 2 POST; B4-mcp AC-19: 2 more GET
     assert set(stored["webhooks"]) == {"job.finished"}
     body = stored["webhooks"]["job.finished"]["post"]["requestBody"]["content"]
     event = body["application/json"]["schema"]

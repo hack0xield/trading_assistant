@@ -92,6 +92,10 @@ services:
         source: datasets
         target: /app/data/datasets
         read_only: true
+    networks: # `trading` is the network the agents project joins (B4-mcp AC-23–AC-27, D-6)
+      default:
+      trading:
+        aliases: [backtester] # the MCP endpoint is http://backtester:8000/mcp
     depends_on:
       mt5:
         condition: service_healthy
@@ -178,6 +182,9 @@ services:
       - type: volume
         source: datasets
         target: /app/data/datasets
+    networks: # reaches a webhook receiver on `trading` by name (B4-mcp AC-28)
+      - default
+      - trading
     depends_on:
       mt5:
         condition: service_healthy
@@ -313,6 +320,14 @@ services:
       retries: 3
       start_period: 120s
       start_interval: 5s
+
+# `trading` is created by deploy.sh and shared with the agents project, so compose never creates,
+# removes or renames it (B4-mcp D-6).
+networks:
+  default: {}
+  trading:
+    external: true
+    name: trading
 
 volumes:
   caddy-data: # certificates and the ACME account

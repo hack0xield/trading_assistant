@@ -473,3 +473,28 @@ def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(proje
     assert result.returncode == 1
     assert compose_calls(calls, "logs") == [["logs", "--no-color", "--tail", "100", "proxy"]]
     assert "proxy log line" in result.stdout
+
+
+def network_calls(calls: list[list[str]], word: str) -> list[list[str]]:
+    return [c for c in docker_calls(calls) if c[3:5] == ["network", word]]
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_ac24_missing_trading_network_is_created_once_before_compose_up(
+    project: Path, target: str
+) -> None:
+    scenario = [{"match": ["network", "inspect", "trading"], "exit": 1}, *healthy_status()]
+    result, calls = deploy(project, target, scenario)
+    assert result.returncode == 0, result.stdout + result.stderr
+    create = [c for c in calls if "network" in c and "create" in c]
+    assert [c[-2:] for c in create] == [["create", "trading"]]
+    up_at = next(i for i, c in enumerate(calls) if "compose" in c and "up" in c)
+    assert calls.index(create[0]) < up_at
+
+
+def test_ac28_existing_trading_network_is_left_alone(project: Path) -> None:
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(c[-3:] == ["network", "inspect", "trading"] for c in calls)
+    for word in ("create", "rm", "remove", "disconnect", "prune"):
+        assert not network_calls(calls, word), word

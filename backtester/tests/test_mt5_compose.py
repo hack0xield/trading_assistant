@@ -680,3 +680,31 @@ def test_private_deploy_has_no_proxy_without_public_host_and_no_public_port(tmp_
     for service in services.values():
         for port in service.get("ports", []):
             assert port["host_ip"] == "127.0.0.1"
+
+
+@pytest.mark.slow
+def test_trading_network_is_external_and_joined_by_api_and_worker_only(
+    tmp_path: Path, services: dict
+) -> None:
+    """B4-mcp AC-23–AC-28: only `api` and `worker` join `trading`; no port is published for it."""
+    result = compose_config(tmp_path, DUMMY, profiles=("cli", "backup", "public"))
+    assert result.returncode == 0, result.stderr
+    config = json.loads(result.stdout)
+    assert config["networks"]["trading"]["external"] is True
+    assert config["networks"]["trading"]["name"] == "trading"
+    assert set(services["api"]["networks"]) == {"default", "trading"}
+    assert services["api"]["networks"]["trading"]["aliases"] == ["backtester"]
+    assert set(services["worker"]["networks"]) == {"default", "trading"}
+    on_trading = {n for n, s in config["services"].items() if "trading" in s.get("networks", {})}
+    assert on_trading == {"api", "worker"}
+
+
+@pytest.mark.slow
+def test_trading_network_publishes_no_new_port(services: dict) -> None:
+    published = {
+        name: [(p["host_ip"], p["published"], p["target"]) for p in s.get("ports", [])]
+        for name, s in services.items()
+    }
+    assert published["api"] == [("127.0.0.1", "8000", 8000)]
+    assert published["mt5"] == [("127.0.0.1", "5900", 5900)]
+    assert not published["worker"] and not published["refdata"] and not published["app"]

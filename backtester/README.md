@@ -33,6 +33,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
+| MCP tools over the public API, dataset reads in `v1.json`, `contract/mcp-v1.json`, the `trading` network | [B4-mcp](../docs/specs/backtester/B4-mcp/spec.md) |
 | `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
@@ -68,6 +69,7 @@ flowchart LR
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
   public["browser, phone"] -->|"HTTPS :443, GET and HEAD"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
   proxy -->|"allowlisted paths"| api
+  agentsc["agents containers"] -->|"trading network: backtester:8000"| api
 ```
 
 - `mt5`: the one MT5 terminal, logged in to a demo account from the target file. The bridge answers only on the compose network, never published; debug VNC on `127.0.0.1:5900`. Reading full history depth (`MaxBars=11000000`) costs about 2.5 GiB of memory while it runs.
@@ -84,7 +86,7 @@ Read-only except deleting a run and the job endpoints; full shapes and errors in
 
 - `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it ([B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md)).
 - `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
-- `/mcp`: tools `get_price(symbol)` and `account_info()`. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp`.
+- `/mcp`: 14 tools, each over one `/api/v1` endpoint; the job's requester is the MCP request's `X-Requester` header. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp --header "X-Requester: <id>"`; on the `trading` network: `http://backtester:8000/mcp` ([B4-mcp](../docs/specs/backtester/B4-mcp/spec.md)).
 - `GET /api/v1/strategy-types`: each type with its config JSON Schema ([B1-strategy-sdk](../docs/specs/backtester/B1-strategy-sdk/spec.md)).
 - `GET /api/v1/runs/{run_id}`, `/trades`: a stored run's record and metrics, and trades ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
 - `GET /api/v1/strategies`, `GET /api/v1/runs?type&strategy&limit&offset`: strategy types with tiers, and the indexed runs, from the run index ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
@@ -95,7 +97,7 @@ Read-only except deleting a run and the job endpoints; full shapes and errors in
 - `POST /api/v1/jobs` (optional `Idempotency-Key` header), `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`: queue a backtest of a saved strategy config, read its status and run link, cancel it; only through the SSH tunnel, the public `proxy` answers 404 ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)).
 - `GET /api/v1/strategies/{type}/{name}`, `GET /api/v1/runs` with `symbol&timeframe&requester&from&to&created_after&mode&status&sort`, `GET /api/v1/runs/{run_id}/summary?since`, `GET /api/v1/runs/compare?ids`: a stored config, run search, a run's summary and a comparison of 2–10 runs ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
 - `POST /api/v1/jobs` takes `overrides` and the `X-Requester` header; `GET /api/v1/jobs?status&requester&limit&offset`, `GET /api/v1/events?after&type&limit`: the job list and the event feed, only through the SSH tunnel ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
-- `contract/v1.json`: the agent-facing subset of the schema, frozen as v1. `uv run python -m backtester.entrypoints.contract` compares it with the API; `--write` rewrites it after additions and refuses a breaking change ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
+- `contract/v1.json`: the agent-facing subset of the schema, frozen as v1. `uv run python -m backtester.entrypoints.contract` compares it with the API; `--write` rewrites it after additions and refuses a breaking change ([B4-api](../docs/specs/backtester/B4-api/spec.md)). The same command checks and rewrites `contract/mcp-v1.json`, the MCP tool set (names, input schemas, annotations), and `--write` writes neither file when either breaks ([B4-mcp](../docs/specs/backtester/B4-mcp/spec.md)).
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -151,7 +153,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
-- `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. On failure it prints `compose ps` and the last 100 log lines and leaves the containers running.
+- `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. It creates the external Docker network `trading` when missing and never changes or removes it; `api` (alias `backtester`) and `worker` join it, with no published port. On failure it prints `compose ps` and the last 100 log lines and leaves the containers running.
 - `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup. Exit 0 only when `mt5`, `api` and `refdata` (and `backup` and `proxy` when on) are healthy.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
