@@ -1,6 +1,6 @@
 # B4: Launcher: start a backtest from the UI, job page and jobs list, rerun, save as config
 
-- Status: in progress
+- Status: done
 - Stage: `B4.16`, `B4.17` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: — (settles the part `B4-api` D-5 left open, jobs from a whole config, in D-2; D-6 changes `B4-api` AC-17)
 
