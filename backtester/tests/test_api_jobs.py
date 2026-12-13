@@ -580,3 +580,61 @@ def test_ac51_the_contract_says_a_null_override_deletes_the_key() -> None:
     body = contract["paths"]["/api/v1/jobs"]["post"]["requestBody"]
     text = body["content"]["application/json"]["schema"]["properties"]["overrides"]["description"]
     assert "`null` deletes the key from the base config" in text
+
+
+# run-origin-2026-12-13 AC-1–AC-3, 1.3
+
+
+def stored_origin(db: Path, job_id: str) -> dict:
+    with sqlite3.connect(db) as c:
+        row = c.execute("SELECT origin_json FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+    return json.loads(row[0])
+
+
+def test_a_job_from_a_file_keeps_the_files_values_before_overrides(
+    client: TestClient, db: Path
+) -> None:
+    r = client.post("/api/v1/jobs", json=GOOD | {"overrides": {"params": {"fast": 5}}})
+    origin = stored_origin(db, r.json()["job_id"])
+    assert (origin["kind"], origin["name"], origin["found"]) == ("config", "eurusd_h1", True)
+    assert origin["config"]["params"]["fast"] == 10
+    assert stored_config(db, r.json()["job_id"])["params"]["fast"] == 5
+    assert "params.fast" in origin["set"]
+
+
+def test_a_job_from_a_config_has_the_types_defaults_as_origin(client: TestClient, db: Path) -> None:
+    config = json.loads(SAMPLE.read_text())
+    r = client.post(
+        "/api/v1/jobs", json={"config": config, "from": "2025-01-01", "to": "2025-02-01"}
+    )
+    origin = stored_origin(db, r.json()["job_id"])
+    assert (origin["kind"], origin["name"], origin["set"]) == ("defaults", "sample_ma_cross", [])
+    assert origin["found"] is True
+
+
+def test_a_rerun_job_reads_the_parent_base_now(
+    client: TestClient, db: Path, tmp_path: Path
+) -> None:
+    write_run(tmp_path)
+    r = client.post("/api/v1/jobs", json={"rerun_of": RUN})
+    origin = stored_origin(db, r.json()["job_id"])
+    assert (origin["kind"], origin["name"], origin["found"]) == ("config", "eurusd_h1", True)
+    write_run(tmp_path, "01JGANE0000000000000000000", name="no_such_config")
+    gone = client.post("/api/v1/jobs", json={"rerun_of": "01JGANE0000000000000000000"})
+    assert stored_origin(db, gone.json()["job_id"]) == {
+        "kind": "config", "name": "no_such_config", "found": False, "config": None,
+        "set": [], "period": None,
+    }  # fmt: skip
+
+
+def test_submits_that_differ_only_in_the_base_file_are_one_job(
+    client: TestClient, configs: Path, db: Path
+) -> None:
+    first = client.post("/api/v1/jobs", json=GOOD)
+    path = configs / "sample_ma_cross" / "eurusd_h1.json"
+    data = json.loads(path.read_text())
+    path.write_text(json.dumps(data | {"risk": data["risk"] | {"mode": "fixed"}}))
+    second = client.post("/api/v1/jobs", json=GOOD)  # one more key set, same resolved config
+    assert (second.status_code, second.json()["job_id"]) == (200, first.json()["job_id"])
+    assert count(db) == 1
+    assert "risk.mode" not in stored_origin(db, first.json()["job_id"])["set"]

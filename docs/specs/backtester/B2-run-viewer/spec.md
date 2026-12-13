@@ -8,6 +8,7 @@
 - Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-63
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-35
 - Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-65, AC-68
+- Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-4
 
 ## 1. Problem and motivation
 
@@ -58,7 +59,7 @@
 - **AC-1** WHEN `GET /api/v1/strategies` is called, the API shall answer 200 with `{"types": [...]}`: one entry per strategy type in the registry or the run index, sorted by type, with `type`, `version` (null for a type no longer in the registry), `runs` (its indexed runs) and `strategies`, sorted by name: each with `name` (`-` for an empty name, `B1-run-store` AC-55), `config` (`strategies/<type>/<name>.json`, or null when no such file exists), `runs` (distinct `record_sha256`) and `tier` (`untested`, `rare` or `popular`), counted as `bt tiers` counts them with the same `BT_TIER_N` (`B1-run-store` AC-36, AC-37). (covers `B2.2`, `BTS-1.31`, `BTS-1.21`)
 - **AC-2** WHEN `GET /api/v1/runs` is called with any of `type`, `strategy` (a name), `limit` (1–200, default 50) and `offset` (default 0), the API shall answer 200 with `{"runs": [...], "total": <n>}`: the indexed runs matching every filter given, newest first, each with `run_id`, `created_utc`, `type`, `strategy` (`-` for an empty name, as in AC-1; the filter `strategy=-` selects those runs), `symbol`, `timeframe`, `first_day`, `last_day`, `requester`, `trades` and `net_usd`, and `total` the number matching before paging. (covers `B2.2`, `BTS-1.31`)
 - **AC-3** IF the run index can't be opened or read, THEN `GET /api/v1/strategies` and `GET /api/v1/runs` shall answer 503 with `run index unavailable`, and the run endpoints of AC-5–AC-15 shall answer as they do with it. (covers `B2.2`)
-- **AC-4** The `api` service shall mount the `runs` volume read-only, open the run index only as a read-only SQLite connection (D-4), and read the strategy configs from the image, and no endpoint shall write to the run index, a run folder or a config. (covers `B2.2`, `ARCH-6.6`)
+- **AC-4** The `api` service shall mount the `runs` volume read-only, open the run index only as a read-only SQLite connection (D-4), and read the strategy configs from the image, and no endpoint shall write to the run index, a run folder or a config. (covers `B2.2`, `ARCH-6.6`) *Changed after this spec was done, by run-origin-2026-12-13 AC-14 (D-3), 2026-12-13: `api` mounts `runs` and the index read-write, and writes a run's `record.json` and index row to rename it on Save as config….*
 
 ### API: one run
 

@@ -249,7 +249,8 @@ export interface paths {
         put?: never;
         /**
          * Save
-         * @description Saves the config object as `strategies/<type>/<name>.json`.
+         * @description Saves the config object as `strategies/<type>/<name>.json`, and renames the run given
+         *     by `run_id`, or the run of the job `job_id`, to it.
          */
         post: operations["save_api_v1_strategies__type___name__post"];
         delete?: never;
@@ -1488,6 +1489,8 @@ export interface components {
              * @description absent before B1-run-store
              */
             record_sha256?: string | null;
+            /** @description what the run was edited from; absent before run-origin-2026-12-13 */
+            origin?: components["schemas"]["RunOriginOut"] | null;
         };
         /** ReferenceDatasetOut */
         ReferenceDatasetOut: {
@@ -1525,6 +1528,54 @@ export interface components {
              */
             count: number;
         };
+        /**
+         * RunOriginOut
+         * @description What the run was edited from (run-origin-2026-12-13 AC-1–AC-3).
+         */
+        RunOriginOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "defaults";
+            /**
+             * Name
+             * @description the config's name; the type ID for `defaults`
+             */
+            name: string;
+            /**
+             * Found
+             * @description false: the base config was not found at launch
+             */
+            found: boolean;
+            /**
+             * Config
+             * @description the base's resolved values; null when not found
+             */
+            config: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Set
+             * @description sorted dotted paths of the keys the base file sets
+             */
+            set: string[];
+            /** @description the base file's own period, or null */
+            period: components["schemas"]["RunOriginPeriodOut"] | null;
+        };
+        /** RunOriginPeriodOut */
+        RunOriginPeriodOut: {
+            /**
+             * From
+             * @description the base file's first day, YYYY-MM-DD
+             */
+            from: string;
+            /**
+             * To
+             * @description the base file's last day, YYYY-MM-DD
+             */
+            to: string;
+        };
         /** RunOut */
         RunOut: {
             record: components["schemas"]["RecordOut"];
@@ -1541,6 +1592,11 @@ export interface components {
              * @description refused orders per reason, by count then reason; empty without any
              */
             refused_orders: components["schemas"]["RefusedOrderOut"][];
+            /**
+             * Base Now
+             * @description the origin's base config today against the run's origin; absent without an origin, null when the origin's base was not found
+             */
+            base_now?: ("same" | "changed" | "gone") | null;
         };
         /** RunRowOut */
         RunRowOut: {
@@ -2446,7 +2502,12 @@ export interface operations {
     };
     save_api_v1_strategies__type___name__post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The run saved: renamed to it. */
+                run_id?: string | null;
+                /** @description The job saved: its run is renamed to it when done. */
+                job_id?: string | null;
+            };
             header?: never;
             path: {
                 type: string;
@@ -2482,6 +2543,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

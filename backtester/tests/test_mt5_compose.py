@@ -148,6 +148,13 @@ def test_ac48_app_mounts_the_price_cache_db_and_runs_volumes(app: dict) -> None:
         {"type": "volume", "source": "runs", "target": "/app/runs"},
         # B1-reference-data D-7: `bt data` reads and writes dataset versions.
         {"type": "volume", "source": "datasets", "target": "/app/data/datasets"},
+        # run-origin-2026-12-13 AC-2: `bt rerun` reads saved configs for a run's origin.
+        {
+            "type": "volume",
+            "source": "saved-strategies",
+            "target": "/app/data/saved-strategies",
+            "read_only": True,
+        },
     ]
 
 
@@ -596,7 +603,10 @@ def test_worker_environment_comes_from_the_target_file(tmp_path: Path) -> None:
 
 @pytest.mark.slow
 def test_worker_mounts_the_app_volumes_read_write(worker: dict, services: dict) -> None:
-    assert worker["volumes"] == services["app"]["volumes"]
+    # The worker reads no saved config (a job's origin is read at submit), so
+    # only the volumes `app` writes are shared.
+    writable = [v for v in services["app"]["volumes"] if not v.get("read_only")]
+    assert worker["volumes"] == writable
     assert not any(v.get("read_only") for v in worker["volumes"])
 
 

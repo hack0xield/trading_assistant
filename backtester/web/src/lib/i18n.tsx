@@ -401,6 +401,28 @@ export const en = {
   save_title: "Save as config",
   save_body: "Writes the values, period included, as a new config of {type}. Runs never change it.",
   save_saved: "Saved as",
+  origin_edited_from: "Edited from",
+  origin_defaults_word: "defaults",
+  origin_saved_as: "Saved as",
+  origin_none_title: "Origin not recorded",
+  origin_none:
+    "This run was stored without a copy of the config it was edited from, so there is nothing to compare. Parameters show its values.",
+  origin_no_changes: "No changes: the run used {base} as it was when the run started.",
+  origin_changed:
+    "{name} has changed since this run. The lines below compare with it as it was when the run started.",
+  origin_gone:
+    "{name} no longer exists. The lines below compare with it as it was when the run started.",
+  origin_defaults_changed:
+    "The defaults of {name} have changed since this run. The lines below compare with them as they were when the run started.",
+  origin_changes_label: "Changes from {base}",
+  origin_col_key: "Key",
+  origin_col_base: "{base} at launch",
+  origin_col_run: "This run",
+  origin_to: "to",
+  save_moves_run:
+    "This run moves to the new config: Runs lists and counts it under {name}, no longer under {old}.",
+  save_moves_job:
+    "When this job finishes, its run moves to the new config: Runs lists and counts it under {name}, no longer under {old}.",
   save_name: "Name",
   save_file: "File",
   save_cancel: "Cancel",
@@ -865,6 +887,28 @@ export const ru: Record<Key, string> = {
   save_body:
     "Записывает значения, включая период, как новый конфиг типа {type}. Запуски его не меняют.",
   save_saved: "Сохранено как",
+  origin_edited_from: "Изменён относительно",
+  origin_defaults_word: "по умолчанию",
+  origin_saved_as: "Сохранён как",
+  origin_none_title: "Исходный конфиг не записан",
+  origin_none:
+    "Этот запуск сохранён без копии конфига, из которого он изменён, поэтому сравнивать не с чем. В параметрах его значения.",
+  origin_no_changes: "Без изменений: запуск шёл с {base} в том виде, как был при старте.",
+  origin_changed:
+    "{name} изменился после этого запуска. Строки ниже сравнивают с ним в том виде, как он был при старте.",
+  origin_gone:
+    "{name} больше не существует. Строки ниже сравнивают с ним в том виде, как он был при старте.",
+  origin_defaults_changed:
+    "Значения по умолчанию {name} изменились после этого запуска. Строки ниже сравнивают с ними в том виде, как они были при старте.",
+  origin_changes_label: "Изменения относительно {base}",
+  origin_col_key: "Ключ",
+  origin_col_base: "{base} при старте",
+  origin_col_run: "Этот запуск",
+  origin_to: "в",
+  save_moves_run:
+    "Этот запуск переходит в новый конфиг: в Запусках он числится под {name}, а не под {old}.",
+  save_moves_job:
+    "Когда задание завершится, его запуск перейдёт в новый конфиг: в Запусках он будет числиться под {name}, а не под {old}.",
   save_name: "Имя",
   save_file: "Файл",
   save_cancel: "Отмена",

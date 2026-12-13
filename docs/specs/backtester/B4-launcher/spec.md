@@ -4,6 +4,7 @@
 - Stage: `B4.16`, `B4.17` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: — (settles the part `B4-api` D-5 left open, jobs from a whole config, in D-2; D-6 changes `B4-api` AC-17)
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-2, AC-4, AC-6, AC-7
+- Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-29, AC-30
 
 ## 1. Problem and motivation
 
@@ -78,8 +79,8 @@
 ### Save as config (B4.17)
 
 - **AC-28** WHEN the admin chooses Save as config… on Launch, the dialog shall ask for a name, show the file it will be, `strategies/<type>/<name>.json`, and on Save store the form's values, period and dataset choices included, as a new config of that type. (covers `B4.17`, `BTS-1.40`)
-- **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`)
-- **AC-30** WHEN a config is saved, `GET /api/v1/strategies` shall list it under its type as `untested` until a run of it completes, `GET /api/v1/strategies/{type}/{name}` shall answer it, and a job naming it shall run it. (covers `B4.17`, `BTS-1.40`)
+- **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by run-origin-2026-12-13 AC-14, AC-17 (D-3, D-4), 2026-12-13: the save also renames that run, or the job's run once it ends `done`, to the new config.*
+- **AC-30** WHEN a config is saved, `GET /api/v1/strategies` shall list it under its type as `untested` until a run of it completes, `GET /api/v1/strategies/{type}/{name}` shall answer it, and a job naming it shall run it. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by run-origin-2026-12-13 AC-15 (D-4), 2026-12-13: a config saved from a run is listed with 1 run, tier `rare`, since that run moves to it.*
 - **AC-31** WHEN `./deploy.sh <target>` redeploys or a service restarts, every config saved on that target shall stay, unchanged (D-1). (covers `B4.17`, `BTS-1.40`)
 - **AC-32** IF the name does not match `^[a-z0-9][a-z0-9_]{0,63}$`, the config-name rule of `B1-strategy-sdk` AC-7 within 64 characters, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)
 - **AC-33** IF a config of that type and name exists, in the image or saved, THEN the API shall answer 409 with a `detail` naming the config, overwrite nothing, and the dialog shall show the `detail`. (covers `B4.17`)

@@ -32,7 +32,9 @@ from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint
+from backtester.domain.runs.origin import config_origin, defaults_origin, missing_origin
 from backtester.domain.strategy.elements import ElementRow
+from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.domain.strategy.signals import Signal
 from backtester.entrypoints.api_runs import runs_router
 
@@ -843,3 +845,71 @@ def test_refused_orders_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: Path) -
         ]
         assert elapsed < 1.0
         assert vm_hwm_kib(pid) < 300 * 1024
+
+
+# run-origin-2026-12-13 AC-5, AC-10
+
+SAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "strategies" / "sample_ma_cross"
+
+
+def origin_api(tmp_path: Path, runs: Path, origin: dict | None) -> tuple[TestClient, Path]:
+    """The app over a `strategies/` copy of `eurusd_h1`, with the run `FULL` given `origin`."""
+    root = tmp_path / "strategies"
+    (root / "sample_ma_cross").mkdir(parents=True)
+    path = root / "sample_ma_cross" / "eurusd_h1.json"
+    path.write_text((SAMPLE_CONFIG / "eurusd_h1.json").read_text())
+    if origin is not None:
+        file = runs / FULL / "record.json"
+        file.write_text(json.dumps(json.loads(file.read_text()) | {"origin": origin}))
+    client = api_client(
+        bridge_url=f"http://127.0.0.1:{free_port()}",
+        brokers_dir=BROKERS,
+        version="abc1234",
+        runs_dir=runs,
+        strategies_dir=root,
+        saved_strategies_dir=tmp_path / "saved",
+    )
+    return client, path
+
+
+def test_ac5_a_run_stored_before_has_no_origin_and_no_base_now(api: TestClient) -> None:
+    body = api.get(f"/api/v1/runs/{FULL}").json()
+    assert "origin" not in body["record"]
+    assert "base_now" not in body
+
+
+def test_ac10_base_now_same_changed_and_gone(tmp_path: Path, runs: Path) -> None:
+    origin = config_origin(
+        "eurusd_h1", json.loads((SAMPLE_CONFIG / "eurusd_h1.json").read_text()), STRATEGY_TYPES
+    )
+    client, path = origin_api(tmp_path, runs, origin)
+    body = client.get(f"/api/v1/runs/{FULL}").json()
+    assert body["record"]["origin"] == origin  # AC-1's keys
+    assert body["base_now"] == "same"
+    data = json.loads(path.read_text())
+    path.write_text(json.dumps(data | {"params": data["params"] | {"fast": 11}}))
+    assert client.get(f"/api/v1/runs/{FULL}").json()["base_now"] == "changed"
+    path.write_text("not json")
+    assert client.get(f"/api/v1/runs/{FULL}").json()["base_now"] == "changed"
+    path.unlink()
+    assert client.get(f"/api/v1/runs/{FULL}").json()["base_now"] == "gone"
+
+
+def test_ac10_defaults_origin_changed_when_the_types_defaults_differ(
+    tmp_path: Path, runs: Path
+) -> None:
+    same = defaults_origin(STRATEGY_TYPES["sample_ma_cross"])
+    client, _ = origin_api(tmp_path, runs, same)
+    assert client.get(f"/api/v1/runs/{FULL}").json()["base_now"] == "same"
+    other = same | {"config": same["config"] | {"params": {"fast": 99}}}
+    (runs / FULL / "record.json").write_text(
+        json.dumps(json.loads((runs / FULL / "record.json").read_text()) | {"origin": other})
+    )
+    assert client.get(f"/api/v1/runs/{FULL}").json()["base_now"] == "changed"
+
+
+def test_ac10_a_base_not_found_has_a_null_base_now(tmp_path: Path, runs: Path) -> None:
+    client, _ = origin_api(tmp_path, runs, missing_origin("eurusd_h1"))
+    body = client.get(f"/api/v1/runs/{FULL}").json()
+    assert body["record"]["origin"]["found"] is False
+    assert body["base_now"] is None

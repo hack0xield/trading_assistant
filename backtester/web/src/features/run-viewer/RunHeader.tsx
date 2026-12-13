@@ -44,6 +44,8 @@ function RunActions({ record }: { record: Run["record"] }) {
         type={record.strategy.type}
         config={record.config}
         period={{ from: record.period.from, to: record.period.to }}
+        runId={record.run_id ?? undefined}
+        from={record.strategy.name || "-"}
       />
     </>
   );

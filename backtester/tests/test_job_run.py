@@ -18,6 +18,7 @@ from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.domain.jobs.jobs import JobStatus, NewJob
 from backtester.domain.runs.index import IndexRow
 from backtester.domain.runs.memory import MODEL
+from backtester.domain.runs.origin import config_origin
 from backtester.domain.strategy.config import config_dict, merge_overrides, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import job_run
@@ -33,6 +34,7 @@ def submit(
     overrides: dict | None = None,
     accept_short_history: bool = False,
     rerun_of: str | None = None,
+    origin: dict | None = None,
 ) -> None:
     config = config_dict(
         parse_config(merge_overrides(CONFIG, overrides or {}), STRATEGY_TYPES).config
@@ -40,7 +42,7 @@ def submit(
     store = SqliteJobs(p.db)
     store.submit(
         NewJob(job_id, "sample_ma_cross", "eurusd_h1", config, first, last, 0, accept_short_history,
-               "trader-7", NOW, overrides if rerun_of else None, rerun_of),
+               "trader-7", NOW, overrides if rerun_of else None, rerun_of, origin),
         None, NOW,
     )  # fmt: skip
     store.close()
@@ -230,6 +232,23 @@ def test_a_run_with_overrides_carries_the_base_name_and_the_merged_config(
     record = json.loads((p.runs / RUN_ID / "record.json").read_text())
     assert (record["strategy"]["name"], record["requester"]) == ("eurusd_h1", "trader-7")
     assert (record["config"]["params"]["fast"], record["config"]["params"]["slow"]) == (3, 7)
+
+
+@pytest.mark.slow
+def test_the_run_record_holds_the_jobs_origin(
+    tmp_path: Path, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = Paths(tmp_path)
+    prepare(p, monkeypatch, bridge.url)
+    bridge.fake.symbols["GBPUSD.zz"] = dict(bridge.fake.symbols["EURUSD"])
+    bridge.fake.rates["EURUSD"] = rates()
+    with_calendar(p)
+    origin = config_origin("eurusd_h1", CONFIG, STRATEGY_TYPES)  # AC-1
+    submit(p, "J1", origin=origin)
+    code, lines = child("J1")
+    assert (code, lines[-1]) == (0, {"done": RUN_ID, "reused": False})
+    record = json.loads((p.runs / RUN_ID / "record.json").read_text())
+    assert record["origin"] == origin
 
 
 @pytest.mark.slow

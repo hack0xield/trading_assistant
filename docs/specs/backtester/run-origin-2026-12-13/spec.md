@@ -1,6 +1,6 @@
 # Run origin: what a run was edited from, and Save as config moves the run
 
-- Status: approved
+- Status: done
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs/bugs_2026-12-13.md` 3.1, 3.2, and the issues like them found in analysis.
 - Supersedes: `B1-run-store` D-1, in part (D-3); `B2-run-panels` D-5, in part (D-3)
 

@@ -115,6 +115,7 @@ class RunRequest:
     rerun_of: str | None = None
     pins: Pins | None = None  # versions to read again (AC-19, AC-20)
     warnings: tuple[str, ...] = ()  # `warning: ` lines printed before the run (B2-run-panels AC-14)
+    origin: dict | None = None  # what the run was edited from (run-origin-2026-12-13 AC-1)
 
 
 @dataclass(frozen=True)
@@ -600,6 +601,8 @@ def _record(
     }
     if request.rerun_of is not None:
         record["rerun_of"] = request.rerun_of
+    if request.origin is not None:
+        record["origin"] = request.origin
     return record
 
 

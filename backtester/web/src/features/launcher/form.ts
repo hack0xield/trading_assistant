@@ -5,6 +5,7 @@
 
 import type { components } from "@/api/schema";
 import { type Translate, tEn } from "@/lib/i18n";
+import { choiceText } from "@/lib/values";
 
 type Json = Record<string, unknown>;
 type Node = Record<string, unknown>;
@@ -372,11 +373,6 @@ export function isDay(text: string): boolean {
   const at = new Date(Date.UTC(y, m - 1, d));
   return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
 }
-
-const shown = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-
-/** A choice as the form shows it: a string as is, a one-item list as its item. */
-export const choiceText = (v: unknown) => (Array.isArray(v) ? v.map(shown).join(" + ") : shown(v));
 
 const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 10 });
 

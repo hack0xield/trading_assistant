@@ -124,7 +124,7 @@ test("a log row in the weekend gap shows 10 bars of Friday and 10 of Monday (B6 
   expect(new Date(to * 1000).getUTCDay()).toBe(1);
 });
 
-test("Run details, orders and signals tabs (AC-18, AC-22, AC-23)", async ({ page }) => {
+test("Run details, orders and signals tabs (AC-18, AC-22, AC-23)", async ({ page, isMobile }) => {
   await page.goto(`/runs/${PANELS}`);
   await tab(page, /^Orders/).click();
   await expect(page.getByTestId("pager-bottom").getByText("1–7 of 7")).toBeVisible();
@@ -133,6 +133,26 @@ test("Run details, orders and signals tabs (AC-18, AC-22, AC-23)", async ({ page
   await tab(page, /^Run details/).click();
   await expect(page.getByText("Data quality")).toBeVisible();
   await expect(page.getByText("2 h 05 m").first()).toBeVisible();
+  // run-origin-2026-12-13 AC-6, AC-8, AC-10, AC-12, AC-13: Edited from, then Parameters.
+  await expect(page.getByRole("heading", { name: "Edited from e2e_base" })).toBeVisible();
+  await expect(page.getByText("Saved as e2e")).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("e2e_base no longer exists");
+  // The phone shows the lines as a list of two-line rows, the desktop as a table.
+  const changes = isMobile
+    ? page.getByRole("list", { name: "Changes from e2e_base" })
+    : page.getByRole("table", { name: "Changes from e2e_base" });
+  await expect(changes.getByRole(isMobile ? "listitem" : "row")).toHaveCount(isMobile ? 2 : 3);
+  await expect(changes.getByText("params.slow")).toBeVisible();
+  await expect(changes.getByText("period")).toBeVisible();
+  await expect(page.getByText("edited", { exact: true })).toHaveCount(1);
+  // Parameters follow the config's order, not record.json's sorted one (AC-25).
+  const keys = page.getByRole("heading", { name: "Parameters" }).locator("..").locator("dt code");
+  await expect(keys.first()).toHaveText("type");
+  await expect(keys.nth(1)).toHaveText(/^params\./);
+  const tops = await page
+    .getByRole("heading", { level: 3 })
+    .evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().top));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test("the legend sheet opens on a phone (AC-36)", async ({ page, isMobile }) => {
@@ -244,5 +264,27 @@ test("screenshots of the run in both themes", async ({ page, isMobile }) => {
     await page.screenshot({ path: `${SHOTS}/Panels${name}-${scheme}.png`, fullPage: true });
     await tab(page, /^Log/).click();
     await page.screenshot({ path: `${SHOTS}/PanelsLog${name}-${scheme}.png`, fullPage: true });
+  }
+});
+
+// AC-25: Run details and the save dialog, to compare with design/screens (RunViewerDetails*,
+// RunViewerPhoneDetails*, RunViewerSave).
+test("screenshots of Run details and the save dialog", async ({ page, isMobile }) => {
+  const name = isMobile ? "Phone" : "Desktop";
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`/runs/${PANELS}`);
+    await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
+    await tab(page, /^Run details/).click();
+    await expect(page.getByRole("heading", { name: "Edited from e2e_base" })).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${SHOTS}/Details${name}-${scheme}.png`, fullPage: true });
+    if (scheme === "light") {
+      await page.getByRole("button", { name: "Save as config…" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("test1");
+      await expect(dialog.getByText(/This run moves to the new config/)).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/Save${name}-${scheme}.png`, fullPage: true });
+    }
   }
 });

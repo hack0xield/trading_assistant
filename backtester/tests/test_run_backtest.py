@@ -51,6 +51,7 @@ from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.definition import DatasetDefinition, parse_definition
 from backtester.domain.refdata.rows import rows_sha256
 from backtester.domain.runs.log import run_log
+from backtester.domain.runs.origin import renamed_record
 from backtester.domain.runs.record import record_sha256
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.base import Context, Strategy
@@ -187,6 +188,9 @@ class Env:
         config: dict | None = None,
         profiles: list[ProfileFile] = PROFILES,
         accept_short_history: bool = False,
+        origin: dict | None = None,
+        name: str = "",
+        rerun_of: str | None = None,
         **hooks: object,
     ):
         data = {
@@ -207,6 +211,9 @@ class Env:
             login,
             server,
             accept_short_history,
+            name=name,
+            rerun_of=rerun_of,
+            origin=origin,
         )
         return run_backtest(
             request,
@@ -1980,3 +1987,73 @@ def test_a_run_whose_earliest_flag_turned_true_is_reused_by_a_second_run(
     assert set(env.runs.runs) == {RUN_ID}
     assert stored["record_sha256"] in asked[0]
     assert len(set(asked[0])) == 4  # `margins` and `specs` can set their flags: 2 x 2
+
+
+# run-origin-2026-12-13 AC-1, AC-4
+
+
+def test_the_record_holds_the_requests_origin(env: Env) -> None:
+    origin = {
+        "kind": "config",
+        "name": "a",
+        "found": True,
+        "config": {"type": "sample_ma_cross"},
+        "set": ["type"],
+        "period": None,
+    }
+    env.run(origin=origin)
+    assert env.runs.runs[RUN_ID].record["origin"] == origin
+
+
+def test_a_request_without_an_origin_stores_none(env: Env) -> None:
+    env.run()
+    assert "origin" not in env.runs.runs[RUN_ID].record
+
+
+def test_a_run_stored_without_an_origin_is_reused_by_one_with_an_origin(env: Env) -> None:
+    first = env.run()
+    stored = env.runs.runs[first.run_id].record
+    asked: list[list[str]] = []
+
+    def reuse(candidates: list[str]) -> str | None:
+        asked.append(candidates)
+        return first.run_id if stored["record_sha256"] in candidates else None
+
+    origin = {"kind": "defaults", "name": "sample_ma_cross", "found": True, "config": {}}
+    again = env.run(run_id="01JFZ0000000000000000000CD", origin=origin, reuse=reuse)
+    assert again == ReusedRun(first.run_id)
+    assert set(env.runs.runs) == {first.run_id}
+
+
+# run-origin-2026-12-13 AC-22, 6.10
+
+
+def test_a_run_of_the_saved_config_reuses_the_renamed_run_and_a_rerun_carries_its_name(
+    env: Env,
+) -> None:
+    base_period = {"from": "2020-10-01", "to": "2026-09-30"}  # the base file's own period
+    first = env.run(name="eurusd_a", config={"period": base_period})
+    stored = env.runs.runs[first.run_id]
+    renamed = renamed_record(stored.record, "test1")
+    env.runs.runs[first.run_id] = replace(stored, record=renamed)  # as `rename_run` leaves it
+    # Save as config… stores the run's config with the run's period (B4-launcher AC-29).
+    saved = stored.record["config"] | {"period": {"from": "2025-01-01", "to": "2025-01-10"}}
+    asked: list[list[str]] = []
+
+    def reuse(candidates: list[str]) -> str | None:
+        asked.append(candidates)
+        return first.run_id if renamed["record_sha256"] in candidates else None
+
+    again = env.run(run_id="01JFZ0000000000000000000CD", name="test1", config=saved, reuse=reuse)
+    assert again == ReusedRun(first.run_id)
+    assert stored.record["record_sha256"] not in asked[0]  # before the rename it never matched
+    # A rerun takes the parent's config and name (B1-run-store AC-16, B4-launcher AC-22).
+    rerun = env.run(
+        run_id="01JFZ0000000000000000000EF",
+        name=renamed["strategy"]["name"],
+        config=renamed["config"],
+        rerun_of=first.run_id,
+    )
+    record = env.runs.runs[rerun.run_id].record
+    assert record["strategy"]["name"] == "test1"
+    assert record["record_sha256"] == renamed["record_sha256"]  # it would reuse the run too

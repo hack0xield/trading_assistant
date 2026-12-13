@@ -11,6 +11,7 @@ from test_bt_run import ARGS, NOW, Paths, bt_run, offline, paths  # noqa: F401
 
 from backtester.adapters.storage.run_files import json_text
 from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.adapters.storage.run_rename import rename_run
 from backtester.adapters.storage.ulid import ulid
 from backtester.domain.runs.record import record_sha256
 from backtester.entrypoints import cli
@@ -94,6 +95,23 @@ def test_reindex_adds_missing_drops_orphans_and_leaves_folders(
     assert {f.name: (f / "record.json").read_bytes() for f in p.run_folders()} == before
     out, _ = reindex(p, capsys)
     assert out == "indexed 2, added 0, dropped 0, skipped 0\n"
+
+
+def test_run_origin_ac16_reindex_keeps_a_renamed_runs_new_name(
+    offline: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = offline
+    run_id = store(p, 1, name="eurusd_a")
+    reindex(p, capsys)
+    assert rename_run(p.runs, p.db, run_id, "test1")
+    renamed = json.loads((p.runs / run_id / "record.json").read_text())
+    reindex(p, capsys)
+    assert rows(p)[run_id][3] == "test1"
+    p.db.unlink()  # rebuilt from the folders alone
+    out, _ = reindex(p, capsys)
+    assert out == "indexed 1, added 1, dropped 0, skipped 0\n"
+    row = rows(p)[run_id]
+    assert (row[3], row[9]) == ("test1", renamed["record_sha256"])
 
 
 def test_ac35_a_run_from_before_the_spec_is_indexed_with_defaults(

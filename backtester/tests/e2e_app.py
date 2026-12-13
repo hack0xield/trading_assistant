@@ -371,6 +371,16 @@ def write_panels(root: Path, index: SqliteRunIndex) -> None:
     params = SampleMaCrossParams(fast=10, slow=30)
     trades = panels_trades(bars)
     rec = record(PANELS, bars, params, [])
+    # Edited from a config that has since gone, with one changed key (run-origin-2026-12-13).
+    base = rec["config"] | {"params": params.model_dump() | {"slow": 20}}
+    rec["origin"] = {
+        "kind": "config",
+        "name": "e2e_base",
+        "found": True,
+        "config": base,
+        "set": ["params.fast", "params.slow"],
+        "period": {"from": "2025-03-03", "to": "2025-03-21"},
+    }
     stats = metrics(trades, 100_000.0, EURUSD.point, lambda t: t.date()).as_dict()
     quality = QUALITY | {
         "gaps": [

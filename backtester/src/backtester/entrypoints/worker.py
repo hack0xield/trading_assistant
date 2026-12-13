@@ -31,7 +31,8 @@ from backtester.adapters.mt5.client import clean
 from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_index import SqliteRunIndex
-from backtester.adapters.storage.ulid import new_run_id
+from backtester.adapters.storage.run_rename import RenameFailed, rename_run
+from backtester.adapters.storage.ulid import is_run_id, new_run_id
 from backtester.domain.jobs.jobs import Job, JobStatus, crash_text, escape_controls, event_json
 from backtester.domain.market.broker import iso_utc
 from backtester.entrypoints.webhook import WebhookSender, http_post, webhook_url
@@ -279,11 +280,27 @@ class Worker:
         if not stored:  # AC-14; never a reused run's files, which carry another ID
             self._clean(t.run_id)
         self._budget.release(t.job_id)  # AC-18
-        self._store.finish(t.job_id, status, now, **fields)
+        finished = self._store.finish(t.job_id, status, now, **fields)
         self._log(
             {"event": "job_ended", "job_id": t.job_id, "run_id": fields.get("run_id", t.run_id)}
             | {"status": str(status), "error_code": fields.get("error_code")}
         )
+        if finished and status == JobStatus.DONE:
+            self._rename(t.job_id)
+
+    def _rename(self, job_id: str) -> None:
+        """Rename a `done` job's run, a reused one too, to the config saved from the job while it
+        was `queued` or `running` (run-origin-2026-12-13 AC-17); read after `finish`, so a save
+        after that renames the run itself."""
+        job = self._store.get(job_id)
+        if job is None or job.save_as is None or not is_run_id(job.run_id or ""):
+            return
+        line = {"job_id": job_id, "run_id": job.run_id, "name": job.save_as}
+        try:
+            if rename_run(self._runs, self._index_path, job.run_id, job.save_as):
+                self._log({"event": "run_renamed"} | line)
+        except RenameFailed as e:
+            self._log({"event": "run_rename_failed"} | line | {"error": clean(e.reason)})
 
     def _result(self, t: _Try) -> tuple[JobStatus, dict]:
         if t.killed == "cancelled":

@@ -1,6 +1,7 @@
 """The SQLite job store (B4-jobs AC-5, AC-15, AC-16, AC-24–AC-26, AC-28, AC-30–AC-33)."""
 
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -485,3 +486,16 @@ def test_remove_deletes_ended_jobs_and_keeps_their_events(jobs: SqliteJobs) -> N
     # the key of the removed job is gone: the same key now starts a new job
     again, decision = jobs.submit(new("J6"), "key-1", T0)
     assert decision == Create() and again is not None and again.job_id == "J6"
+
+
+def test_origin_round_trips_and_stays_out_of_the_request_hash(jobs: SqliteJobs) -> None:
+    origin = {"kind": "config", "name": "n", "found": True, "config": {"a": 1}, "set": ["a"],
+              "period": None}  # fmt: skip
+    first, _ = jobs.submit(replace(new("J1"), origin=origin), None, T0)
+    assert first is not None
+    assert (first.origin, first.save_as) == (origin, None)
+    twin, decision = jobs.submit(replace(new("J2"), origin={**origin, "found": False}), None, T0)
+    assert decision == Existing("J1")  # 1.3: a different base is the same request
+    assert twin == first
+    plain, _ = jobs.submit(new("J3", seed=1), None, T0)
+    assert plain is not None and plain.origin is None

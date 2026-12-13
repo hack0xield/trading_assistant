@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from backtester.adapters.storage.catalog import SqliteCatalog
+from backtester.adapters.storage.catalog import SCHEMA, SqliteCatalog
 
 ADDED = datetime(2026, 12, 7, 10, 2, 11, tzinfo=UTC)
 
@@ -79,4 +79,26 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (6,)  # B4-launcher plan 2.3
+    assert conn.execute("PRAGMA user_version").fetchone() == (7,)  # run-origin-2026-12-13 1.10
+
+
+def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    schema_6 = SCHEMA.replace(",\n    origin_json TEXT,\n    save_as TEXT", "")
+    assert schema_6 != SCHEMA
+    conn.executescript(schema_6)
+    conn.execute(
+        "INSERT INTO jobs (job_id, status, type, name, config_json, from_day, to_day, seed, "
+        "accept_short_history, requester, request_sha256, created_utc) "
+        "VALUES ('J1', 'queued', 't', 'n', '{}', 'a', 'b', 0, 0, 'r', 'h', 'c')"
+    )
+    conn.execute("PRAGMA user_version = 6")
+    conn.commit()
+    conn.close()
+    SqliteCatalog(db).close()
+    conn = sqlite3.connect(db)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    assert {"origin_json", "save_as"} <= columns
+    assert conn.execute("SELECT origin_json, save_as FROM jobs").fetchone() == (None, None)
+    assert conn.execute("PRAGMA user_version").fetchone() == (7,)

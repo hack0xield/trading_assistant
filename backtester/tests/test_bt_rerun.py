@@ -298,3 +298,49 @@ def test_ac11_a_rerun_warns_for_its_stored_period_and_for_overrides(
     assert bt_rerun(original.name, "--from", "2025-01-03", "--to", "2025-01-12") == 0
     err = capsys.readouterr().err.splitlines()
     assert memory_line(1, n=10 * 1440) in err
+
+
+# run-origin-2026-12-13 AC-1, AC-2: a rerun is edited from the config its parent names, read now
+
+
+@pytest.mark.slow
+def test_a_rerun_records_the_named_config_as_read_now(
+    stored: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (original,) = stored.run_folders()
+    monkeypatch.chdir(stored.root)  # no image `strategies/` here: the saved config is the one
+    saved = stored.root / "saved"
+    monkeypatch.setenv("BT_SAVED_STRATEGIES_DIR", str(saved))
+    now = {
+        "type": "sample_ma_cross",
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "costs": {"spread_points": 12},
+        "params": {"fast": 3},
+        "period": {"from": "2025-01-01", "to": "2025-01-31"},
+    }
+    (saved / "sample_ma_cross").mkdir(parents=True)
+    (saved / "sample_ma_cross" / "eurusd_h1.json").write_text(json.dumps(now))
+    assert bt_rerun(original.name) == 0
+    new = next(f for f in stored.run_folders() if f != original)
+    b = record(new)
+    assert b["config"] == record(original)["config"]  # the run is the parent's config
+    origin = b["origin"]
+    assert {k: origin[k] for k in ("kind", "name", "found", "period", "set")} == {
+        "kind": "config",
+        "name": "eurusd_h1",
+        "found": True,
+        "period": now["period"],
+        "set": [
+            "costs.spread_points",
+            "instruments",
+            "params.fast",
+            "period.from",
+            "period.to",
+            "timeframes",
+            "type",
+        ],
+    }
+    assert origin["config"]["params"]["fast"] == 3  # as the file is now, not the parent's 2
+    assert origin["config"]["params"]["slow"] == 30  # resolved: the type's default
+    assert origin["config"]["costs"]["min_spread_points"] == 0

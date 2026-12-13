@@ -385,6 +385,8 @@ function View({ job }: { job: Job }) {
               type={type}
               config={job.config}
               period={{ from: job.from, to: job.to }}
+              jobId={live ? job.job_id : undefined}
+              from={name || "-"}
             />
             {ended && <Confirm job={job} kind="remove" onDone={() => navigate("/strategies")} />}
           </div>
