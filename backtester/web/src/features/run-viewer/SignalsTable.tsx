@@ -11,13 +11,23 @@ import {
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
-import { clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
+import {
+  clock,
+  PagedPanel,
+  PhoneRow,
+  PlaceholderRows,
+  pageRows,
+  priceText,
+  SortButton,
+  SortHeader,
+} from "./Pager";
 
 export const signalKey = (x: Pick<Signal, "number">) => `signal:${x.number}`;
 
 /** Signals, 50 a page (AC-23, AC-31, AC-37). */
 export function SignalsTable({
   page,
+  total,
   offset,
   onPage,
   order,
@@ -29,6 +39,8 @@ export function SignalsTable({
   selected,
 }: {
   page: ReturnType<typeof useSignalsPage>;
+  /** The table's row count, the same in both orders (B6-one-paint D-4). */
+  total: number | undefined;
   offset: number;
   onPage: (offset: number) => void;
   order: Order;
@@ -41,11 +53,16 @@ export function SignalsTable({
 }) {
   const t = useT();
   const list = page.data?.signals ?? [];
+  // A flipped page still loading: the bars stay and placeholders hold the rows' place (AC-18).
+  const waiting =
+    page.data === undefined && total ? (
+      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={5} />
+    ) : null;
   const when = (x: Signal) => clock(isoSeconds(x.time), zone);
   return (
     <PagedPanel
       query={page}
-      total={page.data?.total}
+      total={total}
       what="what_signals"
       offset={offset}
       onPage={onPage}
@@ -55,6 +72,7 @@ export function SignalsTable({
     >
       {narrow ? (
         <ul>
+          {waiting}
           {list.map((x) => (
             <PhoneRow
               key={x.number}
@@ -79,6 +97,7 @@ export function SignalsTable({
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
+            {waiting}
             {list.map((x) => (
               <ClickRow
                 key={x.number}

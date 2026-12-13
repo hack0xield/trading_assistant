@@ -35,6 +35,7 @@ Routes live in `src/routes.tsx`. Features never import each other; a part two fe
 8. Lightweight Charts takes UTC seconds unchanged; local time shows only through `tickMarkFormatter` and `localization.timeFormatter` with `Intl`. Never shift bar times by the local offset, as the docs suggest: at a DST fall-back two bars get the same time and `setData` refuses them. One helper in `lib/time.ts` converts; which time zone the UI shows is a spec decision.
 9. Long runs (B2.4): every chart change is tried on a 5-year M1 run. Whether bars load whole or by visible range is decided in the B2 spec; don't change it in passing.
 10. Run viewer screens work from 360 px wide; the control panel and data view are desktop-first (BTS-1.43).
+11. One action, one paint (`backtester/main-spec.md` 2.10). An action changes the screen once: never paint an intermediate state, such as bars of another range or timeframe under the target view, or a placeholder of another size than what it replaces. A view that needs a load waits for the answer to its own request and lands once; one rule decides each thing shown, whatever path led there. Hold answers from immutable run files (`staleTime: Infinity`) so going back shows them with no request; a loading table keeps its bars, count and height with placeholder rows of its row height.
 
 ## Testing
 
@@ -42,6 +43,7 @@ Routes live in `src/routes.tsx`. Features never import each other; a part two fe
 - Components with behaviour (legend toggles, table row → chart jump, forms): Testing Library, with fetch stubbed at the API client. No mocking of the project's own modules.
 - The chart canvas isn't unit-tested. Playwright runs the built app, served by FastAPI with fixture runs, at desktop (1440×900) and phone (390×844) sizes: the run opens from its link, the chart draws, the legend hides an element, live updates arrive.
 - No pixel-snapshot assertions unless a spec asks for them; screenshots are for design checks (`ui-design`).
+- Test the path, not only the end state (`backtester/main-spec.md` 2.10). An action's test records every chart load, chart draw, view placement and table render from the action until the UI is quiet (no load in flight, debounces over) and asserts the whole sequence: Vitest with a recorder (`chartRecorder.ts`, a `MutationObserver` over the panel); Playwright with a `requestAnimationFrame` loop that records per frame what the screen shows (`e2e/one-paint.spec.ts`). Press at a button's place in those checks: a locator click on a phone scrolls the button into view first.
 
 ## Commands (`cd backtester/web`)
 

@@ -12,6 +12,8 @@ type Props = {
   symbol: string;
   timeframe: string;
   visible: Range;
+  /** The view a Whole run, − or + waits to land on; − and + count from it (B6-one-paint AC-9). */
+  waiting?: Range | null;
   whole: Range;
   zone: string;
   trades: Trade[];
@@ -42,6 +44,7 @@ export function ChartHeader({
   symbol,
   timeframe,
   visible,
+  waiting = null,
   whole,
   zone,
   trades,
@@ -60,13 +63,15 @@ export function ChartHeader({
     ...timeframes.map((tf) => TIMEFRAME_SECONDS[tf] ?? Number.POSITIVE_INFINITY),
     bar,
   );
-  const centre = (visible[0] + visible[1]) / 2;
   const previous = stepTrade(trades, visible, -1, bar, stepped);
   const next = stepTrade(trades, visible, 1, bar, stepped);
   const go = (step: Step | null) => {
     if (step) onStep(step);
   };
-  const width = visible[1] - visible[0];
+  // − and + double and halve the waiting view, else the view shown (B6-one-paint AC-9, 6.16).
+  const base = waiting ?? visible;
+  const centre = (base[0] + base[1]) / 2;
+  const width = base[1] - base[0];
   const wholeWidth = whole[1] - whole[0];
   // The whole period is the widest view (AC-28, AC-29); the API's range limit stays on the server.
   const atWhole = width >= wholeWidth * WHOLE_TOLERANCE;

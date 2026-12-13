@@ -7,6 +7,7 @@
 - Changed later: B6-chart-jumps (2026-12-12, after this spec was done): AC-28, AC-61, D-1
 - Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-63
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-35
+- Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-65, AC-68
 
 ## 1. Problem and motivation
 
@@ -107,10 +108,10 @@
 - **AC-62** WHEN ‹ or › is pressed and the view is not one a ‹ or › press set with no pan or zoom since, the run viewer shall count from the visible range's centre: › goes to the first trade whose entry is after the centre (of equal entries, the first in the trades' order), ‹ to the last trade whose exit is before it (of equal exits, the last). (covers `B2.2`)
 - **AC-63** WHEN ‹ or › is pressed and the view is the one the last ‹ or › press set, with no pan or zoom since, the run viewer shall go to the previous or next trade in the trades' order, so trades with equal times (zero-length or back-to-back) are each visited once. (covers `B2.2`) *Changed after this spec was done, by B6-table-navigation AC-16, 2026-12-12: after a click on a trade's chart bar selects trade n, with no pan or zoom since, ‹ and › also go to the previous or next trade from n.*
 - **AC-64** IF no trade meets AC-62 or AC-63 for ‹ or ›, THEN the chart header shall disable that button. (covers `B2.2`)
-- **AC-65** WHEN − is pressed, the run viewer shall double the visible span around its centre, or show the whole period if the doubled span would reach the whole period's length; Whole run is the widest view. (covers `B2.4`)
+- **AC-65** WHEN − is pressed, the run viewer shall double the visible span around its centre, or show the whole period if the doubled span would reach the whole period's length; Whole run is the widest view. (covers `B2.4`) *Changed after this spec was done, by B6-one-paint AC-6, AC-7 (D-2), 2026-12-13: − and Whole run keep the view and bars until the new view's answer arrives, then move once.*
 - **AC-66** WHILE the visible span is the whole period's, the chart header shall disable −. (covers `B2.4`)
 - **AC-67** IF a wheel or pinch zoom-out makes the visible range wider than the whole period, THEN the chart shall show the whole period. (covers `B2.4`)
-- **AC-68** WHEN + is pressed, the run viewer shall halve the visible span around its centre. (covers `B2.4`)
+- **AC-68** WHEN + is pressed, the run viewer shall halve the visible span around its centre. (covers `B2.4`) *Changed after this spec was done, by B6-one-paint AC-6, AC-9 (D-2), 2026-12-13: + keeps the view and bars until the new view's answer arrives, then moves once; a second press counts from the waiting view.*
 - **AC-69** IF halving the visible span would leave fewer than 10 bars of the run's lowest timeframe, THEN the chart header shall disable +. (covers `B2.4`)
 - **AC-30** WHEN the chart has loaded, it shall draw candles (up hollow, down filled), each trade's entry (▲ `buy` below the bar for a long, ▼ `short` above it for a short) and its exit (● `exit` at the exit price, joined to the entry by a thin solid line), on the chart bar holding each time. (covers `B2.2`, `BTS-1.32`)
 - **AC-31** WHEN a trade has an initial stop loss or take profit, the chart shall draw it as a dashed line in `loss` or `profit` from the trade's entry to its exit. (covers `B2.2`, `BTS-1.32`)

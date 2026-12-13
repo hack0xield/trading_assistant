@@ -101,13 +101,35 @@ export function RunTabs({
   const trades = useTradesPage(runId, views.trades.offset, views.trades.order);
   const orders = useOrdersPage(runId, views.orders.offset, views.orders.order);
   const signals = useSignalsPage(runId, views.signals.offset, views.signals.order);
+  // Each table's total, kept across orders: it is the same in both (B6-table-navigation AC-3), so a
+  // flipped page still loading keeps its count, bars and height (B6-one-paint D-4).
+  const [known, setKnown] = useState<{ runId: string } & Partial<Record<Paged, number>>>({ runId });
+  const arrived = {
+    trades: trades.data?.total,
+    orders: orders.data?.total,
+    signals: signals.data?.total,
+  };
+  const held = known.runId === runId ? known : { runId };
+  if (
+    held !== known ||
+    (["trades", "orders", "signals"] as const).some(
+      (k) => arrived[k] !== undefined && arrived[k] !== held[k],
+    )
+  )
+    setKnown({
+      runId,
+      trades: arrived.trades ?? held.trades,
+      orders: arrived.orders ?? held.orders,
+      signals: arrived.signals ?? held.signals,
+    });
+  const total = (k: Paged) => arrived[k] ?? held[k];
   const logPage = useLogPage(runId, "info", 0);
   const counts = logPage.data?.counts;
   const logTotal = counts ? counts.info + counts.warning + counts.error : undefined;
   const tabs: [TabId, string, number | undefined][] = [
-    ["trades", t("tab_trades"), trades.data?.total],
-    ["orders", t("tab_orders"), orders.data?.total],
-    ["signals", t("tab_signals"), signals.data?.total],
+    ["trades", t("tab_trades"), total("trades")],
+    ["orders", t("tab_orders"), total("orders")],
+    ["signals", t("tab_signals"), total("signals")],
     ["log", t("tab_log"), logPage.data?.recorded === false ? undefined : logTotal],
     ["details", t("tab_details"), undefined],
   ];
@@ -137,6 +159,7 @@ export function RunTabs({
       <TabsContent value="trades">
         <TradesTable
           page={trades}
+          total={total("trades")}
           offset={views.trades.offset}
           onPage={page("trades")}
           order={views.trades.order}
@@ -156,6 +179,7 @@ export function RunTabs({
       <TabsContent value="orders">
         <OrdersTable
           page={orders}
+          total={total("orders")}
           offset={views.orders.offset}
           onPage={page("orders")}
           order={views.orders.order}
@@ -170,6 +194,7 @@ export function RunTabs({
       <TabsContent value="signals">
         <SignalsTable
           page={signals}
+          total={total("signals")}
           offset={views.signals.offset}
           onPage={page("signals")}
           order={views.signals.order}

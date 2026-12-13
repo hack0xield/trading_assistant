@@ -14,10 +14,21 @@ import { orDash, signedPoints, signedR, signedUsd, signOf } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { clock, PagedPanel, PhoneRow, priceText, SortButton, SortHeader } from "./Pager";
+import {
+  clock,
+  PagedPanel,
+  PhoneRow,
+  PlaceholderRows,
+  pageRows,
+  priceText,
+  SortButton,
+  SortHeader,
+} from "./Pager";
 
 export type TableProps<T> = {
   page: ReturnType<typeof useTradesPage>;
+  /** The table's row count, the same in both orders (B6-one-paint D-4). */
+  total: number | undefined;
   offset: number;
   onPage: (offset: number) => void;
   order: Order;
@@ -40,6 +51,7 @@ const tone = (v: number) => {
 /** Trades, 50 a page (AC-21, AC-30, AC-37). Colour never stands alone: the sign is in the text. */
 export function TradesTable({
   page,
+  total,
   offset,
   onPage,
   order,
@@ -61,6 +73,11 @@ export function TradesTable({
 }) {
   const t = useT();
   const trades = page.data?.trades;
+  // A flipped page still loading: the bars stay and placeholders hold the rows' place (AC-18).
+  const waiting =
+    page.data === undefined && total ? (
+      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={11} />
+    ) : null;
   const table = useRef<HTMLTableElement | null>(null);
   // Waits for the page holding the row: a load, or an error and Retry, come first (6.7).
   useEffect(() => {
@@ -76,7 +93,7 @@ export function TradesTable({
   return (
     <PagedPanel
       query={page}
-      total={page.data?.total}
+      total={total}
       what="what_trades"
       offset={offset}
       onPage={onPage}
@@ -93,6 +110,7 @@ export function TradesTable({
     >
       {narrow ? (
         <ul>
+          {waiting}
           {(trades ?? []).map((x) => (
             <PhoneRow
               key={x.number}
@@ -128,6 +146,7 @@ export function TradesTable({
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
+            {waiting}
             {(trades ?? []).map((x) => (
               <ClickRow
                 key={x.number}

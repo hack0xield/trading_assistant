@@ -54,7 +54,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 | B2 | in progress | [B2-run-viewer](specs/backtester/B2-run-viewer/spec.md) (B2.1, B2.2, B2.4, B2.6, B2.12), [B2-run-panels](specs/backtester/B2-run-panels/spec.md) (B2.5, B2.8, B2.10, B2.13, B2.14), [B2-data-view](specs/backtester/B2-data-view/spec.md) (B2.9) |
 | B3 | not started | — |
 | B4 | in progress | [B4-jobs](specs/backtester/B4-jobs/spec.md) (B4.6, B4.8, B4.9, B4.10, B4.12), [B4-api](specs/backtester/B4-api/spec.md) (B4.1, B4.3, B4.7, B4.11, B4.13, B4.15, B4.18, B4.19), [B4-mcp](specs/backtester/B4-mcp/spec.md) (B4.5, B4.14), [B4-launcher](specs/backtester/B4-launcher/spec.md) (B4.16, B4.17) |
-| B6 | in progress | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2), [B6-table-navigation](specs/backtester/B6-table-navigation/spec.md) (B6.3, B6.4, B6.5) |
+| B6 | in progress | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2), [B6-table-navigation](specs/backtester/B6-table-navigation/spec.md) (B6.3, B6.4, B6.5), [B6-one-paint](specs/backtester/B6-one-paint/spec.md) (B6.6, B6.7) |
 | B5 | later | — |
 | A0 | not started | — |
 | A1 | not started | — |

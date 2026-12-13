@@ -28,7 +28,14 @@ import { type Drawing, type Element, elementDrawings } from "./elements";
 import { type Equity, equityPoints, type Orders, orderSegments } from "./orders";
 import { type Segment, SegmentsPrimitive } from "./primitives/segments";
 import { DotsPrimitive, ZonePrimitive } from "./primitives/zone";
-import { fine, indexTime, jumpLoad, type Range, type Target, TIMEFRAME_SECONDS } from "./range";
+import {
+  indexTime,
+  jumpRange,
+  type Range,
+  requestRange,
+  type Target,
+  TIMEFRAME_SECONDS,
+} from "./range";
 import {
   autoRange,
   clampFactor,
@@ -48,14 +55,19 @@ import { type Bars, barView, timeIndex, ViewTracker } from "./view";
 export type RunChartHandle = {
   /** Replaces the drawn bars and everything on them; the visible time range stays. */
   setBars(chart: Chart, trades: Trade[]): void;
-  /** Moves the view; the load that may follow is the caller's (`onVisibleRangeChange` is called).
-   * `resetPrice` turns the price auto-scale back on (Whole run, ‹ and ›: AC-85); − and + keep a
-   * manual price scale (AC-86). */
-  setVisibleRange(range: Range, opts?: { resetPrice?: boolean }): void;
-  /** Shows `target` counted along the drawn bars (AC-4), once (D-3). With fine bars drawn around
-   * it, it moves the view now and returns null (AC-10); else it keeps the view and price scale
-   * and returns the range for the caller to load, and the draw of a covering chart places it
-   * (AC-7–AC-9). The target the view shows unmoved since it was placed does nothing (AC-13). */
+  /** Whole run, − or +: shows `range` once, on the bars of the answer to `requestRange(range)`
+   * (B6-one-paint AC-6, D-2). It drops a waiting jump or view change (AC-8) and returns that range
+   * for the caller to load; until the draw of the chart whose `from`/`to` equal it, the view, bars
+   * and price scale stay. When the drawn chart is that answer, it moves the view now. It returns
+   * null, moving nothing, when `range` is the view shown (AC-11). `resetPrice` turns the price
+   * auto-scale on when the view moves, and at once when it doesn't (Whole run, `B2-run-viewer`
+   * AC-85); − and + keep a manual price scale (AC-86). */
+  view(range: Range, opts?: { resetPrice?: boolean }): Range | null;
+  /** Shows `target` counted along the bars of the answer to `jumpRange(target)`, once
+   * (B6-one-paint AC-1, AC-2, D-1). It returns that range for the caller to load and keeps the
+   * view and price scale until the draw of the chart whose `from`/`to` equal it places the jump.
+   * When the drawn chart is that answer, it moves the view now and returns null (AC-4). The target
+   * the view shows unmoved since it was placed does nothing (B6-chart-jumps AC-13). */
   jump(target: Target): Range | null;
   /** Turns the price auto-scale back on (Auto, AC-85). */
   autoScale(): void;
@@ -76,8 +88,8 @@ type Props = {
   /** The run's first bar's open to its last bar's close (`runSpan`): a jump's view ends there
    * (B6-chart-jumps AC-6). */
   runBars: Range;
-  /** Called after each pan or zoom, and by `setVisibleRange`; `zoomed` is a change of the number of
-   * visible bars. */
+  /** Called after each pan or zoom, and when a jump or view change lands; `zoomed` is a change of
+   * the number of visible bars. */
   onVisibleRangeChange?: (range: Range, zoomed: boolean) => void;
   /** Called when the price scale's mode or factor (AC-83, AC-84) changes as shown, after a pointer
    * move or release, a wheel, a double click or a range change. */
@@ -85,6 +97,9 @@ type Props = {
   /** Called when a jump is placed, right before `onVisibleRangeChange` with the same view: any
    * other range change while a jump waits is one that dropped it (AC-11). */
   onJumped?: (view: Range) => void;
+  /** Called when a Whole run, − or + lands, right before `onVisibleRangeChange` with its view; as
+   * with `onJumped`, any other range change while it waits is one that dropped it (AC-8). */
+  onViewed?: (view: Range) => void;
   /** Called with the index in `trades` of the trade on the first line of a clicked bar's tooltip;
    * not called when it lists no trade (B6-table-navigation AC-14, AC-21). A drag is no click. */
   onTradeClick?: (index: number) => void;
@@ -92,6 +107,8 @@ type Props = {
 };
 
 const sameTarget = (a: Target, b: Target) => a.from === b.from && a.to === b.to && a.pad === b.pad;
+/** Views that differ by less than half a second at each end, the same view in whole seconds. */
+const sameView = (a: Range, b: Range) => Math.abs(a[0] - b[0]) < 0.5 && Math.abs(a[1] - b[1]) < 0.5;
 
 /** The price scale as the header shows it: auto-scale, or manual with the factor of AC-84. */
 export type PriceState = { auto: boolean; factor: number };
@@ -316,6 +333,7 @@ export function RunChart({
   onVisibleRangeChange,
   onPriceScaleChange,
   onJumped,
+  onViewed,
   onTradeClick,
   handle,
 }: Props) {
@@ -329,9 +347,11 @@ export function RunChart({
   onRange.current = onVisibleRangeChange;
   const onJump = useRef(onJumped);
   onJump.current = onJumped;
+  const onView = useRef(onViewed);
+  onView.current = onViewed;
   const onClickTrade = useRef(onTradeClick);
   onClickTrade.current = onTradeClick;
-  // The `from`/`to` of the drawn chart, which a jump's load must lie within (AC-7).
+  // The `from`/`to` of the drawn chart: a waiting jump lands only on the answer to its own range.
   const drawnRange = useRef<Range | null>(null);
   const extra = useRef({ orders, equity });
   extra.current = { orders, equity };
@@ -394,22 +414,43 @@ export function RunChart({
     onPrice.current?.({ auto, factor });
   }, []);
 
-  const probe = useCallback(() => {
+  // What a redraw drew (`data-bars`, `data-timeframe`…), published with the visible range in the
+  // frame the library paints them, never before it (B6-one-paint AC-15).
+  const staged = useRef<Record<string, string>>({});
+  const frame = useRef(0);
+  const publishFrame = useCallback(() => {
+    frame.current = 0;
     const h = handles.current;
     const el = container.current;
     if (!h || !el) return;
+    Object.assign(el.dataset, staged.current);
+    staged.current = {};
     try {
-      holdAxisWidth(h);
       publish(h, el);
       // The visible candles' lowest low and highest high, which a vertical drag keeps (AC-88).
       const candles = refit(fit.current, bars.current).candles;
       el.dataset.lowHigh = candles ? `${candles.min},${candles.max}` : "";
     } catch {
-      // A chart double without these reads (the unit tests') has nothing to publish.
+      // A chart double without these reads (the unit tests') has nothing more to publish.
     }
   }, []);
+  /** Holds the axis width now and publishes what the library shows in a frame requested after
+   * every change of this task: the library applies a placed range only when it paints, in a
+   * frame it requested earlier, so the range read then is the one painted. */
+  const probe = useCallback(() => {
+    const h = handles.current;
+    if (!h) return;
+    try {
+      holdAxisWidth(h);
+    } catch {
+      // A chart double without a price scale width (the unit tests') holds nothing.
+    }
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(publishFrame);
+  }, [publishFrame]);
 
-  useEffect(() => {
+  // A layout effect, as the draw below: the chart exists before the first draw runs.
+  useLayoutEffect(() => {
     const el = container.current;
     if (!el) return;
     const seconds = (time: Time) => (typeof time === "number" ? time : 0);
@@ -552,18 +593,27 @@ export function RunChart({
       if (!h || typeof param.time !== "number") return;
       const index = firstTrade(h.trades, h.byBar, hidden.current, param.time);
       if (index === null) return;
-      // Selecting a trade drops a waiting jump, as a pan does; a bar with no trade keeps it
-      // (B6-table-navigation AC-27, AC-28). The view doesn't move, so a placed jump stays placed
-      // (B6-chart-jumps AC-13).
+      // Selecting a trade drops a waiting jump or view change, as a pan does; a bar with no trade
+      // keeps it (B6-table-navigation AC-27, AC-28, B6-one-paint AC-8). The view doesn't move, so
+      // a placed jump stays placed (B6-chart-jumps AC-13).
       view.current.pending = null;
+      view.current.change = null;
       onClickTrade.current?.(index);
     });
     api.timeScale().subscribeVisibleLogicalRangeChange((logical) => {
       fit.current.logical = logical;
       probe();
       reportPrice();
-      const change = view.current.onLogical(logical, bars.current);
-      if (change === null) return;
+      const v = view.current;
+      const waited = v.pending !== null || v.change !== null;
+      const change = v.onLogical(logical, bars.current);
+      if (change === null) {
+        // A pan or zoom on drawn bars with none dropped what waited but has no times (6.16): the
+        // wanted view stays, and the viewer still forgets it, so its answer is never drawn
+        // (B6-one-paint AC-12, AC-13).
+        if (waited && v.pending === null && v.change === null) onRange.current?.(v.wanted, false);
+        return;
+      }
       if ("place" in change) {
         place(handles.current, view.current, bars.current, change.place);
         return;
@@ -585,13 +635,14 @@ export function RunChart({
       doc.removeEventListener("touchmove", limit);
       doc.removeEventListener("pointerup", release);
       doc.removeEventListener("pointercancel", release);
+      cancelAnimationFrame(frame.current);
       handles.current = null;
       api.remove();
     };
   }, [zone, digits, probe, reportPrice]);
 
   // Theme (AC-54): the chart's own colours; drawn things take them in the data effect.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const h = handles.current;
     if (!h) return;
     h.chart.applyOptions({
@@ -698,18 +749,10 @@ export function RunChart({
     requestAnimationFrame(probe);
   };
 
-  /** Whether the drawn chart reaches as far as `target`'s load with bars fine enough to count its
-   * padding along (AC-7, AC-10). */
-  const ready = (target: Target) => {
+  /** Whether the drawn chart is the answer to `range` (Constraint 1.2: it echoes the asked range). */
+  const drawnIs = (range: Range) => {
     const have = drawnRange.current;
-    const load = jumpLoad(target);
-    return (
-      have !== null &&
-      bars.current.times.length > 0 &&
-      have[0] <= load[0] &&
-      have[1] >= load[1] &&
-      fine(bars.current.seconds, target.pad)
-    );
+    return have !== null && have[0] === range[0] && have[1] === range[1];
   };
   /** Makes `target`'s view on the drawn bars the wanted one and the placed jump; returns it. */
   const settle = (target: Target): Range => {
@@ -726,6 +769,23 @@ export function RunChart({
     handles.current?.chart.priceScale("right").setAutoScale(true);
     onJump.current?.(range);
     onRange.current?.(range, true);
+    reportPrice();
+  };
+  /** Makes the waiting view change's view the wanted one when the drawn chart is its answer;
+   * returns it, or null when nothing lands. */
+  const settleChange = () => {
+    const v = view.current;
+    const c = v.change;
+    if (!c || !drawnIs(c.asked)) return null;
+    v.change = null;
+    v.wanted = c.view;
+    return c;
+  };
+  /** Reports a landed view change, with the price scale of AC-85 or AC-86 (B6-one-paint AC-6). */
+  const announceChange = (c: { view: Range; resetPrice: boolean }) => {
+    if (c.resetPrice) handles.current?.chart.priceScale("right").setAutoScale(true);
+    onView.current?.(c.view);
+    onRange.current?.(c.view, true);
     reportPrice();
   };
 
@@ -788,10 +848,13 @@ export function RunChart({
     h.orderSegs = orderRows ? orderSegments(orderRows, data, colors, digits) : [];
     h.points = equityRows ? equityPoints(equityRows, data) : null;
     applyVisible();
-    // A waiting jump this chart covers with fine bars is placed instead, once (AC-9); a failed
-    // load draws nothing, so the jump waits for the answer to Retry (AC-12).
+    // A waiting jump lands on the answer to its own range only, in this same task, so the new bars
+    // and its view are painted together (B6-one-paint AC-2, AC-15); a failed load draws nothing,
+    // so the jump waits for the answer to Retry (B6-chart-jumps AC-12).
     const waiting = view.current.pending;
-    const jumped = waiting && ready(waiting) ? settle(waiting) : null;
+    const jumped = waiting && drawnIs(jumpRange(waiting)) ? settle(waiting) : null;
+    // A waiting Whole run, − or + lands the same way (B6-one-paint AC-6, D-2).
+    const changed = settleChange();
     // The same time range, whatever the new timeframe's bar count (plan 1.7).
     place(h, view.current, bars.current, view.current.wanted);
     if (!h.drawn)
@@ -804,21 +867,26 @@ export function RunChart({
     f.bars = data.bars;
     f.drawings = drawings;
     f.version += 1;
-    el.dataset.bars = String(candleData.length);
-    el.dataset.markers = String(h.marks.length);
-    el.dataset.lines = String(counts.line);
-    el.dataset.zones = String(counts.zone);
-    el.dataset.dots = String(counts.dots);
-    el.dataset.orders = String(h.orderSegs.length);
-    el.dataset.equity = String(h.points?.balance.length ?? 0);
-    el.dataset.timeframe = data.timeframe;
+    Object.assign(staged.current, {
+      bars: String(candleData.length),
+      markers: String(h.marks.length),
+      lines: String(counts.line),
+      zones: String(counts.zone),
+      dots: String(counts.dots),
+      orders: String(h.orderSegs.length),
+      equity: String(h.points?.balance.length ?? 0),
+      timeframe: data.timeframe,
+    });
     probe();
     if (jumped) announce(jumped);
+    if (changed) announceChange(changed);
   };
 
   // `draw` reads only refs and its arguments; a new chart object (zone, digits) needs a redraw.
+  // A layout effect: the new bars, the view placed on them and the header that names their
+  // timeframe change before the same paint (B6-one-paint D-3, AC-15).
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
-  useEffect(() => {
+  useLayoutEffect(() => {
     draw(chart, trades, palette);
   }, [chart, trades, orders, equity, palette, digits, zone]);
 
@@ -831,23 +899,44 @@ export function RunChart({
 
   useImperativeHandle(handle, () => ({
     setBars: (data, tradeRows) => draw(data, tradeRows, paletteRef.current),
-    setVisibleRange: (range, opts) => {
-      view.current.drop();
-      view.current.wanted = range;
-      if (opts?.resetPrice) handles.current?.chart.priceScale("right").setAutoScale(true);
-      place(handles.current, view.current, bars.current, range);
-      onRange.current?.(range, true);
-      reportPrice();
+    view: (range, opts) => {
+      const v = view.current;
+      const resetPrice = opts?.resetPrice === true;
+      // It drops a waiting jump or view change (B6-one-paint AC-8).
+      v.pending = null;
+      v.change = null;
+      if (sameView(range, v.wanted)) {
+        // The view shown: nothing moves or loads, but Whole run still turns auto-scale on (AC-11).
+        if (resetPrice) {
+          handles.current?.chart.priceScale("right").setAutoScale(true);
+          reportPrice();
+        }
+        return null;
+      }
+      v.placed = null;
+      const asked = requestRange(range);
+      v.change = { view: range, asked, resetPrice };
+      const now = settleChange();
+      if (now) {
+        place(handles.current, v, bars.current, now.view);
+        announceChange(now);
+      }
+      return asked;
     },
     jump: (target) => {
       const v = view.current;
-      // Another jump drops a waiting one (AC-11); the one the view shows unmoved needs nothing.
+      // Another jump drops a waiting one, and a waiting view change (AC-11, B6-one-paint AC-8);
+      // the one the view shows unmoved needs nothing.
       v.pending = null;
+      v.change = null;
       if (v.placed && sameTarget(v.placed, target)) return null;
-      if (!ready(target)) {
+      const asked = jumpRange(target);
+      if (!drawnIs(asked)) {
         v.pending = target;
-        return jumpLoad(target);
+        return asked;
       }
+      // Its answer is drawn but holds no bars: there is nothing to count the view along.
+      if (bars.current.times.length === 0) return null;
       const range = settle(target);
       place(handles.current, v, bars.current, range);
       announce(range);
