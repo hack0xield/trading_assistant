@@ -22,7 +22,19 @@ if [[ $tier == full ]]; then
 fi
 
 DURATIONS=$(mktemp)
-trap 'rm -f "$DURATIONS"' EXIT
+WEB_OUT=$(mktemp)
+WEB_STATUS=$(mktemp)
+web_pid=
+cleanup() {
+    if [[ -n $web_pid ]]; then
+        kill -- -"$web_pid" 2>/dev/null || true # its process group: npm, tsc, vitest workers
+        wait "$web_pid" 2>/dev/null || true
+    fi
+    rm -f "$DURATIONS" "$WEB_OUT" "$WEB_STATUS"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 script_start=$EPOCHREALTIME
 
 elapsed() {
@@ -50,6 +62,20 @@ collect_durations() {
     grep -E '^[0-9.]+s +(setup|call|teardown) ' <<<"$output" >>"$DURATIONS" || true
 }
 
+# The web UI's checks (biome, tsc, vitest, the schema freshness check, B1-minimal-chart 7.5) run in
+# the background beside the Python checks, which use one core; they are reported after pytest.
+# A failed earlier check stops them unreported. `set -m` gives them their own process group.
+if [[ -d web/node_modules ]]; then
+    set -m
+    (
+        start=$EPOCHREALTIME rc=0
+        (cd web && npm run --silent check) >"$WEB_OUT" 2>&1 || rc=$?
+        echo "$rc $(elapsed "$start")" >"$WEB_STATUS"
+    ) &
+    web_pid=$!
+    set +m
+fi
+
 check ruff-check ruff check .
 check ruff-format ruff format --check .
 check lint-imports lint-imports --no-cache
@@ -61,20 +87,20 @@ awk '{
     if (d + 0 > 0.2) printf "WARN unmarked slow: %s %s %.1f s\n", id, $2, d
 }' "$DURATIONS"
 
-# The web UI's checks: biome, tsc, vitest, the schema freshness check (B1-minimal-chart 7.5).
-if [[ ! -d web/node_modules ]]; then
+if [[ -z $web_pid ]]; then
     echo "run npm ci in web/"
     echo "FAIL web"
     exit 1
 fi
-web_start=$EPOCHREALTIME
-if output=$(cd web && npm run --silent check 2>&1); then
-    echo "ok   web $(elapsed "$web_start") s"
-else
-    echo "$output"
+wait "$web_pid" || true
+web_pid=
+read -r web_rc web_seconds <"$WEB_STATUS"
+if ((web_rc != 0)); then
+    cat "$WEB_OUT"
     echo "FAIL web"
     exit 1
 fi
+echo "ok   web $web_seconds s"
 
 if [[ $tier == full ]]; then
     check pytest-slow pytest -q -m "slow and not mt5" --durations=0

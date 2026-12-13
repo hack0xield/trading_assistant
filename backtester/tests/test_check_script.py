@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,35 @@ def test_stops_at_the_first_failed_check(tmp_path: Path, failing: str) -> None:
     for later in CHECKS[position + 1 :]:
         assert not any(line.startswith(f"ok   {later} ") for line in lines)
         assert f"FAIL {later}" not in lines
+
+
+def test_a_failed_check_stops_the_web_check_running_beside_it(project: Path) -> None:
+    """The web check starts beside the Python checks; a pytest failure kills it unreported."""
+    (project / "web" / "package.json").write_text(
+        '{"private": true, "scripts": {"check": "echo $$ > pid && sleep 60 && touch ran"}}\n'
+    )
+    plant(project, PLANTED["pytest"])
+
+    result = run_check_script(project, cwd=project)
+
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert lines[-1] == "FAIL pytest"
+    assert not any("web" in line for line in lines if line.startswith(("ok", "FAIL")))
+    pid = int((project / "web" / "pid").read_text())
+    end = time.monotonic() + 5
+    while _alive(pid) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not _alive(pid), "the web check outlived check.sh"
+    assert not (project / "web" / "ran").exists()
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def test_web_check_needs_node_modules(web_project: Path) -> None:
