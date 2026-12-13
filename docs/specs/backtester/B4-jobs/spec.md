@@ -4,6 +4,7 @@
 - Stage: `B4.6`, `B4.8`, `B4.9`, `B4.10`, `B4.12` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: `B1-run-memory-warning` D-3, in part (D-3)
 - Changed later: B4-api (2026-12-13, after this spec was done): AC-1, AC-3, AC-34, 3.8, 6.15, D-6
+- Changed later: B4-launcher (2026-12-13, after this spec was done): AC-1, AC-3, AC-8
 
 ## 1. Problem and motivation
 
@@ -47,9 +48,11 @@
 
 - **AC-1** WHEN `POST /api/v1/jobs` gets a JSON body with `strategy` (`<type>/<name>` of a config under `strategies/`) and optional `from`, `to` (`YYYY-MM-DD`), `seed` (integer, default 0), `accept_short_history` (default false) and `requester` (default `admin`), the API shall validate it as `bt run` validates the same config and options, store a job with status `queued`, and answer 201 with the job (AC-6). (covers `B4.6`, `BTS-1.13`)
   - *Changed after this spec was done, by B4-api AC-17, AC-20 (D-4, D-5), 2026-12-13: the body takes `overrides`, and no `requester`; the requester comes in the `X-Requester` header.*
+  - *Changed after this spec was done, by B4-launcher AC-17, AC-18, AC-22 (D-2, D-3), 2026-12-13: the body names exactly one of `strategy`, `config` (a whole config) and `rerun_of` (a stored run).*
 - **AC-2** WHEN the API stores a job, the job shall hold the config as resolved and validated at submission, with the period's `from` and `to` taken from the body or else from the config's `period`, so a later edit of the config file does not change the job. (covers `B4.6`)
 - **AC-3** IF the body has a key not named in AC-1, a `strategy` not matching `^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$`, a `requester` not matching `^[a-z0-9_-]{1,64}$`, a date that is not `YYYY-MM-DD`, `from` after `to`, or no `from` or `to` in the body or the config's `period`, THEN the API shall answer 422 with a `detail` naming the field and store no job. (covers `B4.6`)
   - *Changed after this spec was done, by B4-api AC-21 (D-4), 2026-12-13: `requester` is a key not named, and `X-Requester` is checked against the same pattern.*
+  - *Changed after this spec was done, by B4-launcher AC-18, 2026-12-13: `config` and `rerun_of` are named keys; a body with none or more than one of `strategy`, `config` and `rerun_of` answers 422.*
 - **AC-4** IF `strategy` names no config file, or the file `strategies/<type>/<name>.json` is not readable JSON, fails its strategy type's schema, names an unknown type or has a `type` other than its folder `<type>`, THEN the API shall answer 422 with `detail` `no strategy config <type>/<name>`, `strategies/<type>/<name>.json: not a readable JSON file: <error>`, `strategies/<type>/<name>.json: <field>: <message>`, `strategies/<type>/<name>.json: unknown strategy type: <t>` or `strategies/<type>/<name>.json: type <t> is not its folder <type>`, and store no job. (covers `B4.6`)
 - **AC-5** IF 20 **[P]** jobs are `queued` when a new job would be stored, THEN the API shall answer 429 with `detail` `queue full (20 jobs)` and store no job. (covers `B4.9`, `BTS-1.14`)
 - **AC-6** The job answer of `POST /api/v1/jobs` and `GET /api/v1/jobs/{job_id}` shall hold `job_id` (a ULID), `status` (`queued`, `running`, `done`, `failed` or `cancelled`), `strategy`, `from`, `to`, `seed`, `accept_short_history`, `requester`, `created_utc`, `started_utc`, `finished_utc` (UTC, null until reached), `progress` (AC-9), `run_id` and `link` (null until `done`; `link` also null without `WEB_BASE_URL`), `reused` (true when the run was reused, AC-29), `error_code`, `error` and `available_from` (AC-11). (covers `B4.6`, `BTS-1.13`)
@@ -58,6 +61,7 @@
 ### Running a job (B4.6)
 
 - **AC-8** WHILE fewer jobs are `running` than the target's `JOB_WORKERS` (`server` 2, `local` 4 **[P]**), the worker shall start the oldest `queued` job, by `created_utc` then `job_id`, within 2 s **[P]**, set it `running` with `started_utc`, and compute it in a child process of its own as `bt run` computes a run with the job's config, period, seed, `accept_short_history`, strategy name and requester. (covers `B4.6`, `BTS-1.14`)
+  - *Changed after this spec was done, by B4-launcher AC-22 (D-3), 2026-12-13: a job with `rerun_of` is computed as `bt rerun` computes a run.*
 - **AC-9** WHILE a job is `running`, its `progress` shall hold the last line the run printed to its progress output (`processed <YYYY-MM>`, fetch and warning lines, AC-17), control characters escaped, at most 5 s **[P]** old. (covers `B4.6`, `BTS-1.13`)
 - **AC-10** WHEN a job's run is stored, the worker shall add its row to the run index as `bt run` does, and set the job `done` with `finished_utc`, `run_id`, `link` `<WEB_BASE_URL>/runs/<run_id>` and `reused` false. (covers `B4.6`, `BTS-1.13`)
 - **AC-11** IF a job's run stops on a short history (`B1-market-data` AC-22), THEN the worker shall set the job `failed` with `error_code` `short_history`, `available_from` the date the history starts, and `error` the run's short-history text. (covers `B4.6`)
