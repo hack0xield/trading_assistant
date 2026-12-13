@@ -344,11 +344,12 @@ describe("run viewer chart", () => {
 
   it("AC-30: markers are set after every other series' data, so the library's marker indexes hold", async () => {
     replies.trades = [{ status: 200, body: { trades: LONG_THEN_SHORT } }];
-    const equity = { time: [T0, T0 + 3600], balance: [1e5, 99_900], drawdown_usd: [0, 100] };
+    // One row, two bars: the panes draw a point on every loaded bar (fixes-2026-12-13 AC-14).
+    const equity = { time: [T0], balance: [1e5], drawdown_usd: [0] };
     replies.equity = [{ status: 200, body: equity }];
     open();
     const el = await screen.findByTestId("run-chart");
-    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    await waitFor(() => expect(el.dataset.equity).toBe(String(CHART.bars.time.length)));
     const chart = chartApi();
     const others = chart.addSeries.mock.results.slice(1).map((r: { value: unknown }) => r.value);
     const plugin = vi.mocked(createSeriesMarkers).mock.results[0]?.value as {

@@ -463,6 +463,41 @@ def test_a_dataset_listed_twice(refs: list[str]) -> None:
     assert field_of(VALID | {"datasets": refs}) == ("datasets", "vix is listed twice")
 
 
+# fixes-2026-12-13 AC-23, D-7, spec 6.16, 6.17: a type's default datasets
+
+MZ = {
+    "type": "margin_zone_e50",
+    "instruments": ["EURUSD"],
+    "timeframes": ["M1", "H4"],
+    "costs": {"spread_points": 10},
+    "params": {},
+}
+MZ_DATASETS = "margin_zone_e50 needs datasets cme_margins and trading_calendar"
+
+
+def test_ac23_a_mz_config_without_datasets_reads_both() -> None:
+    config = parse(MZ).config
+    assert config.datasets == ["cme_margins", "trading_calendar"]
+    assert config_dict(config)["datasets"] == ["cme_margins", "trading_calendar"]
+
+
+@pytest.mark.parametrize("datasets", [[], ["cme_margins"], ["trading_calendar"]])
+def test_a_listed_mz_datasets_without_both_is_refused(datasets: list[str]) -> None:
+    assert field_of(MZ | {"datasets": datasets}) == ("datasets", MZ_DATASETS)
+
+
+def test_a_pinned_mz_dataset_is_read_as_listed() -> None:
+    config = parse(MZ | {"datasets": ["cme_margins@3", "trading_calendar"]}).config
+    assert config.datasets == ["cme_margins@3", "trading_calendar"]
+    assert config_dict(config)["datasets"] == ["cme_margins@3", "trading_calendar"]
+
+
+def test_a_type_without_default_datasets_still_gets_none() -> None:
+    config = parse(VALID).config
+    assert config.datasets == []
+    assert config_dict(config)["datasets"] == []
+
+
 def test_an_unknown_key_with_a_bracket_is_named() -> None:
     assert field_of(VALID | {"costs": {"spread_points": 10, "a[1]": 1}}) == (
         "costs.a[1]",

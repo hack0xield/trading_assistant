@@ -4,6 +4,7 @@
 - Stage: `B1.37` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B0-mt5-bridge` D-4 in part: the broker profile gains `daily_close` (D-2)
 - Changed later: B1-mz-e50-chain (2026-12-11, after this spec was done): AC-18, AC-29, AC-40, D-8
+- Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-32
 
 ## 1. Problem and motivation
 
@@ -88,7 +89,7 @@
 - **AC-29** The parameter schema of `margin_zone_e50` shall have `take_profit` (`mz0` or `mz100`, default `mz0`, category `Exit`), `early_exit` (boolean, default true, `Exit`), `zigzag_depth` (integer 2–100, default 12, `Entry`), `zigzag_deviation` (points, integer 0–10,000, default 5, `Entry`) and `zigzag_backstep` (integer 1–50, default 3, `Entry`). The ranges are **[P]**. (covers `B1.17`) *Changed after this spec was done, by B1-mz-e50-chain AC-1 (D-1), 2026-12-11: the schema adds `chain` (boolean, default false, `Entry`).*
 - **AC-30** IF a `margin_zone_e50` config does not list exactly the timeframes `M1` and `H4`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs timeframes M1 and H4` before any bridge request (D-10). (covers `B1.16`)
 - **AC-31** IF a `margin_zone_e50` config's instrument is not EURUSD, GBPUSD or XAUUSD, THEN `bt run` shall exit 1 with `margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD` before any bridge request (D-10). (covers `B1.16`)
-- **AC-32** IF a `margin_zone_e50` config does not list the datasets `cme_margins` and `trading_calendar`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs datasets cme_margins and trading_calendar` before any bridge request (D-10). (covers `B1.16`)
+- **AC-32** IF a `margin_zone_e50` config does not list the datasets `cme_margins` and `trading_calendar`, THEN `bt run` shall exit 1 with `margin_zone_e50 needs datasets cme_margins and trading_calendar` before any bridge request (D-10). (covers `B1.16`) *Changed after this spec was done, by fixes-2026-12-13 AC-23 (D-7), 2026-12-13: a config that leaves `datasets` out runs with the latest `cme_margins` and `trading_calendar`, as if it listed them unpinned; a config that lists `datasets` without both is still refused.*
 - **AC-33** IF the run's broker profile has no `daily_close`, THEN `bt run` of a `margin_zone_e50` config shall exit 1 with `broker profile <id> has no daily_close` before any bridge request (D-10). (covers `ARCH-3.10`)
 - **AC-34** The repo shall hold the nine configs `strategies/margin_zone_e50/<symbol>_<a|b|c>.json` for `eurusd`, `gbpusd` and `xauusd`: `a` with `take_profit: mz100` and `early_exit: false`, `b` with `mz0` and `false`, `c` with `mz0` and `true`. All nine have `risk.volume` 1.0, the period 2020-10-01 to 2026-09-30 and both datasets. The three configs of one symbol share one `costs` block: the bar spread with a floor at that symbol's median M1 spread for 2025, measured on the local price cache, which holds the same `MetaQuotes-Demo` M1 bars as the server's. (covers `B1.16`)
 

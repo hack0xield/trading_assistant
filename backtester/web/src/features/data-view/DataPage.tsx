@@ -67,7 +67,7 @@ export function DataPage() {
   const profile = data?.profile ?? null;
   const calendar = data?.calendar ?? null;
   const noCheck = !calendar;
-  // The first symbol with a cached month is shown until the admin presses another Details (AC-19).
+  // The first symbol with a cached month is shown until the admin presses another row (AC-19).
   const selected = picked ?? data?.symbols.find((s) => s.months > 0)?.symbol ?? null;
   const selectedRow = data?.symbols.find((s) => s.symbol === selected);
 

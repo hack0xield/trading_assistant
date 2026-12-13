@@ -6,6 +6,7 @@
 - Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-90, AC-91, 6.8, 6.9
 - Changed later: B6-chart-jumps (2026-12-12, after this spec was done): AC-28, AC-61, D-1
 - Changed later: B6-table-navigation (2026-12-12, after this spec was done): AC-63
+- Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-35
 - Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-65, AC-68
 
 ## 1. Problem and motivation
@@ -117,7 +118,7 @@
 - **AC-32** WHEN a limit or stop order is placed, the chart shall draw its price as a dashed line in `buy` or `short` by side, from `placed` to its `filled`, `cancelled`, `expired` or `rejected` event (a new segment from each `changed` price), labelled `BUY LMT`, `BUY STP`, `SELL LMT` or `SELL STP` and the price in the instrument's digits. (covers `B2.2`, `BTS-1.32`)
 - **AC-33** WHEN the chart has loaded, it shall draw each element's used values by kind with colour `element <n>` by declaration order, wrapping after 5: `line` solid 1.5 px, `level` solid 1 px in steps, `zone` a fill at 12 % with a 1 px edge, `marker` ● at its value with the tooltip of AC-90 (`DESIGN.md` Chart). (covers `B2.2`, `B1.34`, `BTS-1.32`)
 - **AC-34** WHERE an element has `final` values, the chart shall draw them in the element's colour by kind: `line` and `level` dashed 1 px with a removed final value as a break in that line, `zone` a dashed 1 px edge with no fill and a removed final value as a gap, and `marker` a hollow 1 px ring with the tooltip of AC-90 and a removed final value as nothing. (covers `B2.2`, `B1.35`, `BTS-1.33`)
-- **AC-35** WHEN the run's equity has loaded, the run viewer shall show the panes `Equity, USD` (a step line of `balance`) and `Drawdown, USD` (an area of `−drawdown_usd` in `loss`) below the price chart, on its time axis, each point on the chart bar holding its time. (covers `B2.2`, `BTS-1.8`)
+- **AC-35** WHEN the run's equity has loaded, the run viewer shall show the panes `Equity, USD` (a step line of `balance`) and `Drawdown, USD` (an area of `−drawdown_usd` in `loss`) below the price chart, on its time axis, each point on the chart bar holding its time. (covers `B2.2`, `BTS-1.8`) *Changed after this spec was done, by fixes-2026-12-13 AC-13–AC-15 (D-3), 2026-12-13: the panes have a point on every loaded bar from the run's first equity row on, at the last row in that bar or before it, so they run flat after the last trade and between trades.*
 - **AC-36** IF a run has no equity curve, THEN the run viewer shall show `No equity curve stored for this run.` in place of the panes. (covers `B2.2`)
 
 ### Legend

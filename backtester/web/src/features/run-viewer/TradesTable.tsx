@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Order, Trade, useTradesPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -14,7 +15,6 @@ import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import {
-  ClickRow,
   clock,
   PagedPanel,
   PhoneRow,

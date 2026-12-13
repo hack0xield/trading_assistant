@@ -130,7 +130,7 @@ describe("Data page price table", () => {
       "v7",
     ])
       expect(within(eur).getByText(text)).toBeInTheDocument();
-    expect(within(eur).getByRole("button", { name: "Details: EURUSD" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Details/ })).not.toBeInTheDocument();
     const gbp = screen.getByText("GBPUSD").closest("tr") as HTMLElement;
     expect(within(gbp).queryByText(/⚠/)).not.toBeInTheDocument();
   });
@@ -162,12 +162,20 @@ describe("Data page price table", () => {
     expect(within(row).getAllByText("—")).toHaveLength(5);
   });
 
-  it("selects a symbol through its Details button", async () => {
+  it("selects a symbol by a click on its row, or Enter or Space on it", async () => {
     serve(() => json(PRICES));
     open();
-    const button = await screen.findByRole("button", { name: "Details: GBPUSD" });
-    await userEvent.click(button);
-    expect(button).toHaveAttribute("aria-pressed", "true");
+    const gbp = (await screen.findByText("GBPUSD")).closest("tr") as HTMLElement;
+    await userEvent.click(within(gbp).getByText("GBPUSD"));
+    expect(gbp).toHaveAttribute("aria-current", "true");
+    const eur = screen.getByText("EURUSD").closest("tr") as HTMLElement;
+    eur.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(eur).toHaveAttribute("aria-current", "true");
+    expect(gbp).not.toHaveAttribute("aria-current");
+    gbp.focus();
+    await userEvent.keyboard(" ");
+    expect(gbp).toHaveAttribute("aria-current", "true");
   });
 });
 

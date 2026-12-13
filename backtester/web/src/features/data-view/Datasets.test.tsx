@@ -146,9 +146,10 @@ describe("Data page reference datasets", () => {
   it("opens the versions of a dataset with the hash shortened, newest first", async () => {
     const urls = serve(DATASETS);
     open();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Versions: cme_margins (global)" }),
-    );
+    const row = await screen.findByRole("row", { name: /^cme_margins .*global/ });
+    expect(screen.queryByRole("button", { name: /Versions/ })).not.toBeInTheDocument();
+    await userEvent.click(row);
+    expect(row).toHaveAttribute("aria-current", "true");
     expect(await screen.findByText("cme_margins · versions, newest first")).toBeVisible();
     expect(screen.getByText("CME maintenance margin per contract in USD")).toBeVisible();
     expect(await screen.findByText("v2 · latest")).toBeVisible();
@@ -156,6 +157,20 @@ describe("Data page reference datasets", () => {
     expect(screen.getByText("5a2f9d13…e6b0")).toBeVisible();
     expect(urls.some((u) => u.pathname === "/api/v1/data/datasets/cme_margins/global")).toBe(true);
     expect(screen.getByRole("columnheader", { name: "Rows SHA-256" })).toBeVisible();
+  });
+
+  it("opens a dataset's versions from the keyboard (Enter, Space) and keeps them on a second click", async () => {
+    const urls = serve(DATASETS);
+    open();
+    const row = await screen.findByRole("row", { name: /^cme_margins .*global/ });
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("cme_margins · versions, newest first")).toBeVisible();
+    await userEvent.keyboard(" ");
+    await userEvent.click(row);
+    expect(screen.getByText("cme_margins · versions, newest first")).toBeVisible();
+    expect(row).toHaveAttribute("aria-current", "true");
+    expect(urls.filter((u) => u.pathname.endsWith("/datasets/cme_margins/global")).length).toBe(1);
   });
 
   it("shows an error strip for the datasets and keeps the rest", async () => {

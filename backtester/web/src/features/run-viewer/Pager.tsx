@@ -23,35 +23,6 @@ export const priceText = (v: number | null | undefined, digits: number) =>
 export const sideKey = (side: string): Key | null =>
   side === "buy" ? "buy" : side === "sell" ? "sell" : null;
 
-/** A table row that is also a button: Enter or Space selects it (AC-21–AC-23). */
-export function ClickRow({
-  onSelect,
-  selected,
-  children,
-}: {
-  onSelect: () => void;
-  selected?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <TableRow
-      tabIndex={0}
-      aria-current={selected ? true : undefined}
-      data-selected={selected ? "true" : undefined}
-      className="cursor-pointer data-[selected=true]:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-    >
-      {children}
-    </TableRow>
-  );
-}
-
 /** A two-line row below 768 px (AC-37): `first` and `second` each hold a left and a right part. */
 export function PhoneRow({
   onSelect,

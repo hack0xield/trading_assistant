@@ -26,10 +26,13 @@ export type Field = {
   key: string;
   /** One of `FIXED_GROUPS`, a `params` category (`x-category`), `params` or `other`. */
   group: string;
-  /** `number` may also take the constants in `choices` (`spread_points` `"bar"`). */
-  control: "number" | "boolean" | "choice" | "symbol" | "json";
+  /** `number` may also take the constants in `choices` (`spread_points` `"bar"`); `fixed` is a
+   * value the schema allows only one of, shown as text (plan 1.4). */
+  control: "number" | "boolean" | "choice" | "symbol" | "json" | "fixed";
   description: string;
   default?: unknown;
+  /** The one value of a `fixed` field. */
+  fixed?: unknown;
   range?: Range;
   choices?: unknown[];
   unit?: string;
@@ -145,8 +148,22 @@ function rangeOf(node: Node): Range {
 
 const isNumberNode = (n: Node) => n.type === "number" || n.type === "integer";
 
-/** The control of one leaf: AC-5, or `json` (AC-6). */
+/** The one value the schema allows at `node`, or `undefined`: a `const`, an `enum` of one item,
+ * or an array of all n items of `items.enum`, each once, in schema order (plan 1.4). */
+function onlyValue(node: Node, resolve: (n: unknown) => Node): unknown {
+  if ("const" in node) return node.const;
+  if (Array.isArray(node.enum) && node.enum.length === 1) return node.enum[0];
+  if (node.type !== "array" || node.uniqueItems !== true) return undefined;
+  const items = resolve(node.items).enum;
+  if (!Array.isArray(items)) return undefined;
+  const n = items.length;
+  return n > 0 && node.minItems === n && node.maxItems === n ? [...items] : undefined;
+}
+
+/** The control of one leaf: AC-5, `fixed` (fixes AC-1, AC-2) or `json` (AC-6). */
 function leaf(key: string, node: Node, resolve: (n: unknown) => Node): Partial<Field> {
+  const only = onlyValue(node, resolve);
+  if (only !== undefined) return { control: "fixed", fixed: only };
   if (key === "instruments") return { control: "symbol" };
   if (node.type === "boolean") return { control: "boolean" };
   if (Array.isArray(node.enum)) return { control: "choice", choices: node.enum };
@@ -250,16 +267,18 @@ export const applies = (field: Field, values: Values) =>
 // --- Values ---------------------------------------------------------------------------------
 
 /** The values a form starts from: `config` (without `period` and `datasets`) or nothing, with
- * each field it leaves out at its schema default (AC-2, AC-3). */
+ * each field it leaves out at its schema default, or at its one value if the type fixes it
+ * (AC-2, AC-3; fixes AC-1). */
 export function startValues(schema: Record<string, unknown>, config?: Json): Values {
   const { period: _p, datasets: _d, ...rest } = structuredClone(config ?? {});
   let values: Values = rest;
   const type = getPath(schema, "properties.type.const");
   if (values.type === undefined && typeof type === "string") values.type = type;
   for (const field of fieldsOf(schema)) {
-    if (field.default === undefined || getPath(values, field.key) !== undefined) continue;
+    const fill = field.control === "fixed" ? field.fixed : field.default;
+    if (fill === undefined || getPath(values, field.key) !== undefined) continue;
     if (!applies(field, values)) continue;
-    values = setPath(values, field.key, structuredClone(field.default));
+    values = setPath(values, field.key, structuredClone(fill));
   }
   return values;
 }
@@ -278,15 +297,24 @@ export const startDatasets = (config?: Json): string[] =>
   Array.isArray(config?.datasets) ? config.datasets.filter((d) => typeof d === "string") : [];
 
 /** `values` with `value` at `key`. Choosing a mode drops the keys of the other modes and fills
- * the new mode's defaults. */
-export function setValue(fields: Field[], values: Values, key: string, value: unknown): Values {
+ * the new mode's fields from `start`, the values the page opened with, when that mode is the one
+ * it opened with, else from their defaults (fixes AC-7, D-6). */
+export function setValue(
+  fields: Field[],
+  values: Values,
+  key: string,
+  value: unknown,
+  start: Values,
+): Values {
   let out = setPath(values, key, value);
   const dependent = fields.filter((f) => f.when?.key === key);
   if (dependent.length === 0) return out;
   for (const f of dependent) {
     if (applies(f, out)) {
-      if (getPath(out, f.key) === undefined && f.default !== undefined)
-        out = setPath(out, f.key, structuredClone(f.default));
+      if (getPath(out, f.key) !== undefined) continue;
+      const opened = applies(f, start) ? getPath(start, f.key) : undefined;
+      const fill = opened !== undefined ? opened : f.default;
+      if (fill !== undefined) out = setPath(out, f.key, structuredClone(fill));
     } else if (!dependent.some((g) => g.key === f.key && applies(g, out))) {
       out = setPath(out, f.key, undefined);
     }
@@ -297,6 +325,22 @@ export function setValue(fields: Field[], values: Values, key: string, value: un
 /** Whether the value at `key` differs from the one the form started from (AC-7). */
 export const isEdited = (start: Json, values: Json, key: string) =>
   !equal(getPath(start, key), getPath(values, key));
+
+/** Which of a row's buttons show (fixes AC-8–AC-10): Undo edit while `value` differs from `start`,
+ * the value the page opened with; Set to default while it differs from the type's default, unless
+ * Undo edit would set that same value. A fixed field has neither. */
+export function rowActions(
+  field: Field,
+  value: unknown,
+  start: unknown,
+): { undo: boolean; toDefault: boolean } {
+  if (field.control === "fixed") return { undo: false, toDefault: false };
+  const undo = !equal(value, start);
+  const hasDefault = field.default !== undefined;
+  const toDefault =
+    hasDefault && !equal(value, field.default) && !(undo && equal(start, field.default));
+  return { undo, toDefault };
+}
 
 /** The keys of `config` that the schema has no field for (AC-26), dotted. */
 export function unknownKeys(schema: Record<string, unknown>, config: Json): string[] {
@@ -352,9 +396,10 @@ export function rangeText(range: Range, t: Translate = tEn): string | null {
 const empty = (v: unknown) => v === undefined || v === null || v === "";
 
 function problemOf(field: Field, v: unknown, t: Translate): string | null {
-  if (field.control === "json") return null;
   if (empty(v) || (field.control === "symbol" && empty(Array.isArray(v) ? v[0] : v)))
     return field.required ? t("form_required") : null;
+  // A value shown as JSON text or fixed by the type is checked only for being there (fixes AC-4).
+  if (field.control === "json" || field.control === "fixed") return null;
   switch (field.control) {
     case "boolean":
       return typeof v === "boolean" ? null : t("form_on_off");

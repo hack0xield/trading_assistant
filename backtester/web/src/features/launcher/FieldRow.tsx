@@ -1,10 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { type Translate, useT } from "@/lib/i18n";
-import { choiceText, equal, type Field, rangeText } from "./form";
+import { choiceText, equal, type Field, rangeText, rowActions } from "./form";
 
 export const SELECT =
   "h-8 w-full rounded-sm border border-border-strong bg-surface px-2 text-[13px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
@@ -16,8 +16,98 @@ export function valueText(v: unknown, t: Translate): string {
   return choiceText(v);
 }
 
-/** One row of the form: key and description, control, then default and range, with the edited
- * mark, Reset and what is wrong (DESIGN.md Field row; AC-4, AC-7, AC-8). */
+/** A translated text with `{name}` slots filled by nodes, so a slot can carry its own style. */
+function Slots({ text, nodes }: { text: string; nodes: Record<string, ReactNode> }) {
+  return (
+    <>
+      {text.split(/(\{\w+\})/).map((part, i) => {
+        const name = /^\{(\w+)\}$/.exec(part)?.[1];
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed template
+        return <Fragment key={i}>{name && name in nodes ? nodes[name] : part}</Fragment>;
+      })}
+    </>
+  );
+}
+
+const TypeName = ({ type }: { type: string }) => (
+  <span translate="no" className="font-mono">
+    {type}
+  </span>
+);
+
+/** The aside of a row: "`<type>` default: <value>" or "…: none", then the hints, muted
+ * (DESIGN.md Field row; fixes AC-6). */
+export function TypeDefault({
+  type,
+  value,
+  hints = [],
+}: {
+  type: string;
+  value?: string;
+  hints?: (string | null | undefined)[];
+}) {
+  const t = useT();
+  const rest = hints.filter(Boolean).join(" · ");
+  return (
+    <span>
+      <Slots
+        text={t("type_default")}
+        nodes={{
+          type: <TypeName type={type} />,
+          value:
+            value === undefined ? (
+              t("default_none")
+            ) : (
+              <span translate="no" className="text-foreground">
+                {value}
+              </span>
+            ),
+        }}
+      />
+      {rest && ` · ${rest}`}
+    </span>
+  );
+}
+
+/** Undo edit and Set to default, each naming its value in its tooltip and label (fixes AC-8–AC-10;
+ * DESIGN.md Buttons). `null` hides a button. */
+export function RowActions({
+  undo,
+  toDefault,
+  onUndo,
+  onDefault,
+}: {
+  undo: string | null;
+  toDefault?: string | null;
+  onUndo: () => void;
+  onDefault?: () => void;
+}) {
+  const t = useT();
+  if (undo === null && (toDefault ?? null) === null) return null;
+  const button = (text: string, label: string, onClick?: () => void) => (
+    <Button
+      variant="outline"
+      size="xs"
+      title={label}
+      aria-label={label}
+      className="rounded-sm border-border-strong bg-surface"
+      onClick={onClick}
+    >
+      {text}
+    </Button>
+  );
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {undo !== null && button(t("undo_edit"), t("undo_edit_to", { value: undo }), onUndo)}
+      {toDefault != null &&
+        button(t("set_default"), t("set_default_to", { value: toDefault }), onDefault)}
+    </div>
+  );
+}
+
+/** One row of the form: key and description, control, then the type's default and range with
+ * Undo edit and Set to default under them, the edited mark and what is wrong (DESIGN.md Field
+ * row; AC-4, AC-7, AC-8). */
 export function Row({
   label,
   description,
@@ -26,7 +116,7 @@ export function Row({
   problemId,
   control,
   aside,
-  reset,
+  actions,
 }: {
   label: string;
   description: string;
@@ -35,7 +125,7 @@ export function Row({
   problemId: string;
   control: ReactNode;
   aside: ReactNode;
-  reset?: ReactNode;
+  actions?: ReactNode;
 }) {
   const t = useT();
   return (
@@ -60,9 +150,9 @@ export function Row({
           </p>
         )}
       </div>
-      <div className="flex min-w-0 items-start justify-between gap-2 text-xs text-muted-foreground">
-        <span className="pt-2">{aside}</span>
-        {edited && reset}
+      <div className="flex min-h-8 min-w-0 flex-col items-start justify-center gap-1.5 self-start text-xs text-muted-foreground tabular-nums">
+        {aside}
+        {actions}
       </div>
     </div>
   );
@@ -134,7 +224,7 @@ export function Segmented({
   return (
     <fieldset
       aria-label={label}
-      className="m-0 inline-flex flex-wrap rounded-sm border border-border-strong p-0"
+      className="m-0 inline-flex w-fit max-w-full flex-wrap self-start rounded-sm border border-border-strong p-0"
     >
       {options.map((o) => (
         <button
@@ -143,7 +233,7 @@ export function Segmented({
           translate="no"
           aria-pressed={o.pressed}
           onClick={o.pick}
-          className={`h-8 px-3 text-sm first:rounded-l-sm last:rounded-r-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${o.pressed ? "bg-primary text-primary-foreground" : "bg-surface"}`}
+          className={`h-[30px] border-l border-border-strong px-3 text-[13px] font-medium whitespace-nowrap first:rounded-l-sm first:border-l-0 last:rounded-r-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${o.pressed ? "bg-primary text-primary-foreground" : "bg-surface"}`}
         >
           {o.text}
         </button>
@@ -287,6 +377,13 @@ function Control({
         </div>
       );
     }
+    case "fixed":
+      // A value the type fixes: plain text, no control (fixes AC-2).
+      return (
+        <span translate="no" className="flex min-h-8 items-center text-[13px] break-all">
+          {valueText(value ?? field.fixed, t)}
+        </span>
+      );
     default:
       return (
         <span className="flex min-h-8 flex-col justify-center text-sm">
@@ -299,9 +396,11 @@ function Control({
   }
 }
 
-/** One schema field's row. */
+/** One schema field's row: the type's default in the aside, or "Fixed by `<type>`" for a value
+ * the type fixes (fixes AC-2, AC-6, AC-8–AC-10). */
 export function FieldRow({
   field,
+  type,
   value,
   start,
   problem,
@@ -309,6 +408,8 @@ export function FieldRow({
   onChange,
 }: {
   field: Field;
+  /** The strategy type's name, which the aside names (D-5). */
+  type: string;
   value: unknown;
   start: unknown;
   problem?: string;
@@ -317,19 +418,27 @@ export function FieldRow({
 }) {
   const t = useT();
   const problemId = `problem-${field.key}`;
-  const aside = [
-    field.default === undefined
-      ? t("no_default")
-      : t("default_is", { value: valueText(field.default, t) }),
+  const hints = [
     field.range ? rangeText(field.range, t) : null,
     field.choices && field.control !== "number"
       ? field.choices.map(choiceText).join(", ")
       : field.choices
         ? t("or_choices", { choices: field.choices.map(choiceText).join(", ") })
         : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
+  const aside =
+    field.control === "fixed" ? (
+      <span>
+        <Slots text={t("fixed_by")} nodes={{ type: <TypeName type={type} /> }} />
+      </span>
+    ) : (
+      <TypeDefault
+        type={type}
+        value={field.default === undefined ? undefined : valueText(field.default, t)}
+        hints={hints}
+      />
+    );
+  const shows = rowActions(field, value, start);
   return (
     <Row
       label={field.key}
@@ -348,15 +457,13 @@ export function FieldRow({
           onChange={onChange}
         />
       }
-      reset={
-        <Button
-          variant="ghost"
-          size="sm"
-          className="shrink-0"
-          onClick={() => onChange(structuredClone(start))}
-        >
-          {t("reset_to", { value: valueText(start, t) })}
-        </Button>
+      actions={
+        <RowActions
+          undo={shows.undo ? valueText(start, t) : null}
+          toDefault={shows.toDefault ? valueText(field.default, t) : null}
+          onUndo={() => onChange(structuredClone(start))}
+          onDefault={() => onChange(structuredClone(field.default))}
+        />
       }
     />
   );

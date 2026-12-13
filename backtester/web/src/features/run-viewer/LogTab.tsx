@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type LogLevel, type LogPage, useLogPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import {
   Table,
   TableBody,
@@ -12,7 +13,7 @@ import { DASH } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { ClickRow, clock, PagedPanel, PhoneRow } from "./Pager";
+import { clock, PagedPanel, PhoneRow } from "./Pager";
 
 export type LogRow = LogPage["log"][number];
 

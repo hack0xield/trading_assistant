@@ -1,4 +1,5 @@
 import type { Order, useOrdersPage } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import {
   Table,
   TableBody,
@@ -10,7 +11,6 @@ import {
 import { DASH } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import {
-  ClickRow,
   clock,
   PagedPanel,
   PhoneRow,

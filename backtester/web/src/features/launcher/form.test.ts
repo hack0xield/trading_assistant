@@ -7,6 +7,7 @@ import {
   mergeOverrides,
   overridesOf,
   problems,
+  rowActions,
   setPath,
   setValue,
   startDatasets,
@@ -130,6 +131,24 @@ const CONFIG = {
 const fields = fieldsOf(SCHEMA);
 const field = (key: string) => fields.find((f) => f.key === key) as Field;
 const PERIOD = { from: "2021-01-01", to: "2021-12-31" };
+/** The values a page opened on `CONFIG` starts with: the baseline `setValue` refills from (D-6). */
+const OPENED = startValues(SCHEMA, CONFIG);
+
+// `margin_zone_e50`'s `timeframes` (`config_model`): all of `items.enum`, each once (plan 1.4).
+const FIXED_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    ...SCHEMA.properties,
+    timeframes: {
+      items: { enum: ["M1", "H4"] },
+      maxItems: 2,
+      minItems: 2,
+      type: "array",
+      uniqueItems: true,
+    },
+  },
+};
+const fixedFields = fieldsOf(FIXED_SCHEMA);
 
 // AC-2, AC-4–AC-6
 describe("fieldsOf", () => {
@@ -187,6 +206,23 @@ describe("fieldsOf", () => {
     expect(field("params.early_exit")).toMatchObject({ control: "boolean", default: true });
     expect(field("params.levels")).toMatchObject({ control: "json", default: [1, 2] });
   });
+
+  it("makes a value the schema allows only one of a fixed field (plan 1.4)", () => {
+    const tf = fixedFields.find((f) => f.key === "timeframes");
+    expect(tf).toMatchObject({ control: "fixed", fixed: ["M1", "H4"], required: true });
+    const one = (node: object) =>
+      fieldsOf({ type: "object", properties: { x: node } }).find((f) => f.key === "x");
+    expect(one({ const: 3 })).toMatchObject({ control: "fixed", fixed: 3 });
+    expect(one({ enum: ["only"], type: "string" })).toMatchObject({
+      control: "fixed",
+      fixed: "only",
+    });
+    // Not fixed: repeats allowed, a choice of fewer items, or `sample_ma_cross`'s one of a list.
+    const array = { items: { enum: ["M1", "H4"] }, minItems: 2, maxItems: 2, type: "array" };
+    expect(one(array)?.control).toBe("json");
+    expect(one({ ...array, uniqueItems: true, minItems: 1 })?.control).toBe("json");
+    expect(field("timeframes").control).toBe("choice");
+  });
 });
 
 // AC-2, AC-3
@@ -221,27 +257,88 @@ describe("startValues", () => {
     const v = startValues(SCHEMA, { ...CONFIG, risk: { mode: "percent", percent: 1 } });
     expect(v.risk).toEqual({ mode: "percent", percent: 1 });
   });
+
+  it("starts a field the type fixes at its value, from defaults or a config without it (AC-1)", () => {
+    expect(startValues(FIXED_SCHEMA).timeframes).toEqual(["M1", "H4"]);
+    const { timeframes: _, ...config } = CONFIG;
+    expect(startValues(FIXED_SCHEMA, config).timeframes).toEqual(["M1", "H4"]);
+    expect(startValues(FIXED_SCHEMA, { ...CONFIG, timeframes: ["H4", "M1"] }).timeframes).toEqual([
+      "H4",
+      "M1",
+    ]);
+  });
 });
 
 // AC-7
 describe("isEdited and setValue", () => {
   it("marks a value that differs from the start, not one put back", () => {
     const start = startValues(SCHEMA, CONFIG);
-    const edited = setValue(fields, start, "params.zigzag_depth", 20);
+    const edited = setValue(fields, start, "params.zigzag_depth", 20, start);
     expect(isEdited(start, edited, "params.zigzag_depth")).toBe(true);
     expect(isEdited(start, edited, "params.take_profit")).toBe(false);
-    const back = setValue(fields, edited, "params.zigzag_depth", 12);
+    const back = setValue(fields, edited, "params.zigzag_depth", 12, start);
     expect(isEdited(start, back, "params.zigzag_depth")).toBe(false);
   });
 
   it("switching the risk mode drops the other mode's keys and fills the new defaults", () => {
     const start = startValues(SCHEMA);
-    const percent = setValue(fields, start, "risk.mode", "percent");
+    const percent = setValue(fields, start, "risk.mode", "percent", start);
     expect(percent.risk).toEqual({ mode: "percent" });
-    expect(setValue(fields, percent, "risk.mode", "fixed").risk).toEqual({
+    expect(setValue(fields, percent, "risk.mode", "fixed", start).risk).toEqual({
       mode: "fixed",
       volume: 1,
     });
+  });
+
+  it("switching back to the mode the page opened with restores its values (AC-7, 6.7)", () => {
+    // Like `eurusd_c_money` `risk.money` 1000: opened in a mode without a default.
+    const start = startValues(SCHEMA, { ...CONFIG, risk: { mode: "percent", percent: 1 } });
+    const fixed = setValue(fields, start, "risk.mode", "fixed", start);
+    expect(fixed.risk).toEqual({ mode: "fixed", volume: 1 });
+    expect(setValue(fields, fixed, "risk.mode", "percent", start).risk).toEqual({
+      mode: "percent",
+      percent: 1,
+    });
+    // Opened in the fixed mode with its own volume: back to that volume, not the default.
+    const percent = setValue(fields, OPENED, "risk.mode", "percent", OPENED);
+    expect(setValue(fields, percent, "risk.mode", "fixed", OPENED).risk).toEqual({
+      mode: "fixed",
+      volume: 2,
+    });
+  });
+});
+
+// AC-8–AC-10, 6.1–6.5
+describe("rowActions", () => {
+  const earlyExit = field("params.early_exit"); // default true
+  const minSpread = field("costs.min_spread_points"); // default 0
+
+  it("shows Set to default on a config's value that differs from the default (6.1)", () => {
+    expect(rowActions(earlyExit, false, false)).toEqual({ undo: false, toDefault: true });
+  });
+
+  it("shows nothing on an untouched default (6.2)", () => {
+    expect(rowActions(earlyExit, true, true)).toEqual({ undo: false, toDefault: false });
+  });
+
+  it("shows only Undo edit when both would set the same value (6.3, AC-10)", () => {
+    expect(rowActions(earlyExit, false, true)).toEqual({ undo: true, toDefault: false });
+  });
+
+  it("shows both when the opened value and the default differ (6.4)", () => {
+    expect(rowActions(minSpread, 6, 4)).toEqual({ undo: true, toDefault: true });
+  });
+
+  it("shows only Undo edit after Set to default on a config's value (6.5)", () => {
+    expect(rowActions(earlyExit, true, false)).toEqual({ undo: true, toDefault: false });
+  });
+
+  it("never shows Set to default without a type default (6.6), nor anything on a fixed row", () => {
+    const spread = field("costs.spread_points");
+    expect(rowActions(spread, 6, "bar")).toEqual({ undo: true, toDefault: false });
+    expect(rowActions(spread, "bar", "bar")).toEqual({ undo: false, toDefault: false });
+    const tf = fixedFields.find((f) => f.key === "timeframes") as Field;
+    expect(rowActions(tf, ["M1", "H4"], ["M1", "H4"])).toEqual({ undo: false, toDefault: false });
   });
 });
 
@@ -254,13 +351,13 @@ describe("problems", () => {
   });
 
   it("names an empty required field, a value out of range or choices, and the period", () => {
-    let v = setValue(fields, good, "instruments", undefined);
-    v = setValue(fields, v, "params.zigzag_depth", 101);
-    v = setValue(fields, v, "account.balance", 0);
-    v = setValue(fields, v, "params.take_profit", "mz50");
-    v = setValue(fields, v, "costs.spread_points", "abc");
-    v = setValue(fields, v, "account.leverage", 1.5);
-    v = setValue(fields, v, "risk.mode", "percent");
+    let v = setValue(fields, good, "instruments", undefined, OPENED);
+    v = setValue(fields, v, "params.zigzag_depth", 101, OPENED);
+    v = setValue(fields, v, "account.balance", 0, OPENED);
+    v = setValue(fields, v, "params.take_profit", "mz50", OPENED);
+    v = setValue(fields, v, "costs.spread_points", "abc", OPENED);
+    v = setValue(fields, v, "account.leverage", 1.5, OPENED);
+    v = setValue(fields, v, "risk.mode", "percent", OPENED);
     expect(problems(fields, v, { from: "2021-02-30", to: "" })).toEqual({
       instruments: "Required: the schema gives no default",
       "params.zigzag_depth": "Must be 2 to 100",
@@ -281,7 +378,28 @@ describe("problems", () => {
   });
 
   it("takes the constant of a number-or-constant field and a fixed spread", () => {
-    expect(problems(fields, setValue(fields, good, "costs.spread_points", 3), PERIOD)).toEqual({});
+    const v = setValue(fields, good, "costs.spread_points", 3, OPENED);
+    expect(problems(fields, v, PERIOD)).toEqual({});
+  });
+
+  it("names an empty required field shown as JSON text or fixed by the type (AC-4)", () => {
+    const json: Field = { ...field("params.levels"), required: true };
+    const v = setPath(good, "params.levels", undefined);
+    expect(problems([json], v, PERIOD)).toEqual({
+      "params.levels": "Required: the schema gives no default",
+    });
+    expect(problems([json], good, PERIOD)).toEqual({});
+    const fixed = startValues(FIXED_SCHEMA, CONFIG);
+    expect(problems(fixedFields, fixed, PERIOD)).toEqual({});
+    expect(problems(fixedFields, setPath(fixed, "timeframes", undefined), PERIOD)).toEqual({
+      timeframes: "Required: the schema gives no default",
+    });
+  });
+
+  it("keeps a choice of timeframes empty from defaults and required (6.8)", () => {
+    expect(problems(fields, startValues(SCHEMA), PERIOD)).toMatchObject({
+      timeframes: "Required: the schema gives no default",
+    });
   });
 });
 
@@ -313,13 +431,13 @@ describe("overridesOf", () => {
 
   it("merged back over its base gives the form's values, for every field kind", () => {
     let v = startValues(SCHEMA, CONFIG);
-    v = setValue(fields, v, "instruments", ["GBPUSD"]); // symbol
-    v = setValue(fields, v, "timeframes", ["M1"]); // choice of a one-item list
-    v = setValue(fields, v, "params.take_profit", "mz0"); // choice
-    v = setValue(fields, v, "params.early_exit", false); // boolean
-    v = setValue(fields, v, "params.zigzag_depth", 30); // number
-    v = setValue(fields, v, "costs.spread_points", 5); // number in place of a constant
-    v = setValue(fields, v, "account.balance", 5000);
+    v = setValue(fields, v, "instruments", ["GBPUSD"], OPENED); // symbol
+    v = setValue(fields, v, "timeframes", ["M1"], OPENED); // choice of a one-item list
+    v = setValue(fields, v, "params.take_profit", "mz0", OPENED); // choice
+    v = setValue(fields, v, "params.early_exit", false, OPENED); // boolean
+    v = setValue(fields, v, "params.zigzag_depth", 30, OPENED); // number
+    v = setValue(fields, v, "costs.spread_points", 5, OPENED); // number in place of a constant
+    v = setValue(fields, v, "account.balance", 5000, OPENED);
     const form = whole(v, ["cme_margins@4", "trading_calendar@7"]);
     const overrides = overridesOf(base, form);
     expect(overrides).toEqual({
@@ -360,7 +478,7 @@ describe("jobBody", () => {
   const start = startValues(SCHEMA, CONFIG);
   const datasets = startDatasets(CONFIG);
   const base = whole(start, datasets);
-  const edited = setValue(fields, start, "params.zigzag_depth", 20);
+  const edited = setValue(fields, start, "params.zigzag_depth", 20, start);
 
   it("sends a config's name with only what differs from it (AC-12)", () => {
     const origin = { kind: "config" as const, strategy: "demo/eurusd", base };
@@ -386,6 +504,12 @@ describe("jobBody", () => {
     });
   });
 
+  it("sends the fixed timeframes in a config from a type's defaults (AC-3)", () => {
+    const v = startValues(FIXED_SCHEMA);
+    const body = jobBody({ kind: "defaults", type: "demo" }, v, PERIOD, []);
+    expect(body.config?.timeframes).toEqual(["M1", "H4"]);
+  });
+
   it("sends a rerun with what differs from the run's config (AC-21)", () => {
     const origin = { kind: "rerun" as const, runId: "01JFZ8M3QK7T2V9C4XWB6N5RDA", base };
     expect(jobBody(origin, edited, PERIOD, datasets)).toEqual({
@@ -400,9 +524,10 @@ describe("jobBody", () => {
     const runId = "01JFZ8M3QK7T2V9C4XWB6N5RDA";
     const percent = setValue(
       fields,
-      setValue(fields, start, "risk.mode", "percent"),
+      setValue(fields, start, "risk.mode", "percent", start),
       "risk.percent",
       1,
+      start,
     );
     const risk = { mode: "percent", percent: 1, volume: null };
     expect(jobBody({ kind: "rerun", runId, base }, percent, PERIOD, datasets)).toEqual({

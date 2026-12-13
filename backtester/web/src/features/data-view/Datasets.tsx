@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useDatasets, useDatasetVersions } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBody, TableHeader } from "@/components/ui/table";
 import { grouped } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds, localParts } from "@/lib/time";
 import { ErrorStrip } from "./DataPage";
-import { DataTable, RowButton, Td, Th, Title, Tr } from "./parts";
+import { DATA_CLICK_ROW, DataTable, Td, Th, Title, Tr } from "./parts";
 
 type Dataset = NonNullable<ReturnType<typeof useDatasets>["data"]>["datasets"][number];
 
@@ -133,15 +134,15 @@ export function Datasets({ zone }: { zone: string }) {
                     {t(c.key)}
                   </Th>
                 ))}
-                <Th />
               </Tr>
             </TableHeader>
             <TableBody>
               {datasets.map((d) => (
-                <Tr
+                <ClickRow
                   key={keyOf(d)}
-                  data-selected={keyOf(d) === open || undefined}
-                  className="data-[selected]:bg-surface-2"
+                  selected={keyOf(d) === open}
+                  className={DATA_CLICK_ROW}
+                  onSelect={() => setOpen(keyOf(d))}
                 >
                   <Td translate="no" className="font-medium">
                     {d.name}
@@ -156,16 +157,7 @@ export function Datasets({ zone }: { zone: string }) {
                   <Td className="tabular-nums">{day(d.last_utc, zone)}</Td>
                   <Td className="tabular-nums">{stamp(d.imported_utc, zone)}</Td>
                   <Td translate="no">{d.source}</Td>
-                  <Td className="text-right">
-                    <RowButton
-                      aria-label={t("ds_versions_for", { name: d.name, scope: d.scope })}
-                      aria-pressed={keyOf(d) === open}
-                      onClick={() => setOpen(keyOf(d))}
-                    >
-                      {t("ds_versions")}
-                    </RowButton>
-                  </Td>
-                </Tr>
+                </ClickRow>
               ))}
             </TableBody>
           </DataTable>

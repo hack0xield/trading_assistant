@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B2.9` — Done when: "every run opens on the server from its link, on desktop and phone, with its chart, toggleable chart elements, tables and stats, in English and Russian; the data view shows coverage and gaps."
 - Supersedes: —
+- Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-16, AC-19, AC-21, AC-32, 7.3
 
 ## 1. Problem and motivation
 
@@ -58,13 +59,13 @@
 ### Data page
 
 - **AC-15** The top bar shall show Data after Runs, opening `/data`. (covers `B2.9`)
-- **AC-16** WHEN `/data` opens, the Data page shall show the title Data, `Broker profile <id> · view only · times in <zone>`, a profile select when `profiles` holds more than one, and the Price data table with columns Symbol, Cached from, Cached to, Months, History from, Gaps (`⚠ <n>` when not 0), Longest gap, Closed weekdays, Outlier bars, Calendar (`v<n>`) and a Details button. (covers `B2.9`, `BTS-1.41`)
+- **AC-16** WHEN `/data` opens, the Data page shall show the title Data, `Broker profile <id> · view only · times in <zone>`, a profile select when `profiles` holds more than one, and the Price data table with columns Symbol, Cached from, Cached to, Months, History from, Gaps (`⚠ <n>` when not 0), Longest gap, Closed weekdays, Outlier bars, Calendar (`v<n>`) and a Details button. (covers `B2.9`, `BTS-1.41`) *Changed after this spec was done, by fixes-2026-12-13 AC-16 and AC-18, 2026-12-13: the Price data table has no Details button and no column for it.*
 - **AC-17** The Price data section shall say `Only M1 is cached; every timeframe is built from it, so one row covers all timeframes of an instrument. Weekends, holidays and daily breaks are not gaps.` and, under the table, `Gaps: 30 min or more with no M1 bar on a day the calendar marks open, outside its daily break. Closed weekdays are holidays, counted apart and never gaps. Checked against trading_calendar v<n>, which covers to <last day>.` (covers `B2.9`, `BTS-1.41`)
 - **AC-18** IF a symbol has no cached month, THEN its row shall show `not cached` in Cached from, `0` months and `—` in the gap, closed-weekday and outlier columns. (covers `B2.9`, `BTS-1.41`)
-- **AC-19** WHEN the admin presses a symbol's Details, the Data page shall show that symbol's panel: `<symbol> · M1 by month`, `<n> months cached · <first day> to <last day> · <current month> is fetched per run`, the month grid, its gaps 10 a page, its outlier bars 10 a page with `kept as the broker sent them`, and `<n> closed weekdays from <first month> to <last month>, e.g. <the last two dates>. Not gaps.`; the first symbol with a cached month is shown when the page opens. (covers `B2.9`, `BTS-1.41`)
+- **AC-19** WHEN the admin presses a symbol's Details, the Data page shall show that symbol's panel: `<symbol> · M1 by month`, `<n> months cached · <first day> to <last day> · <current month> is fetched per run`, the month grid, its gaps 10 a page, its outlier bars 10 a page with `kept as the broker sent them`, and `<n> closed weekdays from <first month> to <last month>, e.g. <the last two dates>. Not gaps.`; the first symbol with a cached month is shown when the page opens. (covers `B2.9`, `BTS-1.41`) *Changed after this spec was done, by fixes-2026-12-13 AC-16, 2026-12-13: the panel opens on a click, Enter or Space on the symbol's row, not on a Details button.*
 - **AC-20** The month grid shall show one row per year and one 28×20 px cell per month: `cached` with a `surface-2` fill and border, `cached` with gaps in `warning-bg` with the gap count, `not_cached` with a dashed border, `current` with a dashed ink border and `·`, `before_history` blank, with a legend naming each under the grid (`DESIGN.md` Components). (covers `B2.9`, `BTS-1.41`)
-- **AC-21** The Data page shall show the Reference datasets table with columns Dataset, Kind, Scope, Latest, Rows, From, To, Imported, Source and a Versions button. (covers `B2.9`, `BTS-1.42`)
-- **AC-32** WHEN the admin presses a dataset's Versions, the Data page shall show `<name> · versions, newest first`, the dataset's description and its versions with Version (`v<n> · latest` for the newest), Rows, From, To, Imported, Source and Rows SHA-256 shortened to `<first 8>…<last 4>`. (covers `B2.9`, `BTS-1.42`)
+- **AC-21** The Data page shall show the Reference datasets table with columns Dataset, Kind, Scope, Latest, Rows, From, To, Imported, Source and a Versions button. (covers `B2.9`, `BTS-1.42`) *Changed after this spec was done, by fixes-2026-12-13 AC-17 and AC-18, 2026-12-13: the table has no Versions button and no column for it.*
+- **AC-32** WHEN the admin presses a dataset's Versions, the Data page shall show `<name> · versions, newest first`, the dataset's description and its versions with Version (`v<n> · latest` for the newest), Rows, From, To, Imported, Source and Rows SHA-256 shortened to `<first 8>…<last 4>`. (covers `B2.9`, `BTS-1.42`) *Changed after this spec was done, by fixes-2026-12-13 AC-17, 2026-12-13: the versions open on a click, Enter or Space on the dataset's row, not on a Versions button.*
 - **AC-22** The Data page shall end with `View only. Data changes from the CLI: bt data import, bt data snapshot-specs, bt data infer-calendar and bt data refetch.` and show no control that changes data. (covers `B2.9`, `BTS-1.42`)
 - **AC-23** The Data page shall show months as `YYYY-MM`, days as `YYYY-MM-DD`, times in the browser's zone as `YYYY-MM-DD HH:MM`, lengths as `2 h 05 m` or `48 m`, and counts with thousands separators. (covers `B2.9`)
 
@@ -99,7 +100,7 @@
 
 - 7.1 Performance: on the server, `GET /api/v1/data/prices` answers within 60 s for 4 symbols of 144 cached months each the first time after an `api` start or a month change, and within 0.5 s while no month version or calendar version has changed, within the `api` service's 300 MiB memory budget (`B2-run-viewer`) (founder, 2026-12-12). `api` starts the check of every profile's symbols in the background when it starts, and a change rechecks only the symbol whose month versions changed (D-1). Measured 2026-12-12 on `local`: the check fed `Bar` objects costs about 3.5 µs a bar (about 60 s for 18 M bars), reading the month files as Arrow columns about 0.2 µs a bar; the local cache holds 23 M M1 bars, EURUSD from 1971 (671 months).
 - 7.2 Load: no MT5 request (AC-11).
-- 7.3 Accessibility: grid cells carry their status and gap count as text (title and screen-reader label), never colour alone; Details and Versions work from the keyboard.
+- 7.3 Accessibility: grid cells carry their status and gap count as text (title and screen-reader label), never colour alone; Details and Versions work from the keyboard. *Changed after this spec was done, by fixes-2026-12-13 AC-16 and AC-17, 2026-12-13: rows that open a panel take the keyboard focus and work from Enter and Space (`aria-current` marks the open one); there are no Details or Versions buttons.*
 
 ## 8. Inputs (provenance)
 

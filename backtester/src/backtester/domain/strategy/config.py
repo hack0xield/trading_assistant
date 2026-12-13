@@ -36,6 +36,7 @@ DATASET_REF = r"^[a-z][a-z0-9_]{0,39}(@[1-9][0-9]*)?$"
 DAY = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 ONE_INSTRUMENT = "one instrument per run; multi-symbol runs come with B5.8"
 STRICT = ConfigDict(extra="forbid", strict=True, frozen=True)
+DatasetRefs = list[Annotated[str, Field(pattern=DATASET_REF)]]
 
 
 def dataset_ref(ref: str) -> tuple[str, int | None]:
@@ -252,7 +253,7 @@ class RunConfig(BaseModel):
     account: Account = Field(default_factory=Account)
     period: Period = Field(None, json_schema_extra=_no_default)  # type: ignore[assignment]
     # Datasets the strategy reads, each `<name>` or `<name>@<n>` (B1-reference-data AC-21).
-    datasets: list[Annotated[str, Field(pattern=DATASET_REF)]] = Field(default_factory=list)
+    datasets: DatasetRefs = Field(default_factory=list)
 
     @property
     def symbol(self) -> str:
@@ -304,6 +305,9 @@ def config_model(strategy: type[Strategy]) -> type[RunConfig]:
             list[Annotated[Timeframe, Field(strict=False)]], Field(json_schema_extra=count)
         ]
         params: strategy.Params  # type: ignore[name-defined]
+        # The type's default datasets: the schema shows them and a config that leaves the key
+        # out reads them (fixes-2026-12-13 AC-22, AC-23, D-7).
+        datasets: DatasetRefs = Field(default=list(strategy.default_datasets))
 
         @field_validator("timeframes")
         @classmethod

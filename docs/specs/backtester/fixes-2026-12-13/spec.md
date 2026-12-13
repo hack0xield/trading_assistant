@@ -1,13 +1,13 @@
 # Fixes 2026-12-13: Launch form rows, equity panes, Data page rows
 
-- Status: draft
+- Status: done
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1, and the issues like them found in analysis.
 - Supersedes: —
 
 ## 1. Problem and motivation
 
 - 1.1 The founder (the only user, acting as admin) found five faults in the web UI on 2026-12-13 (`bugs/bugs_2026-12-13.md`). They make the Launch form fail or mislead, cut the equity curve short and make the Data page behave unlike the run viewer.
-- 1.2 Launch from the defaults of `margin_zone_e50` cannot run (bug 1.1). The type fixes `timeframes` to M1 and H4, but the form starts with none and shows the empty value as JSON text that can't be edited. Run is not blocked either, though `B4-launcher` AC-8 says an empty required field keeps Run disabled: the form checks every control but the JSON one. The API then refuses the job with 422 `timeframes: Field required`.
+- 1.2 Launch from the defaults of `margin_zone_e50` cannot run (bug 1.1). The type fixes `timeframes` to M1 and H4, but the form starts with none and shows the empty value as JSON text that can't be edited. Run is not blocked either, though `B4-launcher` AC-8 says an empty required field keeps Run disabled: the form checks every control but the JSON one. The API then refuses the job with 422 `timeframes: Field required`. With `timeframes` filled it still refuses it, with 422 `datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar`: the type needs both datasets, but its schema's `datasets` defaults to an empty list, so the defaults entry starts with none, and the form cannot add one (`B4-launcher` 3.4). All 15 saved `margin_zone_e50` configs list exactly these two (found in implementation, 2026-12-13).
 - 1.3 A boolean row reads as the opposite of its default (bug 1.3). From `eurusd_a`, which sets `"early_exit": false`, `params.early_exit` shows an unticked box, "Off" and "Default On". "Default" is the type's default from the strategy code (`MarginZoneE50Params.early_exit = True`), but the row doesn't say whose default it is, so it reads as the opened config's. Reset adds to it: "Reset to Off" puts back the value the page opened with, not the default. The cause is the meaning of "default", not the On/Off wording (founder, 2026-12-13).
 - 1.4 Run details shows a value the run did not use, which is the same kind of misleading display. Its Parameters group lists the config's `period` (2020-10-01 to 2026-09-30 for `eurusd_a`) while the run covered the period the job asked for (2025-10-01 to 2026-09-30, `bugs_2026-12-13.md` 3.1 "Also"). The run header already shows the run's real period.
 - 1.5 The spread mode switch's border spans the whole 230 px control column, leaving an empty box beside its two buttons (bug 1.2).
@@ -22,7 +22,7 @@
 - 2.4 The equity and drawdown panes cover every loaded bar of the run.
 - 2.5 Data page rows open their panel on a click, as the run viewer's rows do.
 - 2.6 The Design canvas, `DESIGN.md` and the repo copy of the canvas show all of this before the code does.
-- 2.7 Changes items of done specs, each through a `docs/README.md` 5.4 note written by `implement`: `B4-launcher` AC-2, AC-4, AC-6, AC-7; `B2-run-panels` AC-18; `B2-run-viewer` AC-35; `B2-data-view` AC-16, AC-19, AC-21, AC-32, 7.3.
+- 2.7 Changes items of done specs, each through a `docs/README.md` 5.4 note written by `implement`: `B4-launcher` AC-2, AC-4, AC-6, AC-7; `B1-mz-e50-core` AC-32 (a config that leaves `datasets` out now runs, AC-23); `B2-run-panels` AC-18; `B2-run-viewer` AC-35; `B2-data-view` AC-16, AC-19, AC-21, AC-32, 7.3.
 
 ## 3. Non-goals
 
@@ -32,6 +32,7 @@
 - 3.4 Accepting a config or job without `timeframes` for a type that fixes them — D-1.
 - 3.5 Closing a symbol's or dataset's panel by clicking its row again — not asked for; the run viewer's rows don't toggle either.
 - 3.6 Other tables — the Runs list and the run viewer's tables already open from a click on the row.
+- 3.7 Adding or removing datasets in the Launch form — stays in `B4-launcher` 3.4 Later; the type's default datasets (D-7) are enough for AC-3 (founder, 2026-12-13).
 
 ## 4. User stories
 
@@ -45,8 +46,13 @@
 
 - **AC-1** WHEN Launch opens on a type's defaults, the form shall start each field the type's schema allows only one value for at that value: `timeframes` of `margin_zone_e50` at M1 and H4. (covers `BTS-1.38`, `B4.16`)
 - **AC-2** The form shall show a field the type's schema allows only one value for as that value, with a note that the type fixes it, and no control. (covers `B4.16`)
-- **AC-3** WHEN the admin opens Launch on `margin_zone_e50` defaults, sets a valid period and presses Run, the API shall accept the job, and its `config` shall hold `timeframes` M1 and H4. (covers `BTS-1.38`, `B4.16`)
+- **AC-3** WHEN the admin opens Launch on `margin_zone_e50` defaults, sets a valid period and presses Run, the API shall accept the job, and its `config` shall hold `timeframes` M1 and H4 and `datasets` `cme_margins` and `trading_calendar` (AC-22). (covers `BTS-1.38`, `B4.16`)
 - **AC-4** IF a field the schema requires has no value, whatever its control, a value shown as JSON text included, THEN the form shall show under the field that it is required and keep Run disabled. (covers `B4.16`)
+
+### Type default datasets (like bug 1.1)
+
+- **AC-22** The `margin_zone_e50` config schema in `GET /api/v1/strategy-types` shall give `datasets` the default `["cme_margins", "trading_calendar"]` (D-7). (covers `B4.16`, `B1.16`)
+- **AC-23** WHEN a `margin_zone_e50` config file, `bt run` config or `POST /api/v1/jobs` request leaves `datasets` out, the run shall read the latest versions of `cme_margins` and `trading_calendar`, and its record shall list both, as if the config listed them unpinned (D-7). (covers `B1.16`, `B1.11`)
 
 ### Launch: switch width (bug 1.2)
 
@@ -100,6 +106,9 @@
 - 6.13 Edit and run again on a failed job started from `eurusd_a` with `early_exit` On and its own period → the form opens with On and the job's period, both marked `edited` (`B4-launcher` AC-41); Undo edit on `early_exit` puts back Off, and Undo all edits puts back `eurusd_a`'s values and period (D-6).
 - 6.14 A trade exits at 10:30 while the chart shows H1 bars → the panes take its new balance from the 10:00 bar, the bar of its exit marker. On a chart timeframe coarser than the run's, a balance can show up to one chart bar before its exit (founder, 2026-12-13).
 - 6.15 A live run gets a new bar → the panes extend flat to it at the last balance and drawdown (AC-14). No live run view exists yet (B3 builds it), so a historical run proves the rule here.
+- 6.16 A `margin_zone_e50` config that lists `datasets` without one of the two, or as `[]` → refused as now (`B1-mz-e50-core` AC-32); only a config that leaves the key out takes the default (AC-23).
+- 6.17 A config listing `cme_margins@3` and `trading_calendar` → read as listed; the default does not apply.
+- 6.18 Launch from `margin_zone_e50` defaults → the dataset choices show `cme_margins` and `trading_calendar` at "Latest when the run starts" (`B4-launcher` AC-10); their aside stays "`margin_zone_e50` default: none" as designed (DESIGN.md Field row), since the type's default names the datasets, not a version **[P]**.
 
 ## 7. Non-functional requirements
 
@@ -116,18 +125,22 @@
 - 8.6 Price data and reference dataset tables and panels — [reused: `B2-data-view` AC-16–AC-21, AC-32]
 - 8.7 Design canvas "Backtester web UI design", round 5 approved 2026-12-13 (Foundations section 12), and its repo copy — [reused: `backtester/web/DESIGN.md`, `backtester/web/design/canvas/`, `design/screens/`]
 
+- 8.8 The type's dataset check (`margin_zone_e50 needs datasets cme_margins and trading_calendar`) and the 15 saved `margin_zone_e50` configs, each listing exactly these two — [reused: `B1-mz-e50-core` AC-32, D-10; `strategies/margin_zone_e50/`]
+
 ## 9. Untrusted inputs
 
 - 9.1 Dataset names, scopes and sources from imported files — data: shown as plain text, as now.
 
 ## 10. Decisions
 
-- **D-1** Only the form fills a value the type fixes; config files, `bt run` and `POST /api/v1/jobs` still require `timeframes`. Why: a config says what it runs on, and the API contract (`contract/v1.json`) stays as it is. Rejected: the API fills a missing fixed `timeframes` — a contract change that hides what a config runs on.
+- **D-1** Only the form fills a value the type fixes; config files, `bt run` and `POST /api/v1/jobs` still require `timeframes`. `datasets` is not such a value: it is an optional key, and a type's default for it applies everywhere (D-7). Why: a config says what it runs on, and the API contract (`contract/v1.json`) stays as it is. Rejected: the API fills a missing fixed `timeframes` — a contract change that hides what a config runs on.
 - **D-2** The design changed first, in its own session before `implement`: design round 5 on the Design canvas (Foundations section 12), approved by the founder on 2026-12-13, then `DESIGN.md` and the repo copy (`design-sync`), commit `54c57d8`. `implement` builds from the approved `DESIGN.md` and `design/screens/`; a design gap it finds goes back to the canvas in a design session, not into the code. Why: `DESIGN.md` is the source of truth and changes only after the canvas is approved (skill `ui-design`; founder, 2026-12-13), and `implement` runs its steps in subagents that can't edit the canvas or wait for the founder (planning review, 2026-12-13). Rejected: the implementing session changing the canvas and waiting for approval — the flow has no step for it; `DESIGN.md` only, canvas in a later round — the canvas and its pictures would show the Details button and the old Field row.
 - **D-3** The panes' flat ends and spans are drawn from the equity rows the API already serves; the equity file and the API stay as they are. Why: runs stored before the fix get it too, and no run artifact changes. Rejected: adding an end-of-period row to `equity.parquet` — it changes the run artifacts and leaves old runs as they are.
 - **D-4** Run details leaves the config's `period` out of Parameters. Why: the run never used that period, and a labelled copy would still invite the misreading of 1.4. Rejected: labelling it "config period" — the run-origin spec (3.2) will show what a run changed from its config.
 - **D-5** The default stays the type's default; the row names the type (`margin_zone_e50 default: On`), and the old Reset splits into Undo edit (back to the opened value) and Set to default (founder, 2026-12-13). Why: the founder read the unnamed "Default" as the opened config's value and "Reset" as going to that default. Rejected: "Default" as the opened value — it hides the type's default (founder, 2026-12-13, after first choosing it); "strategy default" — in the glossary a strategy is a named config, the very confusion; the type's name on the buttons — too long for a button (founder). The controls keep their wording (On/Off): the founder found the meaning of "default" was the cause, not the wording (2026-12-13). Rejected: `true`/`false` or `early_exit = false` in the control — a change that fixes nothing.
 - **D-6** The value a Launch row "opened with" is the value of the config, the type's defaults or the run the form started from (`B4-launcher` AC-2, AC-3, AC-20), for every entry. Edit and run again (`B4-launcher` AC-41) opens with the job's values, but they count as edits of what the job started from: its overrides stay marked `edited`, and Undo edit and Undo all edits go back to that config, defaults or run, never to the job's values (founder, 2026-12-13). Why: one baseline for every entry keeps the form simple, and AC-41 keeps showing what the job changed. Rejected: the job's values as the baseline — nothing would show what the failed job changed, and AC-41 would no longer hold.
+
+- **D-7** `margin_zone_e50` declares its default `datasets`, `cme_margins` and `trading_calendar` unpinned, in its config schema, and config validation applies that default wherever `datasets` is left out: Launch defaults, config files, `bt run` and `POST /api/v1/jobs` (founder, 2026-12-13). A listed `datasets` is checked as before (`B1-mz-e50-core` AC-32). No `contract/v1.json` change: it holds no per-type schema. Changes `B1-mz-e50-core` AC-32 for a config that leaves the key out. Why: a job from the type's defaults must run (AC-3, 2.1), the form cannot add datasets (3.7), every saved config lists exactly these two, and a schema default means the same in the form, a file and the API. Rejected: the default only in the form, as for `timeframes` (D-1) — the schema would give a default that validation ignores; adding datasets in the form — `B4-launcher` 3.4 Later; datasets as a fixed value like `timeframes` — a config may pin versions (`<name>@<n>`), so the list is not one value.
 
 ## 11. Open questions
 

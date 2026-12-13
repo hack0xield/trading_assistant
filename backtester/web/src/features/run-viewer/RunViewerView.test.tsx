@@ -409,7 +409,7 @@ describe("run viewer language", () => {
     ];
     open();
     const el = await screen.findByTestId("run-chart");
-    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    await waitFor(() => expect(el.dataset.equity).toBe(String(CHART.bars.time.length)));
     const drawn = (chartApi().addSeries.mock.results as { value: Record<string, unknown> }[]).map(
       (r) => r.value as { options: { title?: string }; applyOptions: ReturnType<typeof vi.fn> },
     );
@@ -476,7 +476,7 @@ describe("run viewer theme", () => {
     ];
     open();
     const el = await screen.findByTestId("run-chart");
-    await waitFor(() => expect(el.dataset.equity).toBe("2"));
+    await waitFor(() => expect(el.dataset.equity).toBe(String(CHART.bars.time.length)));
     const chart = chartApi();
     const last = () => chart.applyOptions.mock.calls.at(-1)[0].layout.background.color;
     expect(last()).toBe("#ffffff");

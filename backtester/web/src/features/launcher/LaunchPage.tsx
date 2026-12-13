@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { type Key, type Translate, useT } from "@/lib/i18n";
 import { isRunId } from "@/lib/runId";
 import { browserZone, periodEdge, type ServerTime } from "@/lib/time";
-import { FieldRow, Row, SELECT } from "./FieldRow";
+import { FieldRow, Row, RowActions, SELECT, TypeDefault } from "./FieldRow";
 import {
   applies,
   FIXED_GROUPS,
@@ -185,6 +185,10 @@ function Loader({ entry }: { entry: NonNullable<Entry> }) {
   const type = types.data.types.find((x) => x.type === typeId);
   if (!type) return <Failed text={t("unknown_type", { type: typeId })} />;
   const schema = type.config_schema;
+  // Defaults, or a config that leaves `datasets` out, start from the type's default datasets
+  // (fixes-2026-12-13 AC-22, AC-23).
+  if (source.kind !== "rerun" && startConfig?.datasets === undefined)
+    datasets = startDatasets({ datasets: getPath(schema, "properties.datasets.default") });
   const start: Form = {
     values: startValues(schema, startConfig),
     period: startPeriod(startConfig),
@@ -219,11 +223,13 @@ function Loader({ entry }: { entry: NonNullable<Entry> }) {
 
 /** One dataset of the config: Latest or a stored version (AC-10). */
 function DatasetRow({
+  type,
   choice,
   start,
   meta,
   onChange,
 }: {
+  type: string;
   choice: string;
   start: string;
   meta: Dataset | undefined;
@@ -250,7 +256,7 @@ function DatasetRow({
       description={meta?.description ?? ""}
       edited={choice !== start}
       problemId={`problem-datasets-${name}`}
-      aside={meta ? `${meta.kind} · ${meta.scope}` : ""}
+      aside={<TypeDefault type={type} hints={meta ? [meta.kind, meta.scope] : []} />}
       control={
         <select
           aria-label={name}
@@ -265,14 +271,17 @@ function DatasetRow({
           ))}
         </select>
       }
-      reset={
-        <Button variant="ghost" size="sm" onClick={() => onChange(start)}>
-          {t("reset_to", {
-            value: start.includes("@")
-              ? t("dataset_pinned", { n: start.split("@")[1] ?? "" })
-              : t("latest"),
-          })}
-        </Button>
+      actions={
+        <RowActions
+          undo={
+            choice === start
+              ? null
+              : start.includes("@")
+                ? t("dataset_pinned", { n: start.split("@")[1] ?? "" })
+                : t("latest")
+          }
+          onUndo={() => onChange(start)}
+        />
       }
     />
   );
@@ -280,6 +289,7 @@ function DatasetRow({
 
 /** `period.from` or `period.to`, with the day as broker and browser time under it (AC-9). */
 function PeriodRow({
+  type,
   edge,
   value,
   start,
@@ -287,6 +297,7 @@ function PeriodRow({
   server,
   onChange,
 }: {
+  type: string;
   edge: "from" | "to";
   value: string;
   start: string;
@@ -313,7 +324,12 @@ function PeriodRow({
       edited={value !== start}
       problem={problem}
       problemId={problemId}
-      aside={t(edge === "from" ? "period_from_hint" : "period_to_hint")}
+      aside={
+        <TypeDefault
+          type={type}
+          hints={[t(edge === "from" ? "period_from_hint" : "period_to_hint")]}
+        />
+      }
       control={
         <div className="flex flex-col gap-1">
           <input
@@ -329,10 +345,11 @@ function PeriodRow({
           {line && <p className="text-xs text-muted-foreground tabular-nums">{line}</p>}
         </div>
       }
-      reset={
-        <Button variant="ghost" size="sm" onClick={() => onChange(start)}>
-          {t("reset_to", { value: start || t("value_empty") })}
-        </Button>
+      actions={
+        <RowActions
+          undo={value === start ? null : start || t("value_empty")}
+          onUndo={() => onChange(start)}
+        />
       }
     />
   );
@@ -402,7 +419,8 @@ function LaunchForm({ ready }: { ready: Ready }) {
       { onSuccess: (job) => navigate(`/jobs/${encodeURIComponent(job.job_id)}`) },
     );
   };
-  const resetAll = () => {
+  // Back to the values the page opened with, never a job's values (fixes AC-11, D-6).
+  const undoAll = () => {
     setValues(start.values);
     setPeriod(start.period);
     setDatasets(start.datasets);
@@ -428,8 +446,13 @@ function LaunchForm({ ready }: { ready: Ready }) {
             </h1>
             {tier && <TierBadge tier={tier.tier} runs={tier.runs} />}
             <div className="ml-auto flex items-center gap-2">
-              <Button variant="ghost" disabled={editedKeys.size === 0} onClick={resetAll}>
-                {t("reset_edits")}
+              <Button
+                variant="ghost"
+                title={t("undo_all_hint")}
+                disabled={editedKeys.size === 0}
+                onClick={undoAll}
+              >
+                {t("undo_all_edits")}
               </Button>
               <SaveConfigDialog type={type.type} config={config} period={period} />
             </div>
@@ -524,17 +547,21 @@ function LaunchForm({ ready }: { ready: Ready }) {
                   <FieldRow
                     key={f.key}
                     field={f}
+                    type={type.type}
                     value={getPath(values, f.key)}
                     start={getPath(start.values, f.key)}
                     problem={wrong[f.key]}
                     symbols={symbols}
-                    onChange={(v) => setValues((old) => setValue(fields, old, f.key, v))}
+                    onChange={(v) =>
+                      setValues((old) => setValue(fields, old, f.key, v, start.values))
+                    }
                   />
                 ))}
                 {id === "instrument" &&
                   (["from", "to"] as const).map((edge) => (
                     <PeriodRow
                       key={edge}
+                      type={type.type}
                       edge={edge}
                       value={period[edge]}
                       start={start.period[edge]}
@@ -552,6 +579,7 @@ function LaunchForm({ ready }: { ready: Ready }) {
                     datasets.map((d, i) => (
                       <DatasetRow
                         key={d.split("@")[0]}
+                        type={type.type}
                         choice={d}
                         start={start.datasets[i] ?? d}
                         meta={meta.data?.datasets.find((x) => x.name === d.split("@")[0])}

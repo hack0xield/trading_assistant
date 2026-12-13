@@ -1,9 +1,10 @@
 import type { PriceSymbol, Prices } from "@/api/queries";
+import { ClickRow } from "@/components/ClickRow";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBody, TableHeader } from "@/components/ui/table";
 import { DASH, gapLength, grouped, orDash } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
-import { DataTable, RowButton, Td, Th, Tr } from "./parts";
+import { DATA_CLICK_ROW, DataTable, Td, Th, Tr } from "./parts";
 
 const COLUMNS: { key: Key; right: boolean }[] = [
   { key: "price_col_symbol", right: false },
@@ -29,7 +30,7 @@ function PriceRow({ row, calendar, selected, onDetails }: RowProps) {
   const t = useT();
   const cached = row.months > 0;
   return (
-    <Tr data-selected={selected || undefined} className="data-[selected]:bg-surface-2">
+    <ClickRow selected={selected} className={DATA_CLICK_ROW} onSelect={() => onDetails(row.symbol)}>
       <Td translate="no" className="font-medium">
         {row.symbol}
       </Td>
@@ -48,16 +49,7 @@ function PriceRow({ row, calendar, selected, onDetails }: RowProps) {
       <Td translate="no" className="tabular-nums">
         {calendar ? `v${calendar.version}` : DASH}
       </Td>
-      <Td className="text-right">
-        <RowButton
-          aria-label={t("price_details_for", { symbol: row.symbol })}
-          aria-pressed={selected}
-          onClick={() => onDetails(row.symbol)}
-        >
-          {t("price_details")}
-        </RowButton>
-      </Td>
-    </Tr>
+    </ClickRow>
   );
 }
 
@@ -65,7 +57,7 @@ type Props = {
   symbols: PriceSymbol[];
   calendar: Prices["calendar"];
   selected: string | null;
-  /** The Details button of a row (the symbol panel opens from it). */
+  /** A click, Enter or Space on a row (the symbol panel opens from it). */
   onDetails: (symbol: string) => void;
 };
 
@@ -82,7 +74,6 @@ export function PriceTable({ symbols, calendar, selected, onDetails }: Props) {
                 {t(c.key)}
               </Th>
             ))}
-            <Th />
           </Tr>
         </TableHeader>
         <TableBody>

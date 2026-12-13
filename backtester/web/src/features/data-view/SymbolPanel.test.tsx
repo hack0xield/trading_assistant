@@ -107,8 +107,8 @@ describe("Data page symbol panel", () => {
       ),
     ).toBeVisible();
     expect(urls.some((u) => u.pathname === "/api/v1/data/prices/demo/AUDUSD")).toBe(false);
-    expect(screen.getByRole("button", { name: "Details: EURUSD" })).toHaveAttribute(
-      "aria-pressed",
+    expect(screen.getByText("EURUSD", { selector: "td" }).closest("tr")).toHaveAttribute(
+      "aria-current",
       "true",
     );
     const cell = await screen.findByRole("img", { name: "2026-10, Cached, gaps, 3 gaps, v1" });
@@ -138,12 +138,12 @@ describe("Data page symbol panel", () => {
     expect(screen.getByRole("button", { name: "Next page of gaps" })).toBeDisabled();
   });
 
-  it("switches to the symbol whose Details is pressed", async () => {
+  it("switches to the symbol whose row is clicked", async () => {
     serve();
     open();
     await screen.findByRole("heading", { name: /^EURUSD · M1 by month/ });
     const row = screen.getByText("GBPUSD").closest("tr") as HTMLElement;
-    await userEvent.click(within(row).getByRole("button", { name: "Details: GBPUSD" }));
+    await userEvent.click(within(row).getByText("GBPUSD"));
     expect(await screen.findByRole("heading", { name: /^GBPUSD · M1 by month/ })).toBeVisible();
   });
 
