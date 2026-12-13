@@ -56,7 +56,7 @@ Terms used below: the run's **strategy** is the config named by its `strategy.na
 - **AC-10** WHEN the block shows a base of kind `config`, the run viewer shall compare the base's recorded resolved values with that config's resolved values today and say that the config has changed since the run when they differ, or that it no longer exists when it is gone; for kind `defaults`, it shall say so when the type's defaults today differ from the recorded ones. The diff lines stay those of the recorded base. (covers `B2.5`, `BTS-1.10`)
 - **AC-11** WHEN the Run details tab is open on a run with no origin (stored before this spec, or AC-3's base not found), the block shall say the run's origin was not recorded, and show no diff. (covers `B2.5`)
 - **AC-12** WHERE the run's `strategy.name` differs from the name of its recorded base, the block shall also say "Saved as `<strategy.name>`". (covers `B2.5`, `BTS-1.40`)
-- **AC-13** The Parameters group shall list each leaf key of the run's config on its own line as a dotted path with its value, the keys AC-6 shows as changed marked `edited`, and no `period` (`fixes-2026-12-13` AC-12); no value shall be shown as JSON text but a list's or an object's that has no leaves. (covers `B2.5`, `BTS-1.10`)
+- **AC-13** The Parameters group, right after the block of AC-6 and before the other groups of `B2-run-panels` AC-18, shall list each leaf key of the run's config on its own line as a dotted path with its value, the keys AC-6 shows as changed marked `edited`, and no `period` (`fixes-2026-12-13` AC-12); no value shall be shown as JSON text but a list's or an object's that has no leaves. (covers `B2.5`, `BTS-1.10`)
 
 ### Save as config moves the run (bug 3.2)
 
@@ -72,7 +72,7 @@ Terms used below: the run's **strategy** is the config named by its `strategy.na
 
 ### Design
 
-- **AC-23** WHEN the founder has approved the change on the Design canvas, the RunViewer and RunViewerPhone artboards shall show the Run details of AC-6–AC-13, and the LaunchRerunSave artboard the dialog of AC-21. (covers `B2.5`, `B4.17`)
+- **AC-23** WHEN the founder has approved the change on the Design canvas, the RunViewerDetails, RunViewerDetailsDark, RunViewerPhoneDetails and RunViewerPhoneDetailsDark artboards shall show the Run details of AC-6–AC-13, and the RunViewerSave artboard the dialog of AC-21 (Launch's LaunchRerunSave keeps its dialog, as AC-18 renames no run there). (covers `B2.5`, `B4.17`)
 - **AC-24** WHEN the canvas change is approved, `backtester/web/DESIGN.md` (the run viewer's Run details, the Save as config dialog) shall describe it, and `backtester/web/design/canvas/` and `design/screens/` shall hold the approved artboards (`design-sync`). (covers `B2.5`, `B4.17`)
 - **AC-25** The built Run details and Save as config… dialog shall match the approved artboards, in light and dark and on the phone layout, checked with screenshots (skill `ui-design`). (covers `B2.5`, `B4.17`)
 
