@@ -338,11 +338,11 @@ Improvements to finished stages, found in use; it comes before B5 (`roadmap-back
 
 ### 8.9 Bug fixes
 
-Bugs found in use are listed in `specs/backtester/bugs/bugs_<date>.md`. A fix spec lives beside its list, in `specs/backtester/bugs/<folder>/`. It has no stage item and no roadmap row (`Stage: —`), and it changes the done specs it touches through `docs/README.md` 5.4 notes. A listed bug that needs a new feature gets its own spec (founder, 2026-12-13).
+Bugs found in use are listed in `specs/backtester/bugs/bugs_<date>.md`. A fix spec is a folder directly under the project, `specs/backtester/<slug>-<date>/`, where the checks and skills find specs; its `Stage:` line names the bug list. It has no stage item and no roadmap row (`Stage: —`), and it changes the done specs it touches through `docs/README.md` 5.4 notes. A listed bug that needs a new feature gets its own spec (founder, 2026-12-13).
 
 | Spec folder | Fixes | Needs | Delivers |
 |---|---|---|---|
-| `bugs/fixes-2026-12-13` | `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1 | 19, 20, 21, 26 | Launch from a type's defaults runs (fixed timeframes filled, empty required fields block Run); rows name the type's default (`<type> default: …`), Reset splits into Undo edit and Set to default, switching risk mode back keeps the opened values; Run details shows only the run's period; equity panes span every loaded bar; Data page rows open on a click; canvas and `DESIGN.md` first |
+| `fixes-2026-12-13` | `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1 | 19, 20, 21, 26 | Launch from a type's defaults runs (fixed timeframes filled, empty required fields block Run); rows name the type's default (`<type> default: …`), Reset splits into Undo edit and Set to default, switching risk mode back keeps the opened values; Run details shows only the run's period; equity panes span every loaded bar; Data page rows open on a click; canvas and `DESIGN.md` first |
 
 ### 8.6 Stage B5: later
 
