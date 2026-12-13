@@ -257,8 +257,9 @@ def check_spec(folder: Path) -> list[str]:
             found.append("plan.md: the header has no 'Workflow: single-agent' or 'Workflow: multi-agent'")
 
     on_stage_line = {item for item in stage_ids(text) if item in stages}
-    # Repo tooling has no stage item: its spec says `Stage: —` (docs/README.md 6.4).
-    tooling = (SPECS / "agent-workflow") in folder.resolve().parents
+    # Repo tooling and bug fixes have no stage item: their spec says `Stage: —`
+    # (docs/README.md 6.4; backtester/main-spec 8.9).
+    tooling = (SPECS / "agent-workflow") in folder.resolve().parents or folder.resolve().parent.name == "bugs"
     if not on_stage_line and not tooling:
         found.append("the 'Stage:' line names no stage item")
     required = set(on_stage_line)

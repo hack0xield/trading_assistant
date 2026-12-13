@@ -336,6 +336,14 @@ Improvements to finished stages, found in use; it comes before B5 (`roadmap-back
 | 34 | `B6-chart-jumps` | B6.2 | 19, 20 | table rows and ‹ › move the chart once, padded by 10 bars of the run's highest timeframe, counted along the bars so a closed market beside the target takes no space; the chart component owns the waiting jump |
 | 35 | `B6-table-navigation` | B6.3, B6.4, B6.5 | 33, 34 | the range and ‹ › above each table too; the # header flips oldest-first and newest-first, with the API paging in either order; a click on a trade or order marker selects its row (tab, page in the current order, highlight), and on a crowded bar the bar's first trade or order |
 
+### 8.9 Bug fixes
+
+Bugs found in use are listed in `specs/backtester/bugs/bugs_<date>.md`. A fix spec lives beside its list, in `specs/backtester/bugs/<folder>/`. It has no stage item and no roadmap row (`Stage: —`), and it changes the done specs it touches through `docs/README.md` 5.4 notes. A listed bug that needs a new feature gets its own spec (founder, 2026-12-13).
+
+| Spec folder | Fixes | Needs | Delivers |
+|---|---|---|---|
+| `bugs/fixes-2026-12-13` | `bugs_2026-12-13.md` 1.1, 1.2, 1.3, 2.2, 5.1 | 19, 20, 21, 26 | Launch from a type's defaults runs (fixed timeframes filled, empty required fields block Run); rows name the type's default (`<type> default: …`), Reset splits into Undo edit and Set to default, switching risk mode back keeps the opened values; Run details shows only the run's period; equity panes span every loaded bar; Data page rows open on a click; canvas and `DESIGN.md` first |
+
 ### 8.6 Stage B5: later
 
 Not specified now. What the design keeps open for each:
