@@ -5,6 +5,242 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/data/datasets": {
+      "get": {
+        "description": "Every stored dataset name and scope with its latest version.",
+        "operationId": "datasets_api_v1_data_datasets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "datasets": {
+                      "items": {
+                        "properties": {
+                          "description": {
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "first_utc": {
+                            "title": "First Utc",
+                            "type": "string"
+                          },
+                          "imported_utc": {
+                            "title": "Imported Utc",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "title": "Kind",
+                            "type": "string"
+                          },
+                          "last_utc": {
+                            "title": "Last Utc",
+                            "type": "string"
+                          },
+                          "latest": {
+                            "title": "Latest",
+                            "type": "integer"
+                          },
+                          "name": {
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "rows": {
+                            "title": "Rows",
+                            "type": "integer"
+                          },
+                          "scope": {
+                            "title": "Scope",
+                            "type": "string"
+                          },
+                          "source": {
+                            "title": "Source",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "kind",
+                          "scope",
+                          "description",
+                          "latest",
+                          "rows",
+                          "first_utc",
+                          "last_utc",
+                          "imported_utc",
+                          "source"
+                        ],
+                        "title": "ReferenceDatasetOut",
+                        "type": "object"
+                      },
+                      "title": "Datasets",
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "datasets"
+                  ],
+                  "title": "DatasetsOut",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Datasets"
+      }
+    },
+    "/api/v1/data/datasets/{name}/{scope}": {
+      "get": {
+        "description": "Every version of the dataset, newest first.",
+        "operationId": "versions_api_v1_data_datasets__name___scope__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "first_utc": {
+                            "title": "First Utc",
+                            "type": "string"
+                          },
+                          "imported_utc": {
+                            "title": "Imported Utc",
+                            "type": "string"
+                          },
+                          "last_utc": {
+                            "title": "Last Utc",
+                            "type": "string"
+                          },
+                          "rows": {
+                            "title": "Rows",
+                            "type": "integer"
+                          },
+                          "rows_sha256": {
+                            "title": "Rows Sha256",
+                            "type": "string"
+                          },
+                          "source": {
+                            "title": "Source",
+                            "type": "string"
+                          },
+                          "version": {
+                            "title": "Version",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "rows",
+                          "first_utc",
+                          "last_utc",
+                          "imported_utc",
+                          "source",
+                          "rows_sha256"
+                        ],
+                        "title": "VersionOut",
+                        "type": "object"
+                      },
+                      "title": "Versions",
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "versions"
+                  ],
+                  "title": "VersionsOut",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "items": {
+                        "properties": {
+                          "ctx": {
+                            "title": "Context",
+                            "type": "object"
+                          },
+                          "input": {
+                            "title": "Input"
+                          },
+                          "loc": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "integer"
+                                }
+                              ]
+                            },
+                            "title": "Location",
+                            "type": "array"
+                          },
+                          "msg": {
+                            "title": "Message",
+                            "type": "string"
+                          },
+                          "type": {
+                            "title": "Error Type",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "loc",
+                          "msg",
+                          "type"
+                        ],
+                        "title": "ValidationError",
+                        "type": "object"
+                      },
+                      "title": "Detail",
+                      "type": "array"
+                    }
+                  },
+                  "title": "HTTPValidationError",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Versions"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "description": "Events above `after`, oldest first. An `after` below the oldest kept event answers from\nthe oldest kept; events are kept 30 days.",

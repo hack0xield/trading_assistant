@@ -99,6 +99,13 @@ def roots(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     return out
 
 
+def test_ac18_a_missing_dataset_is_named_with_control_characters_escaped(api: TestClient) -> None:
+    r = api.get("/api/v1/data/datasets/nothing/global")
+    assert (r.status_code, r.json()["detail"]) == (404, "dataset nothing/global not found")
+    r = api.get("/api/v1/data/datasets/no%07pe/global")
+    assert r.json()["detail"] == "dataset no\\x07pe/global not found"
+
+
 def app_kwargs(roots: dict[str, Path], bridge_url: str = "http://127.0.0.1:9") -> dict:
     """A bridge URL nobody listens on: a data endpoint that reached it would fail."""
     return {

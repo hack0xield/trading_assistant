@@ -1,9 +1,11 @@
-"""The v1 contract with `agents` (B4-api AC-31–AC-34, D-6): `contract/v1.json` holds the
-agent-facing operations and the webhooks of the API's schema, every `$ref` resolved inline.
+"""The v1 contract with `agents` (B4-api AC-31–AC-34, D-6; B4-mcp AC-19–AC-22, D-4):
+`contract/v1.json` holds the agent-facing operations and the webhooks of the API's schema, every
+`$ref` resolved inline; `contract/mcp-v1.json` holds the name, input schema and annotations of
+each MCP tool.
 
-`python -m backtester.entrypoints.contract` prints how the file differs from the API and exits 1
-when it does; `--write` rewrites the file, or refuses when the difference breaks the contract.
-Only this command writes the file."""
+`python -m backtester.entrypoints.contract` prints how the files differ from the API and `/mcp`
+and exits 1 when they do; `--write` rewrites both, or refuses and writes neither when either
+difference breaks the contract. Only this command writes the files."""
 
 from __future__ import annotations
 
@@ -14,8 +16,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 FILE = Path(__file__).resolve().parents[3] / "contract" / "v1.json"
+MCP_FILE = FILE.with_name("mcp-v1.json")
 WRITE = "uv run python -m backtester.entrypoints.contract --write"
 STALE = f"contract/v1.json is stale: run {WRITE}"
+MCP_STALE = f"contract/mcp-v1.json is stale: run {WRITE}"
 
 OPERATIONS: tuple[tuple[str, str], ...] = (
     ("get", "/api/v1/health"),
@@ -29,6 +33,8 @@ OPERATIONS: tuple[tuple[str, str], ...] = (
     ("get", "/api/v1/jobs"),
     ("get", "/api/v1/jobs/{job_id}"),
     ("get", "/api/v1/events"),
+    ("get", "/api/v1/data/datasets"),
+    ("get", "/api/v1/data/datasets/{name}/{scope}"),
     ("post", "/api/v1/jobs"),
     ("post", "/api/v1/jobs/{job_id}/cancel"),
 )
@@ -271,32 +277,151 @@ def problem(old: dict | None, new: dict) -> str | None:
     return STALE
 
 
+def mcp_tools() -> dict:
+    """The tools `/mcp` lists, sorted by name, without descriptions."""
+    import anyio
+
+    from backtester.entrypoints.mcp_server import build_mcp
+
+    listed = anyio.run(build_mcp("http://backtester.invalid").list_tools)
+    tools = []
+    for tool in listed:
+        dump = tool.model_dump(by_alias=True, exclude_none=True)
+        tools.append({k: dump[k] for k in ("name", "inputSchema", "annotations") if k in dump})
+    return {"tools": sorted(tools, key=lambda t: t["name"])}
+
+
+_NOTES = {"description", "title"}  # never count
+_LOWER = ("minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties")
+_UPPER = ("maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties")
+_WALKED = {"type", "enum", "const", "anyOf", "oneOf", "allOf", "properties", "required", "items"}
+
+
+def mcp_breaks(old: dict, new: dict) -> list[str]:
+    """One line `<tool> <argument>: <what>` per break from the tool list `old` to `new`
+    (B4-mcp plan 1.7). Additions and description text are not breaks."""
+    found: list[str] = []
+    now = {t["name"]: t for t in new.get("tools", [])}
+    for tool in old.get("tools", []):
+        name, after = tool["name"], now.get(tool["name"])
+        if after is None:
+            found.append(f"{name}: tool removed")
+            continue
+        if tool.get("annotations") != after.get("annotations"):
+            found.append(f"{name} annotations: changed")
+        found += _arguments(tool.get("inputSchema", {}), after.get("inputSchema", {}), name)
+    return list(dict.fromkeys(found))
+
+
+def _arguments(old: dict, new: dict, tool: str) -> list[str]:
+    found: list[str] = []
+    if old.get("additionalProperties") != new.get("additionalProperties"):
+        found.append(f"{tool} additionalProperties: changed")
+    if old.get("type") != new.get("type"):
+        found.append(f"{tool} inputSchema: type changed")
+    props = new.get("properties", {})
+    for name, prop in old.get("properties", {}).items():
+        if name in props:
+            found += [f"{tool} {line}" for line in _argument(prop, props[name], name)]
+        else:
+            found.append(f"{tool} {name}: removed")
+    for name in sorted(set(new.get("required", [])) - set(old.get("required", []))):
+        found.append(f"{tool} {name}: now required")
+    return found
+
+
+def _argument(old: dict, new: dict, field: str) -> list[str]:
+    old, new = _flat(old), _flat(new)
+    before, after = _types(old), _types(new)
+    if before != after:
+        return [f"{field}: type {_show(before)} -> {_show(after)}"]
+    found: list[str] = []
+    old_values, new_values = _values(old), _values(new)
+    if old_values is not None and new_values is not None:
+        found += [f"{field}: enum value {v} dropped" for v in sorted(old_values - new_values)]
+    elif old_values is None and new_values is not None:
+        found.append(f"{field}: values restricted")
+    for key in _LOWER:
+        if key in new and (key not in old or new[key] > old[key]):
+            found.append(f"{field}: {key} narrowed {old.get(key)} -> {new[key]}")
+    for key in _UPPER:
+        if key in new and (key not in old or new[key] < old[key]):
+            found.append(f"{field}: {key} narrowed {old.get(key)} -> {new[key]}")
+    skip = _NOTES | _WALKED | set(_LOWER) | set(_UPPER)
+    for key in sorted((set(old) | set(new)) - skip):
+        if old.get(key) != new.get(key):
+            found.append(f"{field}: {key} changed")
+    props = new.get("properties", {})
+    for name, prop in old.get("properties", {}).items():
+        if name in props:
+            found += _argument(prop, props[name], f"{field}.{name}")
+        else:
+            found.append(f"{field}.{name}: removed")
+    for name in sorted(set(new.get("required", [])) - set(old.get("required", []))):
+        found.append(f"{field}.{name}: now required")
+    if isinstance(old.get("items"), dict) and isinstance(new.get("items"), dict):
+        found += _argument(old["items"], new["items"], f"{field}[]")
+    unused = list(new.get("anyOf", []) + new.get("oneOf", []))
+    for branch in old.get("anyOf", []) + old.get("oneOf", []):
+        kinds = _types(_flat(branch))
+        match = next((b for b in unused if _types(_flat(b)) == kinds), None)
+        if match is not None:
+            unused.remove(match)
+            found += _argument(branch, match, field)
+    return found
+
+
+def mcp_problem(old: dict | None, new: dict) -> str | None:
+    """Why the stored tool list `old` doesn't match `new`, or None when it does."""
+    if old is None:
+        return f"contract/mcp-v1.json is missing: run {WRITE}"
+    if old == new:
+        return None
+    found = mcp_breaks(old, new)
+    if found:
+        head = "contract/mcp-v1.json: the tools break the v1 contract (add an mcp-v2 set instead):"
+        return "\n".join([head, *found])
+    return MCP_STALE
+
+
 def _stored(file: Path) -> dict | None:
     return json.loads(file.read_text(encoding="utf-8")) if file.exists() else None
 
 
-def main(argv: list[str], file: Path = FILE) -> int:
+def _diff(old: dict | None, new: dict, name: str, label: str) -> None:
+    before = text(old).splitlines(keepends=True) if old is not None else []
+    sys.stdout.writelines(
+        difflib.unified_diff(before, text(new).splitlines(keepends=True), name, label)
+    )
+
+
+def main(argv: list[str], file: Path = FILE, mcp_file: Path | None = None) -> int:
     if argv not in ([], ["--write"]):
         print("usage: python -m backtester.entrypoints.contract [--write]", file=sys.stderr)
         return 2
+    mcp_file = mcp_file or file.with_name("mcp-v1.json")
     old, new = _stored(file), subset(app_schema())
-    found = breaks(old, new) if old is not None else []
+    mcp_old, mcp_new = _stored(mcp_file), mcp_tools()
+    found = (breaks(old, new) if old is not None else []) + (
+        mcp_breaks(mcp_old, mcp_new) if mcp_old is not None else []
+    )
     if argv == ["--write"]:
         if found:
             print("refused, the change breaks the v1 contract:", *found, sep="\n", file=sys.stderr)
             return 1
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text(new), encoding="utf-8")
+        mcp_file.write_text(text(mcp_new), encoding="utf-8")
         return 0
-    message = problem(old, new)
-    if message is None:
-        print("contract/v1.json matches the API")
+    messages = [problem(old, new), mcp_problem(mcp_old, mcp_new)]
+    if all(m is None for m in messages):
+        print("contract/v1.json and contract/mcp-v1.json match the API")
         return 0
-    before = text(old).splitlines(keepends=True) if old is not None else []
-    sys.stdout.writelines(
-        difflib.unified_diff(before, text(new).splitlines(keepends=True), "contract/v1.json", "api")
-    )
-    print(message)
+    if messages[0] is not None:
+        _diff(old, new, "contract/v1.json", "api")
+    if messages[1] is not None:
+        _diff(mcp_old, mcp_new, "contract/mcp-v1.json", "mcp")
+    print(*(m for m in messages if m is not None), sep="\n")
     return 1
 
 

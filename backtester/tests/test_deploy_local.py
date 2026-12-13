@@ -224,3 +224,70 @@ def test_ac33_docker_stop_closes_the_terminal_cleanly(
     finally:
         again = deploy()
     assert again.returncode == 0, again.stdout + again.stderr
+
+
+MCP_PROBE = """
+import anyio, sys, urllib.request
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+async def main():
+    async with Client(streamable_http_client("http://backtester:8000/mcp")) as client:
+        names = [t.name for t in (await client.list_tools()).tools]
+    health = urllib.request.urlopen("http://backtester:8000/api/v1/health", timeout=15).status
+    print(len(names), health)
+
+anyio.run(main)
+"""
+PROBE_SERVER = "probe-trading-server"
+
+
+def network_id() -> str:
+    return run("docker", "network", "inspect", "trading", "--format", "{{.ID}}").stdout.strip()
+
+
+def attached(network: str, name: str) -> bool:
+    template = "{{range .Containers}}{{.Name}} {{end}}"
+    return name in run("docker", "network", "inspect", network, "--format", template).stdout.split()
+
+
+def test_trading_network_serves_mcp_and_worker_reaches_a_receiver_by_name(
+    first_deploy: subprocess.CompletedProcess[str],
+) -> None:
+    """B4-mcp AC-24–AC-28: a container on `trading` reaches the MCP endpoint and health, the worker
+    reaches a receiver there by name, and a second deploy keeps the network and the receiver."""
+    assert first_deploy.returncode == 0, first_deploy.stdout + first_deploy.stderr
+    app_image = "backtester-app:current"
+    on_trading = ("--network", "trading", "--pull", "never", "--entrypoint", "python")
+    run("docker", "rm", "-f", PROBE_SERVER)
+    try:
+        before = network_id()
+        assert before
+        probe = run("docker", "run", "--rm", *on_trading, app_image, "-c", MCP_PROBE)
+        assert probe.returncode == 0, probe.stdout + probe.stderr
+        tools, health = probe.stdout.split()
+        assert int(tools) > 0
+        assert health == "200"
+
+        server = run(
+            "docker", "run", "-d", "--name", PROBE_SERVER, *on_trading,
+            app_image, "-m", "http.server", "8099",
+        )  # fmt: skip
+        assert server.returncode == 0, server.stderr
+        fetch = (
+            f"import urllib.request as u; print(u.urlopen('http://{PROBE_SERVER}:8099/').status)"
+        )
+        end = time.monotonic() + 30
+        while True:
+            got = run("docker", "exec", "backtester-worker-1", "python", "-c", fetch)
+            if got.returncode == 0 or time.monotonic() > end:
+                break
+            time.sleep(1)
+        assert got.stdout.strip() == "200", got.stderr
+
+        again = deploy()
+        assert again.returncode == 0, again.stdout + again.stderr
+        assert network_id() == before
+        assert attached("trading", PROBE_SERVER)
+    finally:
+        run("docker", "rm", "-f", PROBE_SERVER)

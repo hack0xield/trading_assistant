@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from backtester.app.data_view import DataView, NotFound
+from backtester.domain.jobs.jobs import escape_controls
 
 Now = Callable[[], datetime]
 
@@ -241,7 +242,7 @@ def data_router(view: DataView, now: Now) -> APIRouter:
         """Every version of the dataset, newest first."""
         found = view.versions(name, scope)
         if found is None:
-            raise _not_found("dataset")
+            raise HTTPException(404, escape_controls(f"dataset {name}/{scope} not found"))
         return VersionsOut(
             versions=[
                 VersionOut(
