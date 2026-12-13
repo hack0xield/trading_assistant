@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.slow
 PROJECT = Path(__file__).resolve().parent.parent
 
 CHECKS = ["ruff-check", "ruff-format", "lint-imports", "pytest", "web"]
+FULL = [*CHECKS, "pytest-slow", "e2e"]
 
 PLANTED = {
     "ruff-check": ("src/backtester/domain/planted.py", "import os\n"),
@@ -42,9 +44,9 @@ LAST_LINE = r"check\.sh {}: \d+\.\d s \(budget {} s\)"
 
 
 def make_project(tmp_path: Path, *, real_web: bool) -> Path:
-    """A copy of the project. Its `web/` is a stub whose `check` only echoes, unless the test is
-    about the web stage: every real check.sh run already runs the real web check, and the stub
-    saves its 15 s per test (review-round-time 2.4)."""
+    """A copy of the project. Its `web/` is a stub whose `check`, `build` and `e2e` only echo,
+    unless the test is about the web stage: every real check.sh run already runs the real web
+    check, and the stub saves its 15 s per test (review-round-time 2.4)."""
     for name in ["pyproject.toml", "uv.lock", "check.sh"]:
         shutil.copy(PROJECT / name, tmp_path)
     shutil.copytree(PROJECT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("__pycache__"))
@@ -54,10 +56,15 @@ def make_project(tmp_path: Path, *, real_web: bool) -> Path:
         (tmp_path / "web" / "node_modules").symlink_to(PROJECT / "web" / "node_modules")
     else:
         (tmp_path / "web" / "node_modules").mkdir(parents=True)
-        (tmp_path / "web" / "package.json").write_text(
-            '{"private": true, "scripts": {"check": "echo stub web check"}}\n'
-        )
+        stub_web(tmp_path)
     return tmp_path
+
+
+def stub_web(project: Path, **overrides: str) -> None:
+    """A `web/package.json` whose scripts echo, `scripts` replacing any of them."""
+    scripts = {"check": "echo stub web check", "build": "echo stub build", "e2e": "echo stub e2e"}
+    scripts |= overrides
+    (project / "web" / "package.json").write_text(json.dumps({"private": True, "scripts": scripts}))
 
 
 @pytest.fixture
@@ -124,9 +131,7 @@ def test_stops_at_the_first_failed_check(tmp_path: Path, failing: str) -> None:
 
 def test_a_failed_check_stops_the_web_check_running_beside_it(project: Path) -> None:
     """The web check starts beside the Python checks; a pytest failure kills it unreported."""
-    (project / "web" / "package.json").write_text(
-        '{"private": true, "scripts": {"check": "echo $$ > pid && sleep 60 && touch ran"}}\n'
-    )
+    stub_web(project, check="echo $$ > pid && sleep 60 && touch ran")
     plant(project, PLANTED["pytest"])
 
     result = run_check_script(project, cwd=project)
@@ -185,8 +190,8 @@ def test_full_tier_adds_the_slow_stage_and_counts_no_slow_test_as_passed(project
 
     lines = result.stdout.splitlines()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert_ok_lines(lines[:-1], [*CHECKS, "pytest-slow"])
-    assert len(lines) == len(CHECKS) + 2
+    assert_ok_lines(lines[:-1], FULL)
+    assert len(lines) == len(FULL) + 1
     assert re.fullmatch(LAST_LINE.format("full", 500), lines[-1]), lines[-1]
 
 
@@ -197,7 +202,50 @@ def test_full_tier_runs_slow_tests_after_web(project: Path) -> None:
 
     lines = result.stdout.splitlines()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert_ok_lines(lines[:-1], [*CHECKS, "pytest-slow"])
+    assert_ok_lines(lines[:-1], FULL)
+
+
+def test_full_tier_builds_then_runs_the_whole_e2e_suite_once_in_web(project: Path) -> None:
+    """The e2e stage builds first, runs every e2e test (no file selection) with the line
+    reporter, from `web/`."""
+    stub_web(
+        project,
+        build="echo build >> calls",
+        e2e="echo e2e >> calls",  # npm appends the arguments
+    )
+    plant(project, PASSING_TEST)
+
+    result = run_check_script(project, project.parent, "--full")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (project / "web" / "calls").read_text().splitlines()
+    assert calls == ["build", "e2e --reporter=line"]
+
+
+def test_fast_tier_runs_no_build_and_no_e2e(project: Path) -> None:
+    stub_web(project, build="touch built", e2e="touch e2e-ran")
+    plant(project, PASSING_TEST)
+
+    result = run_check_script(project, project)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "e2e" not in result.stdout
+    assert not (project / "web" / "built").exists()
+    assert not (project / "web" / "e2e-ran").exists()
+
+
+@pytest.mark.parametrize("failing", ["build", "e2e"])
+def test_full_tier_fails_e2e_on_a_failed_build_or_e2e_test(project: Path, failing: str) -> None:
+    stub_web(project, **{failing: "echo planted e2e failure && exit 1"})
+    plant(project, PASSING_TEST)
+
+    result = run_check_script(project, project, "--full")
+
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert_ok_lines(lines, FULL[:-1])
+    assert lines[-2:] == ["planted e2e failure", "FAIL e2e"]
+    assert not any(line.startswith("check.sh ") for line in lines)
 
 
 def test_full_tier_stops_at_a_failed_slow_test(project: Path) -> None:
@@ -209,6 +257,7 @@ def test_full_tier_stops_at_a_failed_slow_test(project: Path) -> None:
     assert result.returncode == 1, result.stdout + result.stderr
     assert_ok_lines(lines[: len(CHECKS)], CHECKS)
     assert lines[-1] == "FAIL pytest-slow"
+    assert "e2e" not in result.stdout
     assert not any(line.startswith("check.sh ") for line in lines)
 
 
