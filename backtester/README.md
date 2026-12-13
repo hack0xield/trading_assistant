@@ -9,36 +9,34 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Feature | Spec |
 |---|---|
 | Layers and import contract | [B0-onion-layout](../docs/specs/backtester/B0-onion-layout/spec.md) |
-| `mt5` service: terminal under Wine, demo login, health check | [B0-mt5-terminal](../docs/specs/backtester/B0-mt5-terminal/spec.md) |
-| Bridge, broker profiles, `bt mt5 smoke` / `info` | [B0-mt5-bridge](../docs/specs/backtester/B0-mt5-bridge/spec.md) |
-| History depth, data sources, `bt mt5 depth` | [B0-data-sources](../docs/specs/backtester/B0-data-sources/spec.md), [guide](../docs/guides/data-sources.md) |
-| Deploy and ops scripts, health endpoint, spike MT5 endpoints, MCP, server bootstrap | [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) |
-| `bt run`, accounts, run folder, summary, `bt.sh` | [B1-walking-skeleton](../docs/specs/backtester/B1-walking-skeleton/spec.md) |
-| Run endpoints, web run viewer | [B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md) |
-| Datasets, `bt data`, instrument specs, `refdata` service | [B1-reference-data](../docs/specs/backtester/B1-reference-data/spec.md) |
-| M1 cache, bars above M1, trading calendar, short history, data quality, `bt data refetch` | [B1-market-data](../docs/specs/backtester/B1-market-data/spec.md) |
-| Strategy configs and types, parameter schemas, steps, chart elements | [B1-strategy-sdk](../docs/specs/backtester/B1-strategy-sdk/spec.md) |
-| Orders, M1 fill model, order and signal records, golden and property tests | [B1-execution](../docs/specs/backtester/B1-execution/spec.md) |
-| Spread, commission, slippage, swaps, margin | [B1-costs-margin](../docs/specs/backtester/B1-costs-margin/spec.md) |
-| Metrics, `record_sha256`, `bt rerun`, run index, `bt runs`, `bt tiers`, backups | [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md) |
-| Run memory estimate and warning, `RUN_MEMORY_MIB`, `bt.sh` exit 137 | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
-| `margin_zone_e50` type, MT5 ZigZag indicator, broker `daily_close`, `cme_margins`, `bt data convert cme-margins` | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
-| `margin_zone_e50` version 2: parameter `chain` (run D), `<symbol>_d.json` configs | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
-| Shared SMA and ATR, session and volatility filters, `risk` modes and `size`, exit parts, `bt new-type`, `*_parts.json` and `*_c_money.json` configs | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
-| Strategy and run lists, chart by range, orders and equity, Runs page, run viewer with legend, languages and theme, public read-only `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
-| Run log (`log.parquet`), paged run tables, key stats, tabs and Run details, phone layout, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
-| Merged trade markers per bar, trade tooltip, refused-orders strip and `refused_orders` on the run answer | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
-| Row and ‹ › jumps on the chart: padding by the run's highest timeframe, counted along the bars, one placement | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
-| Table pager above the rows, newest-first `sort` on trades, orders and signals, chart bar click to its Trades row, ‹ › moving the row highlight | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
-| One paint per action: jumps, Whole run, − and + land once on their own answer, held chart answers and table pages, the other order preloaded, placeholder rows on a flip | [B6-one-paint](../docs/specs/backtester/B6-one-paint/spec.md) |
-| Data page: cached months, gaps and outliers per symbol, reference datasets and versions; quality check on Arrow columns | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
-| Jobs: `/api/v1/jobs` queue, `worker` service, memory budget, run reuse, `Idempotency-Key`, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
-| Public API: run search, summary, comparison, config read, job overrides, `X-Requester`, job list, event feed and webhook, `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
-| MCP tools over the public API, dataset reads in `v1.json`, `contract/mcp-v1.json`, the `trading` network | [B4-mcp](../docs/specs/backtester/B4-mcp/spec.md) |
-| Launch form, job page and Jobs block, rerun from the UI, Save as config…, the `saved-strategies` volume | [B4-launcher](../docs/specs/backtester/B4-launcher/spec.md) |
-| Fixes: Launch rows (type default, Undo edit / Set to default, fixed fields), `margin_zone_e50` default datasets, equity panes on every bar, Data page rows open on click, top bar on phones | [fixes-2026-12-13](../docs/specs/backtester/fixes-2026-12-13/spec.md) |
-| Run origin in Run details; Save as config… renames the run | [run-origin-2026-12-13](../docs/specs/backtester/run-origin-2026-12-13/spec.md) |
-| `check.sh` tiers, test pyramid | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
+| `mt5` service: terminal under Wine | [B0-mt5-terminal](../docs/specs/backtester/B0-mt5-terminal/spec.md) |
+| Bridge, broker profiles, `bt mt5` | [B0-mt5-bridge](../docs/specs/backtester/B0-mt5-bridge/spec.md) |
+| History depth and data sources | [B0-data-sources](../docs/specs/backtester/B0-data-sources/spec.md), [guide](../docs/guides/data-sources.md) |
+| Deploy and ops scripts, health, server bootstrap | [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) |
+| `bt run`, run folder, `bt.sh` | [B1-walking-skeleton](../docs/specs/backtester/B1-walking-skeleton/spec.md) |
+| Run endpoints, first run viewer | [B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md) |
+| Datasets, `bt data`, `refdata` service | [B1-reference-data](../docs/specs/backtester/B1-reference-data/spec.md) |
+| M1 price cache, trading calendar, data quality | [B1-market-data](../docs/specs/backtester/B1-market-data/spec.md) |
+| Strategy types and configs | [B1-strategy-sdk](../docs/specs/backtester/B1-strategy-sdk/spec.md) |
+| Orders and M1 fill model | [B1-execution](../docs/specs/backtester/B1-execution/spec.md) |
+| Costs and margin | [B1-costs-margin](../docs/specs/backtester/B1-costs-margin/spec.md) |
+| Metrics, run index, `bt rerun`, backups | [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md) |
+| Run memory estimate, `RUN_MEMORY_MIB` | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
+| `margin_zone_e50` type | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
+| `margin_zone_e50` parameter `chain` | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
+| Shared indicators, filters, sizing, exits; `bt new-type` | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
+| Runs page and run viewer, public `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
+| Run log, run tables, Run details, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
+| Merged trade markers, refused orders | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
+| Chart jumps to a row | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
+| Table pager, sort, chart-to-row | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
+| One paint per action | [B6-one-paint](../docs/specs/backtester/B6-one-paint/spec.md) |
+| Data page | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
+| Jobs, `worker` service, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
+| Public API and `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
+| MCP tools, `trading` network | [B4-mcp](../docs/specs/backtester/B4-mcp/spec.md) |
+| Launch form, job page, Save as config | [B4-launcher](../docs/specs/backtester/B4-launcher/spec.md) |
+| `check.sh` tiers | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
 
@@ -86,23 +84,12 @@ flowchart LR
 
 ## API
 
-Read-only except deleting a run, saving a config and the job endpoints; full shapes and errors in the linked specs. The API reference will be generated from the OpenAPI schema (B4.15).
+REST under `/api/v1`. Every endpoint, its parameters and its answers are in the OpenAPI schema, `web/openapi.json`; behaviour and errors are in the spec that added it (Specs above).
 
-- `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it ([B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md)).
-- `GET /api/v1/mt5/account`, `GET /api/v1/mt5/price?symbol=<s>`: spike endpoints; B4 may replace them.
-- `/mcp`: 14 tools, each over one `/api/v1` endpoint; the job's requester is the MCP request's `X-Requester` header. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp --header "X-Requester: <id>"`; on the `trading` network: `http://backtester:8000/mcp` ([B4-mcp](../docs/specs/backtester/B4-mcp/spec.md)).
-- `GET /api/v1/strategy-types`: each type with its config JSON Schema ([B1-strategy-sdk](../docs/specs/backtester/B1-strategy-sdk/spec.md)).
-- `GET /api/v1/runs/{run_id}`, `/trades`: a stored run's record and metrics, and trades ([B1-minimal-chart](../docs/specs/backtester/B1-minimal-chart/spec.md)).
-- `GET /api/v1/strategies`, `GET /api/v1/runs?type&strategy&limit&offset`: strategy types with tiers, and the indexed runs, from the run index ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
-- `GET /api/v1/runs/{run_id}/chart?from&to`, `/orders?type=…`, `/equity`: chart bars and elements of a time range at a timeframe the server picks, order rows as columns, the equity curve ([B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)).
-- `GET /api/v1/runs/{run_id}/trades`, `/orders`, `/signals`, `/log?level` with `limit&offset`: one page and the row `total`; `/trades`, `/orders` and `/signals` also take `sort=asc|desc` ([B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md)); the run answer adds `quality` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)) and `refused_orders` ([B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md)).
-- `DELETE /api/v1/runs/{run_id}`: removes the run's index row and folder; `GET /api/v1/access`: `{"writes": true}`. Both only through the SSH tunnel: the public `proxy` refuses `DELETE` and does not pass `/api/v1/access` ([B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md)).
-- `GET /api/v1/data/prices?profile`, `/api/v1/data/prices/{profile}/{symbol}`, `…/gaps` and `…/outliers` with `limit&offset`, `/api/v1/data/datasets`, `/api/v1/data/datasets/{name}/{scope}`: the price cache and reference datasets, read only, never from MT5 ([B2-data-view](../docs/specs/backtester/B2-data-view/spec.md)).
-- `POST /api/v1/jobs` (optional `Idempotency-Key` header), `GET /api/v1/jobs/{job_id}`, `POST /api/v1/jobs/{job_id}/cancel`: queue a backtest of a saved strategy config, read its status and run link, cancel it; only through the SSH tunnel, the public `proxy` answers 404 ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)).
-- `GET /api/v1/strategies/{type}/{name}`, `GET /api/v1/runs` with `symbol&timeframe&requester&from&to&created_after&mode&status&sort`, `GET /api/v1/runs/{run_id}/summary?since`, `GET /api/v1/runs/compare?ids`: a stored config, run search, a run's summary and a comparison of 2–10 runs ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
-- `POST /api/v1/jobs` takes `overrides` and the `X-Requester` header; `GET /api/v1/jobs?status&requester&limit&offset`, `GET /api/v1/events?after&type&limit`: the job list and the event feed, only through the SSH tunnel ([B4-api](../docs/specs/backtester/B4-api/spec.md)).
-- `POST /api/v1/strategies/{type}/{name}`: save a config; `DELETE /api/v1/jobs/{job_id}`; jobs from `config` or `rerun_of`. Tunnel only ([B4-launcher](../docs/specs/backtester/B4-launcher/spec.md)).
-- `contract/v1.json`: the agent-facing subset of the schema, frozen as v1. `uv run python -m backtester.entrypoints.contract` compares it with the API; `--write` rewrites it after additions and refuses a breaking change ([B4-api](../docs/specs/backtester/B4-api/spec.md)). The same command checks and rewrites `contract/mcp-v1.json`, the MCP tool set (names, input schemas, annotations), and `--write` writes neither file when either breaks ([B4-mcp](../docs/specs/backtester/B4-mcp/spec.md)).
+- `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it.
+- Tunnel only: the job endpoints, the event feed, saving a config, deleting a run and `GET /api/v1/access`. The public `proxy` passes only `GET` and `HEAD` on allowlisted paths.
+- `/mcp`: tools over `/api/v1` endpoints; the job's requester is the MCP request's `X-Requester` header. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp --header "X-Requester: <id>"`; on the `trading` network: `http://backtester:8000/mcp`.
+- `contract/v1.json` (the agent-facing API, frozen as v1) and `contract/mcp-v1.json` (the MCP tool set): `uv run python -m backtester.entrypoints.contract` compares both with the code; `--write` rewrites them after additions and writes neither when either breaks.
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
 
 ## Env vars
@@ -137,7 +124,7 @@ flowchart LR
   runs --> idx[("SQLite run index")]
 ```
 
-- `run <config> [--from D] [--to D] [--seed N] [--accept-short-history] [--requester ID]`: a stored run; prints a summary and its link. Exit 0 done, 1 error, 3 short history, 143 SIGTERM. Example: `./bt.sh local run strategies/sample_ma_cross/eurusd_h1.json --from 2025-01-01 --to 2025-12-31`.
+- `run <config> [--from D] [--to D] [--seed N] [--accept-short-history] [--requester ID]`: a stored run; prints a summary and its link. Example: `./bt.sh local run strategies/sample_ma_cross/eurusd_h1.json --from 2025-01-01 --to 2025-12-31`.
 - `rerun <run_id> [--set field=value]… [--from] [--to] [--seed] [--requester] [--accept-short-history]`: a new run from a stored run's config and data versions.
 - `runs [filters]`, `runs reindex`, `tiers`: list indexed runs, rebuild the index from the run folders, count runs per strategy.
 - `data import <dataset> <file or -> [--profile ID]`, `data list [<dataset>]`, `data snapshot-specs`, `data infer-calendar`, `data refetch <symbol> --from YYYY-MM --to YYYY-MM`. `-` reads stdin, so `./bt.sh server data import vix - < vix.csv` imports a file from your machine. Run `refetch` after a fresh terminal volume (`docs/guides/data-sources.md` 1.3). The first `infer-calendar` on an empty cache takes about an hour on the server.
@@ -145,7 +132,7 @@ flowchart LR
 - `new-type <name>`: development command, in a source checkout only (`uv run bt new-type <name>`, not `bt.sh`): writes a type built from the shared parts, `strategies/<name>/example.json` and a golden case, and prints the command that writes its golden result.
 - `mt5 smoke [--symbol EURUSD]`: proves the path end to end, including one demo order of minimum volume that it opens and closes (magic `990001`). `mt5 info`: account, profile symbols and a server-time check. `mt5 depth`: history depth per symbol and timeframe; run it twice after a start, a full read takes 6–9 min.
 
-A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parquet`, `orders.parquet`, `signals.parquet`, `bars.parquet`, `elements.parquet` and `quality.json`. Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`.
+Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`.
 
 ## Web UI (`web/`)
 
@@ -159,7 +146,7 @@ A run folder holds `record.json`, `metrics.json`, `equity.parquet`, `trades.parq
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
 - `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. It creates the external Docker network `trading` when missing and never changes or removes it; `api` (alias `backtester`) and `worker` join it, with no published port. On failure it prints `compose ps` and recent logs.
-- `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup. Exit 0 only when `mt5`, `api` and `refdata` (and `backup` and `proxy` when on) are healthy.
+- `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
 - `./backup.sh <target>`: one backup now. `./restore.sh <target> <snapshot|latest> <dir>`: restores into an empty folder outside the volumes and checks the database. B1.30 counts as met once a restore has worked on `server`.
