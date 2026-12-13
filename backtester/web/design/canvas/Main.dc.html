@@ -327,9 +327,26 @@ code{font-family:'Geist Mono',monospace;font-size:12px}
 </div>
 </section>
 
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">13 · Decided · round 6 approved 2026-12-13 (run-origin-2026-12-13)</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">
+<ol start="26" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Run details order</strong>: what the run changed (Edited from), then Parameters, then Run record, Account and costs, Data quality.</li>
+<li><strong style="font-weight:600">Edited from</strong> heading: <code>Edited from eurusd_c</code>, or <code>Edited from margin_zone_e50 defaults</code>; a renamed run adds <code>· Saved as test1</code>. Then a table, Key · <code>eurusd_c at launch</code> · → · This run: one row per changed key as a dotted path, then a <code>period</code> row when the periods differ. The run's value at 600. A value the base did not set reads as on Launch, <code>margin_zone_e50 default: 12</code>; no value on a side: <code>—</code>, muted. Max width 880 px.</li>
+<li><strong style="font-weight:600">States</strong>: no changes, one muted line ("No changes: the run used eurusd_c as it was when the run started."). The config changed or deleted since the run: a neutral note above the table, styled like the reused-run note, not a warning (the lines stay true). Not recorded (older runs): heading "Origin not recorded" and a muted line; no table.</li>
+</ol>
+<ol start="29" style="margin:0;padding:16px 16px 16px 36px;background:#ffffff;border:1px solid #e3e6ea;border-radius:4px;display:flex;flex-direction:column;gap:6px">
+<li><strong style="font-weight:600">Parameters</strong>: one row per key, the key in mono and muted, the value at the right, as Launch shows it (On/Off, Fixed, 1:100; lists as JSON text). Columns at least 340 px wide (three on desktop), one on phones. A changed key carries the <code>edited</code> outline badge, so the text tells, not colour.</li>
+<li><strong style="font-weight:600">Save as config from a run</strong>: the dialog adds "This run moves to the new config: Runs lists and counts it under test1, no longer under eurusd_c." From a queued or running job: "When this job finishes, its run moves to the new config: …". Launch, failed and cancelled jobs: no such line.</li>
+<li><strong style="font-weight:600">Phone</strong>: the same block; each changed key is a two-line row (key, then base → run).</li>
+<li>Russian: «Изменён относительно eurusd_c», «… значений по умолчанию margin_zone_e50», «Сохранён как test1», «Без изменений: прогон использовал eurusd_c в том виде, каким он был при запуске.», «Происхождение не записано», «Параметры», «изменено», «Этот прогон перейдёт в новый конфиг: в «Прогонах» он будет числиться под test1, а не под eurusd_c.»</li>
+</ol>
+</div>
+</section>
+
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":5000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":5360}}'>
 class Component extends DCLogic {
   renderVals() {
     const L = '--bg:#f7f8fa;--surface:#ffffff;--surface2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--primary-fg:#ffffff;--warn:#8a6100;--warn-bg:#fff6dc;--err:#b42318;--err-bg:#fdecea;--buy:#2563eb;--short:#e8590c;--profit:#0b7285;--loss:#c92a2a;--exit:#57606a;--el1:#7048e8;--el2:#9c6d00;--el3:#c2255c;--el4:#2f9e44;--el5:#8d5a3b;--candle:#7d8590;--grid:#eef0f2';

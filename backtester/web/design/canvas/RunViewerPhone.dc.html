@@ -15,6 +15,8 @@ a{color:inherit}a:hover{opacity:.8}
 .ph code,.ph .mono{font-family:'Geist Mono',monospace;font-size:13px}
 .ph .ib{width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:4px;background:transparent;color:var(--fg);cursor:pointer}
 .ph .btn{height:44px;padding:0 14px;border-radius:4px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);font:500 15px Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.ph .bdg{font-size:12px;font-weight:500;line-height:18px;border:1px solid var(--fg);border-radius:4px;padding:0 5px;font-family:Geist,sans-serif;color:var(--fg)}
+.ph code{font-family:'Geist Mono',monospace;font-size:13px}
 .ph .tab{height:44px;flex:none;padding:0 2px;border:0;background:transparent;font:500 15px Geist,sans-serif;cursor:pointer;white-space:nowrap}
 .ph .row{display:flex;flex-direction:column;justify-content:center;gap:2px;width:100%;min-height:56px;padding:6px 12px;border:0;border-bottom:1px solid var(--border);color:var(--fg);font:15px Geist,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box;font-variant-numeric:tabular-nums}
 .ph .lg{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;cursor:pointer}
@@ -37,10 +39,10 @@ a{color:inherit}a:hover{opacity:.8}
 <main style="padding:12px 12px 24px;display:flex;flex-direction:column;gap:14px">
 
 <header style="display:flex;flex-direction:column;gap:6px">
-<div translate="no" style="font-size:13px;color:var(--muted)">margin_zone_e50 / eurusd_c</div>
+<div translate="no" style="font-size:13px;color:var(--muted)">margin_zone_e50 / {{org.name}}</div>
 <h1 translate="no" style="margin:0;font-size:18px;font-weight:600;line-height:1.3">margin_zone_e50 v2 · EURUSD</h1>
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;min-height:28px">
-<span style="border:1px solid var(--border2);border-radius:4px;padding:1px 6px">rare · 4 runs</span>
+<span style="border:1px solid var(--border2);border-radius:4px;padding:1px 6px">{{org.tier}}</span>
 <span role="status" style="{{st.badgeStyle}}">{{st.badge}}</span>
 <sc-if value="{{st.canStop}}" hint-placeholder-val="{{ false }}"><button class="btn" onClick="{{openStop}}" style="margin-left:auto">Stop…</button></sc-if>
 </div>
@@ -171,7 +173,32 @@ a{color:inherit}a:hover{opacity:.8}
 </ul>
 </sc-if>
 <sc-if value="{{isDetails}}" hint-placeholder-val="{{ false }}">
-<div style="display:flex;flex-direction:column;gap:14px;padding:12px">
+<div style="display:flex;flex-direction:column;gap:18px;padding:12px">
+<sc-if value="{{showOrigin}}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="org-h" style="display:flex;flex-direction:column;gap:8px">
+<h3 id="org-h" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><span>{{org.lead}}</span><sc-if value="{{org.hasBase}}" hint-placeholder-val="{{ true }}"><code translate="no" style="font-size:15px">{{org.base}}</code><span>{{org.tail}}</span></sc-if></h3>
+<sc-if value="{{org.hasSaved}}" hint-placeholder-val="{{ false }}"><div style="font-size:14px">Saved as <code translate="no">{{org.saved}}</code></div></sc-if>
+<sc-if value="{{org.hasNote}}" hint-placeholder-val="{{ false }}"><p role="note" style="margin:0;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:8px 10px">{{org.note}}</p></sc-if>
+<sc-if value="{{org.hasEmpty}}" hint-placeholder-val="{{ false }}"><p style="margin:0;font-size:14px;color:var(--muted)">{{org.empty}}</p></sc-if>
+<sc-if value="{{org.hasLines}}" hint-placeholder-val="{{ true }}">
+<ul aria-label="{{org.label}}" style="list-style:none;margin:0;padding:0;border-top:1px solid var(--border)">
+<sc-for list="{{org.lines}}" as="l" hint-placeholder-count="2"><li style="display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px">
+<code translate="no">{{l.key}}</code>
+<span translate="no" style="overflow-wrap:anywhere"><span style="{{l.baseStyle}}"><sc-if value="{{l.def}}" hint-placeholder-val="{{ false }}"><span style="color:var(--muted)">{{org.type}} default: </span></sc-if>{{l.base}}</span> <span style="color:var(--muted)">→</span> <strong style="font-weight:600">{{l.run}}</strong></span>
+</li></sc-for>
+</ul>
+</sc-if>
+</section>
+<section aria-labelledby="par-h" style="display:flex;flex-direction:column;gap:4px">
+<h3 id="par-h" style="margin:0;font-size:15px;font-weight:600">Parameters</h3>
+<dl style="margin:0;font-size:14px">
+<sc-for list="{{org.params}}" as="p" hint-placeholder-count="18"><div style="display:flex;align-items:center;gap:8px;min-height:28px">
+<dt style="display:flex;align-items:center;gap:6px;color:var(--muted);min-width:0;overflow-wrap:anywhere"><code translate="no">{{p.key}}</code><sc-if value="{{p.edited}}" hint-placeholder-val="{{ false }}"><span class="bdg">edited</span></sc-if></dt>
+<dd translate="no" style="margin:0 0 0 auto;text-align:right;min-width:0;overflow-wrap:anywhere">{{p.value}}</dd>
+</div></sc-for>
+</dl>
+</section>
+</sc-if>
 <sc-for list="{{details}}" as="g" hint-placeholder-count="3">
 <dl style="margin:0;display:grid;grid-template-columns:132px minmax(0,1fr);gap:6px 10px;font-size:14px">
 <dt style="grid-column:1 / -1;font-weight:600;font-size:15px">{{g.title}}</dt>
@@ -233,7 +260,7 @@ a{color:inherit}a:hover{opacity:.8}
 
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"mode":{"editor":"enum","options":["completed","live"],"default":"completed"},"tab":{"editor":"enum","options":["trades","orders","signals","log","details"],"default":"trades"},"liveState":{"editor":"enum","options":["live","reconnecting","terminal","stopped"],"default":"live"},"sheet":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"mode":{"editor":"enum","options":["completed","live"],"default":"completed"},"tab":{"editor":"enum","options":["trades","orders","signals","log","details"],"default":"trades"},"liveState":{"editor":"enum","options":["live","reconnecting","terminal","stopped"],"default":"live"},"sheet":{"editor":"boolean","default":false},"origin":{"editor":"enum","options":["edited","saved","baseChanged","baseGone","defaults","noChanges","notRecorded"],"default":"edited"},"$preview":{"width":390,"height":1700}}'>
 class Component extends DCLogic {
   renderVals() {
     const st0 = this.state || {};
@@ -416,12 +443,40 @@ class Component extends DCLogic {
       { title: 'Data quality', items: [it('M1 bars', '2,203,118'), it('Gaps', '⚠ 3 · longest 2 h 05 m on 2022-03-08', W), it('Warnings', '⚠ CME margins start 2020-11-02; earlier days use the first value', W)] },
     ];
     const ti = tabKeys.indexOf(tab);
+    // Run details: what the run changed from its strategy's config (run-origin-2026-12-13). MOCK values.
+    const ORG = (() => {
+      const T = 'margin_zone_e50', RUN = '2020-10-01 – 2026-09-30';
+      const ln = (key, base, run, def) => ({ key, base, run, def: !!def, baseStyle: base === '—' ? 'color:var(--muted)' : '' });
+      const fromC = [ln('params.zigzag_depth', '12', '20', true), ln('costs.min_spread_points', '4', '6')];
+      const fromD = [ln('instruments', '—', '["EURUSD"]'), ln('costs.spread_points', '—', 'bar'), ln('costs.min_spread_points', '0', '4', true), ln('params.take_profit', 'mz0', 'mz100', true), ln('params.early_exit', 'On', 'Off', true), ln('period', '—', RUN)];
+      const cfg = { lead: 'Edited from', hasBase: true, base: 'eurusd_c', tail: '', name: 'eurusd_c', tier: 'rare · 4 runs', saved: '', note: '', lines: fromC, empty: '', head: 'eurusd_c at launch' };
+      const S = {
+        edited: cfg,
+        saved: { ...cfg, name: 'test1', tier: 'rare · 1 run', saved: 'test1' },
+        baseChanged: { ...cfg, note: 'eurusd_c has changed since this run. The lines below compare with it as it was when the run started.' },
+        baseGone: { ...cfg, note: 'eurusd_c no longer exists. The lines below compare with it as it was when the run started.' },
+        defaults: { ...cfg, base: T, tail: 'defaults', name: '-', tier: 'rare · 2 runs', lines: fromD, head: T + ' defaults at launch' },
+        noChanges: { ...cfg, lines: [], empty: 'No changes: the run used eurusd_c as it was when the run started.' },
+        notRecorded: { ...cfg, lead: 'Origin not recorded', hasBase: false, lines: [], empty: 'This run was stored without a copy of the config it was edited from, so there is nothing to compare. Parameters show its values.' },
+      };
+      return (k) => {
+        const o = S[k] || S.edited;
+        const vals = { type: T, instruments: '["EURUSD"]', timeframes: '["M1","H4"]', 'costs.spread_points': 'bar', 'costs.min_spread_points': '4', 'costs.commission_per_lot': '0', 'costs.slippage_points': '0', 'params.take_profit': 'mz0', 'params.early_exit': 'On', 'params.zigzag_depth': '12', 'params.zigzag_deviation': '5', 'params.zigzag_backstep': '3', 'params.chain': 'Off', 'risk.mode': 'Fixed', 'risk.volume': '1', 'account.balance': '100000', 'account.leverage': '1:100', datasets: '["cme_margins","trading_calendar"]' };
+        const edited = {};
+        o.lines.forEach((l) => { if (l.key !== 'period') { vals[l.key] = l.run; edited[l.key] = true; } });
+        const params = Object.keys(vals).map((key) => ({ key, value: vals[key], edited: !!edited[key] }));
+        return { ...o, type: T, hasSaved: !!o.saved, hasNote: !!o.note, hasLines: o.lines.length > 0, hasEmpty: !!o.empty, params,
+          label: o.hasBase ? 'Changes from ' + o.base + (o.tail ? ' ' + o.tail : '') : '' };
+      };
+    })();
+    const org = ORG(st0.origin || this.props.origin || 'edited');
     const labels = { live: 'Live', reconnecting: 'Reconnect', terminal: 'Terminal off', stopped: 'Stopped' };
     const mockStates = Object.keys(labels).map((k) => ({ label: labels[k], on: k === ls, pick: () => this.setState({ ls: k, stop: false }),
       style: 'height:26px;padding:0 7px;border-radius:4px;font:12px Geist,sans-serif;cursor:pointer;' + (k === ls ? 'border:1px solid var(--fg);background:var(--fg);color:var(--bg)' : 'border:1px solid var(--border2);background:var(--surface);color:var(--fg)') }));
     return {
       vars: theme === 'dark' ? D : L,
       toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      org, showOrigin: !live,
       isLive: live, mockStates, st, stats, tabList, details, pane,
       tabNote: tab === 'log' ? (live ? 'Warnings and errors of this run · newest first' : 'Warnings and errors the run met · oldest first') : live ? 'Newest first · tap a row to show it on the chart' : 'Times in Europe/Kyiv · tap a row to show it on the chart',
       isList: ti < 4, isDetails: ti === 4, rows: ti < 4 ? data[tab] : [], pager: ti < 4 ? data.pagers[ti] : '',

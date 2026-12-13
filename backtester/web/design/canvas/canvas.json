@@ -14,7 +14,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 5000,
+      "h": 5360,
       "title": "Foundations"
     },
     "RunViewer.dc.html": {
@@ -215,6 +215,49 @@
       "title": "Run viewer · desktop · reused run",
       "expand": "fill",
       "is_interactive": true
+    },
+    "RunViewerDetails.dc.html": {
+      "x": 1520,
+      "y": 9100,
+      "w": 1440,
+      "h": 1700,
+      "title": "Run viewer · desktop · Run details: edited from, config changed since",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerDetailsDark.dc.html": {
+      "x": 3040,
+      "y": 9100,
+      "w": 1440,
+      "h": 1760,
+      "title": "Run viewer · desktop · dark · Run details: edited from defaults",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerSave.dc.html": {
+      "x": 4560,
+      "y": 9100,
+      "w": 1440,
+      "h": 1700,
+      "title": "Run viewer · desktop · Save as config from a run",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "RunViewerPhoneDetails.dc.html": {
+      "x": 6080,
+      "y": 9100,
+      "w": 390,
+      "h": 2570,
+      "title": "Run viewer · phone · Run details: saved as test1",
+      "is_interactive": true
+    },
+    "RunViewerPhoneDetailsDark.dc.html": {
+      "x": 6550,
+      "y": 9100,
+      "w": 390,
+      "h": 2490,
+      "title": "Run viewer · phone · dark · Run details: origin not recorded",
+      "is_interactive": true
     }
   },
   "order": [
@@ -241,7 +284,12 @@
     "RunViewerPhoneLiveLog.dc.html",
     "RunViewerNotFound.dc.html",
     "RunViewerPhoneNotFound.dc.html",
-    "RunViewerReused.dc.html"
+    "RunViewerReused.dc.html",
+    "RunViewerDetails.dc.html",
+    "RunViewerDetailsDark.dc.html",
+    "RunViewerSave.dc.html",
+    "RunViewerPhoneDetails.dc.html",
+    "RunViewerPhoneDetailsDark.dc.html"
   ],
   "notes": {
     "round1": {
@@ -311,6 +359,21 @@
       "size": "m",
       "fill": "green",
       "text": "Round 5 · approved 2026-12-13 (spec fixes-2026-12-13)\n\nDecisions: Foundations, section 12.\n\nChanged: Launch, LaunchRerunSave and LaunchLiveDark (field rows), Data and DataDark (rows), Foundations section 12.\n\nLaunch now opens eurusd_a with two edits:\n• early_exit: Off · margin_zone_e50 default: On · Set to default, not edited\n• costs.min_spread_points 4 → 6: edited · Undo edit and Set to default\n• take_profit mz0 → mz100: edited · Undo edit only (the opened value is the default)\n• costs.spread_points: default: none, no Set to default; the switch hugs its buttons\n• timeframes: M1 + H4 · Fixed by margin_zone_e50\nHeader: Undo all edits (was Reset edits).\n\nData: a click, Enter or Space on a row opens it; no Details or Versions button. The open row has a background and a bold key; DataDark shows the focus ring on GBPUSD.\n\nTry it: in Launch press Set to default on early_exit, then Undo edit; switch risk.mode away and back."
+    },
+    "round6": {
+      "x": 1520,
+      "y": 8800,
+      "kind": "title1",
+      "maxW": 5420,
+      "text": "Round 6 · Run details: edited from, every parameter; Save as config moves the run"
+    },
+    "round6open": {
+      "x": 7020,
+      "y": 9100,
+      "w": 560,
+      "size": "m",
+      "fill": "green",
+      "text": "Round 6 · approved 2026-12-13 (spec run-origin-2026-12-13)\n\nDecisions: Foundations, section 13. Parameters come right after Edited from; the moving-run dialog is drawn on RunViewerSave, as Launch renames no run (AC-18).\n\nRun details now opens with what the run changed from its strategy's config, as recorded at launch, then Parameters, one row per key, then Run record, Account and costs, Data quality.\n\nArtboards:\n• Desktop light: edited from eurusd_c, and eurusd_c has changed since the run.\n• Desktop dark: edited from margin_zone_e50 defaults; keys with no default show —, and the period line.\n• Save as config from a run: the dialog says the run moves to the new config.\n• Phone light: saved as test1.\n• Phone dark: origin not recorded (older runs).\n\nTry it: on RunViewer, Tweaks › origin shows each state (edited, saved, baseChanged, baseGone, defaults, noChanges, notRecorded). Press Save as config… in the header, then Save: the run moves to test1.\n\nAll values are MOCK."
     }
   },
   "designSystems": []
