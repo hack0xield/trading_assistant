@@ -2,7 +2,7 @@
 
 Repo tooling plan, no `spec.md` (`docs/README.md` 6.4). Temporary: deleted when done; the result lives in `.claude/`, `docs/README.md` and the root `CLAUDE.md`.
 
-- Branch: `chore/implement-plan-only` · Workflow: single-agent, main session (the steps change the `implement` skill itself)
+- Branch: `tooling/spec-anchored-flow` · Workflow: single-agent, main session (the steps change the `implement` skill itself)
 - Status: draft, for the founder's review (2026-12-13). Items marked **[P]** are proposals; §5 lists the open ones.
 - Lands after `B4-mcp` is merged; `B4-mcp` finishes under the current rules.
 - Adds no check run: no new script, script mode or rerun. The review checks below are reading the diff the reviewer already reads.
