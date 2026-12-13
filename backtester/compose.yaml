@@ -72,10 +72,11 @@ services:
       WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000" # reached through an SSH tunnel on the server (D-3)
-    volumes: # `runs` is read-write only so `DELETE /api/v1/runs/{id}` can remove a run whole, its
-      # folder renamed into runs/.partial and removed (B2-run-panels D-5); the API writes no run.
-      # `db` is read-write so SQLite can open the WAL index with mode=ro (B2-run-viewer D-4) and a
-      # delete can remove the run's index row (D-5)
+    volumes: # `runs` is read-write only to delete or rename a run: `DELETE /api/v1/runs/{id}`
+      # removes a run whole, its folder renamed into runs/.partial and removed (B2-run-panels
+      # D-5), and Save as config… replaces its record.json (run-origin-2026-12-13 D-3); the API
+      # computes no run. `db` is read-write so SQLite can open the WAL index with mode=ro
+      # (B2-run-viewer D-4) and a delete or a rename can change the run's index row
       - type: volume
         source: runs
         target: /app/runs
@@ -232,6 +233,11 @@ services:
       - type: volume
         source: datasets
         target: /app/data/datasets
+      # Saved configs, so `bt rerun` reads a run's base config for its origin (run-origin AC-2)
+      - type: volume
+        source: saved-strategies
+        target: /app/data/saved-strategies
+        read_only: true
     depends_on:
       mt5:
         condition: service_healthy

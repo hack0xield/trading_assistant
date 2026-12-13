@@ -11,7 +11,15 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 # Keys that differ between two runs of the same inputs; the hash leaves them out (AC-13).
-HASH_EXCLUDED = ("run_id", "created_utc", "requester", "app_version", "rerun_of", "record_sha256")
+HASH_EXCLUDED = (
+    "run_id",
+    "created_utc",
+    "requester",
+    "app_version",
+    "rerun_of",
+    "origin",
+    "record_sha256",
+)
 
 
 def sha256_json(obj: object) -> str:

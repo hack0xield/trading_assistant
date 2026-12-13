@@ -35,8 +35,10 @@ from backtester.domain.jobs.jobs import (
     QueueFull,
     escape_controls,
 )
+from backtester.domain.runs.origin import config_origin, defaults_origin, rerun_origin
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import (
+    CONFIG_NAME,
     ConfigError,
     ParsedConfig,
     UnknownType,
@@ -203,7 +205,7 @@ def jobs_router(
         429: {"model": Detail},
     }
 
-    def _from_file(type_id: str, name: str, overrides: dict) -> ParsedConfig:
+    def _from_file(type_id: str, name: str, overrides: dict) -> tuple[ParsedConfig, dict]:
         shown = f"strategies/{type_id}/{name}.json"
         path = store.path(type_id, name)
         if path is None:
@@ -217,7 +219,8 @@ def jobs_router(
         if problem is not None:
             raise HTTPException(422, escape_controls(problem))
         try:
-            return parse_config(merge_overrides(data, overrides), types)
+            origin = config_origin(name, data, types)  # before `overrides` (AC-2)
+            return parse_config(merge_overrides(data, overrides), types), origin
         except ConfigError as e:
             detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
             raise HTTPException(422, escape_controls(detail)) from e
@@ -233,7 +236,9 @@ def jobs_router(
         except UnknownType as e:
             raise HTTPException(422, escape_controls(f"config: {e}")) from e
 
-    def _from_run(run_id: str, overrides: dict) -> tuple[ParsedConfig, str, tuple[date, date], int]:
+    def _from_run(
+        run_id: str, overrides: dict
+    ) -> tuple[ParsedConfig, str, tuple[date, date], int, dict]:
         """The stored run's config with `overrides` merged, its strategy name, period and seed
         (AC-22, AC-24, AC-25)."""
         shown = escape_controls(run_id)
@@ -260,7 +265,17 @@ def jobs_router(
             ) from e
         except UnknownType as e:
             raise HTTPException(422, escape_controls(f"rerun_of: config {e}")) from e
-        return parsed, name, stored, seed
+        return parsed, name, stored, seed, record
+
+    def _read(type_id: str) -> Callable[[str], object | None]:
+        def read(name: str) -> object | None:
+            path = store.path(type_id, name) if re.fullmatch(CONFIG_NAME, name) else None
+            try:
+                return None if path is None else json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                return None
+
+        return read
 
     @router.get(JOBS_PATH, responses={422: {"model": Detail}})
     def list_jobs(
@@ -313,12 +328,14 @@ def jobs_router(
         stored: tuple[date, date] | None = None  # a rerun's period
         if body.strategy:
             type_id, name = body.strategy.split("/")
-            parsed = _from_file(type_id, name, overrides)
+            parsed, origin = _from_file(type_id, name, overrides)
         elif body.config is not None:
             parsed = _from_config(body.config)
+            origin = defaults_origin(parsed.strategy)
         else:
             assert body.rerun_of is not None
-            parsed, name, stored, record_seed = _from_run(body.rerun_of, overrides)
+            parsed, name, stored, record_seed, record = _from_run(body.rerun_of, overrides)
+            origin = rerun_origin(record, _read(parsed.strategy.type_id), types)
             seed = body.seed if "seed" in body.model_fields_set else record_seed
         type_id = parsed.strategy.type_id
         period = parsed.config.period
@@ -334,7 +351,7 @@ def jobs_router(
         new = NewJob(
             new_id(), type_id, name, config_dict(parsed.config), first.isoformat(),
             last.isoformat(), seed, body.accept_short_history, requester,
-            at, body.overrides, body.rerun_of,
+            at, body.overrides, body.rerun_of, origin,
         )  # fmt: skip
         job, decision = jobs().submit(new, idempotency_key, at)
         if isinstance(decision, QueueFull):

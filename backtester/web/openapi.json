@@ -754,7 +754,7 @@
       },
       "post": {
         "summary": "Save",
-        "description": "Saves the config object as `strategies/<type>/<name>.json`.",
+        "description": "Saves the config object as `strategies/<type>/<name>.json`, and renames the run given\nby `run_id`, or the run of the job `job_id`, to it.",
         "operationId": "save_api_v1_strategies__type___name__post",
         "parameters": [
           {
@@ -774,6 +774,42 @@
               "type": "string",
               "title": "Name"
             }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The run saved: renamed to it.",
+              "title": "Run Id"
+            },
+            "description": "The run saved: renamed to it."
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The job saved: its run is renamed to it when done.",
+              "title": "Job Id"
+            },
+            "description": "The job saved: its run is renamed to it when done."
           }
         ],
         "requestBody": {
@@ -818,6 +854,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
           }
         }
       }
@@ -4361,6 +4407,17 @@
             ],
             "title": "Record Sha256",
             "description": "absent before B1-run-store"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the run was edited from; absent before run-origin-2026-12-13"
           }
         },
         "type": "object",
@@ -4461,6 +4518,91 @@
         ],
         "title": "RefusedOrderOut"
       },
+      "RunOriginOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "config",
+              "defaults"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "the config's name; the type ID for `defaults`"
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found",
+            "description": "false: the base config was not found at launch"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config",
+            "description": "the base's resolved values; null when not found"
+          },
+          "set": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Set",
+            "description": "sorted dotted paths of the keys the base file sets"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOriginPeriodOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the base file's own period, or null"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "found",
+          "config",
+          "set",
+          "period"
+        ],
+        "title": "RunOriginOut",
+        "description": "What the run was edited from (run-origin-2026-12-13 AC-1–AC-3)."
+      },
+      "RunOriginPeriodOut": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "the base file's first day, YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "title": "To",
+            "description": "the base file's last day, YYYY-MM-DD"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "RunOriginPeriodOut"
+      },
       "RunOut": {
         "properties": {
           "record": {
@@ -4492,6 +4634,23 @@
             "type": "array",
             "title": "Refused Orders",
             "description": "refused orders per reason, by count then reason; empty without any"
+          },
+          "base_now": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "same",
+                  "changed",
+                  "gone"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Now",
+            "description": "the origin's base config today against the run's origin; absent without an origin, null when the origin's base was not found"
           }
         },
         "type": "object",

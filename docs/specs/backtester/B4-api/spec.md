@@ -5,6 +5,7 @@
 - Supersedes: `B4-jobs` D-6, in part (D-2); `B1-strategy-sdk` D-7, in part (D-7)
 - Changed later: `B4-mcp` (2026-12-13, after this spec was done): AC-31, AC-34
 - Changed later: `B4-launcher` (2026-12-13, after this spec was done): AC-17
+- Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-19
 
 ## 1. Problem and motivation
 
@@ -74,7 +75,7 @@
 
 - **AC-17** WHEN `POST /api/v1/jobs` gets `overrides`, a JSON object, the API shall merge it over the base config, objects key by key and every other value replaced whole, validate the result by the strategy type's schema with its ranges as `bt run` would, and store the job with the merged config. (covers `B4.3`, `BTS-1.4`) *Changed after this spec was done, by `B4-launcher` AC-50 (D-6), 2026-12-13: a `null` value in `overrides` deletes that key from the base config (JSON merge patch, RFC 7386); objects still merge key by key and other values are replaced whole.*
 - **AC-18** IF the merged config fails its type's schema or a range, or `overrides` holds `type` or `period`, THEN the API shall answer 422 with a `detail` naming the field and saying it comes from `overrides`, and store no job. (covers `B4.3`, `BTS-1.4`)
-- **AC-19** WHEN a job with `overrides` ends `done`, its run shall carry the base config's strategy name and the merged config, so it counts toward that strategy's tier. (covers `B4.3`, `BTS-1.20`)
+- **AC-19** WHEN a job with `overrides` ends `done`, its run shall carry the base config's strategy name and the merged config, so it counts toward that strategy's tier. (covers `B4.3`, `BTS-1.20`) *Changed after this spec was done, by run-origin-2026-12-13 AC-15 (D-3), 2026-12-13: a run saved as a config with Save as config… counts under the new name instead.*
 - **AC-20** WHEN `POST /api/v1/jobs` carries an `X-Requester` header matching `^[a-z0-9_-]{1,64}$`, the job and its run shall record it as `requester`; without the header, `admin`. (covers `B4.7`, `BTS-1.22`)
 - **AC-21** IF `X-Requester` breaks that pattern, or the body holds `requester`, THEN the API shall answer 422 with `detail` `bad X-Requester` or naming the key, and store no job. (covers `B4.7`)
 - **AC-22** WHEN `GET /api/v1/jobs` is called with optional `status`, `requester`, `limit` (1–200, default 50) and `offset`, the API shall answer the matching jobs newest first, by `created_utc` then `job_id`, each as in `B4-jobs` AC-6, with `total` before paging; a bad value answers 422 naming the parameter. (covers `B4.1`, `BTS-1.13`)

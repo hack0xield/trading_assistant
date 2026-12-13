@@ -2,6 +2,7 @@
 AC-20, AC-22, AC-23, AC-25, AC-29, AC-34, AC-36, AC-42, AC-44, plan 1.4–1.6, 1.11)."""
 
 import json
+import os
 import queue
 import threading
 import time
@@ -15,7 +16,7 @@ from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.domain.jobs.jobs import Job, JobStatus, NewJob
-from backtester.domain.runs.index import IndexRow
+from backtester.domain.runs.index import IndexRow, index_row
 from backtester.entrypoints import worker as worker_mod
 from backtester.entrypoints.webhook import WebhookSender
 from backtester.entrypoints.worker import EventSink, Settings, SettingsError, Worker
@@ -289,6 +290,92 @@ def test_no_web_base_url_gives_no_link(tmp_path: Path) -> None:
     rig.worker.tick()
     rig.end("J1", done=rig.attempt("J1"), reused=False)
     assert (rig.job("J1").status, rig.job("J1").link) == ("done", None)
+
+
+# run-origin-2026-12-13 AC-17: a run saved from a queued or running job is renamed when it ends done
+
+NEW_RUN = "01JFZ0000000000000000005AB"
+OLD_RUN = "01JFZ0000000000000000005CD"
+
+
+def stored_run(rig: Rig, run_id: str) -> None:
+    """A run folder with the record and metrics the index reads, indexed under `eurusd_h1`."""
+    record = {
+        "run_id": run_id,
+        "created_utc": "2026-12-12T10:00:00Z",
+        "strategy": {"type": "sample_ma_cross", "version": 1, "name": "eurusd_h1"},
+        "instrument": {"symbol": "EURUSD"},
+        "timeframe": "H1",
+        "period": {"from": "2025-01-01", "to": "2025-12-31"},
+        "config": {"type": "sample_ma_cross"},
+    }
+    metrics = {"trades": 1, "net_usd": 2.0}
+    (rig.runs / run_id).mkdir(parents=True)
+    (rig.runs / run_id / "record.json").write_text(json.dumps(record))
+    (rig.runs / run_id / "metrics.json").write_text(json.dumps(metrics))
+    index = SqliteRunIndex(rig.db)
+    index.add(index_row(run_id, record, metrics))
+    index.close()
+
+
+def name_of(rig: Rig, run_id: str) -> tuple[str, str]:
+    """The run's name in its record and in its index row."""
+    record = json.loads((rig.runs / run_id / "record.json").read_text())
+    index = SqliteRunIndex(rig.db)
+    [row] = [r for r in index.find(limit=100) if r.run_id == run_id]
+    index.close()
+    return record["strategy"]["name"], row.name
+
+
+def test_a_done_job_saved_as_a_config_gets_its_run_renamed_reused_too(rig: Rig) -> None:
+    rig._ids = iter([NEW_RUN, "01JFZ0000000000000000005EF", "01JFZ0000000000000000005GH"])
+    for job_id in ("J1", "J2", "J3"):
+        rig.submit(job_id)
+    rig.worker.tick()  # J1 and J2 run
+    assert rig.store.set_save_as("J1", "test1") is not None
+    assert rig.store.set_save_as("J2", "test2") is not None
+    assert rig.store.set_save_as("J3", "test3") is not None  # still queued
+    stored_run(rig, NEW_RUN)
+    stored_run(rig, OLD_RUN)
+    rig.end("J1", done=NEW_RUN, reused=False)
+    rig.end("J2", done=OLD_RUN, reused=True)
+    assert name_of(rig, NEW_RUN) == ("test1", "test1")
+    assert name_of(rig, OLD_RUN) == ("test2", "test2")
+    renamed = [e for e in rig.logs if e["event"] == "run_renamed"]
+    assert [(e["job_id"], e["run_id"], e["name"]) for e in renamed] == [
+        ("J1", NEW_RUN, "test1"),
+        ("J2", OLD_RUN, "test2"),
+    ]
+    rig.end("J3", failed="run_error", error="x")  # J3 ran after J1 and failed: no rename
+    assert rig.job("J3").status == "failed"
+    assert len([e for e in rig.logs if e["event"] == "run_renamed"]) == 2
+
+
+def test_a_job_without_a_saved_name_keeps_its_runs_name(rig: Rig) -> None:
+    rig._ids = iter([NEW_RUN])
+    rig.submit("J1")
+    rig.worker.tick()
+    stored_run(rig, NEW_RUN)
+    rig.end("J1", done=NEW_RUN, reused=False)
+    assert name_of(rig, NEW_RUN) == ("eurusd_h1", "eurusd_h1")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+def test_a_rename_that_fails_is_logged_and_the_job_stays_done(rig: Rig) -> None:
+    rig.submit("J1")
+    rig.worker.tick()
+    rig.store.set_save_as("J1", "test1")
+    stored_run(rig, OLD_RUN)
+    (rig.runs / OLD_RUN).chmod(0o555)
+    try:
+        rig.end("J1", done=OLD_RUN, reused=True)
+    finally:
+        (rig.runs / OLD_RUN).chmod(0o755)
+    assert rig.job("J1").status == "done"
+    assert name_of(rig, OLD_RUN) == ("eurusd_h1", "eurusd_h1")
+    [failed] = [e for e in rig.logs if e["event"] == "run_rename_failed"]
+    assert (failed["job_id"], failed["run_id"], failed["name"]) == ("J1", OLD_RUN, "test1")
+    assert "Permission denied" in failed["error"]
 
 
 # AC-11, AC-12, AC-20

@@ -1,5 +1,6 @@
 """`GET /api/v1/strategies` and `GET /api/v1/runs` (B2-run-viewer AC-1–AC-4, 6.2, 6.3)."""
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -8,7 +9,8 @@ from api_server import api_client
 from fastapi.testclient import TestClient
 
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter, SqliteRunIndex
-from backtester.domain.runs.index import IndexRow
+from backtester.adapters.storage.run_rename import rename_run
+from backtester.domain.runs.index import IndexRow, index_row
 
 
 def row(n: int, type: str, name: str, sha: str, created: str = "2026-12-07T10:00:00Z") -> IndexRow:
@@ -316,3 +318,45 @@ def test_a_missing_or_unreadable_config_answers_404(many: Path, configs: Path, p
     assert r.status_code == 404
     assert r.json()["detail"].startswith("no strategy config ")
     assert "\x00" not in r.text and "\n" not in r.json()["detail"]
+
+
+# run-origin-2026-12-13 AC-15
+
+
+def test_a_renamed_run_is_listed_and_counted_under_its_new_name(tmp_path: Path) -> None:
+    runs, db, root = tmp_path / "runs", tmp_path / "db" / "index.sqlite3", tmp_path / "configs"
+    (root / "margin_zone_e50").mkdir(parents=True)
+    for name in ("eurusd_a", "test1"):
+        (root / "margin_zone_e50" / f"{name}.json").write_text("{}")
+    index = SqliteRunIndex(db)
+    for n in (1, 2):  # two records of eurusd_a
+        run_id = f"01JFZ00000000000000000060{n}"
+        record = {
+            "run_id": run_id, "created_utc": f"2026-12-07T1{n}:00:00Z",
+            "strategy": {"type": "margin_zone_e50", "version": 1, "name": "eurusd_a"},
+            "instrument": {"symbol": "EURUSD"}, "timeframe": "M1",
+            "period": {"from": "2025-01-02", "to": "2025-01-20"},
+            "config": {"type": "margin_zone_e50", "n": n},
+        }  # fmt: skip
+        metrics = {"trades": n, "net_usd": 1.0}
+        (runs / run_id).mkdir(parents=True)
+        (runs / run_id / "record.json").write_text(json.dumps(record))
+        (runs / run_id / "metrics.json").write_text(json.dumps(metrics))
+        index.add(index_row(run_id, record, metrics))
+    index.close()
+    c = client(db, root)
+
+    def state() -> tuple[dict, list[str], list[str]]:
+        [mz] = [
+            t for t in c.get("/api/v1/strategies").json()["types"] if t["type"] == "margin_zone_e50"
+        ]
+        counts = {s["name"]: (s["runs"], s["tier"]) for s in mz["strategies"]}
+        listed = [
+            [r["run_id"][-1] for r in c.get(f"/api/v1/runs?strategy={name}").json()["runs"]]
+            for name in ("eurusd_a", "test1")
+        ]
+        return counts, *listed
+
+    assert state() == ({"eurusd_a": (2, "rare"), "test1": (0, "untested")}, ["2", "1"], [])
+    assert rename_run(runs, db, "01JFZ000000000000000000601", "test1")
+    assert state() == ({"eurusd_a": (1, "rare"), "test1": (1, "rare")}, ["2"], ["1"])

@@ -31,7 +31,7 @@ COLUMNS = (
     "job_id, status, type, name, config_json, from_day, to_day, seed, accept_short_history, "
     "requester, request_sha256, created_utc, started_utc, finished_utc, progress, run_id, link, "
     "reused, error_code, error, available_from, attempt_run_id, requeued, cancel_requested, "
-    "loaded_utc, overrides_json, rerun_of"
+    "loaded_utc, overrides_json, rerun_of, origin_json, save_as"
 )
 FINISH_FIELDS = ("run_id", "link", "reused", "error_code", "error", "available_from")
 # A stored time may or may not carry milliseconds; without the `Z` the shorter one sorts first.
@@ -48,6 +48,7 @@ def _job(row: tuple) -> Job:
         available_from=row[20], attempt_run_id=row[21], requeued=bool(row[22]),
         cancel_requested=bool(row[23]), loaded_utc=row[24],
         overrides=None if row[25] is None else json.loads(row[25]), rerun_of=row[26],
+        origin=None if row[27] is None else json.loads(row[27]), save_as=row[28],
     )  # fmt: skip
 
 
@@ -141,7 +142,7 @@ class SqliteJobs:
         self._db.execute(
             f"INSERT INTO jobs ({COLUMNS}) VALUES "
             "(?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, 0, "
-            "NULL, NULL, NULL, NULL, 0, 0, NULL, ?, ?)",
+            "NULL, NULL, NULL, NULL, 0, 0, NULL, ?, ?, ?, NULL)",
             (
                 new.job_id, new.type, new.name,
                 json.dumps(new.config, sort_keys=True, separators=(",", ":")),
@@ -150,6 +151,8 @@ class SqliteJobs:
                 None if new.overrides is None
                 else json.dumps(new.overrides, sort_keys=True, separators=(",", ":")),
                 new.rerun_of,
+                None if new.origin is None
+                else json.dumps(new.origin, sort_keys=True, separators=(",", ":")),
             ),
         )  # fmt: skip
 
@@ -189,6 +192,17 @@ class SqliteJobs:
             self._db.execute("DELETE FROM idempotency_keys WHERE job_id = ?", (job_id,))
             self._db.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
             return job, True
+
+    def set_save_as(self, job_id: str, name: str) -> Job | None:
+        """Name the config the job's run is renamed to when the job ends `done`
+        (run-origin-2026-12-13 AC-17): set only while the job is `queued` or `running`, in the
+        transaction that reads it back. The job as it is then; None with no such job."""
+        with self._transaction():
+            self._db.execute(
+                "UPDATE jobs SET save_as = ? WHERE job_id = ? AND status IN ('queued', 'running')",
+                (name, job_id),
+            )
+            return self._get(job_id)
 
     def claim_next(self, now: datetime, limit: int) -> Job | None:
         """The oldest queued job, set running, while fewer than `limit` run (AC-8)."""

@@ -38,6 +38,7 @@ class NewJob:
     created_utc: datetime
     overrides: dict | None = None
     rerun_of: str | None = None
+    origin: dict | None = None
 
     @property
     def request_sha256(self) -> str:
@@ -76,6 +77,8 @@ class Job:
     loaded_utc: str | None = None
     overrides: dict | None = None
     rerun_of: str | None = None
+    origin: dict | None = None
+    save_as: str | None = None
 
 
 def request_sha256(

@@ -25,6 +25,7 @@ from backtester.adapters.mt5.profiles import (
     load_profiles,
 )
 from backtester.adapters.mt5.terminal import BadBar
+from backtester.adapters.storage.configs import ConfigStore
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.ulid import is_run_id, new_run_id
@@ -33,9 +34,16 @@ from backtester.app.engine import ENGINE_VERSION, StrategyFailed
 from backtester.domain.market.broker import format_time
 from backtester.domain.market.quality import quality_line
 from backtester.domain.runs.memory import memory_warning
+from backtester.domain.runs.origin import config_origin, rerun_origin
 from backtester.domain.runs.record import SetError, apply_sets, pins_from_record, version_changes
 from backtester.domain.strategy.base import Strategy
-from backtester.domain.strategy.config import ConfigError, ParsedConfig, UnknownType, parse_config
+from backtester.domain.strategy.config import (
+    CONFIG_NAME,
+    ConfigError,
+    ParsedConfig,
+    UnknownType,
+    parse_config,
+)
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data, cli_runs, new_type, run_exec
 from backtester.entrypoints.cli_runs import UsageError
@@ -146,16 +154,16 @@ def _day(value: str) -> date:
         raise SettingsError(f"bad date: {clean(value)}") from None
 
 
-def _read_config(path: str, types: Mapping[str, type[Strategy]]) -> ParsedConfig:
-    """The config, its params and type, or SettingsError naming the file and the field
-    (B1-strategy-sdk AC-2–AC-4)."""
+def _read_config(path: str, types: Mapping[str, type[Strategy]]) -> tuple[object, ParsedConfig]:
+    """The file's JSON and its config, params and type, or SettingsError naming the file and
+    the field (B1-strategy-sdk AC-2–AC-4)."""
     name = clean(path)
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as e:
         raise SettingsError(f"{name}: not a readable JSON file: {e}") from e
     try:
-        return parse_config(data, types)
+        return data, parse_config(data, types)
     except ConfigError as e:
         raise SettingsError(f"{name}: {e.field}: {e.message}") from e
     except UnknownType as e:
@@ -277,7 +285,8 @@ def _run(
     if not _REQUESTER.fullmatch(args.requester):
         raise UsageError("--requester must match [a-z0-9_-]{1,64}")
     zone = display_zone()
-    parsed = _read_config(args.config, types)
+    data, parsed = _read_config(args.config, types)
+    name = Path(args.config).name.removesuffix(".json")
     period = parsed.config.period
     first = _bound(args.from_day, period.first if period else None, "--from")
     last = _bound(args.to_day, period.last if period else None, "--to")
@@ -294,8 +303,9 @@ def _run(
         login,
         server,
         args.accept_short_history,
-        name=Path(args.config).name.removesuffix(".json"),
+        name=name,
         requester=args.requester,
+        origin=config_origin(name, data, types),
     )
     return _execute(request, now, sleep, out, zone)
 
@@ -355,6 +365,27 @@ def _execute(
     else:
         print(f"link: {base_url}/runs/{result.run_id}", file=out, flush=True)
     return 0
+
+
+def _rerun_base(record: dict, types: Mapping[str, type[Strategy]]) -> dict | None:
+    """The origin of a rerun of `record`: its strategy's config as the image's `strategies/` and
+    the saved ones give it now (run-origin-2026-12-13 AC-2, AC-3, 1.4). None when the record
+    names no known type: the run is still made from the record."""
+    strategy = record.get("strategy")
+    if not isinstance(strategy, dict) or strategy.get("type") not in types:
+        return None
+    store = ConfigStore(
+        Path("strategies"), _env_path("BT_SAVED_STRATEGIES_DIR", "data/saved-strategies")
+    )
+
+    def read(name: str) -> object | None:
+        path = store.path(strategy["type"], name) if re.fullmatch(CONFIG_NAME, name) else None
+        try:
+            return None if path is None else json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return None
+
+    return rerun_origin(record, read, types)
 
 
 def _rerun(
@@ -430,6 +461,7 @@ def _rerun(
         rerun_of=run_id,
         pins=pins_from_record(record),
         warnings=tuple(changes),
+        origin=_rerun_base(record, types),
     )
     return _execute(request, now, sleep, out, zone)
 

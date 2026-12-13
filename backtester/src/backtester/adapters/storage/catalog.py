@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     cancel_requested INTEGER NOT NULL DEFAULT 0,
     loaded_utc TEXT,
     overrides_json TEXT,
-    rerun_of TEXT
+    rerun_of TEXT,
+    origin_json TEXT,
+    save_as TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, created_utc);
 CREATE INDEX IF NOT EXISTS jobs_request ON jobs (request_sha256);
@@ -111,10 +113,10 @@ CREATE TABLE IF NOT EXISTS worker_heartbeat (
 
 
 def _add_job_columns(db: sqlite3.Connection) -> None:
-    """The `jobs` columns schema 6 added, for a table an older version created (B4-launcher
+    """The `jobs` columns schemas 6 and 7 added, for a table an older version created (B4-launcher
     AC-19). Another connection may migrate at the same time, so the columns are read again under
     the write lock before any is added."""
-    columns = ("overrides_json", "rerun_of")
+    columns = ("overrides_json", "rerun_of", "origin_json", "save_as")
 
     def missing() -> list[str]:
         have = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}

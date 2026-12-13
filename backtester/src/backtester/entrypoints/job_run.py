@@ -85,6 +85,7 @@ def _request(job_id: str) -> RunRequest:
         job.accept_short_history,
         name=job.name,
         requester=job.requester,
+        origin=job.origin,
         **rerun,
     )
 

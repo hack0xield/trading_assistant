@@ -35,6 +35,7 @@ def test_excluded_keys_do_not_change_the_hash() -> None:
         "requester": "ann",
         "app_version": "abc",
         "rerun_of": "A",
+        "origin": {"kind": "defaults"},
         "record_sha256": "zzz",
     }
     assert record_sha256(other) == base
@@ -44,6 +45,7 @@ def test_excluded_keys_do_not_change_the_hash() -> None:
         "requester",
         "app_version",
         "rerun_of",
+        "origin",
         "record_sha256",
     }
 

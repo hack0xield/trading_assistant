@@ -37,7 +37,7 @@ v2/
 - **2.3** Each project runs in Docker Compose.
 - **2.4** Secrets (MT5 logins, API keys) live in per-target `.env` files, never in git.
 - **2.5** Every stage ends deployed and running on the server, not only locally.
-- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). Runs are stored as `runs/<run_id>/` folders, written once, which are the source of truth; the SQLite `runs` table is an index derived from them and rebuilt by `bt runs reindex` (B1-run-store D-1).
+- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). Runs are stored as `runs/<run_id>/` folders, written once, which are the source of truth; only a rename (Save as config… from a run or its job) replaces `record.json`, changing its name, its config's period and their hashes, in one transaction with the run's index row (run-origin-2026-12-13 D-3); the SQLite `runs` table is an index derived from them and rebuilt by `bt runs reindex` (B1-run-store D-1).
 - **2.7** **[P]** `backtester` web UI: a React single-page app served by `backtester`, using the REST API (4.7).
 
 ## 3. MT5

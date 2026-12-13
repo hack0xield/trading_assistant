@@ -507,7 +507,10 @@ export function useRemoveJob() {
   });
 }
 
-/** Saves a config as `strategies/<type>/<name>.json` (B4-launcher AC-28, AC-32, AC-33). */
+/** Saves a config as `strategies/<type>/<name>.json` (B4-launcher AC-28, AC-32, AC-33). With
+ * `runId` the API renames that run to it, with `jobId` the job's run once it is done
+ * (run-origin-2026-12-13 AC-14, AC-17); then the run, job, run lists and strategies are read again
+ * so the viewer shows the new name and tier (AC-15). */
 export function useSaveConfig() {
   const client = useQueryClient();
   return useMutation({
@@ -515,18 +518,32 @@ export function useSaveConfig() {
       type,
       name,
       config,
+      runId,
+      jobId,
     }: {
       type: string;
       name: string;
       config: Record<string, unknown>;
+      runId?: string;
+      jobId?: string;
     }) =>
       (await sent(() =>
         api.POST("/api/v1/strategies/{type}/{name}", {
-          params: { path: { type, name } },
+          params: {
+            path: { type, name },
+            query: { ...(runId ? { run_id: runId } : {}), ...(jobId ? { job_id: jobId } : {}) },
+          },
           body: config,
         }),
       )) as components["schemas"]["SavedOut"],
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["strategies"] }),
+    onSuccess: (_saved, { runId, jobId }) => {
+      void client.invalidateQueries({ queryKey: ["strategies"] });
+      if (runId) {
+        void client.invalidateQueries({ queryKey: ["run", runId] });
+        void client.invalidateQueries({ queryKey: ["run-list"] });
+      }
+      if (jobId) void client.invalidateQueries({ queryKey: ["job", jobId] });
+    },
   });
 }
 

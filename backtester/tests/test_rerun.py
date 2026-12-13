@@ -1,8 +1,14 @@
 """`--set` and the version warnings of `bt rerun` (B1-run-store AC-17, AC-22, AC-25)."""
 
+import json
+from pathlib import Path
+
 import pytest
 
+from backtester.domain.runs.origin import missing_origin
 from backtester.domain.runs.record import SetError, apply_sets, pins_from_record, version_changes
+from backtester.domain.strategy.registry import STRATEGY_TYPES
+from backtester.entrypoints.cli import _rerun_base
 
 CONFIG = {"type": "t", "params": {"fast": 2, "mode": "a"}, "costs": {"spread_points": 10}}
 RID = "01JABCDEFGHJKMNPQRSTVWXYZ0"
@@ -137,3 +143,59 @@ def test_a_container_of_the_wrong_type_gives_no_pins(record: dict) -> None:
     pins = pins_from_record(record)
     assert (dict(pins.months), dict(pins.datasets)) == ({}, {})
     assert isinstance(pins.profile_id, str) and isinstance(pins.symbol, str)
+
+
+# run-origin-2026-12-13 AC-2, AC-3: the origin `bt rerun` records
+
+STRATEGIES = Path(__file__).resolve().parents[1] / "strategies"
+
+
+@pytest.fixture
+def saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "saved"
+    monkeypatch.setenv("BT_SAVED_STRATEGIES_DIR", str(folder))
+    monkeypatch.chdir(Path(__file__).resolve().parents[1])
+    return folder
+
+
+def parent(name: str, origin: dict | None = None) -> dict:
+    record: dict = {"strategy": {"type": "margin_zone_e50", "name": name}}
+    if origin is not None:
+        record["origin"] = origin
+    return record
+
+
+def test_a_rerun_of_a_named_run_records_that_config_as_read_now(saved: Path) -> None:
+    origin = _rerun_base(parent("eurusd_a"), STRATEGY_TYPES)
+    assert origin is not None
+    assert (origin["kind"], origin["name"], origin["found"]) == ("config", "eurusd_a", True)
+    assert "params.early_exit" in origin["set"]
+
+
+def test_a_rerun_reads_a_saved_config(saved: Path) -> None:
+    data = json.loads((STRATEGIES / "margin_zone_e50" / "eurusd_a.json").read_text())
+    data["costs"]["min_spread_points"] = 9
+    (saved / "margin_zone_e50").mkdir(parents=True)
+    (saved / "margin_zone_e50" / "test1.json").write_text(json.dumps(data))
+    origin = _rerun_base(parent("test1"), STRATEGY_TYPES)
+    assert origin is not None and origin["found"] is True
+    assert origin["config"]["costs"]["min_spread_points"] == 9
+
+
+def test_a_rerun_of_a_run_with_an_empty_name_records_the_types_defaults(saved: Path) -> None:
+    origin = _rerun_base(parent(""), STRATEGY_TYPES)
+    assert origin is not None
+    assert origin["kind"] == "defaults"
+    assert origin["config"]["costs"]["min_spread_points"] == 0
+
+
+def test_a_rerun_of_a_run_whose_config_is_gone_keeps_the_parents_base_or_says_not_found(
+    saved: Path,
+) -> None:
+    kept = {"kind": "config", "name": "gone", "found": True, "config": {"x": 1}, "set": []}
+    assert _rerun_base(parent("gone", kept), STRATEGY_TYPES) == kept
+    assert _rerun_base(parent("gone"), STRATEGY_TYPES) == missing_origin("gone")
+
+
+def test_a_name_that_is_not_a_config_name_is_not_found(saved: Path) -> None:
+    assert _rerun_base(parent("../x"), STRATEGY_TYPES) == missing_origin("../x")

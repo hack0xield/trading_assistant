@@ -1,33 +1,15 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { Slots } from "@/components/Slots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { type Translate, useT } from "@/lib/i18n";
-import { choiceText, equal, type Field, rangeText, rowActions } from "./form";
+import { useT } from "@/lib/i18n";
+import { choiceText, valueText } from "@/lib/values";
+import { equal, type Field, rangeText, rowActions } from "./form";
 
 export const SELECT =
   "h-8 w-full rounded-sm border border-border-strong bg-surface px-2 text-[13px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
-
-/** A value as the form shows it: on/off, a choice's text, empty, or JSON. */
-export function valueText(v: unknown, t: Translate): string {
-  if (v === undefined || v === null || v === "") return t("value_empty");
-  if (typeof v === "boolean") return v ? t("on") : t("off");
-  return choiceText(v);
-}
-
-/** A translated text with `{name}` slots filled by nodes, so a slot can carry its own style. */
-function Slots({ text, nodes }: { text: string; nodes: Record<string, ReactNode> }) {
-  return (
-    <>
-      {text.split(/(\{\w+\})/).map((part, i) => {
-        const name = /^\{(\w+)\}$/.exec(part)?.[1];
-        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed template
-        return <Fragment key={i}>{name && name in nodes ? nodes[name] : part}</Fragment>;
-      })}
-    </>
-  );
-}
 
 const TypeName = ({ type }: { type: string }) => (
   <span translate="no" className="font-mono">

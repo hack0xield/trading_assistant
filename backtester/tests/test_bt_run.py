@@ -280,6 +280,33 @@ def test_one_bound_on_the_command_line_the_other_from_the_config(
     assert "period: 2025-01-01 00:00 server .. 2025-01-11 00:00 server" in capsys.readouterr().out
 
 
+# run-origin-2026-12-13 AC-1, AC-2: `bt run <file>` is edited from that file
+
+
+@pytest.mark.slow
+def test_the_record_holds_the_file_as_its_origin(paths: Paths) -> None:
+    own = {"from": "2025-01-02", "to": "2025-01-20"}
+    cfg = write_config(paths, CONFIG | {"period": own})
+    assert bt_run(cfg, "--from", "2025-01-06") == 0
+    [folder] = paths.run_folders()
+    record = json.loads((folder / "record.json").read_text())
+    assert record["period"]["from"] == "2025-01-06"
+    origin = record["origin"]
+    assert {k: origin[k] for k in ("kind", "name", "found", "period")} == {
+        "kind": "config",
+        "name": "eurusd_h1",
+        "found": True,
+        "period": own,  # the file's own, not the run's
+    }
+    assert origin["set"] == [
+        "costs.spread_points", "instruments", "params.fast", "params.slow", "period.from",
+        "period.to", "timeframes", "type",
+    ]  # fmt: skip
+    assert origin["config"]["params"] == DEFAULT_PARAMS | {"fast": 2, "slow": 5}  # resolved
+    assert origin["config"]["costs"]["min_spread_points"] == 0
+    assert origin["config"] == record["config"]
+
+
 @pytest.mark.slow
 def test_a_zero_fraction_runs_and_is_stored_as_an_integer(paths: Paths) -> None:
     cfg = write_config(

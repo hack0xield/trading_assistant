@@ -42,12 +42,37 @@ const full = {
   },
 } as unknown as Run;
 
-const show = (run: Run) =>
+const show = (run: Run, narrow = false) =>
   render(
     <I18nProvider>
-      <RunDetails run={run} zone="UTC" />
+      <RunDetails run={run} zone="UTC" narrow={narrow} />
     </I18nProvider>,
   );
+
+const withOrigin = (
+  origin: unknown,
+  extra: { base_now?: string | null; name?: string; config?: unknown; period?: unknown } = {},
+) =>
+  ({
+    ...full,
+    base_now: extra.base_now,
+    record: {
+      ...full.record,
+      origin,
+      strategy: { type: "margin_zone_e50", version: 2, name: extra.name ?? "eurusd_a" },
+      period: { from: "2024-01-01", to: "2024-12-31" },
+      config: extra.config ?? { fast: 10, params: { early_exit: true }, period: {} },
+    },
+  }) as unknown as Run;
+
+const CONFIG_ORIGIN = {
+  kind: "config",
+  name: "eurusd_a",
+  found: true,
+  config: { fast: 10, params: { early_exit: false }, period: {} },
+  set: ["params.early_exit"],
+  period: { from: "2024-01-01", to: "2024-12-31" },
+};
 
 const value = (label: string) =>
   screen.getByText(label).closest("div")?.querySelector("dd")?.textContent;
@@ -68,7 +93,9 @@ describe("RunDetails", () => {
     expect(value("Trading calendar")).toBe("cme v5");
     expect(value("Closed weekdays")).toBe("2");
     expect(value("Days after the calendar")).toBe("4");
-    expect(value("nested")).toBe('{"a":1}');
+    // run-origin-2026-12-13 AC-13: one row per leaf, no JSON text for an object with leaves.
+    expect(value("nested.a")).toBe("1");
+    expect(screen.queryByText("nested")).toBeNull();
     // fixes-2026-12-13 AC-12: the config's period is not the one the run ran on.
     const params = screen.getByRole("heading", { name: "Parameters" }).closest("section");
     expect(within(params as HTMLElement).getByText("fast")).toBeTruthy();
@@ -109,5 +136,141 @@ describe("RunDetails", () => {
     }
     expect(value("Bars, H4")).toBe("500");
     expect(screen.queryByRole("region", { name: "Gaps" })).toBeNull();
+  });
+
+  // run-origin-2026-12-13 AC-6, AC-7, AC-12, AC-13
+  it("opens with Edited from, one line per changed key, then Parameters with edited", () => {
+    show(withOrigin(CONFIG_ORIGIN));
+    const head = screen.getByRole("heading", { name: /Edited from eurusd_a/ });
+    expect(head).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Changes from eurusd_a" });
+    const row = within(table).getByText("params.early_exit").closest("tr") as HTMLElement;
+    expect(row.textContent).toBe("params.early_exit" + "Off" + "→" + "On");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(screen.queryByText(/Saved as/)).toBeNull();
+    const params = screen.getByRole("heading", { name: "Parameters" }).closest("section");
+    const key = within(params as HTMLElement).getByText("params.early_exit");
+    expect(key.closest("div")?.textContent).toContain("edited");
+    expect(
+      within(params as HTMLElement)
+        .getByText("fast")
+        .closest("div")?.textContent,
+    ).not.toContain("edited");
+    // the origin block comes before Parameters, and Parameters before the other groups
+    const order = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(order.slice(0, 2)).toEqual(["Edited from eurusd_a", "Parameters"]);
+    expect(order[2]).toBe("Run record");
+  });
+
+  it("names the type's default for a key the base did not set, and — for a missing side", () => {
+    const origin = {
+      ...CONFIG_ORIGIN,
+      config: { fast: 10, params: { early_exit: false }, gone: 1, period: {} },
+      set: ["fast"],
+    };
+    show(withOrigin(origin, { config: { fast: 10, params: { early_exit: true }, extra: 2 } }));
+    const table = screen.getByRole("table", { name: "Changes from eurusd_a" });
+    expect(within(table).getByText("params.early_exit").closest("tr")?.textContent).toBe(
+      "params.early_exitmargin_zone_e50 default: Off→On",
+    );
+    expect(within(table).getByText("gone").closest("tr")?.textContent).toBe(
+      "gonemargin_zone_e50 default: 1→—",
+    );
+    expect(within(table).getByText("extra").closest("tr")?.textContent).toBe("extra—→2");
+  });
+
+  it("shows the period line when the periods differ (AC-8)", () => {
+    show(withOrigin({ ...CONFIG_ORIGIN, period: null }));
+    const table = screen.getByRole("table", { name: "Changes from eurusd_a" });
+    expect(within(table).getByText("period").closest("tr")?.textContent).toBe(
+      "period—→2024-01-01 – 2024-12-31",
+    );
+  });
+
+  it("says there are no changes (AC-9)", () => {
+    const same = { fast: 10, params: { early_exit: true }, period: {} };
+    show(withOrigin({ ...CONFIG_ORIGIN, config: same }));
+    expect(screen.getByText("No changes: the run used", { exact: false }).textContent).toBe(
+      "No changes: the run used eurusd_a as it was when the run started.",
+    );
+    expect(screen.queryByRole("table", { name: /Changes from/ })).toBeNull();
+  });
+
+  it("heads a defaults base with the type and says Saved as (AC-6, AC-12)", () => {
+    const origin = { ...CONFIG_ORIGIN, kind: "defaults", name: "margin_zone_e50", set: [] };
+    show(withOrigin(origin, { name: "test1" }));
+    expect(
+      screen.getByRole("heading", { name: /Edited from margin_zone_e50 defaults/ }),
+    ).toBeTruthy();
+    expect(screen.getByText(/Saved as/).textContent).toBe("Saved as test1");
+    expect(
+      screen.getByRole("table", { name: "Changes from margin_zone_e50 defaults" }),
+    ).toBeTruthy();
+  });
+
+  it("says Saved as for a run renamed from its base's name (AC-12)", () => {
+    show(withOrigin(CONFIG_ORIGIN, { name: "test1" }));
+    expect(screen.getByText(/Saved as/).textContent).toBe("Saved as test1");
+  });
+
+  // AC-10
+  it("tells whether the base changed or is gone, and keeps the lines", () => {
+    const states = {
+      same: null,
+      changed: "eurusd_a has changed since this run.",
+      gone: "eurusd_a no longer exists.",
+    } as const;
+    for (const [state, text] of Object.entries(states)) {
+      const { unmount } = show(withOrigin(CONFIG_ORIGIN, { base_now: state }));
+      const note = screen.queryByRole("note");
+      if (text === null) expect(note).toBeNull();
+      else expect(note?.textContent).toContain(text);
+      expect(screen.getByText("params.early_exit", { selector: "td" })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("says the defaults of a type changed (AC-10)", () => {
+    const origin = { ...CONFIG_ORIGIN, kind: "defaults", name: "margin_zone_e50", set: [] };
+    show(withOrigin(origin, { base_now: "changed", name: "" }));
+    expect(screen.getByRole("note").textContent).toContain(
+      "The defaults of margin_zone_e50 have changed since this run.",
+    );
+  });
+
+  // AC-6, AC-12, AC-25 (DESIGN.md Edited from, phone)
+  it("on a phone lists each line as key, then base → run, and Saved as on its own line", () => {
+    show(withOrigin({ ...CONFIG_ORIGIN, period: null }, { name: "test1" }), true);
+    expect(screen.queryByRole("table")).toBeNull();
+    const list = screen.getByRole("list", { name: "Changes from eurusd_a" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent)).toEqual([
+      "params.early_exitOff →to On",
+      "period— →to 2024-01-01 – 2024-12-31",
+    ]);
+    // the arrow is hidden from screen readers, which read "to" in its place
+    const first = items[0] as HTMLElement;
+    const arrow = within(first).getByText("→");
+    expect(arrow.getAttribute("aria-hidden")).toBe("true");
+    expect(within(first).getByText("to").className).toContain("sr-only");
+    // Saved as is its own line under the heading, with no dot
+    const head = screen.getByRole("heading", { name: /Edited from eurusd_a/ });
+    expect(head.nextElementSibling?.textContent).toBe("Saved as test1");
+    expect(screen.queryByText("·")).toBeNull();
+  });
+
+  // AC-11
+  it("says the origin was not recorded for a run without one or a base not found", () => {
+    for (const origin of [
+      undefined,
+      { ...CONFIG_ORIGIN, found: false, config: null, set: [], period: null },
+    ]) {
+      const { unmount } = show(withOrigin(origin));
+      expect(screen.getByRole("heading", { name: "Origin not recorded" })).toBeTruthy();
+      expect(screen.queryByRole("table", { name: /Changes from/ })).toBeNull();
+      expect(screen.queryByText("edited")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Parameters" })).toBeTruthy();
+      unmount();
+    }
   });
 });

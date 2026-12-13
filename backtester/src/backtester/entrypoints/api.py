@@ -230,7 +230,11 @@ def create_app(
     app.state.self_url = self_url
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # B1-minimal-chart 7.1
     app.add_middleware(RequestLog, now=clock)
-    app.include_router(runs_router(RunReader(runs_root), profiles, index_path, base_url, tier_n()))
+    app.include_router(
+        runs_router(
+            RunReader(runs_root), profiles, index_path, base_url, tier_n(), configs, STRATEGY_TYPES
+        )
+    )
     app.include_router(types_router(STRATEGY_TYPES))
     app.include_router(lists_router(index_path, configs, STRATEGY_TYPES, tier_n(), base_url))
     app.include_router(data_router(view, clock))
@@ -247,7 +251,7 @@ def create_app(
         jobs_router(jobs_store, configs, RunReader(runs_root), STRATEGY_TYPES, clock, new_run_id)
     )
     app.include_router(events_router(jobs_store))
-    app.include_router(configs_router(configs, STRATEGY_TYPES))
+    app.include_router(configs_router(configs, STRATEGY_TYPES, runs_root, index_path, jobs_store))
     declare_webhooks(app.webhooks)
     app.add_exception_handler(RequestValidationError, jobs_validation_handler)
 

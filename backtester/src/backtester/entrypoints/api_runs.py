@@ -11,9 +11,10 @@ by `is_run_id` before it reaches the reader or the delete, so a malformed one bu
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -23,6 +24,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
+from backtester.adapters.storage.configs import ConfigStore
 from backtester.adapters.storage.run_delete import DeleteFailed, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex
@@ -30,7 +32,16 @@ from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.runs.index import DEFAULT_TIER_N, tier
+from backtester.domain.runs.origin import type_defaults
 from backtester.domain.runs.summary import config_diff, run_mode, run_summary
+from backtester.domain.strategy.base import Strategy
+from backtester.domain.strategy.config import (
+    CONFIG_NAME,
+    ConfigError,
+    UnknownType,
+    config_dict,
+    parse_config,
+)
 from backtester.entrypoints.api_jobs import Detail
 from backtester.entrypoints.api_lists import TIME, UNAVAILABLE
 
@@ -127,6 +138,22 @@ class FillModelOut(_Open):
     version: int
 
 
+class RunOriginPeriodOut(_Out):
+    from_: str = Field(alias="from", description="the base file's first day, YYYY-MM-DD")
+    to: str = Field(description="the base file's last day, YYYY-MM-DD")
+
+
+class RunOriginOut(_Out):
+    """What the run was edited from (run-origin-2026-12-13 AC-1–AC-3)."""
+
+    kind: Literal["config", "defaults"]
+    name: str = Field(description="the config's name; the type ID for `defaults`")
+    found: bool = Field(description="false: the base config was not found at launch")
+    config: dict | None = Field(description="the base's resolved values; null when not found")
+    set: list[str] = Field(description="sorted dotted paths of the keys the base file sets")
+    period: RunOriginPeriodOut | None = Field(description="the base file's own period, or null")
+
+
 class RecordOut(_Out):
     """`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
     come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of
@@ -154,6 +181,9 @@ class RecordOut(_Out):
     fill_model: FillModelOut | None = Field(None, description="absent before B1-execution")
     rerun_of: str | None = Field(None, description="the run ID this run reran")
     record_sha256: str | None = Field(None, description="absent before B1-run-store")
+    origin: RunOriginOut | None = Field(
+        None, description="what the run was edited from; absent before run-origin-2026-12-13"
+    )
 
 
 class WorstDayOut(_Open):
@@ -247,6 +277,11 @@ class RunOut(_Out):
     quality: QualityOut | None = Field(None, description="absent for a run without quality.json")
     refused_orders: list[RefusedOrderOut] = Field(
         description="refused orders per reason, by count then reason; empty without any"
+    )
+    base_now: Literal["same", "changed", "gone"] | None = Field(
+        None,
+        description="the origin's base config today against the run's origin; absent without "
+        "an origin, null when the origin's base was not found",
     )
 
 
@@ -471,6 +506,8 @@ def runs_router(
     index_path: Path | None = None,
     web_base_url: str | None = None,
     tier_n: int = DEFAULT_TIER_N,
+    configs: ConfigStore | None = None,
+    types: Mapping[str, type[Strategy]] | None = None,
 ) -> APIRouter:
     """The run endpoints; the summary, the comparison and `DELETE` only with the run index's
     `index_path`."""
@@ -552,12 +589,41 @@ def runs_router(
                 configs.append(record.get("config") or {})
             return {"runs": runs, "config_diff": config_diff(configs)}
 
+    def base_now(record: dict) -> str | None:
+        """How the origin's base config stands today (AC-10, 6.8, 6.9); None without a found
+        origin."""
+        origin = record.get("origin")
+        if not isinstance(origin, dict) or not origin.get("found") or types is None:
+            return None
+        kind, name = origin.get("kind"), origin.get("name")
+        if kind == "defaults":
+            strategy = types.get(name) if isinstance(name, str) else None
+            if strategy is None:
+                return "changed"
+            return "same" if type_defaults(strategy) == origin.get("config") else "changed"
+        if kind != "config" or configs is None or not isinstance(name, str):
+            return None
+        type_id = (record.get("strategy") or {}).get("type")
+        path = (
+            configs.path(type_id, name)
+            if isinstance(type_id, str) and re.fullmatch(CONFIG_NAME, name)
+            else None
+        )
+        if path is None:
+            return "gone"
+        try:
+            now = config_dict(parse_config(json.loads(path.read_text("utf-8")), types).config)
+        except (OSError, UnicodeDecodeError, ValueError, ConfigError, UnknownType):
+            return "changed"
+        return "same" if now == origin.get("config") else "changed"
+
     # Unset optional fields stay out, so an older run answers as it did (B1-strategy-sdk AC-42).
     @router.get("/{run_id}", response_model=RunOut, response_model_exclude_unset=True)
     def get_run(run_id: str) -> dict:
         run_id = stored(run_id)
+        record = reader.record(run_id)
         body = {
-            "record": reader.record(run_id),
+            "record": record,
             "metrics": reader.metrics(run_id),
             "chart": reader.has_chart(run_id),
             "refused_orders": reader.refused_orders(run_id),  # B6-crowded-markers AC-10, AC-11
@@ -565,6 +631,8 @@ def runs_router(
         quality = reader.quality(run_id)
         if quality is not None:
             body["quality"] = quality  # B2-run-panels AC-51
+        if isinstance(record.get("origin"), dict):
+            body["base_now"] = base_now(record)
         return body
 
     @router.get("/{run_id}/trades", response_model=TradesOut)

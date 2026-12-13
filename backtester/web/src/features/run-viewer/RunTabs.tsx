@@ -216,7 +216,7 @@ export function RunTabs({
         />
       </TabsContent>
       <TabsContent value="details">
-        <RunDetails run={run} zone={zone} />
+        <RunDetails run={run} zone={zone} narrow={narrow} />
       </TabsContent>
     </Tabs>
   );
