@@ -1,6 +1,6 @@
 # B3: Live launcher: start and stop live and signal runs from the UI, the `since` summary and MCP read tools
 
-- Status: draft
+- Status: in progress
 - Stage: `B3.4`, `B3.11` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: — (settles `B6-open-access` 3.2 in D-6; fills the `since` summary `B4-api` D-3 reserved, in D-3)
 
@@ -27,6 +27,7 @@
 - 3.5 Rerun of a live or signal run as a live run — Rerun stays as `B4-launcher` built it: it opens the Backtest form (6.9).
 - 3.6 Starting or stopping through MCP or the v1 contract — never (ARCH-5.2, D-1).
 - 3.7 A server-side guard against two identical starts — two runs of one config at once are allowed (`B3-live-runner` 6.6); the UI sends one request per confirmation (AC-16).
+- 3.8 A message that a live start ignored the config's Costs — the AC-6 row says it in the form; the API and `bt live start` say nothing (D-8).
 
 ## 4. User stories
 
@@ -43,12 +44,12 @@
 - **AC-3** WHEN the admin switches the segment, the form shall keep every field's value, its `edited` mark and its error, and the summary panel's edited count. (covers `B3.11`, `BTS-1.39`)
 - **AC-4** WHILE Live or Signal is pressed, the form shall show in place of `period.from` and `period.to` one read-only row saying the run trades from the first bar that closes after Start and runs until it is stopped, and shall neither show nor check the period. (covers `B3.11`)
 - **AC-5** WHILE Live or Signal is pressed, the Account group (balance, leverage) shall stay editable, its rows saying that the run sizes its orders from this balance and its own P&L, not from the demo account's (`B3-live-runner` D-6). (covers `B3.11`, `BTS-1.39`)
-- **AC-6** WHILE Live is pressed, the form shall show in place of the Costs group one read-only row saying the run pays the broker's real spread and commission and the config's costs apply to backtests and signal runs; WHILE Signal is pressed, Costs shall stay editable as for a backtest (`B3-live-runner` D-4). (covers `B3.11`)
+- **AC-6** WHILE Live is pressed, the form shall show in place of the Costs group one read-only row saying the run pays the broker's real spread and commission and the config's costs apply to backtests and signal runs; WHILE Signal is pressed, Costs shall stay editable as for a backtest (`B3-live-runner` D-4, D-8). (covers `B3.11`)
 - **AC-7** WHILE Live or Signal is pressed, the form shall show a read-only Demo account group with the terminal's account (server and login) from the read of AC-12, and, for Live, an account check row that reads `✓ Demo account` for a demo hedging account, or else names why live mode refuses it (not a demo account, a netting account) as `B3-live-runner` AC-3 and AC-5 say. (covers `B3.11`, `BTS-1.26`, `B3.2`)
 - **AC-8** IF Live is pressed and the account check of AC-7 names a refusal, THEN the summary panel shall show that reason and keep Start live run… disabled. (covers `B3.11`, `B3.2`, `BTS-1.26`)
 - **AC-9** WHILE Live is pressed, the form shall show a Send trade signals to the assistant on/off control, Off when the form opens; WHILE Signal is pressed, it shall show it On and not editable (`B3-live-events` D-2). (covers `B3.11`)
 - **AC-10** WHILE Live or Signal is pressed, the summary panel shall show the strategy type and version, the config name or "defaults", the instrument and timeframes, the account (server, login and whether it is demo) in place of the period, the risk, the edited fields as `B4-launcher` AC-11 shows them, and a primary button Start live run… or Start signal run…. (covers `B3.11`, `BTS-1.39`)
-- **AC-11** WHILE Live or Signal is pressed, the Start button shall stay disabled while a field is wrong as `B4-launcher` AC-8 says, leaving out its period checks. (covers `B3.11`)
+- **AC-11** WHILE Live or Signal is pressed, the Start button shall stay disabled while a field is wrong as `B4-launcher` AC-8 says, leaving out its period checks and, WHILE Live is pressed, its Costs checks (D-8). (covers `B3.11`)
 
 ### Demo account now (D-2)
 
@@ -58,12 +59,12 @@
 ### Starting (B3.4, B3.11, D-1)
 
 - **AC-14** WHEN the admin presses Start live run… or Start signal run…, the UI shall open a confirmation dialog whose title asks to start a live run on the demo account or a signal run, whose text names the strategy and says that a live run places real orders on the demo account, sized as the form says, or that a signal run sends a trade signal at each entry and places no orders, with Cancel and a Start live run or Start signal run button. (covers `B3.11`, `BTS-1.39`)
-- **AC-15** WHEN the admin confirms, the UI shall send one start request with the mode, the send-signals choice and the form's config as `B4-launcher` AC-12 and AC-13 send a job's: `strategy` with `overrides` holding exactly the fields that differ from the config file (a dropped key as `null`, `B4-launcher` D-6) for a form started from a config, or the whole `config` for a form started from a type's defaults. (covers `B3.11`, `B3.4`)
+- **AC-15** WHEN the admin confirms, the UI shall send one start request with the mode, the send-signals choice and the form's config as `B4-launcher` AC-12 and AC-13 send a job's: `strategy` with `overrides` holding exactly the fields that differ from the config file (a dropped key as `null`, `B4-launcher` D-6) for a form started from a config, or the whole `config` for a form started from a type's defaults; WHILE Live is pressed, neither `config` nor `overrides` shall hold a `costs` key (D-8). (covers `B3.11`, `B3.4`)
 - **AC-16** WHILE a start request has no answer, the dialog's Start button shall be disabled, so one confirmation starts at most one run. (covers `B3.11`)
 - **AC-17** WHEN the start endpoint gets a valid request and every check of `B3-live-runner` AC-3–AC-7 passes for its mode, the API shall create the run as `bt live start` creates it (`mode`, `status` `running`, warm-up start 90 days before the start, D-7), with the send-signals choice in its record (`B3-live-events` AC-16) and the requester of the `X-Requester` header or `admin`, and answer 201 with its `run_id` and `link` once the `live` service has taken it. (covers `B3.4`, `B3.11`)
-- **AC-18** WHEN a run starts from `strategy` and `overrides`, its record shall hold the merged config and the config's name; WHEN it starts from a whole `config`, an empty strategy name (`B4-launcher` D-2). (covers `B3.11`)
+- **AC-18** WHEN a run starts from `strategy` and `overrides`, its record shall hold the merged config and the config's name; WHEN it starts from a whole `config`, an empty strategy name (`B4-launcher` D-2); a live run's config holds no `costs` (AC-49). (covers `B3.11`)
 - **AC-19** WHEN the API answers the start with 201, the UI shall close the dialog and open `/runs/<run_id>`, where the run updates on its own (`B3-live-view` AC-1). (covers `B3.11`, `BTS-1.39`, `BTS-1.37`)
-- **AC-20** IF the config, `overrides` or `config` fail the type's schema or a range, or the body holds none or both of `strategy` and `config`, THEN the API shall answer 422 with a `detail` naming the field, and create no run. (covers `B3.11`)
+- **AC-20** IF the config, `overrides` or `config` fail the type's schema or a range, Costs left out in live mode (AC-48), or the body holds none or both of `strategy` and `config`, THEN the API shall answer 422 with a `detail` naming the field, and create no run. (covers `B3.11`)
 - **AC-21** IF a check of `B3-live-runner` AC-3–AC-6 refuses the start, THEN the API shall answer 422 with a `detail` that says what `bt live start` says for it, and create no run and send no order. (covers `B3.4`, `B3.2`, `BTS-1.26`)
 - **AC-22** IF the bridge or the terminal does not answer the start's checks, THEN the API shall answer 503 with a `detail` naming MT5 as unavailable, and create no run. (covers `B3.4`)
 - **AC-23** IF the `live` service has not taken the run within 30 s (`B3-live-runner` AC-8), THEN the API shall answer 503 with a `detail` saying the `live` service is not running, and the run shall never start. (covers `B3.4`)
@@ -107,6 +108,13 @@
 - **AC-46** The UI shall show every label, line, dialog text, status and button this spec adds in English and Russian by the language switch; account names, keys, values and API `detail` texts stay as they come. (covers `B3.11`, `B2.12`)
 - **AC-47** WHEN `./deploy.sh server` has exited 0 and the EURUSD market is open, through the server's web UI the admin shall start `sample_ma_cross/eurusd_m1` from Launch in Live, land on its viewer showing `● Live`, see an MT5 order whose comment holds the run ID within 1 h, choose Stop and close all, and see `■ Stopped` with no MT5 order or position of the run left; and `list_live_runs` shall list the run while it runs. (covers `B3.4`, `B3.11`, `BTS-1.39`, `ARCH-2.5`)
 
+### Costs in live mode (D-8)
+
+- **AC-48** WHERE the mode is `live`, the start endpoint and `bt live start` shall not check the config's Costs: a start whose config file, `overrides` or `config` holds no `costs`, no `costs.spread_points`, or a Costs value that fails its schema or a range shall be created as AC-17 and `B3-live-runner` AC-1 say (201, or exit 0), every other field checked as before. (covers `B3.4`, `B3.11`)
+- **AC-49** WHEN a run starts in mode `live`, the config in its record shall hold no `costs` key, whatever the config file, `overrides` or `config` held for it. (covers `B3.4`, `B3.11`)
+- **AC-50** IF a start in mode `signal` has a config whose Costs are missing or fail their schema or a range, THEN the start shall be refused as for a backtest, by the API with 422 (AC-20) and by `bt live start` with exit 1 (`B3-live-runner` AC-2), naming the Costs field, and no run shall be created. (covers `B3.4`, `B3.11`)
+- **AC-51** WHEN the admin opens Launch on a type's defaults, which give no `costs.spread_points`, presses Live, confirms with every other field valid, the summary panel shall show no problem, Start live run… shall be enabled, and the start request shall hold no `costs` key; the same shall hold for a Costs value made invalid in Backtest before switching to Live. (covers `B3.11`, `BTS-1.39`)
+
 ## 6. Edge cases
 
 - 6.1 Launch opened on Live while the terminal is down → the panel and check say so (AC-13); Start live run… stays enabled, and a start answers 503 (AC-22) or 422 if the terminal comes back on another account.
@@ -117,12 +125,15 @@
 - 6.6 Stop pressed while the `live` service is down → 202 and `◌ Stopping…`; the run stops when the service is back, before it trades again (`B3-live-runner` AC-54).
 - 6.7 Stop and close all while the market is closed → the closes fail, the run ends `stopped` with what it left recorded (`B3-live-runner` AC-32, 6.7); the Log tab shows the rows.
 - 6.8 The run ends on its own (failed) after Stopping showed → `✕ Failed` with its error strip (`B3-live-view` AC-14, AC-15).
-- 6.9 Rerun in a live or signal run's viewer → the Backtest form filled from the run's config, its period from its start to its last stored bar (3.5).
-- 6.10 Save as config… with Live pressed → stores the form's values with the period the form holds, hidden but kept (AC-3, `B4-launcher` AC-28).
+- 6.9 Rerun in a live or signal run's viewer → the Backtest form filled from the run's config, its period from its start to its last stored bar (3.5); for a live run, Costs are empty and the spread must be entered before Run (AC-49). `bt rerun` of a live run exits 1 naming `costs` (`B1-run-store` AC-27), and `--set costs.…` names no field of the stored config (`B1-run-store` AC-25): the UI's Rerun, whose `overrides` add the Costs, reruns it.
+- 6.10 Save as config… with Live pressed → stores the form's values with the period and the Costs the form holds, hidden but kept (AC-3, `B4-launcher` AC-28).
 - 6.11 A run started from the CLI → stoppable from the UI, and the reverse; both act on the same run state (D-1).
 - 6.12 More than 100 running runs → `list_live_runs` returns the first 100 and `total` (AC-39).
 - 6.13 `since` on a stopped or failed live run → answered as AC-36, `position` null (`B3-live-view` AC-17).
 - 6.14 A `since` without `Z` or in another format → 422 naming `since` (`B4-api` AC-38).
+- 6.15 A config file with valid Costs started in Live, from the UI or `bt live start` → starts; its record holds no Costs (AC-48, AC-49).
+- 6.16 A config file with invalid Costs (`spread_points` -1, `"abc"`, or `min_spread_points` above 0 with an integer spread) → starts in Live (AC-48); in Signal, 422 or exit 1 naming the field (AC-50).
+- 6.17 A Live start whose body still holds `costs` (a hand-made request, an older page) → the Costs are ignored and not stored (AC-48, AC-49).
 
 ## 7. Non-functional requirements
 
@@ -159,6 +170,7 @@
 - **D-5** **[P]** The stop endpoint answers 202 once the stop request is stored, and the run's `stop_requested` time (an addition to the v1 contract) shows the run as `◌ Stopping…` until it ends; the end reaches the page through the update stream (`B3-live-view` D-1). Why: a stop can take minutes when MT5 hangs (`B3-live-runner` follow-up 3.3), longer than an HTTP request should wait, and the state must survive a reload. Rejected: waiting for the run's end in the request — a request open for up to 190 s through the proxy; no stopping state — the admin cannot tell a stop in progress from a lost click.
 - **D-6** **[P]** `PUBLIC_ACCESS=open` exposes Live, Signal, Start and Stop like every other write; `read-only` hides and blocks them. This settles `B6-open-access` 3.2. Why: the founder chose open to mean "as through the tunnel" (`B6-open-access` 1.2), and every order goes to the demo account only (ARCH-7.2). Risk accepted: anyone with the address can start runs on the demo account, and each run loads the single terminal. Rejected: live controls through the tunnel only, even when open — a second rule on top of the switch.
 - **D-7** **[P]** A run from the UI warms up from 90 days before its start, as `bt live start` does by default, and keeps its name by the job rules (a config's name with overrides, none from a type's defaults, `B4-launcher` D-2). Why: the form stays as for a backtest, and no strategy type declares a warm-up length (`B3-live-runner` D-5). Rejected: a warm-up field in the form — one more field nobody has needed yet (3.2).
+- **D-8** A live-mode start neither checks nor stores Costs, in the API and in `bt live start` alike (D-1): whatever the config file, `overrides` or `config` holds for `costs`, present, missing or invalid, the run starts if every other check passes, and its record's config holds no `costs`. The UI leaves Costs out of a Live request and out of its Live checks. A signal run still needs valid Costs, as a backtest does (`B3-live-runner` D-4). This changes `B3-live-runner` AC-2 (founder, 2026-12-15). Why: a live run pays the broker's real spread and commission, so its config's Costs are never used, and Live hides them (AC-6): no strategy type gives `costs.spread_points` a default, so a Live start of a type's defaults was refused for a field the admin cannot see (plan R2.1). Rejected: keeping valid Costs and dropping invalid ones — what the record holds would depend on whether an unused field was valid; filling zeros — a rerun of the live run would backtest with no spread and overstate profit; checking Costs in Live — Start disabled by fields Live does not show.
 
 ## 11. Open questions
 
