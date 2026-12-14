@@ -19,12 +19,17 @@ simulated broker holds what it held and fills on the bars it missed (D-11); a li
 replays with no order and then adopts what MT5 did while it was down (AC-37). While the terminal
 does not answer, the run stays `running`, sends nothing, and gives the steps that closed
 meanwhile no order (AC-38).
+
+The run's log gets a row for each order event, trade and requote it records, its start, resume
+and end, and each outage of `OUTAGE` or more (B3-live-events AC-5–AC-11, D-5); a resumed run
+reads its stored rows back and only adds to them.
 """
 
 from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Literal, Protocol
@@ -39,7 +44,7 @@ from backtester.app.backtest import (
     month_bars,
     prepare,
 )
-from backtester.app.engine import Engine, OrderBroker, StrategyFailed
+from backtester.app.engine import Engine, EngineResult, OrderBroker, StrategyFailed
 from backtester.app.live_broker import _LOOKBACK, Left, LiveBroker
 from backtester.app.ports import Catalog, DatasetStore, OrderTerminal, PriceCache, Terminal
 from backtester.app.specs import terms
@@ -53,7 +58,29 @@ from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.metrics.metrics import EquityPoint, equity_curve, metrics
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.runs.index import IndexRow, index_row
-from backtester.domain.runs.log import WARNING, LogRow, run_log
+from backtester.domain.runs.live_events import (
+    PROBLEM,
+    STRATEGY_SIGNAL,
+    TRADE_SIGNAL,
+    Problem,
+    common_data,
+    mt5_refusal,
+    order_data,
+    problem_data,
+    signal_data,
+)
+from backtester.domain.runs.log import (
+    WARNING,
+    LogRow,
+    back_row,
+    failed_row,
+    lost_row,
+    order_row,
+    requote_row,
+    run_log,
+    run_row,
+    trade_row,
+)
 from backtester.domain.runs.record import record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
 from backtester.domain.strategy.config import RunConfig
@@ -65,6 +92,7 @@ POLL_SECONDS = 2.0  # AC-12: a step's orders reach MT5 within 10 s of the bar th
 HEDGING = 2  # ACCOUNT_MARGIN_MODE_RETAIL_HEDGING (D-8)
 EVENT_TYPE = "live_run.status"  # AC-48
 STOP_SECONDS = timedelta(seconds=60)  # AC-32: how long a stop retries cancels and closes
+OUTAGE = timedelta(seconds=60)  # B3-live-events D-5: no answer this long gets log rows
 M1 = Timeframe.M1
 Mode = Literal["live", "signal"]
 
@@ -92,6 +120,7 @@ class LiveRequest:
     name: str = ""  # the config file's name without `.json`
     requester: str = "admin"
     seed: int = 0
+    signals: bool = False  # a live run sends signal events (B3-live-events D-2, AC-14)
 
 
 @dataclass(frozen=True)
@@ -143,7 +172,13 @@ class LiveRunStore(Protocol):
         log: Sequence[LogRow],
     ) -> None: ...
 
-    def seal(self, run_id: str, record: dict) -> None: ...
+    def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
+        """Write the final record, and the log's rows when `log` is given; no write after it."""
+        ...
+
+    def record(self, run_id: str) -> dict:
+        """The run's record as its folder holds it now: a rename changes it (spec 6.8)."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -158,6 +193,7 @@ class StoredLive:
     orders: list[OrderEvent]
     signals: list[Signal]
     metrics: dict = field(default_factory=dict)  # empty before the first update
+    log: list[LogRow] = field(default_factory=list)
 
 
 class ResumableRunStore(LiveRunStore, Protocol):
@@ -171,11 +207,32 @@ class RunIndexWriter(Protocol):
 
     def add(self, row: IndexRow) -> None: ...
 
+    def held(self) -> AbstractContextManager[object]:
+        """Hold the index's write lock until the block ends, as a rename of a run does
+        (run-origin-2026-12-13 D-3); the block's `add` is part of it (B3-live-events 6.8)."""
+        ...
+
 
 class EventSink(Protocol):
     """The event feed: stores one event in the envelope of `B4-api` AC-24 (AC-48)."""
 
     def add(self, event: dict) -> None: ...
+
+
+@dataclass(frozen=True)
+class Standing:
+    """A strategy name's tier and its newest stored backtest, with its link, or None
+    (B3-live-events AC-19, D-6)."""
+
+    tier: str
+    backtest_run_id: str | None
+    backtest_link: str | None
+
+
+class StrategyRuns(Protocol):
+    """What the run index says of a strategy name, for the run's signal events (AC-19)."""
+
+    def standing(self, type_: str, name: str) -> Standing: ...
 
 
 def _quiet(entry: dict) -> None:
@@ -242,6 +299,7 @@ def run_live(
     runs: LiveRunStore,
     index: RunIndexWriter,
     events: EventSink,
+    strategies: StrategyRuns,
     definitions: Mapping[str, DatasetDefinition],
     datasets: DatasetStore,
     make_rng: Callable[[int], Rng],
@@ -268,6 +326,7 @@ def run_live(
         runs=runs,
         index=index,
         events=events,
+        strategies=strategies,
         definitions=definitions,
         datasets=datasets,
         make_rng=make_rng,
@@ -296,6 +355,7 @@ def resume_live(
     runs: ResumableRunStore,
     index: RunIndexWriter,
     events: EventSink,
+    strategies: StrategyRuns,
     definitions: Mapping[str, DatasetDefinition],
     datasets: DatasetStore,
     make_rng: Callable[[int], Rng],
@@ -329,6 +389,7 @@ def resume_live(
         runs=runs,
         index=index,
         events=events,
+        strategies=strategies,
         definitions=definitions,
         datasets=datasets,
         make_rng=make_rng,
@@ -343,6 +404,7 @@ def resume_live(
     strategy = state.request.strategy
     started = run.record["strategy"]["version"]
     if started != strategy.version:  # D-9
+        run.unreplayed()
         return run.end(
             "failed",
             f"strategy type {strategy.type_id} is now version {strategy.version}, but the run "
@@ -389,15 +451,16 @@ def fail_stored(
     ended = stored_end(stored.record)
     if ended is not None:
         return ended
-    record = copy.deepcopy(stored.record)
-    record["status"] = "failed"
-    live = record.setdefault("live", {})
-    live.update(ended_utc=iso_utc(now), ended="error", error=error)
-    record.pop("record_sha256", None)
-    record["record_sha256"] = record_sha256(record)
-    runs.seal(run_id, record)
     measured = stored.metrics or {"trades": 0, "net_usd": 0.0}
-    index.add(index_row(run_id, record, measured))
+    with index.held():  # a rename since `stored` was read holds (spec 6.8)
+        record = runs.record(run_id)
+        record["status"] = "failed"
+        live = record.setdefault("live", {})
+        live.update(ended_utc=iso_utc(now), ended="error", error=error)
+        record.pop("record_sha256", None)
+        record["record_sha256"] = record_sha256(record)
+        runs.seal(run_id, record, [*stored.log, failed_row(now, error)])  # AC-9
+        index.add(index_row(run_id, record, measured))
     return LiveEnd("failed", error, ended_utc=now)
 
 
@@ -436,6 +499,7 @@ class _LiveRun:
         runs: LiveRunStore,
         index: RunIndexWriter,
         events: EventSink,
+        strategies: StrategyRuns,
         definitions: Mapping[str, DatasetDefinition],
         datasets: DatasetStore,
         make_rng: Callable[[int], Rng],
@@ -448,12 +512,22 @@ class _LiveRun:
         stored: StoredLive | None = None,
     ) -> None:
         self.state, self.runs, self.index, self.events = state, runs, index, events
+        self.strategies = strategies
         self.orders, self.now, self.sleep, self.log = orders, now, sleep, log
+        # What `_publish` took for the event feed, stored by `_send` once the folder is written:
+        # ("order", OrderEvent), ("signal", (number, Signal)) or ("rejected", OrderEvent).
+        self.outbox: list[tuple[str, object]] = []
         self.poll_seconds, self.retry_on = poll_seconds, retry_on
         self.down = False  # the terminal did not answer at the last try (AC-38)
         self.down_error = ""  # its error at the last try that failed
         self.synced = False  # the live broker has read MT5 since this process began
-        self.notes: list[LogRow] = []  # run log rows of the stop: what it left (AC-29, AC-32)
+        # The run's own log rows: those its folder held, then this process's (B3-live-events
+        # AC-5–AC-11); `_write` adds the rows `run_log` makes, with no row twice.
+        self.journal: list[LogRow] = []
+        self.lost_at: datetime | None = None  # the first failed read of an outage (D-5)
+        self.lost_error = ""  # and its error
+        self.outage = False  # the outage got its row
+        self.requoted = 0  # live broker requotes logged
         self.new_orders: list[OrderEvent] = []  # the live broker's events, as stored
         self.taken = 0  # live broker events taken into `new_orders`
         self.rejoin: _Rejoin | None = None
@@ -497,6 +571,8 @@ class _LiveRun:
                 state.run_id,
                 config.account_settings(),
                 volume=sizing.volume or 1.0,
+                now=now,
+                sleep=sleep,
             )
             broker = self.live
         else:
@@ -540,15 +616,26 @@ class _LiveRun:
         self.missed: list[Step] = []  # a resume's steps after the last one stored
         self.unsaved = False  # the run has more than the folder holds, unwritten (AC-38)
         self.untraded_open = False  # the last stored step got no order: a range grows (D-11)
+        # Order events, trades and signals `_publish` took: from what the folder held, so a
+        # replay that makes them again gives nothing twice.
+        self.published = (0, 0, 0)
+        self.resumed_at: datetime | None = None  # a resume whose row is not in `journal` yet
+        # The run sends signal events (D-2): a signal run always, a live run when asked (AC-16).
+        self.sends = self.mode == "signal" or request.signals
         if stored is None:
             self.record = self._new_record(declared, months)
             runs.create(state.run_id, self.record)
             self._index()
             self._event("started", None)
             log(self._entry("live_run_started"))
+            self.journal.append(run_row(at, "started"))
             return
         self.record = copy.deepcopy(stored.record)
+        self.sends = bool(self.record["live"].get("signals", self.sends))  # kept (AC-16)
         self.kept = stored
+        self.journal = list(stored.log)
+        self.published = (len(stored.orders), len(stored.trades), len(stored.signals))
+        self.resumed_at = at
         for t in self.tfs:
             self.by_tf[t] = list(stored.bars.get(t, []))
         lowest, bar = self.by_tf[self.tfs[0]], self.tfs[0].bar
@@ -615,6 +702,7 @@ class _LiveRun:
             "ended": None,
             "error": None,
             "magic": state.magic if self.mode == "live" else None,
+            "signals": self.sends,
         }
         record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]
         if self.mode == "signal":  # a live run's fills are MT5's
@@ -670,23 +758,32 @@ class _LiveRun:
             for a, b in self.record["live"].get("untraded", [])
         ]
         k = 0
-        while self.traded is not None and k < len(due) and due[k].time <= self.traded[1]:
-            step = due[k]
-            skipped = any(a <= step.time <= b for a, b in untraded)
-            trade = self.mode == "signal" and step.time >= self.traded[0] and not skipped
-            self.engine.step(step, self._m1_before(step.time), trade=trade)
-            self.untraded_open = skipped
-            k += 1
-        self.missed = due[k:]
+        try:
+            while self.traded is not None and k < len(due) and due[k].time <= self.traded[1]:
+                step = due[k]
+                skipped = any(a <= step.time <= b for a, b in untraded)
+                trade = self.mode == "signal" and step.time >= self.traded[0] and not skipped
+                self.engine.step(step, self._m1_before(step.time), trade=trade)
+                self.untraded_open = skipped
+                k += 1
+        finally:  # a strategy error here still leaves the resume's row its steps (AC-8)
+            self.missed = due[k:]
         fed = self.record["live"].get("fed_utc")
         if self.mode == "signal" and fed is not None:  # the fills stored after the last step
             self._feed_rest(datetime.fromisoformat(fed))
+
+    def unreplayed(self) -> None:
+        """A resume that ends before its replay: the steps it would have taken, none acting, so
+        the resume's row names those that closed while it was down (B3-live-events AC-8)."""
+        self.missed = self._due(self.history, self.at)
+        del self.history
 
     def catch_up(self) -> None:
         """A resume's second part: the steps that closed while the run was down, with no order
         (AC-36); a signal run's broker fills on their bars (AC-52), a live run reads what MT5
         did (AC-37). Then the folder is written."""
-        after = self.traded[1] if self.traded is not None else self.state.started_utc
+        after = self._after()
+        self._resumed()
         for step in self.missed:
             self.engine.step(step, self._m1_before(step.time), trade=False)
             if step.time > after:
@@ -757,6 +854,11 @@ class _LiveRun:
         if not (changed or self.unsaved):
             return
         if self.live is not None and self.down:
+            if changed:
+                self._publish()
+                if self.outbox:
+                    self._named()
+                self._send()  # the events don't wait for the write (AC-20)
             self.unsaved = True
             return
         self._write()
@@ -809,15 +911,51 @@ class _LiveRun:
             rejoin.joined = True
 
     def _lost(self, error: Exception) -> None:
+        """A read or write that got no answer. Once none answered for `OUTAGE`, the outage gets
+        one row at its first failed read, with that read's error (B3-live-events AC-10, AC-12)."""
         self.down_error = str(error)
+        t = self.now()
         if not self.down:
             self.down = True
+            self.lost_at, self.lost_error = t, str(error)
             self.log(self._entry("live_run_unavailable", error=str(error)))
+        assert self.lost_at is not None
+        if not self.outage and t - self.lost_at >= OUTAGE:
+            self.outage = True
+            row = lost_row(self.lost_at, self.lost_error)
+            self.journal.append(row)
+            self.log(self._entry("live_run_outage", error=self.lost_error))
+            self._named()
+            self._problem("terminal_lost", None, row.message)  # AC-26, not after a write
 
     def _back(self) -> None:
+        """The terminal answers: an outage that got its row gets one with its length (AC-11)."""
         if self.down:
             self.down = False
             self.log(self._entry("live_run_available"))
+            if self.outage:
+                self.outage = False
+                t = self.now()
+                assert self.lost_at is not None
+                row = back_row(t, (t - self.lost_at) // timedelta(minutes=1))
+                self.journal.append(row)
+                self._named()
+                self._problem("terminal_back", None, row.message)  # AC-26
+
+    def _after(self) -> datetime:
+        """The time after which a resume's steps were not stored: they get no order (AC-36)."""
+        return self.traded[1] if self.traded is not None else self.state.started_utc
+
+    def _resumed(self) -> None:
+        """The resume's row, once: at its time, naming the first and last step of the catch-up,
+        which get no order, or none (B3-live-events AC-8)."""
+        if self.resumed_at is None:
+            return
+        after = self._after()
+        untraded = [s.time for s in self.missed if s.time > after]
+        span = (untraded[0], untraded[-1]) if untraded else None
+        self.journal.append(run_row(self.resumed_at, "resumed", span))
+        self.resumed_at = None
 
     def _take(self) -> None:
         """Move the live broker's new events into `new_orders`, as a resumed run stores them."""
@@ -881,17 +1019,44 @@ class _LiveRun:
     def _metrics(self, trades: list[Trade]) -> dict:
         return metrics(trades, self.balance, self.instrument.point, self._day).as_dict()
 
-    def _write(self) -> None:
+    def _write(self, *, seal: bool = False) -> None:
+        """Write the folder and the index row, and seal the folder with `seal` (AC-33). The
+        record takes the name its folder holds, under the index's write lock with the writes, so
+        a rename of the run (Save as config…) holds (spec 6.8); the events go after it."""
         self.unsaved = False
         result, kept = self.engine.result(), self.kept
+        self._publish(result.signals)
         orders, trades = result.orders, result.trades
         if self.live is not None:
-            self._log_orders()
             orders = sorted(self.new_orders, key=lambda e: e.time)
             if self.rejoin is not None:  # trades closed before the stop are stored already
                 trades = [t for t in trades if t.exit_time > self.rejoin.cut]
         trades = kept.trades + trades
-        started = self.state.started_utc
+        with self.index.held():
+            self._renamed(self.runs.record(self.state.run_id))
+            self._write_held(result, orders, trades)
+            if seal:
+                self.runs.seal(self.state.run_id, self.record)
+        self._send()
+
+    def _named(self) -> None:
+        """Take a rename of the run made since its last write, for events stored before the next
+        one (spec 6.8): its record is read under the index's write lock, as `_write` reads it, and
+        the events are stored after the lock is released."""
+        with self.index.held():
+            self._renamed(self.runs.record(self.state.run_id))
+
+    def _renamed(self, stored: dict) -> None:
+        """Take what a rename of the run changed in its stored record (`renamed_record`): its
+        name, its config's period and their hash (run-origin-2026-12-13 D-3)."""
+        self.record["strategy"]["name"] = stored["strategy"]["name"]
+        self.record["config"] = stored["config"]
+        self.record["config_sha256"] = stored["config_sha256"]
+
+    def _write_held(
+        self, result: EngineResult, orders: list[OrderEvent], trades: list[Trade]
+    ) -> None:
+        kept, started = self.kept, self.state.started_utc
         if self.fed is not None:  # what a resume feeds before it acts (D-11)
             self.record["live"]["fed_utc"] = iso_utc(self.fed)
         if self.live is not None and self.live.strays:  # their P&L, for a resume (AC-22)
@@ -917,32 +1082,152 @@ class _LiveRun:
             orders=kept.orders + orders,
             signals=kept.signals + result.signals,
             equity=equity_curve(trades, started, self.balance),
-            log=sorted(log + self.notes, key=lambda r: r.time_utc),
+            log=self._log_rows(log),
         )
         self._index(measured)
+
+    def _log_rows(self, made: list[LogRow]) -> list[LogRow]:
+        """The folder's log: `journal`, and the rows of `run_log` it does not hold yet, which a
+        resume makes again; by time, then in the order they were made (B2-run-panels AC-9)."""
+        held = set(self.journal)
+        rows = [r for r in made if r not in held] + self.journal
+        return sorted(rows, key=lambda r: r.time_utc)
+
+    def _recorded(
+        self, signals: list[Signal]
+    ) -> tuple[list[OrderEvent], list[Trade], list[Signal]]:
+        """The run's order events, trades and signals, `signals` those of the engine, as its
+        folder stores them, each in the order they were recorded. A resumed signal run's replay
+        makes the stored ones again."""
+        kept, broker = self.kept, self.engine.broker
+        if self.live is not None:
+            self._log_orders()  # takes the live broker's new events
+            orders: list[OrderEvent] = self.new_orders
+            trades = self.live.trades
+            if self.rejoin is not None:  # trades closed before the stop are stored already
+                trades = [t for t in trades if t.exit_time > self.rejoin.cut]
+        else:
+            orders, trades = broker.events, broker.trades
+        return kept.orders + orders, kept.trades + trades, kept.signals + signals
+
+    def _publish(self, signals: list[Signal] | None = None) -> None:
+        """Take the order events, trades and signals recorded since the last call, and the live
+        broker's requotes: each order event, trade and requote gets its log row
+        (B3-live-events AC-5–AC-7); signals have their own tab and get none (3.8). `signals` are
+        the engine's, when the caller has its result. The events go to `outbox`: a trade signal
+        per order event and a strategy signal per signal of a run that sends them (AC-17, AC-18;
+        the engine keeps no signal of a step with no order, AC-21), and a problem per MT5
+        refusal of a live run's order (AC-25)."""
+        if signals is None:
+            signals = self.engine.result().signals
+        orders, trades, signals = self._recorded(signals)
+        done_orders, done_trades, done_signals = self.published
+        queued: list[tuple[datetime, int, str, object]] = []
+        for e in orders[done_orders:]:
+            self.journal.append(order_row(e))
+            if self.sends:
+                queued.append((e.time, 1, "order", e))
+            if self.live is not None and e.event == "rejected" and mt5_refusal(e.reason):
+                queued.append((e.time, 2, "rejected", e))
+        if self.sends:
+            for number, s in enumerate(signals[done_signals:], done_signals + 1):
+                queued.append((s.time, 0, "signal", (number, s)))
+        # By time; a step's signal before the orders it placed, an order's problem after it.
+        queued.sort(key=lambda q: (q[0], q[1]))
+        self.outbox += [(kind, item) for _, _, kind, item in queued]
+        for number, t in enumerate(trades[done_trades:], done_trades + 1):
+            self.journal.append(trade_row(number, t))
+        self.published = (len(orders), len(trades), len(signals))
+        if self.live is not None:
+            for r in self.live.requotes[self.requoted :]:
+                self.journal.append(
+                    requote_row(r.time, r.order_id, r.retcode, r.comment, r.attempt)
+                )
+                fields = {"retcode": r.retcode, "comment": r.comment, "attempt": r.attempt}
+                self.log(self._entry("live_order_requoted", order_id=r.order_id, **fields))
+            self.requoted = len(self.live.requotes)
 
     def _index(self, measured: dict | None = None) -> None:
         self.index.add(index_row(self.state.run_id, self.record, measured or self._metrics([])))
 
     def _event(self, status: str, error: str | None) -> None:
+        strategy = self.record["strategy"]
+        data = {
+            "status": status,
+            "mode": self.mode,
+            "strategy": {"type": strategy["type"], "name": strategy["name"]},
+            "link": self.state.link,
+            "error": error,
+        }
+        self._store(EVENT_TYPE, data, self.now())
+
+    def _store(self, type_: str, data: dict, t: datetime) -> None:
+        """Store one event in the envelope of `B4-api` AC-24, `time_utc` the time it is stored
+        (spec 6.10)."""
         state = self.state
-        strategy = state.request.strategy
         self.events.add(
             {
-                "type": EVENT_TYPE,
-                "time_utc": iso_utc(self.now()),
+                "type": type_,
+                "time_utc": iso_utc(t),
                 "job_id": None,
                 "run_id": state.run_id,
                 "requester": state.request.requester,
-                "data": {
-                    "status": status,
-                    "mode": self.mode,
-                    "strategy": {"type": strategy.type_id, "name": state.request.name},
-                    "link": state.link,
-                    "error": error,
-                },
+                "data": data,
             }
         )
+
+    def _problem(self, problem: Problem, order_id: int | None, message: str) -> None:
+        """Store a `live_run.problem` event now (AC-25, AC-26), and its service log line (7.3)."""
+        strategy = self.record["strategy"]
+        data = problem_data(
+            problem,
+            mode=self.mode,
+            strategy_type=strategy["type"],
+            name=strategy["name"],
+            link=self.state.link,
+            order_id=order_id,
+            message=message,
+        )
+        self._store(PROBLEM, data, self.now())
+        self.log(self._entry("live_event_stored", type=PROBLEM, problem=problem))
+
+    def _send(self) -> None:
+        """Store the events `_publish` took (AC-17, AC-18, AC-25), under the name the record
+        holds now. Signal events carry the strategy's tier and newest backtest, read once
+        (AC-19)."""
+        if not self.outbox:
+            return
+        queued, self.outbox = self.outbox, []
+        strategy = self.record["strategy"]
+        common: dict | None = None
+        t = self.now()
+        for kind, item in queued:
+            if kind == "rejected":
+                assert isinstance(item, OrderEvent)
+                self._problem("order_rejected", item.order_id, item.reason or "")
+                continue
+            if common is None:
+                standing = self.strategies.standing(strategy["type"], strategy["name"])
+                common = common_data(
+                    mode=self.mode,
+                    strategy_type=strategy["type"],
+                    name=strategy["name"],
+                    version=strategy["version"],
+                    instrument=self.symbol,
+                    timeframes=[str(tf) for tf in self.state.request.config.timeframes],
+                    link=self.state.link,
+                    tier=standing.tier,
+                    backtest_run_id=standing.backtest_run_id,
+                    backtest_link=standing.backtest_link,
+                )
+            if kind == "order":
+                assert isinstance(item, OrderEvent)
+                type_, data = TRADE_SIGNAL, common | {"order": order_data(item)}
+            else:
+                number, s = item  # type: ignore[misc]
+                type_, data = STRATEGY_SIGNAL, common | {"signal": signal_data(number, s)}
+            self._store(type_, data, t)
+            self.log(self._entry("live_event_stored", type=type_))
 
     def _entry(self, event: str, **fields: object) -> dict:
         return {"event": event, "run_id": self.state.run_id, "mode": self.mode} | fields
@@ -997,11 +1282,11 @@ class _LiveRun:
         t = self.now()
         for x in left:
             level = "info" if x.error is None else "warning"
-            self.notes.append(LogRow(t, level, "execution", _left_text(x), None, None, None))
+            self.journal.append(LogRow(t, level, "execution", _left_text(x), None, None, None))
         if unread():
             error = (self.down and self.down_error) or live.read_error or self.down_error
             text = not_read_text(error or "no read was tried")
-            self.notes.append(LogRow(t, "warning", "execution", text, None, None, None))
+            self.journal.append(LogRow(t, "warning", "execution", text, None, None, None))
         return left
 
     def end(
@@ -1014,17 +1299,22 @@ class _LiveRun:
     ) -> LiveEnd:
         """Close out on MT5 as D-7 says (a failure closes the positions, AC-40), write the folder
         a last time, seal it (AC-33) and store the `live_run.status` event (AC-48)."""
+        self._resumed()  # a resume that ends before its catch-up
         left: list[Left] = []
         if self.live is not None and close_out:
             left = self._close_out(keep_positions and status == "stopped")
         live = self.record["live"]
         ended = self.now()
+        self._publish()  # what the close-out recorded comes before the end's row
+        if status == "stopped":
+            self.journal.append(run_row(ended, "stopped"))
+        else:
+            self.journal.append(failed_row(ended, error or ""))
         live["ended_utc"] = iso_utc(ended)
         live["ended"] = "stop" if status == "stopped" else "error"
         live["error"] = error
         self.record["status"] = status
-        self._write()
-        self.runs.seal(self.state.run_id, self.record)
+        self._write(seal=True)
         self._event(status, error)
         self.log(self._entry("live_run_ended", status=status, error=error))
         return LiveEnd(status, error, left, ended)

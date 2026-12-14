@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -43,6 +44,45 @@ def test_a_new_row_is_starting_with_its_facts_and_a_unique_magic(runs: SqliteLiv
         first, 7, "S", 3, None,
     )  # fmt: skip
     assert runs.get(run_id(9)) is None
+
+
+def test_ac_16_the_signals_flag_is_kept_and_defaults_off(runs: SqliteLiveRuns) -> None:
+    create(runs, 1)
+    runs.create(
+        run_id(2), mode="live", config=CONFIG, name="ma", requester="admin",
+        warmup_from="2026-11-01", login=7, server="S", seed=3, now=T0, signals=True,
+    )  # fmt: skip
+    first, second = runs.get(run_id(1)), runs.get(run_id(2))
+    assert first is not None and second is not None
+    assert (first.signals, second.signals) == (False, True)
+    assert [r.signals for r in runs.all()] == [False, True]
+
+
+def test_events_ac_16_a_schema_9_table_gains_the_signals_flag_off_for_its_rows(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "db" / "catalog.sqlite"
+    first = SqliteLiveRuns(path)
+    create(first, 1)
+    first.close()
+    old = sqlite3.connect(path, isolation_level=None)  # as schema 9 made it
+    old.execute("ALTER TABLE live_runs DROP COLUMN signals")
+    old.execute("PRAGMA user_version = 9")
+    old.close()
+    runs = SqliteLiveRuns(path)
+    try:
+        row = runs.get(run_id(1))
+        assert row is not None and row.signals is False
+        create(runs, 2)
+        assert [r.signals for r in runs.all()] == [False, False]
+    finally:
+        runs.close()
+    db = sqlite3.connect(path)
+    try:
+        columns = [c[1] for c in db.execute("PRAGMA table_info(live_runs)")]
+        assert columns.count("signals") == 1
+    finally:
+        db.close()
 
 
 def test_ac_8_an_abandoned_run_is_never_claimed(runs: SqliteLiveRuns) -> None:

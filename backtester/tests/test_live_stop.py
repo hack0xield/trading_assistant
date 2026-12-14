@@ -3,7 +3,7 @@ sealed folder (B3-live-runner AC-28–AC-30, AC-32, AC-33; D-7, spec 6.7)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +16,7 @@ from backtester.adapters.mt5.client import Mt5Unavailable
 from backtester.adapters.storage.run_files import LiveRunFiles
 from backtester.app.live import STOP_SECONDS, StopRequest
 from backtester.app.live_broker import Left
+from backtester.domain.runs.log import LogRow
 from backtester.domain.strategy.base import Context
 
 STOP = utc(2025, 1, 6, 9, 6)
@@ -249,8 +250,8 @@ class Watched(LiveRunFiles):
         self.rig = rig
         self.at_seal: tuple[int, dict[str, bytes]] | None = None
 
-    def seal(self, run_id: str, record: dict) -> None:
-        super().seal(run_id, record)
+    def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
+        super().seal(run_id, record, log)
         self.at_seal = (len(self.rig.orders.calls), folder_bytes(self.root / run_id))
 
 

@@ -48,6 +48,7 @@ from backtester.app.live import (
     LiveRunState,
     ResumableRunStore,
     RunIndexWriter,
+    Standing,
     StopRequest,
     _run_profile,
     fail_stored,
@@ -57,9 +58,10 @@ from backtester.app.live import (
 )
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile, iso_utc
+from backtester.domain.runs.index import tier
 from backtester.domain.strategy.config import ConfigError, UnknownType, parse_config
 from backtester.domain.strategy.registry import STRATEGY_TYPES
-from backtester.entrypoints import cli_data, run_exec
+from backtester.entrypoints import cli_data, cli_runs, run_exec
 
 TICK_S = 0.5
 HEARTBEAT_S = 10.0
@@ -173,9 +175,25 @@ def state_from_row(row: LiveRow, web_base_url: str | None) -> LiveRunState:
         name=row.name,
         requester=row.requester,
         seed=row.seed,
+        signals=row.signals,
     )
     link = None if web_base_url is None else f"{web_base_url}/runs/{row.run_id}"
     return LiveRunState(row.run_id, row.magic, request, row.started_utc, link)
+
+
+class IndexStanding:
+    """`StrategyRuns` over the run index: a strategy name's tier as `GET /api/v1/strategies`
+    gives it (`BT_TIER_N`) and its newest backtest, linked under `WEB_BASE_URL` when it is set
+    (B3-live-events AC-19, D-6)."""
+
+    def __init__(self, index: SqliteRunIndex, tier_n: int, web_base_url: str | None) -> None:
+        self._index, self._tier_n, self._web = index, tier_n, web_base_url
+
+    def standing(self, type_: str, name: str) -> Standing:
+        count = self._index.counts().get((type_, name), 0)
+        run_id = self._index.newest_backtest(type_, name)
+        link = None if run_id is None or self._web is None else f"{self._web}/runs/{run_id}"
+        return Standing(tier(count, self._tier_n), run_id, link)
 
 
 Runner = Callable[[LiveRunState, Callable[[], StopRequest | None]], LiveEnd]
@@ -358,6 +376,7 @@ def _child(
         "runs": files,
         "index": index,
         "events": store,
+        "strategies": IndexStanding(index, cli_runs.tier_n(), web),
         "definitions": cli_data.load_definitions(cli_data.definitions_dir()),
         "datasets": FileDatasetStore(cli_data.datasets_dir()),
         "make_rng": random.Random,

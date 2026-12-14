@@ -79,7 +79,7 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (9,)  # B3-live-runner 2.3
+    assert conn.execute("PRAGMA user_version").fetchone() == (10,)  # B3-live-runner 2.3
 
 
 def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
@@ -101,7 +101,7 @@ def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
     assert {"origin_json", "save_as"} <= columns
     assert conn.execute("SELECT origin_json, save_as FROM jobs").fetchone() == (None, None)
-    assert conn.execute("PRAGMA user_version").fetchone() == (9,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (10,)
 
 
 def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path) -> None:
@@ -121,4 +121,4 @@ def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path
     SqliteCatalog(db).close()
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT run_mode, run_status FROM runs").fetchone() == ("backtest", "done")
-    assert conn.execute("PRAGMA user_version").fetchone() == (9,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (10,)

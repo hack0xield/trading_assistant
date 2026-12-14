@@ -4,13 +4,20 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from backtester.domain.execution.broker import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.runs.log import (
     LEVELS,
     SOURCES,
     LogRow,
+    back_row,
+    failed_row,
     gap_length,
+    lost_row,
+    order_row,
+    requote_row,
     run_log,
+    run_row,
+    trade_row,
     warning_source,
 )
 
@@ -200,3 +207,74 @@ def test_rows_are_frozen() -> None:
     r = row(START, "info", "run", "x")
     with pytest.raises(AttributeError):
         r.level = "error"  # type: ignore[misc]
+
+
+# B3-live-events AC-5–AC-11: the rows of a live or signal run
+
+
+def test_events_ac_5_order_rows_name_the_event_type_side_volume_price_and_reason() -> None:
+    t = START + timedelta(minutes=3)
+    placed = OrderEvent(4, t, "placed", "limit", "buy", 0.2, 1.095, 1.09, 1.11)
+    filled = OrderEvent(4, t, "filled", "limit", "buy", 0.2, 1.095, fill_price=1.0951)
+    refused = OrderEvent(5, t, "rejected", "market", "sell", 0.1, reason="MT5 10019: No money")
+    hit = OrderEvent(None, t, "filled", "position", "sell", 0.2, fill_price=1.09,
+                     reason="stop_loss")  # fmt: skip
+    assert [order_row(e) for e in (placed, filled, refused, hit)] == [
+        LogRow(t, "info", "execution", "Order placed: limit buy 0.2 lots at 1.095.", None, 4, None),
+        LogRow(t, "info", "execution", "Order filled: limit buy 0.2 lots at 1.0951.", None, 4,
+               None),
+        LogRow(t, "warning", "execution",
+               "Order rejected: market sell 0.1 lots; reason: MT5 10019: No money.", None, 5, None),
+        LogRow(t, "info", "execution", "Position filled: sell 0.2 lots at 1.09; reason: stop_loss.",
+               None, None, None),
+    ]  # fmt: skip
+
+
+def test_events_ac_6_a_trade_row_names_its_exit_reason_and_net_pnl() -> None:
+
+    exit_ = START + timedelta(hours=1)
+    t = Trade(1, START, 1.1, exit_, 1.0995, 0.1, -5.0, -8.12, "stop_loss", commission=-0.6,
+              swap=-2.52)  # fmt: skip
+    assert trade_row(3, t) == LogRow(
+        exit_, "info", "execution", "Trade 3 closed by stop_loss: net P&L -8.12 USD.", 3, None,
+        None,
+    )  # fmt: skip
+
+
+def test_events_ac_7_a_requote_row_names_the_code_comment_and_try() -> None:
+
+    assert requote_row(START, 2, 10020, "Prices changed", 3) == LogRow(
+        START, "warning", "execution", "MT5 requoted try 3: 10020 Prices changed.", None, 2, None
+    )
+
+
+def test_events_ac_8_run_rows_say_start_resume_or_stop() -> None:
+
+    a, b = START + timedelta(minutes=4), START + timedelta(minutes=9)
+    assert [run_row(START, k).message for k in ("started", "stopped")] == [
+        "Run started.",
+        "Run stopped.",
+    ]
+    resumed = run_row(START, "resumed", (a, b))
+    assert resumed == LogRow(
+        START, "info", "run",
+        "Run resumed after a restart of the live service; the steps from 2025-01-06 00:04 UTC "
+        "to 2025-01-06 00:09 UTC got no order.", None, None, None,
+    )  # fmt: skip
+    assert run_row(START, "resumed").message.endswith("; every step got its orders.")
+
+
+def test_events_ac_9_a_failed_row_is_an_error_with_the_run_error() -> None:
+
+    assert failed_row(START, "boom") == LogRow(
+        START, "error", "run", "Run failed: boom", None, None, None
+    )
+
+
+def test_events_ac_10_and_11_outage_rows() -> None:
+    assert lost_row(START, "MT5 bridge unavailable") == LogRow(
+        START, "warning", "run", "MT5 has not answered for 60 s or more: MT5 bridge unavailable",
+        None, None, None,
+    )  # fmt: skip
+    assert back_row(START, 125).message == "MT5 answers again after 2 h 05 m."
+    assert back_row(START, 1).message == "MT5 answers again after 1 m."

@@ -165,7 +165,18 @@ def test_the_table_has_the_planned_indexes(tmp_path: Path) -> None:
     index = SqliteRunIndex(tmp_path / "x.sqlite3")
     names = {r[0] for r in index._db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"runs_type_name", "runs_symbol", "runs_requester", "runs_created"} <= names
-    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 10
+    index.close()
+
+
+def test_ac_19_the_newest_backtest_of_a_name_skips_live_runs(tmp_path: Path) -> None:
+    index = SqliteRunIndex(tmp_path / "x.sqlite3")
+    assert index.newest_backtest("sample_ma_cross", "a") is None
+    for n, over in [(1, {}), (3, {}), (5, {"run_mode": "live"}), (4, {"name": "b"})]:
+        index.add(row(n, **over))
+    assert index.newest_backtest("sample_ma_cross", "a") == row(3).run_id
+    assert index.newest_backtest("sample_ma_cross", "b") == row(4).run_id
+    assert index.newest_backtest("sample_ma_cross", "none") is None
     index.close()
 
 

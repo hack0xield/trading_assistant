@@ -1,14 +1,17 @@
 """`GET /api/v1/events` (B4-api AC-24, AC-26, AC-27, AC-29, 6.7)."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from api_server import api_client
 
 from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.domain.jobs.jobs import JobStatus, NewJob
 
 T0 = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+OPENAPI = Path(__file__).resolve().parent.parent / "web" / "openapi.json"
 
 
 def make(store: SqliteJobs, job_id: str, seed: int) -> None:
@@ -76,3 +79,21 @@ def test_feed_pages_filters_refusals_and_retention(tmp_path: Path) -> None:
     store.close()
     kept = client.get("/api/v1/events", params={"after": 0}).json()
     assert [e["event_id"] for e in kept["events"]] == [3, 4, 5]
+
+
+@pytest.fixture
+def openapi() -> dict:
+    """The app's schema as `web/openapi.json` holds it, which `test_openapi_schema.py` keeps equal
+    to the app's: building it again costs 0.2 s."""
+    return json.loads(OPENAPI.read_text(encoding="utf-8"))
+
+
+def test_events_ac_24_the_feed_serves_signal_and_problem_events_and_says_how_long_it_keeps_them(
+    openapi: dict,
+) -> None:
+    schema = openapi
+    assert set(schema["webhooks"]) >= {"trade_signal", "strategy_signal", "live_run.problem"}
+    doc = schema["paths"]["/api/v1/events"]["get"]["description"]
+    assert "24 h" in doc and "30 days" in doc
+    types = schema["components"]["schemas"]["EventOut"]["properties"]["data"]["description"]
+    assert "`trade_signal`" in types and "`live_run.problem`" in types

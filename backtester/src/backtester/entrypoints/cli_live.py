@@ -88,6 +88,11 @@ def add_parser(groups: argparse._SubParsersAction) -> None:
         dest="from_day",
         help=f"first warm-up day, YYYY-MM-DD (default {DEFAULT_WARMUP_DAYS} days before now)",
     )
+    start.add_argument(
+        "--signals",
+        action="store_true",
+        help="send signal events to agents (a signal run always does)",
+    )
     stop = commands.add_parser("stop", help="stop a running run")
     stop.add_argument("run_id")
     stop.add_argument(
@@ -146,6 +151,7 @@ def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) ->
         login,
         server,
         name=name,
+        signals=args.signals,
     )
     catalog = SqliteCatalog(ctx.db_path)
     try:
@@ -171,6 +177,7 @@ def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) ->
         server=server,
         seed=request.seed,
         now=now,
+        signals=args.signals,
     )
 
     def taken() -> bool:

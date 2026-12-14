@@ -446,6 +446,10 @@ class LiveRunFiles:
         self._table(folder, "log.parquet", log_table(log))
         self._json(folder, "record.json", record)
 
+    def record(self, run_id: str) -> dict:
+        """The run's `record.json` as it is now; a rename changes it (B3-live-events 6.8)."""
+        return json.loads((self._folder(run_id) / "record.json").read_text(encoding="utf-8"))
+
     def load(self, run_id: str) -> StoredLive:
         """Read the record and the data files back into the objects `update` took, for a resume
         (D-5). Rows come in the order the files keep them."""
@@ -491,11 +495,26 @@ class LiveRunFiles:
             orders=[OrderEvent(**r) for r in rows("orders.parquet")],
             signals=[Signal(**r) for r in rows("signals.parquet")],
             metrics=json.loads((folder / "metrics.json").read_text(encoding="utf-8")),
+            log=[
+                LogRow(
+                    r["time"],
+                    r["level"],
+                    r["source"],
+                    r["message"],
+                    r["trade"],
+                    r["order_id"],
+                    r["signal"],
+                )
+                for r in (rows("log.parquet") if (folder / "log.parquet").is_file() else [])
+            ],  # fmt: skip
         )
 
-    def seal(self, run_id: str, record: dict) -> None:
-        """Write the final `record.json`; the folder takes no write after it."""
+    def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
+        """Write the final `record.json`, and `log.parquet` from `log` when given; the folder
+        takes no write after it."""
         folder = self._folder(run_id)
+        if log is not None:
+            self._table(folder, "log.parquet", log_table(log))
         self._json(folder, "record.json", record)
         self._sealed.add(run_id)
 

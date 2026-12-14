@@ -16,6 +16,7 @@ from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.domain.jobs.jobs import Job, JobStatus, NewJob
+from backtester.domain.market.broker import iso_utc
 from backtester.domain.runs.index import IndexRow, index_row
 from backtester.entrypoints import worker as worker_mod
 from backtester.entrypoints.webhook import WebhookSender
@@ -680,6 +681,45 @@ def test_old_events_are_deleted_once_an_hour(rig: Rig) -> None:
     rig.clock.advance(2)
     rig.worker.tick()
     assert [e["job_id"] for e in rig.store.events(0, [], 10)] == []  # J2 is now over 30 days
+
+
+def test_events_ac_24_signal_and_problem_events_are_pushed_as_the_feed_holds_them(
+    rig: Rig,
+) -> None:
+    from backtester.adapters.storage.live_runs import SqliteLiveRuns
+
+    live = SqliteLiveRuns(rig.db)
+    types = ["strategy_signal", "trade_signal", "live_run.problem"]
+    for n, type_ in enumerate(types):
+        live.add({
+            "type": type_, "time_utc": iso_utc(rig.clock.now()), "job_id": None, "run_id": "R",
+            "requester": "a", "data": {"n": n},
+        })  # fmt: skip
+    rig.worker.tick()
+    assert [e["type"] for e in rig.sent] == types
+    assert rig.sent == rig.store.events(0, [], 10)  # the feed's JSON, in ID order
+    live.close()
+
+
+def test_events_ac_27_signal_events_older_than_24_h_are_deleted_within_an_hour(rig: Rig) -> None:
+    from backtester.adapters.storage.live_runs import SqliteLiveRuns
+
+    live = SqliteLiveRuns(rig.db)
+
+    def add(type_: str, age: timedelta) -> None:
+        at = rig.clock.now() - age
+        live.add({
+            "type": type_, "time_utc": iso_utc(at), "job_id": None, "run_id": "R", "requester": "a",
+            "data": {},
+        })  # fmt: skip
+
+    for type_ in ("trade_signal", "strategy_signal", "live_run.problem", "live_run.status"):
+        add(type_, timedelta(hours=25))
+    add("trade_signal", timedelta(hours=23))
+    rig.worker.tick()
+    kept = [e["type"] for e in rig.store.events(0, [], 10)]
+    assert kept == ["live_run.problem", "live_run.status", "trade_signal"]  # others stay 30 days
+    live.close()
 
 
 # AC-36

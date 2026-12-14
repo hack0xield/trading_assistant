@@ -23,6 +23,7 @@ from fakes import (
     FakeLiveRunStore,
     FakeOrderTerminal,
     FakeRunIndex,
+    FakeStrategyRuns,
     LiveTerminal,
     spec_values,
 )
@@ -113,11 +114,13 @@ class Live:
     runs: FakeLiveRunStore = field(default_factory=FakeLiveRunStore)
     index: FakeRunIndex = field(default_factory=FakeRunIndex)
     events: FakeEvents = field(default_factory=FakeEvents)
+    strategies: FakeStrategyRuns = field(default_factory=FakeStrategyRuns)
     datasets: FakeDatasetStore = field(default_factory=stored_calendar)
     at_time: list[tuple[datetime, Callable[[], None]]] = field(default_factory=list)
     log: list[dict] = field(default_factory=list)
     stop_at: datetime = utc(2025, 1, 6, 9, 6)
     keep_positions: bool = False
+    signals: bool = False  # `bt live start --signals`
 
     def __post_init__(self) -> None:
         self.terminal.clock = self.clock
@@ -159,6 +162,7 @@ class Live:
             LOGIN,
             SERVER,
             name="eurusd_m1",
+            signals=self.signals,
         )
 
     def run(
@@ -185,6 +189,7 @@ class Live:
             runs=self.runs,
             index=self.index,
             events=self.events,
+            strategies=self.strategies,
             definitions={SPECS: SPECS_D, CALENDAR: CALENDAR_D},
             datasets=self.datasets,
             make_rng=random.Random,

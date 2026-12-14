@@ -104,6 +104,34 @@ def test_ac_1_a_signal_run_takes_from(paths: Paths) -> None:
     assert (mode, status, warmup) == ("signal", "running", "2026-12-01")
 
 
+def test_events_ac_14_signals_flag_is_stored_on_the_row_and_kept_by_a_resume(
+    paths: Paths,
+) -> None:
+    from backtester.entrypoints.live import state_from_row
+
+    clock = service_claims(paths)
+    assert bt(clock, "start", str(paths.config), "--mode", "live", "--signals") == 0
+    s = store(paths)
+    [row] = s.active()
+    assert row.signals is True and state_from_row(row, None).request.signals is True
+    s.close()
+    clock = service_claims(paths)
+    assert bt(clock, "start", str(paths.config), "--mode", "live") == 0
+    s = store(paths)
+    plain = [r for r in s.active() if r.run_id != row.run_id]
+    assert [r.signals for r in plain] == [False]
+    s.close()
+
+
+def test_events_ac_15_a_signal_run_sends_with_or_without_the_flag(paths: Paths) -> None:
+    clock = service_claims(paths)
+    assert bt(clock, "start", str(paths.config), "--mode", "signal") == 0
+    s = store(paths)
+    [row] = s.active()
+    assert (row.mode, row.signals) == ("signal", False)  # the run sends by its mode (D-2)
+    s.close()
+
+
 @pytest.mark.parametrize("content", [None, "{not json", '{"type": "sample_ma_cross"}'])
 def test_ac_2_a_bad_config_exits_1_naming_the_path_and_creates_no_run(
     paths: Paths, capsys: pytest.CaptureFixture[str], content: str | None

@@ -558,10 +558,16 @@ def test_new_run_id() -> None:
 # B3-live-runner D-1: a live run's folder grows, then is sealed
 
 
+LOG = [
+    LogRow(T, "warning", "execution", "x", 1, 7, 2),
+    LogRow(T + H, "info", "run", "y", None, None, None),
+]
+
+
 def live_update(files: LiveRunFiles, trades: list[Trade], record: dict | None = None) -> None:
     files.update(
         RUN_ID, record=record or RECORD | {"status": "running"}, metrics=METRICS, trades=trades,
-        bars=BARS, elements=ELEMENTS, orders=ORDERS, signals=SIGNALS, equity=[], log=[],
+        bars=BARS, elements=ELEMENTS, orders=ORDERS, signals=SIGNALS, equity=[], log=LOG,
     )  # fmt: skip
 
 
@@ -591,6 +597,15 @@ def test_a_sealed_live_folder_takes_no_write(tmp_path: Path) -> None:
     assert pq.read_table(tmp_path / RUN_ID / "trades.parquet").num_rows == 2
 
 
+def test_a_seal_with_log_rows_writes_them_with_the_record(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    live_update(files, TRADES)
+    files.seal(RUN_ID, RECORD | {"status": "failed"}, LOG)
+    assert json.loads((tmp_path / RUN_ID / "record.json").read_text())["status"] == "failed"
+    assert files.load(RUN_ID).log == list(LOG)
+
+
 def test_a_live_folder_is_never_made_over_an_existing_one(tmp_path: Path) -> None:
     files = LiveRunFiles(tmp_path)
     files.create(RUN_ID, RECORD)
@@ -610,6 +625,13 @@ def test_a_live_folder_loads_back_into_the_objects_it_was_updated_with(tmp_path:
     assert stored.signals == sorted(SIGNALS, key=lambda s: s.time)
     assert stored.elements == sorted(ELEMENTS, key=lambda e: (e.name, e.time, e.view))
     assert stored.metrics == json.loads(json.dumps(METRICS))
+    assert stored.log == LOG
+
+
+def test_a_folder_created_with_no_update_loads_an_empty_log(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    assert files.load(RUN_ID).log == []
 
 
 def test_a_live_folder_appears_only_once_create_wrote_it_all(

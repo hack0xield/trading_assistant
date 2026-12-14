@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,16 @@ ORDER = {
     "created": "julianday(created_utc) DESC, run_id DESC",
     "net_usd": "net_usd DESC, julianday(created_utc) DESC, run_id DESC",
 }
+
+
+def _newest_backtest(db: sqlite3.Connection, type_: str, name: str) -> str | None:
+    """The run ID of the newest `run_mode = 'backtest'` row by `created_utc`."""
+    row = db.execute(
+        "SELECT run_id FROM runs WHERE type = ? AND name = ? AND run_mode = 'backtest' "
+        "ORDER BY julianday(created_utc) DESC, run_id DESC LIMIT 1",
+        (type_, name),
+    ).fetchone()
+    return None if row is None else row[0]
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,19 @@ class SqliteRunIndex:
 
     def close(self) -> None:
         self._db.close()
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """The index's write lock (`BEGIN IMMEDIATE`) until the block ends, as `rename_run`
+        takes it; the block's `add` commits with it, or rolls back on an error (B3-live-events
+        6.8)."""
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
 
     def add(self, row: IndexRow) -> None:
         self._db.execute(
@@ -115,6 +139,10 @@ class SqliteRunIndex:
         ).fetchall()
         rows.sort(key=lambda r: (datetime.fromisoformat(r[1]), r[0]), reverse=True)
         return [r[0] for r in rows]
+
+    def newest_backtest(self, type_: str, name: str) -> str | None:
+        """The ID of the newest backtest of that type and name, or None."""
+        return _newest_backtest(self._db, type_, name)
 
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (AC-37)."""
@@ -185,6 +213,10 @@ class ReadOnlyRunIndex:
             "SELECT run_id FROM runs WHERE type = ? AND name = ? ORDER BY run_id", (type_, name)
         )
         return [r[0] for r in rows]
+
+    def newest_backtest(self, type_: str, name: str) -> str | None:
+        """The ID of the newest backtest of that type and name, or None."""
+        return _newest_backtest(self._db, type_, name)
 
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (B1-run-store AC-37)."""

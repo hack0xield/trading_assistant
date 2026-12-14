@@ -306,6 +306,19 @@ def test_events_for_each_ending(jobs: SqliteJobs) -> None:
     assert jobs.last_event_id() == 5
 
 
+def test_ac_27_events_before_a_time_are_deleted_only_for_the_given_types(
+    jobs: SqliteJobs,
+) -> None:
+    for i in range(1, 4):
+        jobs.submit(new(f"J{i}", seed=i), None, T0)
+        jobs.cancel(f"J{i}", T0 + timedelta(seconds=i * 10))
+    late = T0 + timedelta(seconds=100)
+    assert jobs.delete_events_before(late, ["trade_signal"]) == 0
+    assert len(jobs.events(0, [], 10)) == 3
+    assert jobs.delete_events_before(late, ["job.finished"]) == 3
+    assert jobs.events(0, [], 10) == []
+
+
 def test_events_paging_types_and_retention(jobs: SqliteJobs) -> None:
     for i in range(1, 4):
         jobs.submit(new(f"J{i}", seed=i), None, T0)
