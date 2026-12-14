@@ -52,7 +52,7 @@ from backtester.domain.runs.chart import (
     merge_bars,
     snap,
 )
-from backtester.domain.runs.log import LEVELS, LogRow, terminal_off_since
+from backtester.domain.runs.log import LEVELS, LogRow, is_lost, terminal_off_since
 from backtester.domain.runs.summary import run_status
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
@@ -702,6 +702,38 @@ class RunReader:
         for batch in _scan(path, ["level"], None):
             for item in pc.value_counts(batch.column("level")).to_pylist():
                 counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
+        return counts
+
+    def since_counts(self, run_id: str, since: datetime) -> dict:
+        """`{"trades", "net_usd", "signals", "orders_rejected", "outages"}` after `since`
+        (B3-live-launcher AC-36, AC-38, D-3): the trades whose exit time, the signals and
+        `rejected` order events whose time, and the lost log rows whose time is after it, and the
+        trades' `usd` summed to cents. Each scan reads only its columns; a missing file counts 0."""
+        folder = self._folder(run_id)
+        cut = pa.scalar(to_ms(since), TIME)
+        counts = {"trades": 0, "net_usd": 0.0, "signals": 0, "orders_rejected": 0, "outages": 0}
+        path = folder / "trades.parquet"
+        if path.is_file():
+            for batch in _scan(path, ["usd"], pc.field("exit_time") > cut):
+                counts["trades"] += batch.num_rows
+                counts["net_usd"] += pc.sum(batch.column("usd")).as_py() or 0.0
+        path = folder / "signals.parquet"
+        if path.is_file():
+            for batch in _scan(path, ["time"], pc.field("time") > cut):
+                counts["signals"] += batch.num_rows
+        path = folder / "orders.parquet"
+        if path.is_file():
+            where = (pc.field("time") > cut) & (pc.field("event") == "rejected")
+            for batch in _scan(path, ["time"], where):
+                counts["orders_rejected"] += batch.num_rows
+        path = folder / "log.parquet"
+        if path.is_file():
+            where = (pc.field("time") > cut) & (pc.field("source") == "run")
+            for batch in _scan(path, LOG_SCHEMA.names, where):
+                for r in batch.to_pylist():
+                    row = LogRow(r["time"], r["level"], r["source"], r["message"], None, None, None)
+                    counts["outages"] += is_lost(row)
+        counts["net_usd"] = round(counts["net_usd"], 2) + 0.0
         return counts
 
     def live_state(self, run_id: str) -> dict:

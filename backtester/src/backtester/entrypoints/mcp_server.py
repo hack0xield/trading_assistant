@@ -177,6 +177,16 @@ def build_mcp(
         }
         return await go(ctx, "GET", f"{API}/runs", params=params)
 
+    async def list_live_runs(
+        ctx: Context,
+        mode: Annotated[
+            Literal["live", "signal"] | None,
+            Field(description="Only running runs of this mode; both when left out."),
+        ] = None,
+    ) -> CallToolResult:
+        params = {"running": True, "mode": mode, "limit": 100}
+        return await go(ctx, "GET", f"{API}/runs", params=params)
+
     async def get_run_summary(
         ctx: Context,
         run_id: RunId,
@@ -331,6 +341,11 @@ def build_mcp(
         (
             find_runs,
             "Stored runs matching every filter given, newest first or by net profit, paged.",
+        ),
+        (
+            list_live_runs,
+            "The live and signal runs running now, each with its link, position, terminal state "
+            "and stop request.",
         ),
         (get_run_summary, "One run's numbers and what they came from, with its link."),
         (compare_runs, "Summaries of 2 to 10 runs side by side and the config values that differ."),

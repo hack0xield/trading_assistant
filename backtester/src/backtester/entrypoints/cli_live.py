@@ -28,19 +28,26 @@ from backtester.adapters.mt5.profiles import load_profile_files
 from backtester.adapters.storage.catalog import SqliteCatalog
 from backtester.adapters.storage.live_runs import LiveRow, SqliteLiveRuns
 from backtester.adapters.storage.run_files import RunReader
-from backtester.adapters.storage.ulid import is_run_id, new_run_id
+from backtester.adapters.storage.ulid import is_run_id
 from backtester.app.live import (
     STOP_SECONDS,
     LiveRefused,
     LiveRequest,
     _run_profile,
-    check_start,
 )
 from backtester.domain.market.broker import format_time
 from backtester.domain.strategy.config import ParsedConfig
+from backtester.entrypoints.live_control import (
+    TAKE_SECONDS,
+    NoLiveRun,
+    NotRunning,
+    NotTaken,
+    start_run,
+    stop_run,
+    wait_until,
+)
 
 DEFAULT_WARMUP_DAYS = 90
-TAKE_SECONDS = 30.0  # the service takes a run or a stop request within this long (AC-8, AC-53)
 # A stop ends within this long of being taken: the run tries its cancels and closes for 60 s
 # (AC-32) and starts none after that, but a bridge that does not answer can still hold one
 # close and the read after it (orders, positions and deals) for their timeouts, which is longer
@@ -53,7 +60,6 @@ END_SECONDS = (
     + 3 * (CONNECT_TIMEOUT + DEFAULT_READ_TIMEOUT)
     + 30.0
 )
-POLL_SECONDS = 0.5
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -73,7 +79,7 @@ class LiveContext:
     bridge_url: str
     brokers: Path
     base_url: str | None
-    read_config: Callable[[str], tuple[object, ParsedConfig]]
+    read_config: Callable[[str, bool], tuple[object, ParsedConfig]]  # path, live mode
     account: Callable[[], tuple[int, str]]
 
 
@@ -101,22 +107,6 @@ def add_parser(groups: argparse._SubParsersAction) -> None:
     commands.add_parser("list", help="list the running live and signal runs")
 
 
-def _wait(
-    done: Callable[[], bool],
-    seconds: float,
-    sleep: Callable[[float], None],
-    monotonic: Callable[[], float],
-) -> bool:
-    """True once `done()`, False after `seconds` without it."""
-    start = monotonic()
-    while True:
-        if done():
-            return True
-        if monotonic() - start >= seconds:
-            return False
-        sleep(POLL_SECONDS)
-
-
 def _warmup_from(value: str | None, today: date) -> date:
     """`--from`, or 90 days before the start; it must be a date before the start (AC-9)."""
     if value is None:
@@ -137,7 +127,8 @@ def _link(ctx: LiveContext, run_id: str) -> str | None:
 
 
 def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) -> int:
-    data, parsed = ctx.read_config(args.config)
+    live = args.mode == "live"  # Costs neither checked nor stored (B3-live-launcher D-8)
+    data, parsed = ctx.read_config(args.config, live)
     now = ctx.now()
     warmup = _warmup_from(args.from_day, now.date())
     login, server = ctx.account()
@@ -153,48 +144,39 @@ def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) ->
         name=name,
         signals=args.signals,
     )
+    assert isinstance(data, dict)
+    if live:
+        data = {k: v for k, v in data.items() if k != "costs"}
     catalog = SqliteCatalog(ctx.db_path)
     try:
         profiles = load_profile_files(ctx.brokers)
         profile = _run_profile(login, server, catalog, profiles)
         terminal = Mt5(BridgeClient(ctx.bridge_url), profile)
         try:
-            check_start(request, terminal, catalog, profiles)
+            row = start_run(
+                store,
+                request,
+                data,
+                terminal=terminal,
+                catalog=catalog,
+                profiles=profiles,
+                now=ctx.now,
+                sleep=ctx.sleep,
+                monotonic=ctx.monotonic,
+            )
         except LiveRefused as e:
             raise LiveError(clean(str(e))) from e
+        except NotTaken as e:
+            raise LiveError(
+                f"the live service is not running: it did not take run {e.run_id} within "
+                f"{TAKE_SECONDS:.0f} s, so the run will not start"
+            ) from e
     finally:
         catalog.close()
-    run_id = new_run_id()
-    assert isinstance(data, dict)
-    store.create(
-        run_id,
-        mode=args.mode,
-        config=data,
-        name=name,
-        requester=request.requester,
-        warmup_from=warmup.isoformat(),
-        login=login,
-        server=server,
-        seed=request.seed,
-        now=now,
-        signals=args.signals,
-    )
-
-    def taken() -> bool:
-        row = store.get(run_id)
-        return row is None or row.status != "starting"
-
-    if not _wait(taken, TAKE_SECONDS, ctx.sleep, ctx.monotonic) and store.abandon(
-        run_id, ctx.now()
-    ):
-        raise LiveError(
-            f"the live service is not running: it did not take run {run_id} within "
-            f"{TAKE_SECONDS:.0f} s, so the run will not start"
-        )
-    row = store.get(run_id)
-    if row is None or row.status != "running":
-        status = "missing" if row is None else row.status
-        error = f": {clean(row.error)}" if row is not None and row.error else ""
+    run_id = row.run_id
+    if row.status != "running":
+        status = row.status
+        error = f": {clean(row.error)}" if row.error else ""
         raise LiveError(f"run {run_id} did not start, it is {status}{error}")
     print(f"run: {run_id}", file=ctx.out)
     link = _link(ctx, run_id)
@@ -217,22 +199,18 @@ def _stop(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) -> 
     run_id = args.run_id
     if not is_run_id(run_id):
         raise LiveError(f"{clean(run_id)} is not a run ID")
-    row = store.get(run_id)
-    if row is None:
-        raise LiveError(f"no live or signal run {run_id}")
-    if row.status != "running":
-        raise LiveError(f"run {run_id} is {row.status}, not running")
-    if not store.request_stop(run_id, args.keep_positions, ctx.now()) and (
-        row.stop_requested_utc is None
-    ):
-        current = store.get(run_id)
-        raise LiveError(f"run {run_id} is {current.status if current else 'gone'}, not running")
+    try:
+        stop_run(store, run_id, args.keep_positions, ctx.now())
+    except NoLiveRun:
+        raise LiveError(f"no live or signal run {run_id}") from None
+    except NotRunning as e:
+        raise LiveError(f"run {run_id} is {e.status}, not running") from None
 
     def taken() -> bool:
         current = store.get(run_id)
         return current is None or current.stop_taken_utc is not None or current.status != "running"
 
-    if not _wait(taken, TAKE_SECONDS, ctx.sleep, ctx.monotonic):
+    if not wait_until(taken, TAKE_SECONDS, ctx.sleep, ctx.monotonic):
         raise LiveError(
             f"the live service is not running: it did not take the stop request for run "
             f"{run_id} within {TAKE_SECONDS:.0f} s; the request is kept"
@@ -242,7 +220,7 @@ def _stop(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) -> 
         current = store.get(run_id)
         return current is None or current.status != "running"
 
-    if not _wait(ended, END_SECONDS, ctx.sleep, ctx.monotonic):
+    if not wait_until(ended, END_SECONDS, ctx.sleep, ctx.monotonic):
         raise LiveError(f"run {run_id} did not end within {END_SECONDS:.0f} s of the stop")
     final = store.get(run_id)
     assert final is not None

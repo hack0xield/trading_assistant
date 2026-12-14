@@ -144,6 +144,65 @@ def test_ac_2_a_bad_config_exits_1_naming_the_path_and_creates_no_run(
     assert rows(paths) == []
 
 
+BAD_COSTS = [
+    None,
+    {"spread_points": -1},
+    {"spread_points": "abc"},
+    {"spread_points": 1, "min_spread_points": 5},
+]
+
+
+def costs_config(p: Paths, costs: dict | None) -> str:
+    """The test config with `costs` (left out when None), written beside it; its path."""
+    data = json.loads(p.config.read_text())
+    data.pop("costs")
+    if costs is not None:
+        data["costs"] = costs
+    path = p.root / "odd_costs.json"
+    path.write_text(json.dumps(data))
+    return str(path)
+
+
+@pytest.mark.parametrize("costs", [*BAD_COSTS, {"spread_points": 10}])
+def test_ac_48_ac_49_a_live_start_ignores_the_costs_and_stores_none(
+    paths: Paths, costs: dict | None
+) -> None:
+    from backtester.entrypoints.live import state_from_row
+
+    assert bt(service_claims(paths), "start", costs_config(paths, costs), "--mode", "live") == 0
+    s = store(paths)
+    [row] = s.active()
+    s.close()
+    assert (row.mode, row.status) == ("live", "running")
+    assert "costs" not in row.config
+    assert row.config["params"] == {"fast": 2, "slow": 5}
+    # the live service reads the row, and its resume, without the costs (AC-49)
+    assert state_from_row(row, None).request.mode == "live"
+
+
+@pytest.mark.parametrize("costs", BAD_COSTS)
+def test_ac_50_a_signal_start_with_bad_costs_exits_1_naming_them(
+    paths: Paths, capsys: pytest.CaptureFixture[str], costs: dict | None
+) -> None:
+    path = costs_config(paths, costs)
+    assert bt(Clock(), "start", path, "--mode", "signal") == 1
+    err = capsys.readouterr().err
+    assert path in err and "costs" in err
+    assert rows(paths) == []
+
+
+def test_ac_48_a_live_start_still_checks_every_other_field(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(paths.config.read_text()) | {"costs": {"spread_points": -1}}
+    data["params"] = {"fast": "x"}
+    path = paths.root / "bad_params.json"
+    path.write_text(json.dumps(data))
+    assert bt(Clock(), "start", str(path), "--mode", "live") == 1
+    assert "params" in capsys.readouterr().err
+    assert rows(paths) == []
+
+
 def test_ac_3_the_cli_shows_the_refusal_of_a_non_demo_account(
     paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -326,6 +326,8 @@ def test_account_fields_and_mode_names(api: TestClient) -> None:
         "margin_mode": "hedging",
         "leverage": 100,
         "currency": "USD",
+        "balance": 10_000.0,
+        "equity": 10_050.5,
     }
 
 

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
 from backtester.adapters.storage.configs import ConfigStore
+from backtester.adapters.storage.live_runs import stop_requests
 from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, RunRunning, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex
@@ -42,7 +43,7 @@ from backtester.domain.strategy.config import (
     parse_config,
 )
 from backtester.entrypoints.api_jobs import Detail
-from backtester.entrypoints.api_lists import TIME, UNAVAILABLE
+from backtester.entrypoints.api_lists import STOP_NOTE, TIME, UNAVAILABLE
 
 ORDER_TYPES = ("market", "limit", "stop", "close", "position")  # B2-run-viewer AC-60
 
@@ -307,6 +308,7 @@ OFF_NOTE = (
 
 
 class RunOut(_Out):
+    stop_requested: str | None = Field(description=STOP_NOTE)
     position: PositionOut | None = Field(description=POSITION_NOTE)
     terminal_off_since: str | None = Field(description=OFF_NOTE)
     record: RecordOut
@@ -503,7 +505,22 @@ class CompareRunOut(_Out):
     short_history: bool = Field(description="whether the run accepted a short history")
 
 
+class SinceOut(_Out):
+    """What a live or signal run did after the `since` time (B3-live-launcher AC-36, D-3)."""
+
+    from_: str = Field(alias="from", description="the `since` value, UTC")
+    trades: int = Field(description="the run's trades whose exit time is after `from`")
+    net_usd: float = Field(description="those trades' profit plus commission and swap, in USD")
+    position: PositionOut | None = Field(description=POSITION_NOTE)
+    signals: int = Field(description="the strategy signals after `from`")
+    orders_rejected: int = Field(description="the `rejected` order events after `from`")
+    outages: int = Field(description="the terminal outages that began after `from`")
+
+
 class RunSummaryOut(CompareRunOut):
+    since: SinceOut | None = Field(
+        description="the run's counts after the `since` query value; null without `since`"
+    )
     params: dict[str, Any] | None = Field(
         description="the `params` of the run's stored config; null when it has none"
     )
@@ -666,7 +683,10 @@ def runs_router(
             "chart": reader.has_chart(run_id),
             "refused_orders": reader.refused_orders(run_id),  # B6-crowded-markers AC-10, AC-11
             **reader.live_state(run_id),  # B3-live-view AC-17, AC-28
+            "stop_requested": None,
         }
+        if index_path is not None and record.get("status") == "running":
+            body["stop_requested"] = stop_requests(index_path, [run_id]).get(run_id)  # AC-32
         quality = reader.quality(run_id)
         if quality is not None:
             body["quality"] = quality  # B2-run-panels AC-51
@@ -789,7 +809,17 @@ def runs_router(
                     raise missing(run_id) from None
                 if mode == "backtest":
                     raise HTTPException(422, "since applies to live and signal runs only")
-            return summary(run_id, strategy_counts())[0]
+            body = summary(run_id, strategy_counts())[0]
+            body["since"] = None
+            if since is not None:
+                cut = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+                try:
+                    counts = reader.since_counts(run_id, cut)
+                    position = reader.live_state(run_id)["position"]
+                except FileNotFoundError:
+                    raise missing(run_id) from None
+                body["since"] = {"from": since, "position": position, **counts}
+            return body
 
     # Registered last, so a 405 on a run path names GET in its Allow header, as before.
     if index_path is not None:

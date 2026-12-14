@@ -83,7 +83,7 @@ from backtester.domain.runs.log import (
 )
 from backtester.domain.runs.record import record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
-from backtester.domain.strategy.config import RunConfig
+from backtester.domain.strategy.config import RunConfig, config_dict
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal
@@ -700,6 +700,9 @@ class _LiveRun:
             [],
         )
         record["mode"] = self.mode
+        if self.mode == "live":  # it pays MT5's costs, not the config's (B3-live-launcher D-8)
+            record["config"] = config_dict(state.request.config, live=True)
+            record["config_sha256"] = sha256_json(record["config"])
         record["status"] = "running"
         record["live"] = {
             "warmup_from": state.request.warmup_from.isoformat(),

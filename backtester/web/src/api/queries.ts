@@ -24,6 +24,19 @@ export type PriceSymbol = components["schemas"]["SymbolOut"];
 export type StrategyType = components["schemas"]["StrategyTypeOut"];
 export type Job = components["schemas"]["JobOut"];
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export type MtAccount = {
+  login: number;
+  server: string;
+  trade_mode: string;
+  margin_mode: string;
+  leverage: number;
+  currency: string;
+  balance: number;
+  equity: number;
+};
+const START_LIVE_MS = 40_000;
+const STOP_RUN_MS = 10_000;
+type StopAnswer = components["schemas"]["StopOut"];
 export type LogLevel = "info" | "warning" | "error";
 
 /** An answer that is not 2xx (`status`), or no answer at all (`status` null). */
@@ -587,6 +600,81 @@ export function useSubmitJob() {
       void client.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
+}
+
+/** The terminal's account, read once while `enabled` (Launch in Live or Signal) and never again
+ * on focus, a segment switch or a timer (B3-live-launcher AC-12, 7.1); the cache entry goes with
+ * the page, so the next Launch open reads again. */
+export function useMt5Account(enabled: boolean) {
+  return useQuery({
+    queryKey: ["mt5-account"],
+    enabled,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: async () =>
+      (await answer(() => api.GET("/api/v1/mt5/account"))) as unknown as MtAccount,
+  });
+}
+
+/** `POST /api/v1/live-runs`: the answer, or an `ApiError` with the `detail` (AC-24). 40 s without
+ * an answer counts as no answer (the API waits up to 30 s for the `live` service). */
+export function useStartLive() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: components["schemas"]["LiveStartIn"]) =>
+      (await sent(() =>
+        api.POST("/api/v1/live-runs", { body, signal: AbortSignal.timeout(START_LIVE_MS) }),
+      )) as components["schemas"]["LiveStartOut"],
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["live-runs"] });
+      void client.invalidateQueries({ queryKey: ["run-list"] });
+    },
+  });
+}
+
+/** `POST /api/v1/runs/{run_id}/stop`: `stop(keepPositions)` throws an `ApiError`; 10 s without an
+ * answer counts as no answer (AC-34). On 202 the run's `stop_requested` is set in the run and the
+ * Live now caches at once (AC-33); on 409 the run and the lists are read again, so the page shows
+ * the run's ended state (AC-35). */
+export function useStopRun(runId: string) {
+  const client = useQueryClient();
+  const ended = () => {
+    void client.invalidateQueries({ queryKey: ["run", runId] });
+    void client.invalidateQueries({ queryKey: ["live-runs"] });
+    void client.invalidateQueries({ queryKey: ["run-list"] });
+  };
+  const mutation = useMutation({
+    mutationFn: async (keepPositions: boolean) =>
+      (await sent(() =>
+        api.POST("/api/v1/runs/{run_id}/stop", {
+          ...path(runId),
+          body: { keep_positions: keepPositions },
+          signal: AbortSignal.timeout(STOP_RUN_MS),
+        }),
+      )) as StopAnswer,
+    onSuccess: (out) => {
+      client.setQueryData<Run>(["run", runId], (run) =>
+        run ? { ...run, stop_requested: out.stop_requested } : run,
+      );
+      client.setQueriesData<{ runs: RunRow[] }>(
+        { queryKey: ["live-runs"] },
+        (list) =>
+          list && {
+            ...list,
+            runs: list.runs.map((r) =>
+              r.run_id === runId ? { ...r, stop_requested: out.stop_requested } : r,
+            ),
+          },
+      );
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) ended();
+    },
+  });
+  return (keepPositions: boolean) => mutation.mutateAsync(keepPositions);
 }
 
 /** Cancels a queued or running job (B4-jobs AC-24, AC-25). */

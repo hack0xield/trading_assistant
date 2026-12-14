@@ -427,6 +427,9 @@ def test_api_gets_no_mt5_credentials(api: dict) -> None:
     assert api["environment"] == {
         "TZ": "UTC",
         "MT5_BRIDGE_URL": "http://mt5:8100",
+        # The account a started live run targets (B3-live-launcher D-1); never the password.
+        "MT5_LOGIN": DUMMY["MT5_LOGIN"],
+        "MT5_SERVER": DUMMY["MT5_SERVER"],
         # The run links of `GET /api/v1/runs` and the summary (B4-api AC-6, AC-9).
         "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
         "PUBLIC_HOST": "",  # B6-open-access AC-3

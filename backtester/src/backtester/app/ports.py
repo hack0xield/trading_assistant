@@ -47,7 +47,8 @@ class OrderTerminal(Protocol):
     bridge or a bridge error raises (on a non-demo account every write does, AC-42)."""
 
     def account(self) -> dict:
-        """`login`, `server`, `trade_mode`, `margin_mode`, `leverage` and `currency`."""
+        """`login`, `server`, `trade_mode`, `margin_mode`, `leverage`, `currency`,
+        `balance` and `equity`."""
         ...
 
     def positions(self) -> list[dict]:

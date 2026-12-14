@@ -35,6 +35,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Live and signal runs, `live` service, `bt live` | [B3-live-runner](../docs/specs/backtester/B3-live-runner/spec.md) |
 | Requote retries, live run log, signal and problem events | [B3-live-events](../docs/specs/backtester/B3-live-events/spec.md) |
 | Live view: run viewer and Runs page update on their own, Live now | [B3-live-view](../docs/specs/backtester/B3-live-view/spec.md) |
+| Live launcher: start and stop from the UI, `since` summary, `list_live_runs` | [B3-live-launcher](../docs/specs/backtester/B3-live-launcher/spec.md) |
 | Data page | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs, `worker` service, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API and `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
@@ -109,7 +110,7 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `WEB_BASE_URL`: base of the run links `bt` prints and the API answers: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
 - `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
 - `PUBLIC_ACCESS`: the proxy's mode where `PUBLIC_HOST` is set: `open` passes every request, writes and MCP included; `read-only` or empty passes only the read allowlist. Any other value stops `deploy.sh`.
-- `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
+- `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` and `api` services never get `MT5_PASSWORD`; `api` gets the login and server for the runs it starts.
 - `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it and waits while other runs and jobs hold the memory; empty or missing means no check for `bt`. Required by the `worker`, which does not start without it.
 - `JOB_WORKERS`: jobs run at once, default 2 (4 on `local`). `JOB_TIMEOUT_S`: seconds a job may compute after its bars are loaded, default 900.
 - `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each stored event there (three tries). Empty means no webhook.

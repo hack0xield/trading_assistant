@@ -43,6 +43,7 @@ READ_TOOLS = [
     "list_strategies",
     "get_strategy_config",
     "find_runs",
+    "list_live_runs",
     "get_run_summary",
     "compare_runs",
     "get_trades",
@@ -162,7 +163,8 @@ def test_b4_launcher_ac51_run_backtest_says_a_null_override_deletes_the_key(
 
 def test_ac3_no_tool_starts_stops_deletes_or_reads_mt5(world: McpApp) -> None:
     for tool in world.list_tools().tools:
-        assert not re.search(r"live|signal_run|delete|stop|start|mt5|price|account", tool.name)
+        pattern = r"(?<!list_)live|signal_run|delete|stop|start|mt5|price|account"
+        assert not re.search(pattern, tool.name)
     assert not any(w in TOOLS for w in ("get_price", "account_info"))
 
 

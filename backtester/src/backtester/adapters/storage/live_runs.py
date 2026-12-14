@@ -195,3 +195,28 @@ class SqliteLiveRuns:
     def last_heartbeat(self) -> datetime | None:
         row = self._db.execute("SELECT utc FROM live_heartbeat WHERE id = 1").fetchone()
         return None if row is None else datetime.fromisoformat(row[0])
+
+
+def stop_requests(db_path: Path, run_ids: list[str]) -> dict[str, str]:
+    """The stop request time of each `running` run among `run_ids` that has one, as
+    `YYYY-MM-DDTHH:MM:SSZ` (B3-live-launcher AC-32, D-5). Reads through a read-only connection and
+    answers `{}` when the file or the table is missing, so the API never creates either."""
+    if not run_ids or not db_path.is_file():
+        return {}
+    marks = ", ".join("?" * len(run_ids))
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+    except sqlite3.Error:
+        return {}
+    try:
+        db.execute("PRAGMA busy_timeout = 5000")
+        found = db.execute(
+            "SELECT run_id, stop_requested_utc FROM live_runs WHERE status = 'running' "
+            f"AND stop_requested_utc IS NOT NULL AND run_id IN ({marks})",
+            run_ids,
+        ).fetchall()
+    except sqlite3.OperationalError:  # no `live_runs` table yet
+        return {}
+    finally:
+        db.close()
+    return {run_id: f"{_time(at):%Y-%m-%dT%H:%M:%SZ}" for run_id, at in found}

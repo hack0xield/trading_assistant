@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backtester.adapters.storage.configs import ConfigStore
+from backtester.adapters.storage.live_runs import stop_requests
 from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter
 from backtester.domain.jobs.jobs import escape_controls
@@ -35,6 +36,12 @@ NAME_PATTERN = r"^[a-z0-9_-]{1,64}$"  # B4-jobs AC-3; `-` is also the empty name
 TYPE_RE, NAME_RE = re.compile(TYPE_PATTERN), re.compile(NAME_PATTERN)
 DAY = r"^\d{4}-\d{2}-\d{2}$"
 TIME = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
+
+
+STOP_NOTE = (
+    "UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for "
+    "every run without one (B3-live-launcher AC-32)."
+)
 
 
 def config_path(type_: str, name: str) -> str:
@@ -91,6 +98,7 @@ class RunRowOut(BaseModel):
         description="UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not "
         "answer; null when it does and for every other run."
     )
+    stop_requested: str | None = Field(description=STOP_NOTE)
 
 
 class RunPositionOut(BaseModel):
@@ -243,6 +251,7 @@ def lists_router(
             except (OSError, ValueError):  # the folder is gone or half-written
                 return {"position": None, "terminal_off_since": None}
 
+        asked = stop_requests(db_path, [r.run_id for r in rows if r.run_status == "running"])
         return RunsOut(
             runs=[
                 RunRowOut(
@@ -252,6 +261,7 @@ def lists_router(
                     trades=r.trades, net_usd=r.net_usd,
                     link=f"{web_base_url}/runs/{r.run_id}" if web_base_url else None,
                     mode=r.run_mode, status=r.run_status, **live(r.run_id, r.run_status),
+                    stop_requested=asked.get(r.run_id),
                 )
                 for r in rows
             ],

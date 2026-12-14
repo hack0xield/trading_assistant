@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { type RunRow, useLiveRuns } from "@/api/queries";
+import { type RunRow, useAccess, useLiveRuns, useStopRun } from "@/api/queries";
+import { StopRunDialog } from "@/components/StopRunDialog";
 import {
   Table,
   TableBody,
@@ -49,22 +50,45 @@ export function OpenRow({ runId, children }: { runId: string; children: ReactNod
   );
 }
 
+/** Stop… of a row with no stop request, where writes are allowed (B3-live-launcher AC-26, AC-43).
+ * The cell stops clicks and keys, so the dialog does not open the run. */
+function StopCell({ run }: { run: RunRow }) {
+  const access = useAccess();
+  const stop = useStopRun(run.run_id);
+  const mode = run.mode === "signal" ? "signal" : "live";
+  return (
+    <TableCell
+      className="text-right"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {access.data === true && !run.stop_requested && (
+        <StopRunDialog strategy={run.strategy || run.type} mode={mode} stop={stop} />
+      )}
+    </TableCell>
+  );
+}
+
 function LiveRow({ run, zone }: { run: RunRow; zone: string }) {
   const t = useT();
   const url = `/runs/${run.run_id}`;
-  const status = run.terminal_off_since
-    ? t("status_terminal_off_short")
-    : t(run.mode === "signal" ? "status_signal" : "status_live");
+  const status = run.stop_requested
+    ? t("status_stopping")
+    : run.terminal_off_since
+      ? t("status_terminal_off_short")
+      : t(run.mode === "signal" ? "status_signal" : "status_live");
   return (
     <OpenRow runId={run.run_id}>
-      <TableCell className={run.terminal_off_since ? "text-warning" : undefined}>
+      <TableCell
+        className={run.terminal_off_since && !run.stop_requested ? "text-warning" : undefined}
+      >
         <Link
           to={url}
           onClick={(e) => e.stopPropagation()}
           onAuxClick={(e) => e.stopPropagation()}
           className="underline"
         >
-          {status}
+          <span aria-live="polite">{status}</span>
         </Link>
       </TableCell>
       <TableCell>{t(run.mode === "signal" ? "kind_signal" : "kind_live")}</TableCell>
@@ -87,6 +111,7 @@ function LiveRow({ run, zone }: { run: RunRow; zone: string }) {
       >
         {run.position ? usd(run.position.floating_usd) : DASH}
       </TableCell>
+      <StopCell run={run} />
     </OpenRow>
   );
 }
@@ -131,6 +156,9 @@ export function LiveNow({ type, name }: { type?: string; name?: string }) {
                   {t(c)}
                 </TableHead>
               ))}
+              <TableHead className="w-0">
+                <span className="sr-only">{t("stop_button")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

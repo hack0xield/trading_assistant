@@ -14,6 +14,7 @@ import asyncio
 import signal
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -22,10 +23,17 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from backtester.adapters.mt5.client import clean
+from backtester.adapters.storage.live_runs import stop_requests
 from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.entrypoints.api_jobs import Detail
-from backtester.entrypoints.api_runs import OFF_NOTE, POSITION_NOTE, LogCountsOut, PositionOut
+from backtester.entrypoints.api_runs import (
+    OFF_NOTE,
+    POSITION_NOTE,
+    STOP_NOTE,
+    LogCountsOut,
+    PositionOut,
+)
 
 POLL_S = 1.0  # how often the folder is checked for a change
 PING_S = 5.0  # the longest time with nothing sent
@@ -47,6 +55,7 @@ class RunStreamOut(BaseModel):
     error: str | None = Field(description="the error of a failed run, as logged")
     position: PositionOut | None = Field(description=POSITION_NOTE)
     terminal_off_since: str | None = Field(description=OFF_NOTE)
+    stop_requested: str | None = Field(description=STOP_NOTE)
     end_utc: str = Field(description="the record's `period.end_utc`: the end of the last bar")
     counts: StreamCountsOut = Field(description="the rows the run's tables hold now")
 
@@ -75,6 +84,7 @@ def _message(state: dict) -> bytes:
 
 def stream_router(
     reader: RunReader,
+    db_path: Path | None = None,
     *,
     poll_s: float = POLL_S,
     ping_s: float = PING_S,
@@ -82,13 +92,24 @@ def stream_router(
     wait: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> APIRouter:
-    """The stream endpoint over the runs `reader` reads; `exiting`, `wait` and `clock` are
-    injected for tests."""
+    """The stream endpoint over the runs `reader` reads and the stop requests in the SQLite file
+    `db_path`; `exiting`, `wait` and `clock` are injected for tests."""
     router = APIRouter(prefix="/api/v1/runs")
+
+    def asked(run_id: str) -> str | None:
+        return stop_requests(db_path, [run_id]).get(run_id) if db_path is not None else None
 
     def read(run_id: str) -> tuple[tuple, dict]:
         # The stamp first: a write after it shows as a change at the next check.
-        return reader.stream_stamp(run_id), reader.stream_state(run_id)
+        stamp = reader.stream_stamp(run_id)
+        state = reader.stream_state(run_id)
+        return stamp, state | {
+            "stop_requested": asked(run_id) if state["status"] == "running" else None
+        }
+
+    def moved(run_id: str, stamp: tuple, stop: str | None) -> bool:
+        """Whether the run folder or its stop request differs from what was last sent."""
+        return reader.stream_stamp(run_id) != stamp or asked(run_id) != stop
 
     async def events(run_id: str, stamp: tuple, state: dict) -> AsyncIterator[bytes]:
         yield _message(state)
@@ -96,7 +117,7 @@ def stream_router(
         while state["status"] == "running" and not exiting():
             await wait(poll_s)
             try:
-                changed = await run_in_threadpool(reader.stream_stamp, run_id) != stamp
+                changed = await run_in_threadpool(moved, run_id, stamp, state["stop_requested"])
                 if changed:
                     stamp, state = await run_in_threadpool(read, run_id)
             except FileNotFoundError:  # the run was deleted meanwhile
