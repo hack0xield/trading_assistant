@@ -1,6 +1,6 @@
 # B3: Live launcher: start and stop live and signal runs from the UI, the `since` summary and MCP read tools
 
-- Status: in progress
+- Status: done
 - Stage: `B3.4`, `B3.11` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: — (settles `B6-open-access` 3.2 in D-6; fills the `since` summary `B4-api` D-3 reserved, in D-3)
 
