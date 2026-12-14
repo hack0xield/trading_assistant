@@ -1,7 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import {
   ApiError,
   type RunRow,
@@ -25,6 +25,7 @@ import {
 import { type Key, type Translate, useT } from "@/lib/i18n";
 import { browserZone, formatLocal, isoSeconds } from "@/lib/time";
 import { JobsBlock } from "./JobsBlock";
+import { LiveNow, OpenRow, usd } from "./LiveNow";
 
 export const PAGE_SIZE = 50;
 
@@ -151,37 +152,18 @@ function StrategyList({ type, name }: { type?: string; name?: string }) {
   );
 }
 
-function usd(n: number): string {
-  const text = Math.abs(n).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${text}`;
-}
-
 /** The whole row opens the run: a click or Enter in this tab, a Ctrl, Cmd or middle click in a new
  * one (AC-73–AC-75). The Run cell's link keeps its own behaviour. */
 function RunTableRow({ run, zone }: { run: RunRow; zone: string }) {
-  const navigate = useNavigate();
+  const t = useT();
   const url = `/runs/${run.run_id}`;
-  const openTab = () => window.open(url, "_blank", "noopener");
   return (
-    <TableRow
-      tabIndex={0}
-      className="cursor-pointer hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      onClick={(e) => (e.ctrlKey || e.metaKey ? openTab() : navigate(url))}
-      onAuxClick={(e) => {
-        if (e.button !== 1) return;
-        e.preventDefault();
-        openTab();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) navigate(url);
-      }}
-    >
+    <OpenRow runId={run.run_id}>
       <TableCell className="tabular-nums">
         {formatLocal(isoSeconds(run.created_utc), zone)}
       </TableCell>
+      <TableCell>{t(`kind_${run.mode}` as Key)}</TableCell>
+      <TableCell>{t(STATUS[run.status])}</TableCell>
       <TableCell translate="no">{run.strategy}</TableCell>
       <TableCell translate="no">
         {run.symbol} {run.timeframe}
@@ -207,12 +189,22 @@ function RunTableRow({ run, zone }: { run: RunRow; zone: string }) {
           {run.run_id}
         </Link>
       </TableCell>
-    </TableRow>
+    </OpenRow>
   );
 }
 
+/** A run that is not running: its end state (AC-24); `done` is a backtest's. */
+const STATUS: Record<RunRow["status"], Key> = {
+  done: "status_completed",
+  running: "status_live",
+  stopped: "status_stopped",
+  failed: "status_failed",
+};
+
 const COLUMNS: Key[] = [
   "col_created",
+  "col_kind",
+  "col_status",
   "col_strategy",
   "col_symbol_tf",
   "col_period",
@@ -226,7 +218,7 @@ function History({ type, name }: { type?: string; name?: string }) {
   const t = useT();
   const zone = browserZone();
   const [offset, setOffset] = useState(0);
-  const list = useRunList(type, name, offset, PAGE_SIZE);
+  const list = useRunList(type, name, offset, PAGE_SIZE, false);
   const runs = list.data?.runs ?? [];
   const total = list.data?.total ?? 0;
   return (
@@ -337,6 +329,7 @@ export function RunsPage() {
           {type === undefined ? t("all_runs") : name === undefined ? type : `${type} / ${name}`}
         </h1>
         <JobsBlock />
+        <LiveNow key={`live/${type}/${name}`} type={type} name={name} />
         <History key={`${type}/${name}`} type={type} name={name} />
       </main>
     </div>

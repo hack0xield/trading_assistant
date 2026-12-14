@@ -29,6 +29,9 @@ type Props = {
   onView: (range: Range) => void;
   onWhole: () => void;
   onAuto: () => void;
+  /** Shows the newest bar at the right edge at the same span (B3-live-view AC-6); set only while a
+   * live run's view leaves its newest bar, which is when the button shows. */
+  onFollow?: () => void;
   /** The phone's Legend button, shown after ‹ › below 768 px (AC-36). */
   legend?: ReactNode;
 };
@@ -55,6 +58,7 @@ export function ChartHeader({
   onView,
   onWhole,
   onAuto,
+  onFollow,
   legend,
 }: Props) {
   const t = useT();
@@ -150,7 +154,7 @@ export function ChartHeader({
         >
           <Plus />
         </Button>
-        {/* Auto and Whole run wrap together on a narrow phone. */}
+        {/* Auto, Follow latest and Whole run wrap together on a narrow phone. */}
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -162,6 +166,11 @@ export function ChartHeader({
           >
             {t("chart_auto")}
           </Button>
+          {onFollow && (
+            <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onFollow}>
+              {t("chart_follow_latest")}
+            </Button>
+          )}
           <Button variant="ghost" size="sm" className="max-md:h-11" onClick={onWhole}>
             {t("chart_whole_run")}
           </Button>

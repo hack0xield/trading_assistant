@@ -35,3 +35,29 @@ test("a click anywhere in a History row opens its run, a Ctrl+click in a new tab
   await expect(page).toHaveURL(new RegExp(`/runs/${RICH}$`));
   await expect(page.getByTestId("run-chart")).toHaveAttribute("data-bars", "400");
 });
+
+const LIVE = "01JFZ00000000000000000E2EA";
+
+test("Live now lists the running live run above History, and its row opens the viewer (AC-21, AC-24)", async ({
+  page,
+}) => {
+  await page.goto("/strategies");
+  const heading = page.getByRole("heading", { name: /Live now/ });
+  await expect(heading).toBeVisible();
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name: "● Live" }) })
+    .first();
+  await expect(row).toContainText("live");
+  await expect(row).toContainText("—");
+  // History leaves running runs out and adds Kind and Status.
+  await expect(page.getByRole("link", { name: LIVE })).toHaveCount(0);
+  const history = page.locator("section", {
+    has: page.getByRole("heading", { name: /^History/ }),
+  });
+  await expect(history.getByRole("columnheader", { name: "Kind" })).toBeVisible();
+  await expect(history.getByRole("columnheader", { name: "Status" })).toBeVisible();
+  await row.getByText("admin").click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${LIVE}$`));
+  await expect(page.getByTestId("run-status")).toContainText("● Live");
+});

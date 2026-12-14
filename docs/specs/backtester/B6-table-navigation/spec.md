@@ -4,6 +4,7 @@
 - Stage: `B6.3`, `B6.4`, `B6.5` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-panels` D-3, for sorting by # only (D-1)
 - Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-15, 3.8, 6.18
+- Changed later: B3-live-view (2026-12-14, after this spec was done): AC-7
 
 ## 1. Problem and motivation
 
@@ -53,7 +54,7 @@
 
 ### Sort by # (UI)
 
-- **AC-7** WHEN the run viewer opens a run, the Trades, Orders and Signals tables shall each show their rows oldest first, in file order. (covers `B6.4`, `BTS-1.35`)
+- **AC-7** WHEN the run viewer opens a run, the Trades, Orders and Signals tables shall each show their rows oldest first, in file order. (covers `B6.4`, `BTS-1.35`) *Changed after this spec was done, by B3-live-view AC-4 (D-5), 2026-12-14: a live or signal run's Trades, Orders and Signals tables open newest first; backtests keep oldest first.*
 - **AC-8** WHILE the viewport is 768 px or wider, the run viewer shall show the # header of the Trades and Signals tables and the Order ID header of the Orders table as a button reading `<header> ↑` while its table shows oldest first and `<header> ↓` while it shows newest first, its header cell carrying `aria-sort` `ascending` or `descending` to match. (covers `B6.4`, `BTS-1.35`)
 - **AC-9** WHILE the viewport is narrower than 768 px, the bar above the rows of the Trades, Orders and Signals tables shall show a button reading `↑ Oldest first` while its table shows oldest first and `↓ Newest first` while it shows newest first. (covers `B6.4`, `BTS-1.35`)
 - **AC-10** WHEN the admin presses the button of AC-8 or AC-9, the run viewer shall flip that table between oldest and newest first and show the first page of the new order, leaving the other tables' order and page as they were. (covers `B6.4`, `BTS-1.35`)

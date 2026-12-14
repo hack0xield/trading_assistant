@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backtester.adapters.storage.configs import ConfigStore
+from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex, RunFilter
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.timeframe import Timeframe
@@ -83,6 +84,21 @@ class RunRowOut(BaseModel):
     status: Literal["done", "running", "stopped", "failed"] = Field(
         description="`done` for a stored backtest; `running`, `stopped` or `failed` for live."
     )
+    position: RunPositionOut | None = Field(
+        description="A `running` run's open position; null while flat and for every other run."
+    )
+    terminal_off_since: str | None = Field(
+        description="UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not "
+        "answer; null when it does and for every other run."
+    )
+
+
+class RunPositionOut(BaseModel):
+    side: Literal["long", "short"]
+    volume: float = Field(description="lots")
+    price: float = Field(description="the average entry price")
+    floating_usd: float = Field(description="the account's equity minus its balance")
+    as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
 
 
 class RunsOut(BaseModel):
@@ -114,6 +130,7 @@ def lists_router(
     types: Mapping[str, type[Strategy]],
     tier_n: int,
     web_base_url: str | None = None,
+    reader: RunReader | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -187,13 +204,15 @@ def lists_router(
         created_after: Annotated[str | None, Query(pattern=TIME)] = None,
         mode: Literal["backtest", "live", "signal"] | None = None,
         status: Literal["done", "running", "stopped", "failed"] | None = None,
+        running: bool | None = None,
         sort: Literal["created", "net_usd"] = "created",
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
     ) -> RunsOut:
         """The indexed runs matching every filter given: newest first, or by net profit with
         `sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the
-        empty name."""
+        empty name. `running=false` leaves the `running` runs out and `running=true` keeps only
+        them (B3-live-view AC-29)."""
         found = RunFilter(
             type=type,
             name="" if strategy == NO_NAME else strategy,
@@ -205,6 +224,7 @@ def lists_router(
             created_after=_time(created_after, "created_after"),
             mode=mode,
             status=status,
+            running=running,
         )
         index = open_index()
         try:
@@ -214,6 +234,15 @@ def lists_router(
             raise HTTPException(503, UNAVAILABLE) from e
         finally:
             index.close()
+
+        def live(run_id: str, status: str) -> dict:
+            if status != "running" or reader is None:
+                return {"position": None, "terminal_off_since": None}
+            try:
+                return reader.live_state(run_id)
+            except (OSError, ValueError):  # the folder is gone or half-written
+                return {"position": None, "terminal_off_since": None}
+
         return RunsOut(
             runs=[
                 RunRowOut(
@@ -222,7 +251,7 @@ def lists_router(
                     first_day=r.first_day, last_day=r.last_day, requester=r.requester,
                     trades=r.trades, net_usd=r.net_usd,
                     link=f"{web_base_url}/runs/{r.run_id}" if web_base_url else None,
-                    mode=r.run_mode, status=r.run_status,
+                    mode=r.run_mode, status=r.run_status, **live(r.run_id, r.run_status),
                 )
                 for r in rows
             ],

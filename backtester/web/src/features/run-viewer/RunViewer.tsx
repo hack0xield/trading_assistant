@@ -1,6 +1,7 @@
-import type { UseQueryResult } from "@tanstack/react-query";
+import { type UseQueryResult, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useRunStream } from "@/api/live";
 import {
   ApiError,
   type Chart,
@@ -35,7 +36,7 @@ import { type Key, useT } from "@/lib/i18n";
 import { isRunId } from "@/lib/runId";
 import { browserZone, isoSeconds } from "@/lib/time";
 import { ChartHeader } from "./ChartHeader";
-import { KeyStats, StatsGrid } from "./KeyStats";
+import { KeyStats, type LiveStats, StatsGrid } from "./KeyStats";
 import { Legend } from "./Legend";
 import { type LogRow, logKey } from "./LogTab";
 import { type OrderRow, orderKey } from "./OrdersTable";
@@ -80,6 +81,20 @@ function ErrorStrip({ failed }: { failed: { what: Key; query: UseQueryResult }[]
       >
         {t("retry")}
       </Button>
+    </div>
+  );
+}
+
+/** `✕ Failed: <error>` under the meta line of a failed live or signal run (AC-15). */
+function FailedStrip({ error }: { error: string | null }) {
+  const t = useT();
+  return (
+    <div
+      role="alert"
+      data-testid="failed-strip"
+      className="rounded-md bg-error-bg px-3 py-2 text-sm break-words text-error"
+    >
+      {error ? t("failed_strip", { error }) : t("status_failed")}
     </div>
   );
 }
@@ -151,15 +166,27 @@ export function RunViewer() {
 function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> }) {
   const t = useT();
   const zone = browserZone();
-  const strategies = useStrategies();
+  // Held: the page asks for nothing on its own after it loads (B3-live-view AC-8).
+  const strategies = useStrategies(true);
   const data = run.data;
   const hasChart = data?.chart === true;
+  // A live or signal run that is running updates over its stream (AC-8); each update reloads what
+  // the page shows (D-1).
+  const mode = data?.record.mode;
+  const isLive = mode === "live" || mode === "signal";
+  const running = isLive && data?.record.status === "running";
+  const stream = useRunStream(runId, running);
+  // The period grows with the run: the stream's end reaches the chart before the run's own reload.
+  const streamEnd = running && stream.state ? isoSeconds(stream.state.end_utc) : null;
   const whole = useMemo<Range | null>(
     () =>
       data
-        ? [isoSeconds(data.record.period.start_utc), isoSeconds(data.record.period.end_utc)]
+        ? [
+            isoSeconds(data.record.period.start_utc),
+            Math.max(isoSeconds(data.record.period.end_utc), streamEnd ?? 0),
+          ]
         : null,
-    [data],
+    [data, streamEnd],
   );
   // The range the chart asks for; a held answer comes from the cache with no request
   // (B6-one-paint Constraint 1.3, B6-table-navigation AC-15, AC-27).
@@ -187,6 +214,30 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
   const trades = useTrades(runId, hasChart);
   const orders = useOrders(runId, hasChart);
   const equity = useEquity(runId, hasChart);
+
+  const [loadedAt] = useState(() => new Date());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, [running]);
+  const liveStats: LiveStats | undefined =
+    running && data
+      ? {
+          position: data.position,
+          digits: data.record.instrument.digits,
+          runningMinutes: Math.max(
+            0,
+            Math.floor(
+              (now - Date.parse(data.record.live?.started_utc ?? data.record.period.start_utc)) /
+                60000,
+            ),
+          ),
+        }
+      : undefined;
+  const failedRun =
+    isLive && (data?.record.status === "failed" || stream.state?.status === "failed");
 
   const failed: { what: Key; query: UseQueryResult }[] = [];
   if (run.isError) failed.push({ what: "what_run", query: run as UseQueryResult });
@@ -225,7 +276,27 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
 
   return (
     <main className="flex flex-1 flex-col gap-3 p-4">
-      {data ? <RunHeader run={data} zone={zone} strategies={strategies} /> : <HeaderSkeleton />}
+      {data ? (
+        <RunHeader
+          run={data}
+          zone={zone}
+          strategies={strategies}
+          live={
+            isLive
+              ? {
+                  connection: stream.connection,
+                  state: stream.state,
+                  updatedAt: stream.updatedAt ?? loadedAt,
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <HeaderSkeleton />
+      )}
+      {data && failedRun && (
+        <FailedStrip error={data.record.live?.error ?? stream.state?.error ?? null} />
+      )}
       {data && <ReusedNote created={data.record.created_utc} zone={zone} />}
       {failed.length > 0 && <ErrorStrip failed={failed} />}
       {data && (
@@ -237,14 +308,16 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
         />
       )}
       {data && <RefusedStrip refused={data.refused_orders} />}
-      {data && <KeyStats metrics={data.metrics} trades={trades.data?.trades} />}
+      {data && <KeyStats metrics={data.metrics} trades={trades.data?.trades} live={liveStats} />}
       {data && !hasChart && <Message>{t("no_chart")}</Message>}
       {data && hasChart && chartRefused && (
         <Message>{chartAnswer?.detail ?? chartAnswer?.message}</Message>
       )}
       {data && hasChart && !chartRefused && whole && (
         <ChartArea
+          runId={runId}
           run={data}
+          version={running ? stream.version : null}
           zone={zone}
           whole={whole}
           chart={shown}
@@ -262,10 +335,15 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           onStepTrade={(trade) => showTrade(trade, false)}
         />
       )}
-      {data && <StatsGrid metrics={data.metrics} trades={trades.data?.trades} />}
+      {data && <StatsGrid metrics={data.metrics} trades={trades.data?.trades} live={liveStats} />}
       {data && (
         <RunTabs
+          key={runId}
           runId={runId}
+          newest={isLive}
+          live={
+            isLive && stream.state ? { version: stream.version, counts: stream.state.counts } : null
+          }
           run={data}
           zone={zone}
           tab={tab}
@@ -284,7 +362,9 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
 }
 
 function ChartArea({
+  runId,
   run,
+  version,
   zone,
   whole,
   chart,
@@ -298,7 +378,10 @@ function ChartArea({
   onPickTrade,
   onStepTrade,
 }: {
+  runId: string;
   run: Run;
+  /** The update stream's version while the run is running, else null (B3-live-view AC-1). */
+  version: number | null;
   zone: string;
   whole: Range;
   chart: Chart | undefined;
@@ -410,9 +493,9 @@ function ChartArea({
   /** Whole run, − or +: waits for the answer to its view's range and lands once (B6-one-paint
    * AC-6, D-2). It drops a waiting jump or view change (AC-8); the view shown moves nothing
    * (AC-11), and a change dropped for it is never drawn (AC-13). */
-  const startView = (range: Range, opts?: { resetPrice?: boolean }) => {
+  const startView = (range: Range, opts?: { resetPrice?: boolean }): boolean => {
     const h = handle.current;
-    if (!h) return;
+    if (!h) return false;
     const dropped = dropWaiting();
     changing.current = true;
     setPendingView(range);
@@ -422,11 +505,44 @@ function ChartArea({
       changing.current = false;
       setPendingView(null);
       if (dropped) onKeepDrawn();
-      return;
+      return false;
     }
     clearTimeout(timer.current);
     onRequest(asked);
+    return true;
   };
+  // A running run's chart follows its newest bar only while the view includes it (B3-live-view
+  // AC-5, AC-6): `following` is set by each view the chart reports, never by new data.
+  const client = useQueryClient();
+  const newest = run.record.bars.last_utc ? isoSeconds(run.record.bars.last_utc) : null;
+  const newestRef = useRef(newest);
+  newestRef.current = newest;
+  const following = useRef(true);
+  const [behind, setBehind] = useState(false);
+  /** The newest bar at the right edge, at the span of the view shown. */
+  const showLatest = (): boolean => {
+    const width = latest.current[1] - latest.current[0];
+    return startView([Math.max(whole[0], Math.round(whole[1] - width)), whole[1]]);
+  };
+  // On each update of the run the chart loads its range again (D-1, 1.4 (a)): a following view
+  // moves to the new end and lands once on its answer; any other view keeps its range and takes
+  // the new bars. A waiting jump is the admin's last action and is not dropped.
+  const reload = version === null ? null : `${version}:${whole[1]}`;
+  const reloaded = useRef(reload);
+  const reloadNow = useRef(() => {});
+  reloadNow.current = () => {
+    if (waiting.current || !chart) return;
+    if (following.current && showLatest()) return;
+    void client.invalidateQueries(
+      { queryKey: ["chart", runId, chart.from, chart.to], exact: true },
+      { cancelRefetch: false },
+    );
+  };
+  useEffect(() => {
+    if (reloaded.current === reload) return;
+    reloaded.current = reload;
+    if (reload !== null) reloadNow.current();
+  }, [reload]);
   // A placed jump stands on the answer to its own range, so the range change it reports right
   // after loads nothing (B6-one-paint AC-3, D-1).
   const landed = useRef(false);
@@ -461,6 +577,9 @@ function ChartArea({
       const view: Range = landed.current ? range : [Math.round(range[0]), Math.round(range[1])];
       latest.current = view;
       setVisible(view);
+      const atLatest = newestRef.current === null || view[1] >= newestRef.current;
+      following.current = atLatest;
+      setBehind(!atLatest);
       // A pan or zoom while a jump or view change waits dropped it: the request goes back to the
       // drawn answer, so the dropped one is never drawn and its error strip goes, and the pan
       // rule below loads the view if it needs bars (B6-one-paint AC-12–AC-14).
@@ -545,6 +664,7 @@ function ChartArea({
           onView={(range) => startView(range)}
           onWhole={() => startView(whole, { resetPrice: true })}
           onAuto={() => handle.current?.autoScale()}
+          onFollow={version !== null && behind ? showLatest : undefined}
           legend={
             <Button
               variant="outline"

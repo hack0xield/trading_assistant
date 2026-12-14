@@ -115,3 +115,60 @@ describe("phone stats", () => {
     expect(within(grid).queryByText("Net P&L")).toBeNull();
   });
 });
+
+// B3-live-view AC-18, AC-19
+describe("live stats", () => {
+  const position = {
+    side: "short" as const,
+    volume: 1,
+    price: 1.1,
+    floating_usd: -8.5,
+    as_of: "2026-12-14T10:00:00Z",
+  };
+  it("AC-18: Open P&L follows Net P&L, closed trades, signed and coloured", () => {
+    render(
+      <KeyStats
+        metrics={METRICS}
+        trades={undefined}
+        live={{ position, digits: 5, runningMinutes: 125 }}
+      />,
+    );
+    const shown = screen.getByTestId("stats-row").querySelectorAll("[data-label]");
+    expect([...shown].slice(0, 2).map((x) => x.textContent)).toEqual([
+      "Net P&L, closed trades",
+      "Open P&L",
+    ]);
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("−8.50")).toHaveClass("text-loss");
+    expect(row.getByText(/▼ Short 1 at 1.10000/)).toBeInTheDocument();
+  });
+
+  it("AC-18: a flat run shows a dash and Flat", () => {
+    render(
+      <KeyStats
+        metrics={METRICS}
+        trades={undefined}
+        live={{ position: null, digits: 5, runningMinutes: 125 }}
+      />,
+    );
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("Flat")).toBeInTheDocument();
+    expect(row.getByText("42 closed")).toBeInTheDocument();
+  });
+
+  it("AC-19: Running for is last, written as a gap length", () => {
+    render(
+      <KeyStats
+        metrics={METRICS}
+        trades={undefined}
+        live={{ position, digits: 5, runningMinutes: 125 }}
+      />,
+    );
+    const shown = screen.getByTestId("stats-row").querySelectorAll("[data-label]");
+    expect([...shown].at(-1)?.textContent).toBe("Running for");
+    expect(within(screen.getByTestId("stats-row")).getByText("2 h 05 m")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("stats-row")).getByText("42 closed · 1 open"),
+    ).toBeInTheDocument();
+  });
+});

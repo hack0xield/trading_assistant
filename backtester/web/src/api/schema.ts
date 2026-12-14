@@ -142,7 +142,8 @@ export interface paths {
         };
         /**
          * Get Log
-         * @description A page of the run log at `level` or above, and its counts (B2-run-panels AC-6).
+         * @description A page of the run log at `level` or above, and its counts (B2-run-panels AC-6), in
+         *     file order or newest first with `sort=desc` (B3-live-view AC-4).
          */
         get: operations["get_log_api_v1_runs__run_id__log_get"];
         put?: never;
@@ -186,6 +187,29 @@ export interface paths {
          *     (B4-api AC-9–AC-13).
          */
         get: operations["get_summary_api_v1_runs__run_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Run
+         * @description The run's updates as server-sent events, each a `data:` line of one `RunStreamOut`:
+         *     one at once, one after each change of the run folder (checked about every second),
+         *     an `event: ping` after 5 s with nothing sent; the stream ends after a message whose
+         *     `status` is not `running`, so an ended run gets one message (B3-live-view D-1).
+         */
+        get: operations["stream_run_api_v1_runs__run_id__stream_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -277,7 +301,8 @@ export interface paths {
          * Runs
          * @description The indexed runs matching every filter given: newest first, or by net profit with
          *     `sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the
-         *     empty name.
+         *     empty name. `running=false` leaves the `running` runs out and `running=true` keeps only
+         *     them (B3-live-view AC-29).
          */
         get: operations["runs_api_v1_runs_get"];
         put?: never;
@@ -1636,6 +1661,34 @@ export interface components {
             /** End Utc */
             end_utc: string;
         };
+        /** PositionOut */
+        PositionOut: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "long" | "short";
+            /**
+             * Volume
+             * @description lots
+             */
+            volume: number;
+            /**
+             * Price
+             * @description the average entry price
+             */
+            price: number;
+            /**
+             * Floating Usd
+             * @description the account's equity minus its balance
+             */
+            floating_usd: number;
+            /**
+             * As Of
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar
+             */
+            as_of: string;
+        };
         /** PriceGapOut */
         PriceGapOut: {
             /** Start */
@@ -1906,6 +1959,13 @@ export interface components {
         };
         /** RunOut */
         RunOut: {
+            /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
+            position: components["schemas"]["PositionOut"] | null;
+            /**
+             * Terminal Off Since
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28).
+             */
+            terminal_off_since: string | null;
             record: components["schemas"]["RecordOut"];
             metrics: components["schemas"]["MetricsOut"];
             /**
@@ -1925,6 +1985,34 @@ export interface components {
              * @description the origin's base config today against the run's origin; absent without an origin, null when the origin's base was not found
              */
             base_now?: ("same" | "changed" | "gone") | null;
+        };
+        /** RunPositionOut */
+        RunPositionOut: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "long" | "short";
+            /**
+             * Volume
+             * @description lots
+             */
+            volume: number;
+            /**
+             * Price
+             * @description the average entry price
+             */
+            price: number;
+            /**
+             * Floating Usd
+             * @description the account's equity minus its balance
+             */
+            floating_usd: number;
+            /**
+             * As Of
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar
+             */
+            as_of: string;
         };
         /** RunRowOut */
         RunRowOut: {
@@ -1970,6 +2058,43 @@ export interface components {
              * @enum {string}
              */
             status: "done" | "running" | "stopped" | "failed";
+            /** @description A `running` run's open position; null while flat and for every other run. */
+            position: components["schemas"]["RunPositionOut"] | null;
+            /**
+             * Terminal Off Since
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run.
+             */
+            terminal_off_since: string | null;
+        };
+        /**
+         * RunStreamOut
+         * @description One `data:` message of the update stream: the run as its folder holds it now.
+         */
+        RunStreamOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "stopped" | "failed" | "done";
+            /**
+             * Error
+             * @description the error of a failed run, as logged
+             */
+            error: string | null;
+            /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
+            position: components["schemas"]["PositionOut"] | null;
+            /**
+             * Terminal Off Since
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28).
+             */
+            terminal_off_since: string | null;
+            /**
+             * End Utc
+             * @description the record's `period.end_utc`: the end of the last bar
+             */
+            end_utc: string;
+            /** @description the rows the run's tables hold now */
+            counts: components["schemas"]["StreamCountsOut"];
         };
         /** RunSummaryOut */
         RunSummaryOut: {
@@ -2233,6 +2358,20 @@ export interface components {
         StrategyTypesOut: {
             /** Types */
             types: components["schemas"]["StrategyTypeOut"][];
+        };
+        /** StreamCountsOut */
+        StreamCountsOut: {
+            /** Trades */
+            trades: number;
+            /**
+             * Orders
+             * @description every order event, of every type
+             */
+            orders: number;
+            /** Signals */
+            signals: number;
+            /** @description log rows per level */
+            log: components["schemas"]["LogCountsOut"];
         };
         /**
          * SummaryMetricsOut
@@ -2793,6 +2932,7 @@ export interface operations {
                 level?: "info" | "warning" | "error";
                 limit?: number;
                 offset?: number;
+                sort?: "asc" | "desc";
             };
             header?: never;
             path: {
@@ -2892,6 +3032,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    stream_run_api_v1_runs__run_id__stream_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RunStreamOut"];
+                };
+            };
+            /** @description no such run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3110,6 +3290,7 @@ export interface operations {
                 created_after?: string | null;
                 mode?: ("backtest" | "live" | "signal") | null;
                 status?: ("done" | "running" | "stopped" | "failed") | null;
+                running?: boolean | null;
                 sort?: "created" | "net_usd";
                 limit?: number;
                 offset?: number;

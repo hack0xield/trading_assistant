@@ -1,11 +1,12 @@
 import { Link } from "react-router";
+import type { Connection, RunStream } from "@/api/live";
 import { type Run, type Strategies, useAccess } from "@/api/queries";
 import { SaveConfigDialog } from "@/components/SaveConfigDialog";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
-import { formatLocal, isoSeconds, nextDay } from "@/lib/time";
+import { formatLocal, isoSeconds, localParts, nextDay } from "@/lib/time";
 import { DeleteRun } from "./DeleteRun";
 
 type Tier = Strategies["types"][number]["strategies"][number];
@@ -50,15 +51,78 @@ function RunActions({ record }: { record: Run["record"] }) {
   );
 }
 
+/** What the update stream says about a live or signal run (B3-live-view AC-9–AC-14). */
+export type LiveState = {
+  connection: Connection;
+  state: RunStream | null;
+  /** The last update the page received, or the page load before the first (AC-10). */
+  updatedAt: Date;
+};
+
+const clock = (at: Date, zone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+
+/** The status of a live or signal run, in a polite live region: a screen reader hears the state,
+ * not each `updated` time (spec 7.3). A glyph carries every state, never colour alone. */
+function LiveStatus({ run, live, zone }: { run: Run; live: LiveState; zone: string }) {
+  const t = useT();
+  const { record } = run;
+  const status =
+    live.state && live.state.status !== "running"
+      ? live.state.status
+      : (record.status ?? "running");
+  if (status === "stopped") return <StatusText text={t("status_stopped")} />;
+  if (status === "failed") return <StatusText text={t("status_failed")} className="text-error" />;
+  if (status === "done") return <StatusText text={t("status_completed")} />;
+  if (live.connection === "reconnecting") {
+    return <StatusText text={t("status_reconnecting")} className="text-warning" />;
+  }
+  const since = (live.state ?? run).terminal_off_since;
+  if (since) {
+    const time = localParts(isoSeconds(since), zone).time;
+    return <StatusText text={t("status_terminal_off", { time })} className="text-warning" />;
+  }
+  const word = t(record.mode === "signal" ? "status_signal" : "status_live");
+  return (
+    <span className="text-sm" data-testid="run-status">
+      <span role="status" aria-live="polite">
+        {word}
+      </span>
+      <span> · {t("status_updated", { time: clock(live.updatedAt, zone) })}</span>
+    </span>
+  );
+}
+
+function StatusText({ text, className }: { text: string; className?: string }) {
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      data-testid="run-status"
+      className={`text-sm ${className ?? ""}`}
+    >
+      {text}
+    </span>
+  );
+}
+
 type Props = {
   run: Run;
+  /** Set for a live or signal run that is `running` on the page. */
+  live?: LiveState;
   zone: string;
   /** The strategy list; the tier badge waits for it (AC-26). */
   strategies: { data?: Strategies; isPending: boolean };
 };
 
 /** Breadcrumb, title with tier and status, and the meta line (AC-26). */
-export function RunHeader({ run, zone, strategies }: Props) {
+export function RunHeader({ run, zone, strategies, live }: Props) {
   const t = useT();
   const { record } = run;
   const { period, strategy } = record;
@@ -70,6 +134,7 @@ export function RunHeader({ run, zone, strategies }: Props) {
   const tier = strategies.data?.types
     .find((x) => x.type === strategy.type)
     ?.strategies.find((s) => s.name === name);
+  const mode = record.mode === "live" || record.mode === "signal" ? record.mode : null;
   const created = formatLocal(isoSeconds(record.created_utc), zone);
   return (
     <header className="flex flex-col gap-1">
@@ -100,21 +165,46 @@ export function RunHeader({ run, zone, strategies }: Props) {
         ) : (
           strategies.isPending && <Skeleton className="h-5 w-16" />
         )}
-        <span className="text-sm">{t("status_completed")}</span>
+        {mode && live ? (
+          <LiveStatus run={run} live={live} zone={zone} />
+        ) : mode ? (
+          <StatusText
+            text={t(
+              record.status === "failed"
+                ? "status_failed"
+                : record.status === "stopped"
+                  ? "status_stopped"
+                  : "status_completed",
+            )}
+            className={record.status === "failed" ? "text-error" : ""}
+          />
+        ) : (
+          <span className="text-sm">{t("status_completed")}</span>
+        )}
         <div className="ml-auto flex flex-wrap gap-2">
           <RunActions record={record} />
           <DeleteRun record={record} />
         </div>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-        <span>{t("meta_backtest", { timeframe: timeframes })}</span>
-        <span>
-          {period.from} 00:00 {t("server_word")} – {nextDay(period.to)} 00:00 {t("server_word")}
-        </span>
-        <span>
-          {formatLocal(isoSeconds(period.start_utc), zone)} –{" "}
-          {formatLocal(isoSeconds(period.end_utc), zone)}
-        </span>
+        <span>{t(mode ? `meta_${mode}` : "meta_backtest", { timeframe: timeframes })}</span>
+        {mode ? (
+          <span>
+            {t("meta_started", {
+              time: formatLocal(isoSeconds(record.live?.started_utc ?? period.start_utc), zone),
+            })}
+          </span>
+        ) : (
+          <>
+            <span>
+              {period.from} 00:00 {t("server_word")} – {nextDay(period.to)} 00:00 {t("server_word")}
+            </span>
+            <span>
+              {formatLocal(isoSeconds(period.start_utc), zone)} –{" "}
+              {formatLocal(isoSeconds(period.end_utc), zone)}
+            </span>
+          </>
+        )}
         <span>{t("times_in", { zone })}</span>
         <span>
           {t("meta_run")} <code className="font-mono text-foreground">{record.run_id}</code>

@@ -52,7 +52,8 @@ from backtester.domain.runs.chart import (
     merge_bars,
     snap,
 )
-from backtester.domain.runs.log import LEVELS, LogRow
+from backtester.domain.runs.log import LEVELS, LogRow, terminal_off_since
+from backtester.domain.runs.summary import run_status
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
 
@@ -509,6 +510,10 @@ class LiveRunFiles:
             ],  # fmt: skip
         )
 
+    def write_log(self, run_id: str, log: Sequence[LogRow]) -> None:
+        """Replace `log.parquet` alone, through a temp file."""
+        self._table(self._folder(run_id), "log.parquet", log_table(log))
+
     def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
         """Write the final `record.json`, and `log.parquet` from `log` when given; the folder
         takes no write after it."""
@@ -699,9 +704,68 @@ class RunReader:
                 counts[item["values"]] = counts.get(item["values"], 0) + item["counts"]
         return counts
 
-    def log_json(self, run_id: str, level: str, offset: int, limit: int) -> bytes:
+    def live_state(self, run_id: str) -> dict:
+        """`{"position": dict | None, "terminal_off_since": str | None}` of a `running` run,
+        from its record and the `run` rows of its log; both None for any other run
+        (B3-live-view AC-17, AC-28)."""
+        return self._live_state(run_id, self.record(run_id))
+
+    def _live_state(self, run_id: str, record: dict) -> dict:
+        off = None
+        if record.get("status") != "running":
+            return {"position": None, "terminal_off_since": None}
+        path = self._folder(run_id) / "log.parquet"
+        if path.is_file():
+            names = LOG_SCHEMA.names
+            rows = []
+            for batch in _scan(path, names, pc.field("source") == "run"):
+                for r in batch.to_pylist():
+                    rows.append(
+                        LogRow(r["time"], r["level"], r["source"], r["message"], None, None, None)
+                    )
+            since = terminal_off_since(rows)
+            off = _iso(since) if since is not None else None
+        position = (record.get("live") or {}).get("position")
+        return {"position": position, "terminal_off_since": off}
+
+    def stream_stamp(self, run_id: str) -> tuple:
+        """What changes when `record.json` or `log.parquet` is rewritten: each file's inode, size
+        and modification time, None for a missing log; raises `FileNotFoundError` once the run
+        is gone (B3-live-view D-1)."""
+        stamp = []
+        for name in ("record.json", "log.parquet"):
+            try:
+                s = (self._folder(run_id) / name).stat()
+            except FileNotFoundError:
+                if name == "record.json":
+                    raise
+                stamp.append(None)
+                continue
+            stamp.append((s.st_ino, s.st_size, s.st_mtime_ns))
+        return tuple(stamp)
+
+    def stream_state(self, run_id: str) -> dict:
+        """One message of the run's update stream (B3-live-view D-1): its status and error, the
+        fields of `live_state`, the record's `period.end_utc`, and its rows per table, read from
+        the Parquet footers, and per log level. Reads one record, so status and position agree."""
+        record = self.record(run_id)
+        folder = self._folder(run_id)
+        tables = ("trades", "orders", "signals")
+        counts: dict = {n: _row_count(folder / f"{n}.parquet") for n in tables}
+        return {
+            "status": run_status(record),
+            "error": (record.get("live") or {}).get("error"),
+            **self._live_state(run_id, record),
+            "end_utc": record["period"]["end_utc"],
+            "counts": counts | {"log": self.log_counts(run_id)},
+        }
+
+    def log_json(
+        self, run_id: str, level: str, offset: int, limit: int, desc: bool = False
+    ) -> bytes:
         """`{"recorded", "counts", "log", "total"}` (B2-run-panels AC-6): the rows of `log.parquet`
-        at `level` or above in file order, from `offset` on, at most `limit` of them; `total`
+        at `level` or above in file order, or newest first with `desc` (B3-live-view AC-4), from
+        `offset` on, at most `limit` of them; `total`
         counts the rows at that level or above, `counts` every row per level. A run stored
         without the file answers `recorded` false, an empty list and zero counts."""
         path = self._folder(run_id) / "log.parquet"
@@ -710,7 +774,7 @@ class RunReader:
             return _dumps({"recorded": False, "counts": counts, "log": [], "total": 0})
         shown = list(LEVELS[LEVELS.index(level) :])
         where = None if level == LEVELS[0] else pc.field("level").isin(shown)
-        table, total = _page(path, LOG_SCHEMA.names, where, offset, limit)
+        table, total = _page(path, LOG_SCHEMA.names, where, offset, limit, desc)
         rows = [row | {"time": _iso(row["time"])} for row in table.to_pylist()]
         return _dumps({"recorded": True, "counts": counts, "log": rows, "total": total})
 
@@ -720,6 +784,11 @@ class RunReader:
         path = self._folder(run_id) / "equity.parquet"
         table = pq.read_table(path) if path.is_file() else equity_table(()).slice(0, 0)
         return _columns_json(None, table, ("time",))
+
+
+def _row_count(path: Path) -> int:
+    """The rows of a Parquet file from its footer; 0 when there is no such file."""
+    return pq.read_metadata(path).num_rows if path.is_file() else 0
 
 
 def _unix(iso: str) -> int:

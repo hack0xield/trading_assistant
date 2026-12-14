@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,18 +54,31 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function serve(runs: Handler) {
+/** Answers History's request with `runs`, and Live now's (`status=running`) with `live`, none by
+ * default. The top bar's `GET /api/v1/access` is not counted (plan 1.7). */
+function serve(
+  runs: Handler,
+  live: Handler = () => json({ runs: [], total: 0 }),
+  strategies: () => unknown = () => STRATEGIES,
+) {
   const urls: URL[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
       const url = new URL(request.url);
+      if (url.pathname === "/api/v1/access") return json({ writes: false });
       urls.push(url);
-      return url.pathname === "/api/v1/strategies" ? json(STRATEGIES) : runs(url);
+      if (url.pathname === "/api/v1/strategies") return json(strategies());
+      return url.searchParams.get("status") === "running" ? live(url) : runs(url);
     }),
   );
   return urls;
 }
+
+/** The query of History's request: the one that is not Live now's. */
+const historyQuery = (urls: URL[]) =>
+  urls.find((u) => u.pathname === "/api/v1/runs" && u.searchParams.get("status") !== "running")
+    ?.searchParams;
 
 function open(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -112,6 +125,33 @@ describe("Runs page strategies list", () => {
     expect(screen.getByRole("link", { name: /eurusd_c_money/ })).toBeInTheDocument();
     expect(screen.queryByText("v1 · 9 runs")).not.toBeInTheDocument();
   });
+
+  it("asks again on focus, so a finished backtest shows in the counts and tier badges", async () => {
+    let types = STRATEGIES.types;
+    const urls = serve(
+      () => json({ runs: [], total: 0 }),
+      undefined,
+      () => ({ types }),
+    );
+    open("/strategies");
+    await screen.findByText("v2 · 61 runs");
+    const asked = () => urls.filter((u) => u.pathname === "/api/v1/strategies").length;
+    const before = asked();
+    types = [
+      {
+        ...STRATEGIES.types[0],
+        runs: 62,
+        strategies: [{ name: "eurusd_c_money", config: null, runs: 1, tier: "rare", saved: null }],
+      },
+    ] as typeof types;
+    // TanStack Query listens for `visibilitychange` on `window`.
+    await act(async () => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText("v2 · 62 runs")).toBeInTheDocument();
+    expect(screen.getByText("rare · 1")).toBeInTheDocument();
+    expect(asked()).toBe(before + 1);
+  });
 });
 
 // B2-run-viewer AC-24
@@ -121,17 +161,20 @@ describe("Runs page history", () => {
     open("/strategies/margin_zone_e50/eurusd_a");
     const cell = await screen.findByRole("link", { name: row(1).run_id });
     expect(cell).toHaveAttribute("href", `/runs/${row(1).run_id}`);
-    const query = urls.find((u) => u.pathname === "/api/v1/runs")?.searchParams;
+    const query = historyQuery(urls);
     expect(query?.get("type")).toBe("margin_zone_e50");
     expect(query?.get("strategy")).toBe("eurusd_a");
     expect(query?.get("limit")).toBe("50");
     expect(query?.get("offset")).toBe("0");
+    expect(query?.get("running")).toBe("false");
     const tr = cell.closest("tr") as HTMLElement;
     expect(within(tr).getByText("EURUSD H4")).toBeInTheDocument();
     expect(within(tr).getByText("2020-10-01 – 2026-09-30")).toBeInTheDocument();
     expect(within(tr).getByText("−188.40")).toBeInTheDocument();
     for (const h of [
       "Created",
+      "Kind",
+      "Status",
       "Strategy",
       "Symbol · TF",
       "Period",
@@ -148,7 +191,7 @@ describe("Runs page history", () => {
     const urls = serve(() => json({ runs: [], total: 0 }));
     open("/strategies");
     await screen.findByText("No runs yet");
-    const all = urls.find((u) => u.pathname === "/api/v1/runs")?.searchParams;
+    const all = historyQuery(urls);
     expect(all?.has("type")).toBe(false);
     expect(all?.has("strategy")).toBe(false);
   });
@@ -157,7 +200,7 @@ describe("Runs page history", () => {
     const urls = serve(() => json({ runs: [], total: 0 }));
     open("/strategies/margin_zone_e50/-");
     await screen.findByText("No runs yet");
-    expect(urls.find((u) => u.pathname === "/api/v1/runs")?.searchParams.get("strategy")).toBe("-");
+    expect(historyQuery(urls)?.get("strategy")).toBe("-");
   });
 
   it("pages through offset", async () => {
@@ -296,5 +339,77 @@ describe("Runs page language", () => {
     expect(screen.getByText("EURUSD H4")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "EN" }));
     localStorage.clear();
+  });
+});
+
+describe("Runs page History of live runs", () => {
+  it("AC-24: adds Kind and Status after Created, and asks for runs that are not running", async () => {
+    const urls = serve(() =>
+      json({
+        runs: [
+          row(1),
+          row(2, { mode: "live", status: "stopped" }),
+          row(3, { mode: "signal", status: "failed" }),
+        ],
+        total: 3,
+      }),
+    );
+    open("/strategies");
+    const first = await screen.findByRole("link", { name: row(1).run_id });
+    expect(historyQuery(urls)?.get("running")).toBe("false");
+    const heads = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads.slice(0, 3)).toEqual(["Created", "Kind", "Status"]);
+    const cells = (id: number) =>
+      within(
+        screen.getByRole("link", { name: row(id).run_id }).closest("tr") as HTMLElement,
+      ).getAllByRole("cell");
+    expect([cells(1)[1]?.textContent, cells(1)[2]?.textContent]).toEqual([
+      "backtest",
+      "✓ Completed",
+    ]);
+    expect([cells(2)[1]?.textContent, cells(2)[2]?.textContent]).toEqual(["live", "■ Stopped"]);
+    expect([cells(3)[1]?.textContent, cells(3)[2]?.textContent]).toEqual(["signal", "✕ Failed"]);
+    expect(first).toBeInTheDocument();
+  });
+
+  it("AC-24: a live run that ends leaves Live now and shows in History with no reload", async () => {
+    const run = row(4, {
+      mode: "live",
+      status: "running",
+      position: null,
+      terminal_off_since: null,
+    });
+    const state = { ended: false };
+    serve(
+      () =>
+        json(
+          state.ended
+            ? { runs: [{ ...run, status: "stopped" }], total: 1 }
+            : { runs: [], total: 0 },
+        ),
+      () => json(state.ended ? { runs: [], total: 0 } : { runs: [run], total: 1 }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      open("/strategies");
+      await screen.findByRole("heading", { name: /Live now/ });
+      expect(screen.getByText("No runs yet")).toBeInTheDocument();
+      state.ended = true;
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      await waitFor(() => expect(screen.queryByRole("heading", { name: /Live now/ })).toBeNull());
+      const ended = within(
+        (await screen.findByRole("link", { name: run.run_id })).closest("tr") as HTMLElement,
+      ).getAllByRole("cell");
+      expect([ended[1]?.textContent, ended[2]?.textContent]).toEqual(["live", "■ Stopped"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("AC-23: shows no Live now table while no run of the selection is running", async () => {
+    serve(() => json({ runs: [row(1)], total: 1 }));
+    open("/strategies/margin_zone_e50/eurusd_a");
+    await screen.findByRole("link", { name: row(1).run_id });
+    expect(screen.queryByText("Live now")).toBeNull();
   });
 });

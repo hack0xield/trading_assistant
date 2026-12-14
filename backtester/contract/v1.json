@@ -2116,7 +2116,7 @@
     },
     "/api/v1/runs": {
       "get": {
-        "description": "The indexed runs matching every filter given: newest first, or by net profit with\n`sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the\nempty name.",
+        "description": "The indexed runs matching every filter given: newest first, or by net profit with\n`sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the\nempty name. `running=false` leaves the `running` runs out and `running=true` keeps only\nthem (B3-live-view AC-29).",
         "operationId": "runs_api_v1_runs_get",
         "parameters": [
           {
@@ -2309,6 +2309,22 @@
           },
           {
             "in": "query",
+            "name": "running",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Running"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
@@ -2392,6 +2408,55 @@
                             "title": "Net Usd",
                             "type": "number"
                           },
+                          "position": {
+                            "anyOf": [
+                              {
+                                "properties": {
+                                  "as_of": {
+                                    "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar",
+                                    "title": "As Of",
+                                    "type": "string"
+                                  },
+                                  "floating_usd": {
+                                    "description": "the account's equity minus its balance",
+                                    "title": "Floating Usd",
+                                    "type": "number"
+                                  },
+                                  "price": {
+                                    "description": "the average entry price",
+                                    "title": "Price",
+                                    "type": "number"
+                                  },
+                                  "side": {
+                                    "enum": [
+                                      "long",
+                                      "short"
+                                    ],
+                                    "title": "Side",
+                                    "type": "string"
+                                  },
+                                  "volume": {
+                                    "description": "lots",
+                                    "title": "Volume",
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "side",
+                                  "volume",
+                                  "price",
+                                  "floating_usd",
+                                  "as_of"
+                                ],
+                                "title": "RunPositionOut",
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A `running` run's open position; null while flat and for every other run."
+                          },
                           "requester": {
                             "title": "Requester",
                             "type": "string"
@@ -2418,6 +2483,18 @@
                           "symbol": {
                             "title": "Symbol",
                             "type": "string"
+                          },
+                          "terminal_off_since": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run.",
+                            "title": "Terminal Off Since"
                           },
                           "timeframe": {
                             "description": "The run's lowest timeframe.",
@@ -2447,7 +2524,9 @@
                           "net_usd",
                           "link",
                           "mode",
-                          "status"
+                          "status",
+                          "position",
+                          "terminal_off_since"
                         ],
                         "title": "RunRowOut",
                         "type": "object"

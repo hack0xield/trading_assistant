@@ -172,6 +172,11 @@ class LiveRunStore(Protocol):
         log: Sequence[LogRow],
     ) -> None: ...
 
+    def write_log(self, run_id: str, log: Sequence[LogRow]) -> None:
+        """Replace the folder's `log.parquet` alone: a lost or back row reaches the viewer when
+        it happens, though the run writes nothing else while MT5 is off (B3-live-view AC-13)."""
+        ...
+
     def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
         """Write the final record, and the log's rows when `log` is given; no write after it."""
         ...
@@ -456,7 +461,7 @@ def fail_stored(
         record = runs.record(run_id)
         record["status"] = "failed"
         live = record.setdefault("live", {})
-        live.update(ended_utc=iso_utc(now), ended="error", error=error)
+        live.update(ended_utc=iso_utc(now), ended="error", error=error, position=None)
         record.pop("record_sha256", None)
         record["record_sha256"] = record_sha256(record)
         runs.seal(run_id, record, [*stored.log, failed_row(now, error)])  # AC-9
@@ -524,6 +529,7 @@ class _LiveRun:
         # The run's own log rows: those its folder held, then this process's (B3-live-events
         # AC-5–AC-11); `_write` adds the rows `run_log` makes, with no row twice.
         self.journal: list[LogRow] = []
+        self.made: list[LogRow] = []  # the `run_log` rows of the last folder write
         self.lost_at: datetime | None = None  # the first failed read of an outage (D-5)
         self.lost_error = ""  # and its error
         self.outage = False  # the outage got its row
@@ -727,8 +733,28 @@ class _LiveRun:
         record["timeframes"] = [_bars_info(self.by_tf[t]) | {"timeframe": str(t)} for t in self.tfs]
         used = self.p.used()
         record["datasets"] = [used[name].record() for name in sorted(used)]
+        if "live" in record:
+            record["live"]["position"] = self._position(record)
         record.pop("record_sha256", None)
         record["record_sha256"] = record_sha256(record)
+
+    def _position(self, record: dict) -> dict | None:
+        """The open position as the run's account reads it at the record's period end, for the
+        viewer's key stats (B3-live-view D-4); null while flat and once the run has ended."""
+        if record["status"] != "running":
+            return None
+        broker = self.engine.broker
+        position = broker.position
+        if position is None:
+            return None
+        account = broker.account
+        return {
+            "side": position.side,
+            "volume": position.volume,
+            "price": position.avg_price,
+            "floating_usd": account.equity - account.balance,
+            "as_of": record["period"]["end_utc"],
+        }
 
     def _day(self, t: datetime) -> date:
         return self.rule.to_server(t).date()
@@ -925,6 +951,7 @@ class _LiveRun:
             row = lost_row(self.lost_at, self.lost_error)
             self.journal.append(row)
             self.log(self._entry("live_run_outage", error=self.lost_error))
+            self._write_log()
             self._named()
             self._problem("terminal_lost", None, row.message)  # AC-26, not after a write
 
@@ -939,8 +966,13 @@ class _LiveRun:
                 assert self.lost_at is not None
                 row = back_row(t, (t - self.lost_at) // timedelta(minutes=1))
                 self.journal.append(row)
+                self._write_log()
                 self._named()
                 self._problem("terminal_back", None, row.message)  # AC-26
+
+    def _write_log(self) -> None:
+        """Store the log with the journal's new row at once, bars and the rest untouched."""
+        self.runs.write_log(self.state.run_id, self._log_rows(self.made))
 
     def _after(self) -> datetime:
         """The time after which a resume's steps were not stored: they get no order (AC-36)."""
@@ -1084,6 +1116,7 @@ class _LiveRun:
             equity=equity_curve(trades, started, self.balance),
             log=self._log_rows(log),
         )
+        self.made = log
         self._index(measured)
 
     def _log_rows(self, made: list[LogRow]) -> list[LogRow]:

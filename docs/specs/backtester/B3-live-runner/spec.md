@@ -4,6 +4,7 @@
 - Stage: `B3.1`, `B3.2`, `B3.3`, `B3.5` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: `B1-run-store` D-1, in part (by D-1: a live or signal run's folder grows while it runs)
 - Changed later: B3-live-events (2026-12-14, after this spec was done): AC-21
+- Changed later: B3-live-view (2026-12-14, after this spec was done): 3.1, 3.6
 
 ## 1. Problem and motivation
 
@@ -21,12 +22,12 @@
 
 ## 3. Non-goals
 
-- 3.1 `B3.4`, `BTS-1.12`, `ARCH-5.2` — starting and stopping from the UI and the API, and the Stop dialog with its close choice, belong to `B3-live-view` (with `B3.9`, `B3.11`, `BTS-1.37`, `BTS-1.39`). This spec adds only the CLI half of B3.4, so a run can be started on the server before the UI exists. Whether `PUBLIC_ACCESS=open` exposes live controls is also `B3-live-view`'s (`B6-open-access` 3.2).
+- 3.1 `B3.4`, `BTS-1.12`, `ARCH-5.2` — starting and stopping from the UI and the API, and the Stop dialog with its close choice, belong to `B3-live-view` (with `B3.9`, `B3.11`, `BTS-1.37`, `BTS-1.39`). This spec adds only the CLI half of B3.4, so a run can be started on the server before the UI exists. Whether `PUBLIC_ACCESS=open` exposes live controls is also `B3-live-view`'s (`B6-open-access` 3.2). *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); starting and stopping from the UI and the API, the Stop dialog and live controls under `PUBLIC_ACCESS=open` belong to `B3-live-launcher`.*
 - 3.2 `B3.6`, `B3.7` — retries and handling of requotes, reconnect handling and logging, and the live run log belong to `B3-live-events`. Here an order MT5 refuses is recorded as refused and the run goes on (AC-21).
 - 3.3 `B3.8`, `BTS-1.5` — trade signals (their record, storage in the database and push through the webhook) and `live_run.problem` events belong to `B3-live-events`; they are built from the entry orders a signal run records here (D-4).
 - 3.4 `B3.10` — the drift check belongs to `B3-drift-check`.
 - 3.5 Demo account expiry and terminal health alerts — `B5.4`.
-- 3.6 MCP tools for live runs — read tools come with `B3-live-view` (`B4-mcp` 3.2); starting and stopping is never an MCP tool (ARCH-5.2).
+- 3.6 MCP tools for live runs — read tools come with `B3-live-view` (`B4-mcp` 3.2); starting and stopping is never an MCP tool (ARCH-5.2). *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); MCP read tools for live runs belong to `B3-live-launcher`.*
 - 3.7 Decisions inside a bar on ticks — strategies decide on closed bars in every mode (`B1-strategy-sdk` D-3); only MT5 acts on ticks, for pending orders, stops and targets (D-3).
 - 3.8 Bars and chart elements before a run's start — the warm-up feeds the strategy but is not stored with the run (D-5).
 

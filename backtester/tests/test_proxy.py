@@ -81,6 +81,8 @@ REFUSED_404 = [
     "/api/v1/events",
     "/api/v1/events?after=3",
 ]
+STREAM = "/api/v1/runs/01JFZ0000000000000000000AB/stream"  # B3-live-view D-2
+MESSAGE = b'data: {"status":"running"}\n\n'
 METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 WRITE_PATHS = [
     "/api/v1/runs",
@@ -111,12 +113,23 @@ class Stub:
     def __init__(self) -> None:
         self.seen: list[tuple[str, str]] = []
         self.requesters: list[str | None] = []  # the X-Requester of each request in `seen`
-        seen, requesters = self.seen, self.requesters
+        # A GET of STREAM sends one SSE message, then holds the stream open until this is set.
+        self.release = threading.Event()
+        seen, requesters, release = self.seen, self.requesters, self.release
 
         class Handler(BaseHTTPRequestHandler):
             def handle_any(self) -> None:
                 seen.append((self.command, self.path))
                 requesters.append(self.headers.get("X-Requester"))
+                if self.command == "GET" and self.path == STREAM:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()  # HTTP/1.0: the body ends when the connection closes
+                    self.wfile.write(MESSAGE)
+                    self.wfile.flush()
+                    release.wait(10)
+                    return
                 body = b"" if self.command == "HEAD" else b"stub"
                 self.send_response(200)
                 self.send_header("Content-Length", "4")
@@ -243,6 +256,32 @@ def test_proxy_method_other_than_get_or_head_answers_405_before_any_path_rule(
     before = len(stub.seen)
     status = ask(proxy_port, method, path)
     assert (status, stub.seen[before:]) == (405, [])
+
+
+def test_proxy_ac_26_passes_a_run_stream_message_before_the_stream_ends(
+    proxy_port: int, stub: Stub
+) -> None:
+    """B3-live-view AC-26, D-2: the upstream holds the stream open after its first message, so
+    the message arrives only if the proxy passes it unbuffered."""
+    stub.release.clear()
+    conn = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=5)
+    try:
+        conn.request("GET", STREAM, headers={"Accept": "text/event-stream"})
+        r = conn.getresponse()
+        assert r.status == 200
+        assert r.getheader("Content-Type", "").startswith("text/event-stream")
+        got = b""
+        while MESSAGE not in got:  # a buffering proxy times out here
+            chunk = r.read1(1024)
+            assert chunk, got
+            got += chunk
+        assert not stub.release.is_set()  # the stream is still open
+        stub.release.set()
+        assert got + r.read() == MESSAGE
+        assert stub.seen[-1] == ("GET", STREAM)
+    finally:
+        stub.release.set()
+        conn.close()
 
 
 @pytest.mark.parametrize("method", [*READ_METHODS, *METHODS])

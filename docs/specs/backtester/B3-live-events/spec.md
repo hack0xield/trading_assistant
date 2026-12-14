@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B3.6`, `B3.7`, `B3.8` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: `B4-api` D-2, in part (D-3); `B3-live-runner` D-4, in part (D-1)
+- Changed later: B3-live-view (2026-12-14, after this spec was done): 3.1, 3.2
 
 ## 1. Problem and motivation
 
@@ -19,8 +20,8 @@
 
 ## 3. Non-goals
 
-- 3.1 `B3.9`, `BTS-1.37` — the Log tab and tables updating on their own while the run runs, and the summary's `since` with trade signals and problems (`B4-api` D-3): `B3-live-view`.
-- 3.2 `B3.11` — a "send signals" choice in the live launcher: `B3-live-view`; here it is a `bt live start` option.
+- 3.1 `B3.9`, `BTS-1.37` — the Log tab and tables updating on their own while the run runs, and the summary's `since` with trade signals and problems (`B4-api` D-3): `B3-live-view`. *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); the summary's `since` belongs to `B3-live-launcher`; the Log tab and tables updating on their own stay with `B3-live-view`.*
+- 3.2 `B3.11` — a "send signals" choice in the live launcher: `B3-live-view`; here it is a `bt live start` option. *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); the "send signals" choice in the live launcher belongs to `B3-live-launcher`.*
 - 3.3 `BTS-1.18`, `BIZ-3.6` — choosing which signals reach which trader (validated strategies only, filters by instrument, pattern and session): `agents`. `backtester` sends every signal with its strategy's tier and latest backtest (D-6).
 - 3.4 A separate trade signals table or endpoint — the run's orders, signals and log tables are the lasting record (D-3).
 - 3.5 Retrying pending orders, order changes and cancels on a requote — the next step or sync repeats them (D-4).

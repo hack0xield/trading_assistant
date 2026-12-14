@@ -108,7 +108,8 @@ def test_runs_newest_first_with_filters_and_paging(db: Path, configs: Path) -> N
         "run_id": f"{5:026d}", "created_utc": "2026-12-07T14:00:00Z", "type": "zeta",
         "strategy": "gone", "symbol": "EURUSD", "timeframe": "M1", "first_day": "2025-01-02",
         "last_day": "2025-01-20", "requester": "admin", "trades": 5, "net_usd": 2.5,
-        "link": None, "mode": "backtest", "status": "done",
+        "link": None, "mode": "backtest", "status": "done", "position": None,
+        "terminal_off_since": None,
     }  # fmt: skip
     page = c.get("/api/v1/runs?type=sample_ma_cross&limit=2&offset=1").json()
     assert page["total"] == 4
