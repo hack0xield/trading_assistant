@@ -269,6 +269,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
         "BACKUP_DIR": "",  # B1-run-store D-10
         "PUBLIC_HOST": "",  # B2-run-viewer AC-48
+        "PUBLIC_ACCESS": "",  # B6-open-access AC-8
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "8192",  # B1-run-memory-warning AC-3, D-3
         "JOB_WORKERS": "4",  # B4-jobs AC-39
@@ -284,6 +285,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
         "PUBLIC_HOST": "<server-ip>.sslip.io",  # B2-run-viewer AC-49
+        "PUBLIC_ACCESS": "",  # B6-open-access AC-8
         "WEB_BASE_URL": "https://<server-ip>.sslip.io",
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
@@ -422,6 +424,7 @@ def test_api_gets_no_mt5_credentials(api: dict) -> None:
         "MT5_BRIDGE_URL": "http://mt5:8100",
         # The run links of `GET /api/v1/runs` and the summary (B4-api AC-6, AC-9).
         "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
+        "PUBLIC_HOST": "",  # B6-open-access AC-3
     }
     assert "env_file" not in api
 
@@ -662,10 +665,28 @@ def test_proxy_is_pinned_caddy_with_the_public_host_and_the_api_upstream(proxy: 
     assert proxy["environment"] == {
         "TZ": "UTC",
         "PUBLIC_HOST": "1.2.3.4.sslip.io",
+        "PUBLIC_ACCESS": "read-only",
         "API_UPSTREAM": "api:8000",
     }
     assert proxy["restart"] == "unless-stopped"
     assert proxy["depends_on"] == {"api": {"condition": "service_started", "required": True}}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("given", "mode"),
+    [({"PUBLIC_ACCESS": "open"}, "open"), ({"PUBLIC_ACCESS": ""}, "read-only"), ({}, "read-only")],
+)
+def test_proxy_mode_is_open_only_when_the_target_says_so(
+    tmp_path: Path, given: dict[str, str], mode: str
+) -> None:
+    """B6-open-access AC-7: an empty or missing value means `read-only`; `api` gets the host."""
+    values = {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io", **given}
+    result = compose_config(tmp_path, values, profiles=("cli", "public"))
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)["services"]
+    assert services["proxy"]["environment"]["PUBLIC_ACCESS"] == mode
+    assert services["api"]["environment"]["PUBLIC_HOST"] == "1.2.3.4.sslip.io"
 
 
 @pytest.mark.slow

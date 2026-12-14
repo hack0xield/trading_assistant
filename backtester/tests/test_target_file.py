@@ -193,6 +193,32 @@ def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) ->
         assert result.stdout.strip() == expected, extra
 
 
+def test_b6_ac5_public_access_takes_open_read_only_or_empty(project: Path) -> None:
+    base = "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n"
+    for host in ("", "PUBLIC_HOST=h.example\n"):
+        for good in ("open", "read-only", ""):
+            write_target(project, "local", f"{base}{host}PUBLIC_ACCESS={good}\n")
+            result = lib(project, 'load_target local; echo "[$PUBLIC_ACCESS]"')
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.strip() == f"[{good}]"
+        for bad in ("Open", "public", "yes", "open "):
+            write_target(project, "local", f"{base}{host}PUBLIC_ACCESS={bad}\n")
+            result = lib(project, "load_target local")
+            assert result.returncode != 0, bad
+            assert "PUBLIC_ACCESS" in result.stderr
+            assert "open, read-only or empty" in result.stderr
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_b6_ac8_examples_hold_an_empty_public_access_with_its_comment(target: str) -> None:
+    lines = (PROJECT / "deploy/targets" / f"{target}.env.example").read_text().splitlines()
+    at = lines.index("PUBLIC_ACCESS=")
+    comment = lines[at - 2] + lines[at - 1]
+    assert "`open`" in comment and "every request" in comment
+    assert "`read-only`" in comment and "empty" in comment and "allowlist" in comment
+    assert lines[at - 3].startswith(("PUBLIC_HOST=", "# PUBLIC_HOST"))
+
+
 def test_public_host_with_odd_characters_refused(project: Path) -> None:
     write_target(project, "local", "PUBLIC_HOST=a b;c\n")
     result = lib(project, "load_target local")

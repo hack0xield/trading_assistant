@@ -3517,6 +3517,18 @@
                                   "title": "Runs",
                                   "type": "integer"
                                 },
+                                "saved": {
+                                  "anyOf": [
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "true for a config saved from the UI, which can be deleted; false for one of the repository; null for a name that has runs but no config.",
+                                  "title": "Saved"
+                                },
                                 "tier": {
                                   "title": "Tier",
                                   "type": "string"
@@ -3526,7 +3538,8 @@
                                 "name",
                                 "config",
                                 "runs",
-                                "tier"
+                                "tier",
+                                "saved"
                               ],
                               "title": "StrategyOut",
                               "type": "object"

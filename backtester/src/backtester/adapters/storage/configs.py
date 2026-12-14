@@ -39,6 +39,21 @@ class ConfigStore:
                 return path
         return None
 
+    def saved(self, type_id: str, name: str) -> bool | None:
+        """False when the image has the config (it wins), True when only the saved folder has
+        it, None when neither does. The caller has checked `type_id` and `name` (7.3)."""
+        if (self.image_root / type_id / f"{name}.json").is_file():
+            return False
+        return True if (self.saved_root / type_id / f"{name}.json").is_file() else None
+
+    def delete(self, type_id: str, name: str) -> bool:
+        """Removes the saved file only, never the image's; False when there is none."""
+        try:
+            (self.saved_root / type_id / f"{name}.json").unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
     def save(self, type_id: str, name: str, data: dict) -> str:
         """Writes the config as a new saved file and returns `strategies/<type>/<name>.json`.
         Raises `ConfigExists` and writes nothing when the config exists."""

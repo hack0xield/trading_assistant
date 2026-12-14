@@ -53,6 +53,16 @@ def test_file_holds_exactly_the_agent_operations_and_the_event() -> None:
     assert "$ref" not in raw
 
 
+def test_ac20_no_config_delete_in_the_contract_or_among_the_mcp_tools(schema: dict) -> None:
+    path = "/api/v1/strategies/{type}/{name}"
+    stored = json.loads(FILE.read_text(encoding="utf-8"))
+    assert "delete" not in stored["paths"].get(path, {})
+    assert "delete" in schema["paths"][path]  # the route exists, outside the file
+    assert not any("delete" in t["name"] for t in contract.mcp_tools()["tools"])
+    mcp_stored = json.loads(contract.MCP_FILE.read_text(encoding="utf-8"))
+    assert not any("delete" in t["name"] for t in mcp_stored["tools"])
+
+
 def test_the_subset_describes_modes_statuses_since_and_event_types(schema: dict) -> None:
     paths = subset(schema)["paths"]
 

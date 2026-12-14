@@ -31,6 +31,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Chart jumps to a row | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
 | Table pager, sort, chart-to-row | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
 | One paint per action | [B6-one-paint](../docs/specs/backtester/B6-one-paint/spec.md) |
+| Open public access, config delete | [B6-open-access](../docs/specs/backtester/B6-open-access/spec.md) |
 | Data page | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs, `worker` service, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API and `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
@@ -69,8 +70,8 @@ flowchart LR
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
   api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
-  public["browser, phone"] -->|"HTTPS :443, GET and HEAD"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
-  proxy -->|"allowlisted paths"| api
+  public["browser, phone, MCP client"] -->|"HTTPS :443"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
+  proxy -->|"open: every request;<br/>read-only: GET and HEAD on allowlisted paths"| api
   agentsc["agents containers"] -->|"trading network: backtester:8000"| api
 ```
 
@@ -79,7 +80,7 @@ flowchart LR
 - `refdata`: instrument specs snapshot daily at 00:30 UTC, then a trading calendar rebuild when due.
 - `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; pushes stored events to `AGENTS_WEBHOOK_URL` ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)). Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old).
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
-- `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
+- `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`; its mode comes from `PUBLIC_ACCESS`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
 
 ## API
@@ -101,6 +102,7 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `API_PORT`: host port of the API on `127.0.0.1`, default 8000. `WAIT_TIMEOUT`: seconds `deploy.sh` waits for healthy services, default 300.
 - `WEB_BASE_URL`: base of the run links `bt` prints and the API answers: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
 - `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
+- `PUBLIC_ACCESS`: the proxy's mode where `PUBLIC_HOST` is set: `open` passes every request, writes and MCP included; `read-only` or empty passes only the read allowlist. Any other value stops `deploy.sh`.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` service never gets `MT5_PASSWORD`.
 - `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it and waits while other runs and jobs hold the memory; empty or missing means no check for `bt`. Required by the `worker`, which does not start without it.
 - `JOB_WORKERS`: jobs run at once, default 2 (4 on `local`). `JOB_TIMEOUT_S`: seconds a job may compute after its bars are loaded, default 900.
@@ -146,13 +148,13 @@ Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
 - `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. It creates the external Docker network `trading` when missing and never changes or removes it; `api` (alias `backtester`) and `worker` join it, with no published port. On failure it prints `compose ps` and recent logs.
-- `./status.sh <target>`: image tags, each service's state and health, the health body, disk use, and the last backup.
+- `./status.sh <target>`: image tags, each service's state and health, the health body, `public: open` or `public: read-only` where `PUBLIC_HOST` is set, disk use, and the last backup.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
 - `./backup.sh <target>`: one backup now. `./restore.sh <target> <snapshot|latest> <dir>`: restores into an empty folder outside the volumes and checks the database. B1.30 counts as met once a restore has worked on `server`.
 - `deploy/bootstrap.sh server`: hardens the server once, safe to rerun: Docker, log limits, SSH without passwords, ufw allowing only `22/tcp`, `80/tcp` and `443/tcp`, swap, clock sync. It refuses when the SSH user has no key.
 - Look at the terminal: `vncviewer 127.0.0.1:5900` or `remmina -c vnc://127.0.0.1:5900`, through the tunnel on the server.
-- Server access: run links open over HTTPS at `https://<PUBLIC_HOST>/` (read-only, [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md)). Other published ports bind to `127.0.0.1`. The full API and MCP: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
+- Server access: run links open over HTTPS at `https://<PUBLIC_HOST>/`, read-only or, with `PUBLIC_ACCESS=open`, with the full API and MCP at `https://<PUBLIC_HOST>/mcp` ([B6-open-access](../docs/specs/backtester/B6-open-access/spec.md)). Other published ports bind to `127.0.0.1`. The full API and MCP in read-only mode: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
 - SSH alias, in `~/.ssh/config` on the admin's machine. The `Control*` lines reuse one connection for all the `docker --context server` calls of a deploy (0.3 s per call instead of 1.9 s):
 
   ```

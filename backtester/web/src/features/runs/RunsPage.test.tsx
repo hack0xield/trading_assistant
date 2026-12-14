@@ -13,16 +13,16 @@ const STRATEGIES = {
       version: 2,
       runs: 61,
       strategies: [
-        { name: "eurusd_a", config: null, runs: 23, tier: "popular" },
-        { name: "eurusd_b", config: null, runs: 6, tier: "rare" },
-        { name: "eurusd_c_money", config: null, runs: 0, tier: "untested" },
+        { name: "eurusd_a", config: null, runs: 23, tier: "popular", saved: null },
+        { name: "eurusd_b", config: null, runs: 6, tier: "rare", saved: null },
+        { name: "eurusd_c_money", config: null, runs: 0, tier: "untested", saved: null },
       ],
     },
     {
       type: "sample_ma_cross",
       version: 1,
       runs: 9,
-      strategies: [{ name: "eurusd_h1", config: null, runs: 8, tier: "rare" }],
+      strategies: [{ name: "eurusd_h1", config: null, runs: 8, tier: "rare", saved: null }],
     },
   ],
 };

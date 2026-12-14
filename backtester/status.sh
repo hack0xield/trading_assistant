@@ -31,7 +31,7 @@ tags() {
     echo "${list[*]:-none}"
 }
 
-declare -A line=() image=()
+declare -A line=() image=() cid_of=()
 ok=1
 for svc in "${SERVICES[@]}"; do
     cid=$(dc ps -a -q "$svc") || cid=
@@ -43,6 +43,7 @@ for svc in "${SERVICES[@]}"; do
         ok=0
         continue
     fi
+    cid_of[$svc]=$cid
     read -r state health started img <<<"$info"
     t=$(local_time "$started" 2>/dev/null) && started=$t
     line[$svc]="$svc $state $health started $started"
@@ -63,6 +64,21 @@ if [[ ${line[api]} == "api running "* ]]; then
     body=$(dc exec -T api python -c "$HEALTH_PY") || true
 fi
 echo "health: ${body:-unavailable}"
+
+# The public proxy's mode: the running container's, else the target file's (B6-open-access AC-6).
+if [[ -n $PUBLIC_HOST ]]; then
+    mode=
+    if [[ -n ${cid_of[proxy]:-} ]]; then
+        env_lines=$(d inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${cid_of[proxy]}") || env_lines=
+        while IFS= read -r env_line; do
+            [[ $env_line == PUBLIC_ACCESS=* ]] && mode=${env_line#PUBLIC_ACCESS=}
+        done <<<"$env_lines"
+    else
+        mode=$PUBLIC_ACCESS
+    fi
+    [[ $mode == open ]] || mode=read-only
+    echo "public: $mode"
+fi
 
 volumes=$(d system df -v |
     awk '/^Local Volumes space usage:/ { v = 1; next }

@@ -52,3 +52,29 @@ def test_save_never_overwrites_a_saved_or_an_image_config(store: ConfigStore) ->
             store.save("t", name, {"new": True})
         assert store.path("t", name).read_text() == before  # type: ignore[union-attr]
     assert not (store.saved_root / "t" / "a.json").exists()
+
+
+def test_saved_says_whether_only_the_saved_folder_has_the_config(store: ConfigStore) -> None:
+    assert store.saved("t", "a") is False  # image only
+    assert store.saved("t", "b") is True  # saved only
+    assert store.saved("t", "both") is False  # in both: the image wins
+    assert store.saved("t", "nope") is None
+    assert store.saved("other", "b") is None
+
+
+def test_delete_removes_the_saved_file_only(store: ConfigStore) -> None:
+    assert store.delete("t", "b") is True
+    assert not (store.saved_root / "t" / "b.json").exists()
+    assert store.saved("t", "b") is None
+    assert store.delete("t", "b") is False
+
+
+def test_delete_leaves_an_image_file_and_a_same_named_image_config_alone(
+    store: ConfigStore,
+) -> None:
+    assert store.delete("t", "a") is False  # image only: nothing saved to remove
+    assert (store.image_root / "t" / "a.json").is_file()
+    assert store.delete("t", "both") is True  # the saved copy goes, the image's stays
+    assert not (store.saved_root / "t" / "both.json").exists()
+    assert json.loads((store.image_root / "t" / "both.json").read_text())["from"] == "image"
+    assert store.path("t", "both") == store.image_root / "t" / "both.json"

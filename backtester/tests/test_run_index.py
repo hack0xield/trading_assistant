@@ -9,7 +9,7 @@ import pytest
 from api_server import api_client
 
 from backtester.adapters.storage.run_files import RunReader
-from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.adapters.storage.run_index import ReadOnlyRunIndex, SqliteRunIndex
 from backtester.adapters.storage.ulid import ulid
 from backtester.domain.runs.index import IndexRow, NotIndexable, index_row
 from backtester.domain.runs.record import record_sha256
@@ -108,6 +108,23 @@ def test_add_replaces_a_row_and_ids_and_drop_follow(tmp_path: Path) -> None:
     index.drop([a.run_id])
     assert index.ids() == {b.run_id}
     index.close()
+
+
+def test_run_ids_lists_every_run_of_a_strategy_once_each(tmp_path: Path) -> None:
+    index = SqliteRunIndex(tmp_path / "db" / "x.sqlite3")
+    same = "f" * 64
+    rows = [row(1, record_sha256=same), row(2, record_sha256=same), row(3), row(4, name="b")]
+    rows.append(row(5, type="other"))
+    for r in rows:
+        index.add(r)
+    index.close()
+    reader = ReadOnlyRunIndex(tmp_path / "db" / "x.sqlite3")
+    try:
+        assert reader.run_ids("sample_ma_cross", "a") == [r.run_id for r in rows[:3]]
+        assert reader.run_ids("sample_ma_cross", "b") == [rows[3].run_id]
+        assert reader.run_ids("sample_ma_cross", "none") == []
+    finally:
+        reader.close()
 
 
 def test_find_filters_newest_first_with_overlap_on_days(tmp_path: Path) -> None:

@@ -5,6 +5,7 @@
 - Supersedes: `B1-run-memory-warning` D-3, in part (D-3)
 - Changed later: B4-api (2026-12-13, after this spec was done): AC-1, AC-3, AC-34, 3.8, 6.15, D-6
 - Changed later: B4-launcher (2026-12-13, after this spec was done): AC-1, AC-3, AC-4, AC-6, AC-8
+- Changed later: B6-open-access (2026-12-14, after this spec was done): 7.3
 
 ## 1. Problem and motivation
 
@@ -147,7 +148,7 @@
 
 - 7.1 Performance: a `queued` job starts within 2 s of a free worker slot and free memory (AC-8); the reuse check adds no engine time.
 - 7.2 Observability: the worker writes JSON log lines with `job_id` and `run_id` when a job starts, ends and is requeued, and for every webhook failure (`backtester/main-spec` 4.8.1).
-- 7.3 Security: the job endpoints stay behind the SSH tunnel; the public proxy's allowlist does not include them (ARCH-6.10).
+- 7.3 Security: the job endpoints stay behind the SSH tunnel; the public proxy's allowlist does not include them (ARCH-6.10). *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - 7.4 Load on MT5: a job asks the bridge only for what `bt run` would ask for the same run; reuse never avoids the data load (D-4).
 
 ## 8. Inputs (provenance)

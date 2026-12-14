@@ -6,6 +6,7 @@
 - Changed later: `B4-mcp` (2026-12-13, after this spec was done): AC-31, AC-34
 - Changed later: `B4-launcher` (2026-12-13, after this spec was done): AC-17
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-19
+- Changed later: B6-open-access (2026-12-14, after this spec was done): AC-36, 7.2
 
 ## 1. Problem and motivation
 
@@ -101,7 +102,7 @@
 
 ### Public access
 
-- **AC-36** WHEN a `GET` or `HEAD` request reaches the public proxy for `/api/v1/strategies/…`, the proxy shall pass it to `api`, as it does for `/api/v1/runs/…`; `/api/v1/jobs`, `/api/v1/jobs/…` and `/api/v1/events` shall stay private (ARCH-6.10). (covers `B4.1`, `BTS-1.11`)
+- **AC-36** WHEN a `GET` or `HEAD` request reaches the public proxy for `/api/v1/strategies/…`, the proxy shall pass it to `api`, as it does for `/api/v1/runs/…`; `/api/v1/jobs`, `/api/v1/jobs/…` and `/api/v1/events` shall stay private (ARCH-6.10). (covers `B4.1`, `BTS-1.11`) *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - **AC-37** WHEN `./deploy.sh server` has exited 0, through the SSH tunnel a `POST /api/v1/jobs` with `X-Requester: tg-1001` and an override of one `sample_ma_cross/eurusd_h1` parameter for 2025 shall reach `done`, `GET /api/v1/events?after=0` shall hold its `job.finished` event, and the run's summary shall show requester `tg-1001` and the overridden value. (covers `B4.3`, `B4.7`, `B4.19`, `ARCH-2.5`)
 - **AC-38** IF `GET /api/v1/runs/{run_id}/summary` gets a `since` that is not a UTC time `YYYY-MM-DDTHH:MM:SSZ`, THEN the API shall answer 422 with a `detail` naming `since`, whatever the run's `mode`. (covers `B4.13`)
 
@@ -123,7 +124,7 @@
 ## 7. Non-functional requirements
 
 - 7.1 Performance: a summary answers within 1 s **[P]** and in under 4 KB **[P]** plus its `params` for a 5-year M1 run on `server`; a comparison of 10 runs within 3 s **[P]**; none reads bars or trades.
-- 7.2 Security: jobs and events stay behind the SSH tunnel (AC-36); every query value is checked before any SQL or path use.
+- 7.2 Security: jobs and events stay behind the SSH tunnel (AC-36); every query value is checked before any SQL or path use. *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - 7.3 Observability: an event's webhook failures are logged as `B4-jobs` AC-35 says, with `event_id`.
 
 ## 8. Inputs (provenance)

@@ -70,6 +70,8 @@ services:
       MT5_BRIDGE_URL: http://mt5:8100
       # The base of the run links in `GET /api/v1/runs` (B4-api AC-6).
       WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
+      # The MCP host check also accepts the public name (B6-open-access AC-3)
+      PUBLIC_HOST: ${PUBLIC_HOST:-}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000" # reached through an SSH tunnel on the server (D-3)
     volumes: # `runs` is read-write only to delete or rename a run: `DELETE /api/v1/runs/{id}`
@@ -315,6 +317,7 @@ services:
     environment:
       TZ: UTC
       PUBLIC_HOST: ${PUBLIC_HOST:-}
+      PUBLIC_ACCESS: ${PUBLIC_ACCESS:-read-only} # `open` or `read-only` (B6-open-access AC-7)
       API_UPSTREAM: api:8000
     ports:
       - "80:80"

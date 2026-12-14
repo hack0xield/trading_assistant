@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B4.5`, `B4.14` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: —
+- Changed later: B6-open-access (2026-12-14, after this spec was done): AC-23, 7.2
 
 ## 1. Problem and motivation
 
@@ -100,7 +101,7 @@
 
 ### Access and the shared network
 
-- **AC-23** The public proxy shall keep `/mcp` private, as ARCH-6.10 says, and the `trading` network shall publish no port on the host. (covers `B4.5`, `ARCH-5.2`)
+- **AC-23** The public proxy shall keep `/mcp` private, as ARCH-6.10 says, and the `trading` network shall publish no port on the host. (covers `B4.5`, `ARCH-5.2`) *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - **AC-24** WHEN `./deploy.sh <target>` runs and the Docker network `trading` does not exist, the script shall create it, and on exit 0 the network shall exist. (covers `B4.5`)
 - **AC-25** WHEN `./deploy.sh <target>` has exited 0, a container attached to the `trading` network shall get the tool list at `http://backtester:8000/mcp` and 200 from `http://backtester:8000/api/v1/health`. (covers `B4.5`)
 - **AC-26** WHERE `AGENTS_WEBHOOK_URL` names a host on the `trading` network, WHEN an event is stored, the webhook shall reach that host (`B4-api` AC-28). (covers `B4.5`, `B4.12`)
@@ -132,7 +133,7 @@
 ## 7. Non-functional requirements
 
 - 7.1 Performance: `list_strategy_types` answers in under 2 KB **[P]** for the two current types, and page sizes (5.1) keep `find_runs`, `list_jobs` and `get_trades` small enough for a model's context.
-- 7.2 Security: `/mcp` and the jobs endpoints stay behind the SSH tunnel and the `trading` network (AC-23); MCP sends REST only to its own `api`, never to a URL from an argument.
+- 7.2 Security: `/mcp` and the jobs endpoints stay behind the SSH tunnel and the `trading` network (AC-23); MCP sends REST only to its own `api`, never to a URL from an argument. *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - 7.3 Observability: each MCP tool call's REST request appears in the `api` request log with its path and status, as every REST request does.
 
 ## 8. Inputs (provenance)

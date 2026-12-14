@@ -45,6 +45,10 @@ class StrategyOut(BaseModel):
     config: str | None
     runs: int
     tier: str
+    saved: bool | None = Field(
+        description="true for a config saved from the UI, which can be deleted; false for one "
+        "of the repository; null for a name that has runs but no config."
+    )
 
 
 class TypeOut(BaseModel):
@@ -145,6 +149,7 @@ def lists_router(
                             config=config_path(type_, name) if (type_, name) in configs else None,
                             runs=counts.get((type_, name), 0),
                             tier=tier(counts.get((type_, name), 0), tier_n),
+                            saved=store.saved(type_, name),
                         )
                         for name in names
                     ],

@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { type Key, type Translate, useT } from "@/lib/i18n";
 import { isRunId } from "@/lib/runId";
 import { browserZone, periodEdge, type ServerTime } from "@/lib/time";
+import { DeleteConfig } from "./DeleteConfig";
 import { FieldRow, Row, RowActions, SELECT, TypeDefault } from "./FieldRow";
 import {
   applies,
@@ -455,6 +456,9 @@ function LaunchForm({ ready }: { ready: Ready }) {
                 {t("undo_all_edits")}
               </Button>
               <SaveConfigDialog type={type.type} config={config} period={period} />
+              {from.kind === "config" && tier?.saved === true && (
+                <DeleteConfig type={type.type} name={name} />
+              )}
             </div>
           </div>
           <p className="text-xs text-muted-foreground" translate="no">

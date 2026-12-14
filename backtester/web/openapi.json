@@ -866,6 +866,76 @@
             "description": "Internal Server Error"
           }
         }
+      },
+      "delete": {
+        "summary": "Delete",
+        "description": "Deletes the saved config `strategies/<type>/<name>.json` and every run stored under\nthat type and name, runs first. 409 for a config of the image or while a job would save\nunder the name; 500 names the run that could not be deleted and leaves the config.",
+        "operationId": "delete_api_v1_strategies__type___name__delete",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Type"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/runs": {
@@ -5769,6 +5839,18 @@
           "tier": {
             "type": "string",
             "title": "Tier"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved",
+            "description": "true for a config saved from the UI, which can be deleted; false for one of the repository; null for a name that has runs but no config."
           }
         },
         "type": "object",
@@ -5776,7 +5858,8 @@
           "name",
           "config",
           "runs",
-          "tier"
+          "tier",
+          "saved"
         ],
         "title": "StrategyOut"
       },
