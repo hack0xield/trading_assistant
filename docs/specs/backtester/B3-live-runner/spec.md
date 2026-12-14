@@ -1,6 +1,6 @@
 # B3: Live runner: live and signal runs on the demo account, several at once, surviving restarts
 
-- Status: draft
+- Status: approved
 - Stage: `B3.1`, `B3.2`, `B3.3`, `B3.5` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: `B1-run-store` D-1, in part (by D-1: a live or signal run's folder grows while it runs)
 
