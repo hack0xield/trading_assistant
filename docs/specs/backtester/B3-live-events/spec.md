@@ -1,6 +1,6 @@
 # B3: Live events: requotes and outages handled, the live run log, trade signals and strategy signals sent to `agents`
 
-- Status: draft
+- Status: done
 - Stage: `B3.6`, `B3.7`, `B3.8` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: `B4-api` D-2, in part (D-3); `B3-live-runner` D-4, in part (D-1)
 
