@@ -1,6 +1,6 @@
 # B6: Open access: a switch for the public proxy's read-only mode, and config removal
 
-- Status: approved
+- Status: done
 - Stage: `B6.8`, `B6.9` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-2, in part (D-1)
 

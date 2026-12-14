@@ -5,6 +5,7 @@
 - Supersedes: — (settles the part `B4-api` D-5 left open, jobs from a whole config, in D-2; D-6 changes `B4-api` AC-17)
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-2, AC-4, AC-6, AC-7
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-29, AC-30
+- Changed later: B6-open-access (2026-12-14, after this spec was done): AC-47, 7.3
 
 ## 1. Problem and motivation
 
@@ -103,7 +104,7 @@
 ### Access and contract
 
 - **AC-46** WHERE `GET /api/v1/access` does not say that writes are allowed (the public proxy), the UI shall hide Launch in the top bar, Rerun and Save as config… in the run viewer, and the Jobs block, and `/launch` and `/jobs/…` shall show one line saying they work only through the SSH tunnel (D-5). (covers `B4.16`, `BTS-1.23`)
-- **AC-47** IF a request to save a config, remove a job or start a job reaches the public proxy, THEN the proxy shall not pass it to `api` (`B2-run-viewer` D-2). (covers `B4.16`, `B4.17`)
+- **AC-47** IF a request to save a config, remove a job or start a job reaches the public proxy, THEN the proxy shall not pass it to `api` (`B2-run-viewer` D-2). (covers `B4.16`, `B4.17`) *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - **AC-48** The v1 contract file shall hold the job body fields `config` and `rerun_of` and the answer fields of AC-19 as additions (`B4-api` AC-33), and the save and remove operations shall stay outside it (`B4-api` AC-34, D-5). (covers `B4.17`)
 
 ### On the server
@@ -141,7 +142,7 @@
 
 - 7.1 Performance: the form shows within 1 s **[P]** of picking an entry, through the SSH tunnel to `server`.
 - 7.2 Languages: every interface text Launch, the job page and the Jobs block add exists in English and Russian (BTS-1.45, `backtester/main-spec` 4.7.6); keys, names, values and API texts stay as they are.
-- 7.3 Security: every write stays behind the SSH tunnel (AC-46, AC-47); a saved config's path is built only from a type that exists and a name that matches AC-32.
+- 7.3 Security: every write stays behind the SSH tunnel (AC-46, AC-47); a saved config's path is built only from a type that exists and a name that matches AC-32. *Changed after this spec was done, by B6-open-access AC-1, AC-4 (D-1), 2026-12-14: holds only where `PUBLIC_ACCESS` is `read-only`.*
 - 7.4 Accessibility: each control is labelled by its key; every action is reachable by keyboard; edited and invalid rows are marked by text, not colour alone (`backtester/web/DESIGN.md`).
 
 ## 8. Inputs (provenance)
