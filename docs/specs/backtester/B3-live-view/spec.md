@@ -1,6 +1,6 @@
 # B3: Live view: live and signal runs update on their own in the run viewer and on Runs
 
-- Status: draft
+- Status: done
 - Stage: `B3.9` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: —
 

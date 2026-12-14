@@ -6,6 +6,7 @@
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): AC-2, AC-4, D-2
 - Changed later: B2-run-viewer (2026-12-11, after this spec was done): AC-11, AC-13, AC-14, AC-15, AC-30, AC-31, AC-32, AC-33, D-5, D-6
 - Changed later: B6-crowded-markers (2026-12-12, after this spec was done): AC-25, 6.4
+- Changed later: B3-live-view (2026-12-14, after this spec was done): AC-12
 
 ## 1. Problem and motivation
 
@@ -58,7 +59,7 @@
 
 ### Read endpoints
 
-- **AC-12** WHEN `GET /api/v1/runs/{run_id}` names a stored run, the API shall answer 200 with `{"record": …, "metrics": …, "chart": <bool>}`: the run's `record.json` and `metrics.json` as stored, and whether its folder holds `bars.parquet`. (covers `B2.11`, `ARCH-4.7`)
+- **AC-12** WHEN `GET /api/v1/runs/{run_id}` names a stored run, the API shall answer 200 with `{"record": …, "metrics": …, "chart": <bool>}`: the run's `record.json` and `metrics.json` as stored, and whether its folder holds `bars.parquet`. (covers `B2.11`, `ARCH-4.7`) *Changed after this spec was done, by B3-live-view AC-17, AC-28 (D-4), 2026-12-14: the answer also always holds `position` and `terminal_off_since`, null for a run that is not `running`.*
 - **AC-13** WHEN `GET /api/v1/runs/{run_id}/trades` names a stored run, the API shall answer 200 with `{"trades": [...]}`. There is one object per row of `trades.parquet`, in file order, with the keys of `B1-walking-skeleton` AC-36 and its times as `YYYY-MM-DDTHH:MM:SSZ`. (covers `B2.11`, `ARCH-4.7`) *Changed after this spec was done, by B2-run-viewer AC-5, 2026-12-11: every stored exit reason is answered, and each trade adds `initial_sl` and `initial_tp`.*
 - **AC-14** WHEN `GET /api/v1/runs/{run_id}/chart` names a stored run with `bars.parquet` and at most 200,000 bars **[P]**, the API shall answer 200 with `{"bars": {"time": [...], "open": [...], "high": [...], "low": [...], "close": [...]}, "elements": [{"name": …, "time": [...], "value": [...]}]}`. Times are integer Unix seconds (UTC), elements are sorted by name, and a run without `elements.parquet` gets an empty list (D-3, D-6). (covers `B2.11`, `ARCH-4.7`) *Changed after this spec was done, by B2-run-viewer AC-9–AC-14 (D-1), 2026-12-11: the chart endpoint takes `from` and `to`, picks the chart timeframe, answers at most 20,000 bars and every element kind with used and final values.*
 - **AC-15** IF a run has more than 200,000 bars, THEN `GET /api/v1/runs/{run_id}/chart` shall answer 422 with `run has <n> bars; charts above 200,000 bars come with range loading` (D-6). (covers `B2.11`) *Changed after this spec was done, by B2-run-viewer AC-13 (D-1), 2026-12-11: there is no bar cap; only a range too long even for D1 answers 422.*
