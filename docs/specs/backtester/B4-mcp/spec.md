@@ -4,6 +4,7 @@
 - Stage: `B4.5`, `B4.14` — Done when: "the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job."
 - Supersedes: —
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-23, 7.2
+- Changed later: B3-live-view (2026-12-14, after this spec was done): 3.2
 
 ## 1. Problem and motivation
 
@@ -25,7 +26,7 @@
 ## 3. Non-goals
 
 - 3.1 `B4.16`, `B4.17` — the UI launcher, saved configs and rerun are `B4-launcher`'s; the "Done when" part "the founder runs a backtest from the UI" is shown there.
-- 3.2 `B3.11` — read tools for live and signal runs come with `B3-live-view`; until then `find_runs` with `mode` reads them as `B4-api` D-3 shapes them. Starting and stopping live and signal runs is never an MCP tool (ARCH-5.2).
+- 3.2 `B3.11` — read tools for live and signal runs come with `B3-live-view`; until then `find_runs` with `mode` reads them as `B4-api` D-3 shapes them. Starting and stopping live and signal runs is never an MCP tool (ARCH-5.2). *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); read tools for live and signal runs come with `B3-live-launcher`.*
 - 3.3 The event feed in MCP — `agents`' own code reads `GET /api/v1/events` and receives the webhook (`B4-api` D-2); the model does not page events.
 - 3.4 Price cache coverage (`/api/v1/data/prices`) in MCP — the short-history answer of a job (B4.11) already tells the assistant when history is missing.
 - 3.5 Deleting runs, MT5 price and account reads — deleting is never an MCP action (ARCH-4.7); the spike reads load the single terminal for no assistant use (D-5).

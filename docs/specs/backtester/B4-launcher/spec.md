@@ -6,6 +6,7 @@
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-2, AC-4, AC-6, AC-7
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-29, AC-30
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-47, 7.3
+- Changed later: B3-live-view (2026-12-14, after this spec was done): 3.2
 
 ## 1. Problem and motivation
 
@@ -25,7 +26,7 @@
 ## 3. Non-goals
 
 - 3.1 `BTS-1.24` — traders reach runs through the assistant, whose MCP tools stay as `B4-mcp` built them: `run_backtest` with overrides already covers changed parameters (BTS-1.4), and saving configs is the admin's (BTS-1.23). The API's rerun (AC-22) is open to any API caller.
-- 3.2 `B3.11`, `BTS-1.39` — the Live and Signal segments of the Launch form are not shown until `B3-live-view`.
+- 3.2 `B3.11`, `BTS-1.39` — the Live and Signal segments of the Launch form are not shown until `B3-live-view`. *Changed after this spec was done, by B3-live-view 1.4, 2026-12-14: row 31 of `backtester/main-spec` was split (founder); the Live and Signal segments come with `B3-live-launcher`.*
 - 3.3 Phone layouts of Launch, the job page and the Jobs block — the control panel is desktop-first (BTS-1.43), and on the public proxy they are hidden (AC-44).
 - 3.4 Later, per the minimal-first rule (founder, 2026-12-13): the Price data panel beside the form, stage ticks on the job page (✓ Price data ✓ Simulation), a config JSON preview, renaming or deleting saved configs, copying saved configs into the git repo, adding or removing datasets in the form, a warning on leaving Launch with edits, and a seed field.
 - 3.5 `bt run` on a saved config — `bt run` takes a file path; saved configs run through the UI and the API.

@@ -10,6 +10,7 @@
 - Changed later: B6-one-paint (2026-12-13, after this spec was done): AC-65, AC-68
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-4
 - Changed later: B6-open-access (2026-12-14, after this spec was done): D-2, AC-46, AC-47, AC-57
+- Changed later: B3-live-view (2026-12-14, after this spec was done): AC-24, AC-26
 
 ## 1. Problem and motivation
 
@@ -97,12 +98,12 @@
 
 - **AC-22** WHEN `/` opens, the web UI shall open `/strategies`. (covers `B2.1`, `BTS-1.31`)
 - **AC-23** WHEN `/strategies`, `/strategies/<type>` or `/strategies/<type>/<name>` opens, the Runs page shall list on the left each type of AC-1 with `v<version> · <runs> runs` and its strategies with a tier badge `untested`, `rare · <n>` or `popular · <n>`, mark the one the path names, and filter the list by a text box on type and strategy names. (covers `B2.2`, `BTS-1.31`, `BTS-1.21`)
-- **AC-24** WHEN the Runs page opens, it shall show a History table of the runs of AC-2 for the type and strategy the path names (all runs for `/strategies`), with the columns Created, Strategy, Symbol · TF, Period, Requester, Trades, Net, USD and Run, 50 per page, newest first, each row opening `/runs/<run_id>` (AC-73). (covers `B2.2`, `BTS-1.31`)
+- **AC-24** WHEN the Runs page opens, it shall show a History table of the runs of AC-2 for the type and strategy the path names (all runs for `/strategies`), with the columns Created, Strategy, Symbol · TF, Period, Requester, Trades, Net, USD and Run, 50 per page, newest first, each row opening `/runs/<run_id>` (AC-73). (covers `B2.2`, `BTS-1.31`) *Changed after this spec was done, by B3-live-view AC-24, 2026-12-14: History adds Kind after Created and Status after Kind, and leaves out `running` live and signal runs, which the Live now table lists (AC-21).*
 - **AC-25** IF the History table has no runs, THEN the Runs page shall show `No runs yet` and `bt run prints a link to each new run.` in its place. (covers `B2.2`)
 
 ### Run viewer
 
-- **AC-26** WHEN `/runs/<run_id>` opens for a stored run, the run viewer shall show the breadcrumb `Runs / <type> / <name>` linking to the Runs page, the title `<type> v<version> · <symbol> · <name>` with the strategy's tier badge and `✓ Completed`, and a meta line with `Backtest · ` and the run's timeframes from `record.timeframes`, comma-separated (`record.timeframe` for a run stored without them), the period of `B1-minimal-chart` AC-23, `Times in <zone>`, the run ID and `Requested by <requester> · <created, local>`. (covers `B2.1`, `B2.2`, `BTS-1.11`, `BTS-1.21`)
+- **AC-26** WHEN `/runs/<run_id>` opens for a stored run, the run viewer shall show the breadcrumb `Runs / <type> / <name>` linking to the Runs page, the title `<type> v<version> · <symbol> · <name>` with the strategy's tier badge and `✓ Completed`, and a meta line with `Backtest · ` and the run's timeframes from `record.timeframes`, comma-separated (`record.timeframe` for a run stored without them), the period of `B1-minimal-chart` AC-23, `Times in <zone>`, the run ID and `Requested by <requester> · <created, local>`. (covers `B2.1`, `B2.2`, `BTS-1.11`, `BTS-1.21`) *Changed after this spec was done, by B3-live-view AC-9, AC-10 (D-3), 2026-12-14: a live or signal run shows its status in place of `✓ Completed`, and `Live · ` or `Signal · ` and `Started <start>` in the meta line in place of `Backtest · ` and the period.*
 - **AC-27** WHEN the run viewer opens a run, the chart shall show the whole period, loaded through AC-9 with `from` and `to` one visible width before and after the visible range. (covers `B2.2`, `B2.4`)
 - **AC-28** WHEN the visible range changes by pan or zoom and leaves the loaded range or would change the chart timeframe of AC-9, the run viewer shall load the new range and redraw, keeping the bars it shows until the answer arrives. (covers `B2.4`) *Changed after this spec was done, by B6-chart-jumps AC-7 (D-4), 2026-12-12: a jump loads 4 days past its padded target.*
 - **AC-29** The chart header shall show `<symbol> · <chart timeframe>` and the visible range's first and last day, with buttons ‹ and › that move the view to the previous or next trade (AC-61–AC-64), − that doubles the visible span (zooms out) and + that halves it (zooms in) around its centre (AC-65–AC-69), and Whole run, which shows the whole period. (covers `B2.2`, `B2.4`)

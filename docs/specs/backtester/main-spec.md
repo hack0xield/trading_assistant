@@ -322,10 +322,12 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 28 | `B3-live-runner` | B3.1, B3.2, B3.3, B3.5 | 23 | `live` service, live feed, MT5 demo and signal-only brokers, demo-only refusal, strategy IDs on orders, state in SQLite, catch-up after restart |
 | 29+30 | `B3-live-events` | B3.6, B3.7, B3.8 | 28, 22+27 | rejects, requotes and reconnects handled and logged; live run log; signal records, push to subscribers through the webhook |
-| 31 | `B3-live-view` | B3.4, B3.9, B3.11 | 28, 26 | start and stop from UI and CLI only; SSE updates of chart, tables and stats; live launcher; read-only live endpoints in MCP |
-| 32 | `B3-drift-check` | B3.10 | 31 | replay of the live period through the backtester, trade-by-trade comparison in the live view |
+| 31a | `B3-live-view` | B3.9 | 28, 26 | SSE updates of chart, tables and stats; live states in the header; open position in key stats and the API; Live now on Runs, Kind and Status in History |
+| 31b | `B3-live-launcher` | B3.4, B3.11 | 31a, 29+30 | start and stop from UI and API, never MCP; Live and Signal on Launch; Stop dialog; summary `since`; read-only live endpoints in MCP; live controls under `PUBLIC_ACCESS` |
+| 32 | `B3-drift-check` | B3.10 | 31a | replay of the live period through the backtester, trade-by-trade comparison in the live view |
 
-- 8.5.1 Blocks 29+30 and 31 can run at the same time after 28.
+- 8.5.1 Blocks 29+30 and 31a can run at the same time after 28.
+- 8.5.2 Row 31 was split into 31a and 31b, since one plan for B3.4, B3.9 and B3.11 would need more than 8 steps (founder, 2026-12-14).
 
 ### 8.8 Stage B6: refinements
 
