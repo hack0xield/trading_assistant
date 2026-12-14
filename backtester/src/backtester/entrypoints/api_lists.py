@@ -222,7 +222,7 @@ def lists_router(
                     first_day=r.first_day, last_day=r.last_day, requester=r.requester,
                     trades=r.trades, net_usd=r.net_usd,
                     link=f"{web_base_url}/runs/{r.run_id}" if web_base_url else None,
-                    mode="backtest", status="done",
+                    mode=r.run_mode, status=r.run_status,
                 )
                 for r in rows
             ],

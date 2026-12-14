@@ -13,9 +13,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from test_broker_properties import Gap, RandomCalls, gaps, make_bars
 
 from backtester.app.engine import EngineResult, StrategyFailed, run_engine
-from backtester.domain.execution.broker import OrderEvent, OrderInfo, PositionInfo, Trade
+from backtester.domain.execution.broker import Broker, OrderEvent, OrderInfo, PositionInfo, Trade
 from backtester.domain.execution.costs import (
     AccountInfo,
     AccountSettings,
@@ -26,7 +29,7 @@ from backtester.domain.market.bars import BarBuilder, ClosedBar
 from backtester.domain.market.broker import Bar, DailyClose, ServerTimeRule, run_range
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
-from backtester.domain.market.steps import lowest_first, steps
+from backtester.domain.market.steps import Step, lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.refdata.asof import AsOfDataset
 from backtester.domain.refdata.definition import parse_definition
@@ -1347,3 +1350,201 @@ def test_progress_names_each_month_once_its_m1_bars_are_processed() -> None:
         "processed 2025-02",
         "step 00:00",
     ]
+
+
+# B3-live-runner AC-10, AC-24: a warm-up from `--from` up to the run's start (D-5), and `Engine`
+# stepped one step at a time as a live or signal run steps it, on the simulated broker (D-4).
+
+WARM = m1(H10, 6 * 60)  # H1 steps at 11:00Z ... 16:00Z
+START = H10 + timedelta(hours=3, minutes=30)  # 13:30Z: the steps at 11:00-13:00Z are warm-up
+
+
+def hour(h: int) -> datetime:
+    return H10 + timedelta(hours=h)
+
+
+def warm_run(strategy: Strategy, bars: list[Bar], start: datetime, tfs=(H1,)) -> EngineResult:
+    kept, run_steps = steps(built(list(tfs), bars), FAR)
+    last = RULE.to_server(bars[-1].time_utc).date()
+    return run_engine(
+        strategy,
+        kept,
+        run_steps,
+        EURUSD,
+        Sizing(volume=1.0),
+        FIXED_SPREAD,
+        0,
+        random.Random,
+        {},
+        m1=columns(bars),
+        period_end=run_range(RULE, last, last)[1],
+        rule=RULE,
+        trade_from=start,
+    )
+
+
+def stepped(
+    strategy: Strategy,
+    tfs: list[Timeframe],
+    bars: list[Bar],
+    start: datetime,
+    broker: Broker,
+    after_step: Callable[[Step], None] = lambda step: None,
+):  # -> Engine
+    """`Engine` given each step with the M1 bars closed since the step before, trading from
+    `start`."""
+    from backtester.app.engine import Engine  # B3-live-runner; imported here so the rest collects
+
+    _, run_steps = steps(built(tfs, bars), FAR)
+    eng = Engine(
+        strategy,
+        EURUSD,
+        Sizing(),
+        FIXED_SPREAD,
+        0,
+        random.Random,
+        {},
+        (),
+        broker=broker,
+        rule=RULE,
+        daily_close=None,
+        rules_at=None,
+    )
+    eng.setup()
+    i = 0
+    for step in run_steps:
+        j = i
+        while j < len(bars) and bars[j].time_utc + M1.bar <= step.time:
+            j += 1
+        eng.step(step, bars[i:j], step.time >= start)
+        i = j
+        after_step(step)
+    return eng
+
+
+class WriteSpy(Broker):
+    """The simulated broker, noting each call that places, changes, cancels or closes."""
+
+    def __init__(self) -> None:
+        super().__init__(EURUSD, 1.0, FIXED_SPREAD, rule=RULE)
+        self.writes: list[str] = []
+
+    def place(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.writes.append("place")
+        return super().place(*args, **kwargs)
+
+    def close(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.writes.append("close")
+        return super().close(*args, **kwargs)
+
+    def set_stops(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.writes.append("set_stops")
+        return super().set_stops(*args, **kwargs)
+
+    def cancel(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.writes.append("cancel")
+        return super().cancel(*args, **kwargs)
+
+    def change(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.writes.append("change")
+        return super().change(*args, **kwargs)
+
+
+def test_ac_10_warm_up_steps_reach_the_strategy_first_and_record_nothing() -> None:
+    # Warm-up: buy at 11:00, close at 12:00, sell at 13:00, all dropped. From the start: buy at
+    # 14:00, filled at the 14:00 M1 open (minute 240: 1.10240) plus the spread, and close at
+    # 15:00, filled at the 15:00 M1 open (minute 300: 1.10300).
+    script = {hour(1): ["buy"], hour(2): ["close"], hour(3): ["sell"]}
+    script |= {hour(4): ["buy"], hour(5): ["close"]}
+    strategy = StepScript(script=script)
+
+    result = warm_run(strategy, WARM, START)
+
+    assert [time for time, _, _ in strategy.seen] == [hour(h) for h in range(1, 7)]
+    assert [side for _, _, side in strategy.seen] == [None, None, None, None, "long", None]
+    assert result.orders
+    assert all(e.time >= START for e in result.orders)
+    assert [
+        (t.direction, t.entry_time, t.entry_price, t.exit_time, t.exit_price, t.exit_reason)
+        for t in result.trades
+    ] == [(1, hour(4), pytest.approx(1.10250), hour(5), pytest.approx(1.10300), "signal")]
+
+
+def test_ac_10_a_warm_up_step_sends_nothing_to_the_broker() -> None:
+    script = {hour(h): ["buy", "close"] for h in range(1, 7)}
+    broker = WriteSpy()
+    writes_at: dict[datetime, int] = {}
+
+    stepped(
+        StepScript(script=script),
+        [H1],
+        WARM,
+        START,
+        broker,
+        lambda step: writes_at.__setitem__(step.time, len(broker.writes)),
+    )
+
+    assert [writes_at[hour(h)] for h in (1, 2, 3)] == [0, 0, 0]
+    assert writes_at[hour(4)] > 0
+    assert not [e for e in broker.events if e.time < START]
+
+
+def check_stepped_equals_warm_run(
+    price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int
+) -> None:
+    bars = make_bars(price_seed, parts)
+    start = bars[cut % len(bars)].time_utc + timedelta(seconds=30)  # never a step time
+    tfs = [M5, H1]
+    kept, run_steps = steps(built(tfs, bars), FAR)
+    # `period_end` before every `expires` (each is after its order's step, at or after `start`):
+    # the end of the backtest then only cancels and closes, with reason `end_of_run`.
+    full = run_engine(
+        RandomCalls(seed),
+        kept,
+        run_steps,
+        EURUSD,
+        Sizing(),
+        FIXED_SPREAD,
+        0,
+        random.Random,
+        {},
+        m1=columns(bars),
+        period_end=run_steps[0].time,
+        rule=RULE,
+        trade_from=start,
+    )
+    live = stepped(
+        RandomCalls(seed), tfs, bars, start, Broker(EURUSD, 1.0, FIXED_SPREAD, rule=RULE)
+    ).result()
+
+    assert live.orders == [e for e in full.orders if e.reason != "end_of_run"]
+    assert live.trades == [t for t in full.trades if t.exit_reason != "end_of_run"]
+    assert all(e.time >= start for e in full.orders)
+
+
+@pytest.mark.parametrize(
+    ("price_seed", "parts", "seed", "cut"),
+    [
+        (1, [(200, ("minutes", 3)), (150, ("weekend", 5)), (200, ("minutes", 1))], 7, 120),
+        (2, [(300, ("hours", 2)), (200, ("minutes", 1))], 3, 299),
+        (3, [(400, ("minutes", 1))], 11, 0),
+    ],
+)
+def test_ac_24_stepped_engine_equals_the_engine_trading_from_the_start(
+    price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int
+) -> None:
+    check_stepped_equals_warm_run(price_seed, parts, seed, cut)
+
+
+@pytest.mark.slow
+@settings(max_examples=80, derandomize=True, deadline=None, database=None)
+@given(
+    price_seed=st.integers(0, 2**32 - 1),
+    parts=st.lists(st.tuples(st.integers(1, 200), gaps), min_size=1, max_size=5),
+    seed=st.integers(0, 2**32 - 1),
+    cut=st.integers(0, 1000),
+)
+def test_ac_24_stepped_engine_equals_the_engine_trading_from_the_start_for_random_bars(
+    price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int
+) -> None:
+    check_stepped_equals_warm_run(price_seed, parts, seed, cut)

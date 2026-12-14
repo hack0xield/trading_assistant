@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from backtester.adapters.storage.configs import ConfigExists, ConfigStore
 from backtester.adapters.storage.jobs import SqliteJobs
-from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, delete_run
+from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, RunRunning, delete_run
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.run_rename import RenameFailed, rename_run
 from backtester.adapters.storage.ulid import is_run_id
@@ -160,6 +160,16 @@ def configs_router(
         except sqlite3.Error:
             raise HTTPException(503, UNAVAILABLE) from None
 
+    def running_runs(type: str, name: str) -> list[str]:
+        try:
+            index = ReadOnlyRunIndex(index_path)
+            try:
+                return index.running_ids(type, name)
+            finally:
+                index.close()
+        except sqlite3.Error:
+            raise HTTPException(503, UNAVAILABLE) from None
+
     @router.delete(
         "/api/v1/strategies/{type}/{name}",
         status_code=204,
@@ -168,8 +178,9 @@ def configs_router(
     )
     def delete(type: str, name: str) -> Response:
         """Deletes the saved config `strategies/<type>/<name>.json` and every run stored under
-        that type and name, runs first. 409 for a config of the image or while a job would save
-        under the name; 500 names the run that could not be deleted and leaves the config."""
+        that type and name, runs first. 409 for a config of the image, while a run of it is
+        running or while a job would save under the name; 500 names the run that could not be
+        deleted and leaves the config."""
         missing = HTTPException(404, escape_controls(f"no strategy config {type}/{name}"))
         if not TYPE_RE.fullmatch(type) or not NAME_RE.fullmatch(name):
             raise missing
@@ -183,10 +194,18 @@ def configs_router(
             if blocked:
                 ids = ", ".join(escape_controls(j) for j in blocked)
                 raise HTTPException(409, f"strategy config {type}/{name} is in use by jobs: {ids}")
+            running = running_runs(type, name)
+            if running:  # before any run is deleted (B3-live-runner AC-47)
+                raise HTTPException(
+                    409, f"strategy config {type}/{name} has running runs: {', '.join(running)}"
+                )
             run_ids = indexed_runs(type, name)
             for run_id in run_ids:
                 try:
                     delete_run(runs_root, index_path, run_id)
+                except RunRunning:
+                    detail = f"strategy config {type}/{name} has running runs: {run_id}"
+                    raise HTTPException(409, detail) from None
                 except DeleteFailed as e:
                     detail = f"delete failed: run {run_id}: {escape_controls(e.reason)}"
                     raise HTTPException(500, detail) from None

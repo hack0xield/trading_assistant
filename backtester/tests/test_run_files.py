@@ -10,7 +10,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from backtester.adapters.storage import run_files
-from backtester.adapters.storage.run_files import RunExists, RunFiles, RunReader
+from backtester.adapters.storage.run_files import (
+    STAGING,
+    LiveRunFiles,
+    RunExists,
+    RunFiles,
+    RunReader,
+    RunSealed,
+)
 from backtester.adapters.storage.ulid import ALPHABET, new_run_id, ulid
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, bars_sha256, from_ms
@@ -546,3 +553,86 @@ def test_new_run_id() -> None:
     a, b = new_run_id(), new_run_id()
     assert len(a) == 26 and set(a) <= set(ALPHABET)
     assert a != b
+
+
+# B3-live-runner D-1: a live run's folder grows, then is sealed
+
+
+def live_update(files: LiveRunFiles, trades: list[Trade], record: dict | None = None) -> None:
+    files.update(
+        RUN_ID, record=record or RECORD | {"status": "running"}, metrics=METRICS, trades=trades,
+        bars=BARS, elements=ELEMENTS, orders=ORDERS, signals=SIGNALS, equity=[], log=[],
+    )  # fmt: skip
+
+
+def test_a_live_folder_is_readable_from_create_and_grows_with_each_update(tmp_path: Path) -> None:
+    files, reader = LiveRunFiles(tmp_path), RunReader(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    assert (tmp_path / RUN_ID / "bars.parquet").is_file()
+    assert not (tmp_path / RUN_ID / "quality.json").exists()
+    assert reader.quality(RUN_ID) is None
+    live_update(files, TRADES[:1])
+    assert pq.read_table(tmp_path / RUN_ID / "trades.parquet").num_rows == 1
+    live_update(files, TRADES)
+    assert pq.read_table(tmp_path / RUN_ID / "trades.parquet").num_rows == 2
+    assert not [p for p in (tmp_path / RUN_ID).iterdir() if p.name.endswith(".tmp")]
+
+
+def test_a_sealed_live_folder_takes_no_write(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    live_update(files, TRADES)
+    files.seal(RUN_ID, RECORD | {"status": "stopped"})
+    assert json.loads((tmp_path / RUN_ID / "record.json").read_text())["status"] == "stopped"
+    with pytest.raises(RunSealed):
+        live_update(files, TRADES[:1])
+    with pytest.raises(RunSealed):
+        files.seal(RUN_ID, RECORD | {"status": "failed"})
+    assert pq.read_table(tmp_path / RUN_ID / "trades.parquet").num_rows == 2
+
+
+def test_a_live_folder_is_never_made_over_an_existing_one(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD)
+    with pytest.raises(RunExists):
+        files.create(RUN_ID, RECORD)
+
+
+def test_a_live_folder_loads_back_into_the_objects_it_was_updated_with(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    live_update(files, TRADES)
+    stored = LiveRunFiles(tmp_path).load(RUN_ID)
+    assert stored.record == RECORD | {"status": "running"}
+    assert stored.trades == TRADES
+    assert stored.bars == BARS
+    assert stored.orders == sorted(ORDERS, key=lambda e: e.time)
+    assert stored.signals == sorted(SIGNALS, key=lambda s: s.time)
+    assert stored.elements == sorted(ELEMENTS, key=lambda e: (e.name, e.time, e.view))
+    assert stored.metrics == json.loads(json.dumps(METRICS))
+
+
+def test_a_live_folder_appears_only_once_create_wrote_it_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process killed inside `create` leaves no folder a resume can't read (D-1): the folder
+    takes its run ID only once every file is in it, and a later `create` starts afresh."""
+    files = LiveRunFiles(tmp_path)
+    real = pq.write_table
+
+    def killed(table: object, where: object, **kw: object) -> None:
+        if str(where).endswith("log.parquet.tmp"):
+            raise KeyboardInterrupt
+        real(table, where, **kw)
+
+    monkeypatch.setattr(pq, "write_table", killed)
+    with pytest.raises(KeyboardInterrupt):
+        files.create(RUN_ID, RECORD | {"status": "running"})
+    assert not (tmp_path / RUN_ID).exists()
+    monkeypatch.setattr(pq, "write_table", real)
+    left = tmp_path / STAGING / RUN_ID  # as a SIGKILL leaves it: no cleanup ran
+    left.mkdir(parents=True, exist_ok=True)
+    (left / "record.json").write_text("{", encoding="utf-8")
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    assert files.load(RUN_ID).record == RECORD | {"status": "running"}
+    assert not left.exists()

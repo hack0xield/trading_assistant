@@ -3,6 +3,7 @@ AC-54, 7.1)."""
 
 import argparse
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ def test_row_has_the_columns_of_ac28() -> None:
     r = index_row(RUN_ID, RECORD, METRICS)
     assert r == IndexRow(
         RUN_ID, "2026-12-07T10:00:00Z", "sample_ma_cross", "eurusd_m1", "EURUSD", "M1",
-        "2025-01-02", "2025-01-20", "alice", record_sha256(RECORD), 4, -12.5,
+        "2025-01-02", "2025-01-20", "alice", record_sha256(RECORD), 4, -12.5, "backtest", "done",
     )  # fmt: skip
 
 
@@ -164,7 +165,7 @@ def test_the_table_has_the_planned_indexes(tmp_path: Path) -> None:
     index = SqliteRunIndex(tmp_path / "x.sqlite3")
     names = {r[0] for r in index._db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"runs_type_name", "runs_symbol", "runs_requester", "runs_created"} <= names
-    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 9
     index.close()
 
 
@@ -235,4 +236,44 @@ def test_with_records_gives_the_newest_first_as_times(tmp_path: Path) -> None:
     assert index.with_records(["a" * 64]) == [a.run_id, c.run_id]
     assert index.with_records(["e" * 64]) == []
     assert index.with_records([]) == []
+    index.close()
+
+
+# B3-live-runner AC-45: a live or signal run is never counted toward a tier nor reused by a job
+
+
+def live_record(run_id: str, mode: str, status: str) -> dict:
+    return RECORD | {
+        "run_id": run_id,
+        "created_utc": "2026-12-08T10:00:00Z",
+        "mode": mode,
+        "status": status,
+        "live": {
+            "warmup_from": "2024-12-20", "started_utc": "2025-01-02T08:00:00Z", "ended_utc": None,
+            "ended": None, "error": None, "magic": 990001,
+        },
+    }  # fmt: skip
+
+
+def test_ac_45_counts_and_reuse_leave_out_live_and_signal_runs(tmp_path: Path) -> None:
+    index = SqliteRunIndex(tmp_path / "x.sqlite3")
+    backtest = index_row(RUN_ID, RECORD, METRICS)
+    sha = backtest.record_sha256
+    live_id, signal_id, alone_id = (ulid(1_800_000_000_000 + n, bytes(10)) for n in (1, 2, 3))
+    # Newer runs of the same strategy, two with the backtest's record hash, one with its own.
+    live = replace(
+        index_row(live_id, live_record(live_id, "live", "running"), METRICS), record_sha256=sha
+    )
+    signal = replace(
+        index_row(signal_id, live_record(signal_id, "signal", "stopped"), METRICS),
+        record_sha256=sha,
+    )
+    alone = replace(index_row(alone_id, live_record(alone_id, "live", "failed"), METRICS),
+                    record_sha256="f" * 64)  # fmt: skip
+    for r in (backtest, live, signal, alone):
+        index.add(r)
+
+    assert index.counts() == {("sample_ma_cross", "eurusd_m1"): 1}
+    assert index.with_records([sha]) == [RUN_ID]
+    assert index.with_records(["f" * 64]) == []
     index.close()

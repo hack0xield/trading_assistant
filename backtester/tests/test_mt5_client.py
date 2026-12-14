@@ -136,6 +136,37 @@ def test_open_positions_and_close_use_broker_names(bridge: RunningBridge, mt5: M
     assert mt5.positions() == []
 
 
+def test_orders_deals_and_stops_use_plain_symbols_and_utc(bridge: RunningBridge, mt5: Mt5) -> None:
+    expires = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    placed = mt5.place("EURUSD", "limit", "buy", 0.01, 1.09, 1.08, 1.12, expires, 7, "run")
+    opened = mt5.open("EURUSD", "sell", 0.02, 7, "run", sl=1.12, tp=1.08)
+
+    assert placed["retcode"] == opened["retcode"] == 10009
+    [order] = mt5.orders(7)
+    assert (order["symbol"], order["type"], order["side"]) == ("EURUSD", "limit", "buy")
+    # Athens in July is UTC+3 and the fake stores the server seconds as sent.
+    assert order["expires_utc"] == expires
+    assert mt5.orders(8) == []
+    [position] = mt5.positions("EURUSD")
+    assert (position["side"], position["sl"], position["tp"]) == ("sell", 1.12, 1.08)
+    assert mt5.stops(position["ticket"], 1.11, 1.07)["retcode"] == 10009
+    assert mt5.modify(order["ticket"], 1.095, 1.085, 1.125, None)["retcode"] == 10009
+    assert mt5.close(position["ticket"], 0.01)["retcode"] == 10009
+    [position] = mt5.positions("EURUSD")
+    assert (position["volume"], position["sl"]) == (0.01, 1.11)
+    [deal_in, deal_out] = mt5.deals(
+        7, datetime(2026, 1, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)
+    )
+    assert (deal_in["entry"], deal_in["side"], deal_out["entry"], deal_out["side"]) == (
+        "in",
+        "sell",
+        "out",
+        "buy",
+    )
+    assert mt5.cancel(order["ticket"])["retcode"] == 10009
+    assert mt5.orders(7) == []
+
+
 def test_account(mt5: Mt5) -> None:
     assert mt5.account()["server"] == "MetaQuotes-Demo"
 

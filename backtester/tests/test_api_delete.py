@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 from api_server import api_client
 from fastapi.testclient import TestClient
+from test_api_delete_config import R1, Rig, config
+from test_api_delete_config import URL as CONFIG_URL
 from test_api_runs import BARS, BROKERS, METRICS, QUALITY, TRADES, free_port, record
 
 from backtester.adapters.storage.run_delete import DeleteFailed, delete_run
@@ -18,6 +20,7 @@ from backtester.adapters.storage.run_files import RunFiles
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.runs.index import IndexRow
+from backtester.domain.runs.index import index_row as row_of
 
 GONE = "01JFZ0000000000000000002AB"  # the run each test deletes
 KEPT = "01JFZ0000000000000000002CD"  # same strategy, another record
@@ -190,3 +193,106 @@ def test_two_deletes_of_one_run_at_once_remove_only_it(
 def test_ac42_access_says_writes_are_allowed(api: TestClient) -> None:
     r = api.get("/api/v1/access")
     assert (r.status_code, r.json()) == (200, {"writes": True})
+
+
+# B3-live-runner AC-47: a running run is never deleted, alone or with its config
+
+RUNNING = "01JFZ0000000000000000002EF"
+RUNNING_2 = "01JFZ0000000000000000002GH"
+STOPPED = "01JFZ0000000000000000002JK"
+
+
+def live_record(run_id: str, name: str, status: str) -> dict:
+    rec = record(run_id)
+    rec["strategy"] = {**rec["strategy"], "name": name}
+    return rec | {
+        "mode": "live",
+        "status": status,
+        "live": {
+            "warmup_from": "2025-02-24", "started_utc": "2025-03-03T09:00:00Z",
+            "ended_utc": None if status == "running" else "2025-03-03T14:00:00Z",
+            "ended": None, "error": None, "magic": 990001,
+        },
+    }  # fmt: skip
+
+
+def store_live(
+    runs: Path, db: Path, run_id: str, name: str, status: str = "running", *, data: bool = True
+) -> None:
+    """A live run's folder and index row; with `data` false, the folder as `create` makes it."""
+    from backtester.adapters.storage.run_files import LiveRunFiles  # B3-live-runner
+
+    rec = live_record(run_id, name, status)
+    files = LiveRunFiles(runs)
+    files.create(run_id, rec)
+    if data:
+        files.update(
+            run_id, record=rec, metrics=METRICS, trades=TRADES, bars={Timeframe.H1: BARS},
+            elements=[], orders=[], signals=[], equity=[], log=[],
+        )  # fmt: skip
+    if status != "running":
+        files.seal(run_id, rec)
+    index = SqliteRunIndex(db)
+    index.add(row_of(run_id, rec, METRICS))
+    index.close()
+
+
+def test_ac_47_deleting_a_running_run_answers_409_and_deletes_nothing(
+    api: TestClient, paths: tuple[Path, Path]
+) -> None:
+    runs, db = paths
+    store_live(runs, db, RUNNING, "eurusd_h1")
+    before = sorted(p.name for p in runs.iterdir())
+
+    r = api.delete(f"/api/v1/runs/{RUNNING}")
+
+    assert r.status_code == 409
+    assert RUNNING in r.json()["detail"]
+    assert sorted(p.name for p in runs.iterdir()) == before
+    assert (runs / RUNNING / "record.json").is_file()
+    assert sorted(listed(api)) == sorted([GONE, KEPT, RUNNING])
+    assert api.get(f"/api/v1/runs/{RUNNING}").status_code == 200
+
+
+def test_ac_47_an_ended_live_run_is_deleted(api: TestClient, paths: tuple[Path, Path]) -> None:
+    runs, db = paths
+    store_live(runs, db, STOPPED, "eurusd_h1", "stopped")
+
+    assert api.delete(f"/api/v1/runs/{STOPPED}").status_code == 204
+    assert STOPPED not in listed(api) and not (runs / STOPPED).exists()
+
+
+class LiveRig(Rig):
+    """`Rig` whose saved config `my_copy` has one backtest run (R1) beside the live runs a test
+    adds: the other runs of `Rig` cost a folder and an index write each and add nothing here."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.runs, self.db = tmp_path / "runs", tmp_path / "db" / "i.sqlite3"
+        self.image, self.saved = tmp_path / "image", tmp_path / "saved"
+        self.image.mkdir(parents=True)
+        self.api = api_client(
+            runs_dir=self.runs, db_path=self.db, strategies_dir=self.image,
+            saved_strategies_dir=self.saved,
+        )  # fmt: skip
+        assert self.api.post(f"{CONFIG_URL}/my_copy", json=config()).status_code == 201
+        self.add(R1, "my_copy", "1")
+
+
+def test_ac_47_deleting_a_config_with_running_runs_answers_409_naming_them(
+    tmp_path: Path,
+) -> None:
+    rig = LiveRig(tmp_path)
+    store_live(rig.runs, rig.db, RUNNING, "my_copy", data=False)
+    store_live(rig.runs, rig.db, RUNNING_2, "my_copy", data=False)
+    store_live(rig.runs, rig.db, STOPPED, "my_copy", "stopped", data=False)
+    before = (rig.files(), rig.listed(), rig.names(), sorted(p.name for p in rig.runs.iterdir()))
+
+    r = rig.api.delete(f"{CONFIG_URL}/my_copy")
+
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert RUNNING in detail and RUNNING_2 in detail
+    assert STOPPED not in detail
+    assert (rig.files(), rig.listed(), rig.names(), sorted(p.name for p in rig.runs.iterdir())) == (
+        before
+    )

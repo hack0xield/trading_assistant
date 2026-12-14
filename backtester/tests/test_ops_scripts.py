@@ -97,12 +97,15 @@ def status_scenario(
     body: str = HEALTH_OK,
     refdata: tuple[str | None, str] = ("running", "healthy"),
     worker: tuple[str | None, str] = ("running", "healthy"),
+    live: tuple[str | None, str] = ("running", "healthy"),
+    runs: str = "2",
     body_exit: int = 0,
 ) -> list[dict]:
     return [
         {"match": ["run", "df"], "stdout": ROOT_DF},
         {"match": ["system", "df"], "stdout": SYSTEM_DF},
         {"match": ["exec", "api"], "stdout": body + "\n", "exit": body_exit},
+        {"match": ["exec", "live"], "stdout": runs + "\n"},
         *service(
             "mt5",
             "backtester-mt5",
@@ -137,6 +140,15 @@ def status_scenario(
             "sha256:appimage",
             ["backtester-app:current", "backtester-app:1a2b3c4"],
             *worker,
+            API_STARTED,
+        ),
+        *service(
+            "live",
+            "backtester-live-1",
+            "cid-live",
+            "sha256:appimage",
+            ["backtester-app:current", "backtester-app:1a2b3c4"],
+            *live,
             API_STARTED,
         ),
     ]
@@ -325,6 +337,21 @@ def test_status_lists_worker_and_exits_1_unless_it_is_healthy(project: Path, wor
         project, "status.sh", "local", scenario=status_scenario(worker=worker)
     )
     assert result.returncode == 1, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("live", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+def test_ac_50_status_lists_live_with_its_running_runs_and_exits_1_unless_healthy(
+    project: Path, live: tuple
+) -> None:
+    """B3-live-runner AC-50."""
+    ok, calls = run_script(project, "status.sh", "local", scenario=status_scenario())
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "live running healthy" in ok.stdout
+    assert "live runs: 2 running" in ok.stdout
+    result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario(live=live))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "live runs: " in result.stdout
 
 
 @pytest.mark.slow

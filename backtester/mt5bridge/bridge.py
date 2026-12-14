@@ -33,7 +33,22 @@ MAX_BODY = 64 * 1024
 MAX_TIME = 4_102_444_800  # 2100-01-01
 DEVIATION_POINTS = 20
 TIMEFRAMES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
-OPERATIONS = {"health", "account", "symbols", "bars", "ticks", "positions", "open", "close"}
+OPERATIONS = {
+    "health",
+    "account",
+    "symbols",
+    "bars",
+    "ticks",
+    "positions",
+    "orders",
+    "deals",
+    "open",
+    "close",
+    "place",
+    "modify",
+    "cancel",
+    "stops",
+}
 
 
 class BridgeError(Exception):
@@ -109,6 +124,41 @@ def _int(args: dict, key: str, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise BridgeError(400, f"bad argument: {key} must be an integer in {low}..{high}")
     return value
+
+
+def _side(args: dict) -> str:
+    side = args.get("side")
+    if side not in ("buy", "sell"):
+        raise BridgeError(400, "bad argument: side must be buy or sell")
+    return side
+
+
+def _positive(args: dict, key: str) -> float:
+    value = args.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
+        raise BridgeError(400, f"bad argument: {key} must be a positive number")
+    return float(value)
+
+
+def _price(args: dict, key: str, default: float) -> float:
+    """An optional price: 0 means none."""
+    if key not in args:
+        return default
+    value = args[key]
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value >= 0:
+        raise BridgeError(400, f"bad argument: {key} must be a number, 0 or more")
+    return float(value)
+
+
+def _expires(args: dict, default: int) -> int:
+    return _int(args, "expires", 0, MAX_TIME) if "expires" in args else default
+
+
+def _comment(args: dict) -> str:
+    comment = args.get("comment")
+    if not isinstance(comment, str) or len(comment) > 31 or not comment.isprintable():
+        raise BridgeError(400, "bad argument: comment must be at most 31 printable characters")
+    return comment
 
 
 def _range(args: dict) -> tuple[datetime, datetime]:
@@ -315,10 +365,70 @@ class Bridge:
                 "symbol": str(p.symbol),
                 "type": int(p.type),
                 "volume": float(p.volume),
+                "price_open": float(p.price_open),
+                "sl": float(p.sl),
+                "tp": float(p.tp),
+                "profit": float(p.profit),
+                "swap": float(p.swap),
+                "time": int(p.time),
                 "magic": int(p.magic),
                 "comment": str(p.comment),
             }
             for p in positions or ()
+        ]
+
+    def _op_orders(self, args: dict) -> list[dict]:
+        _only(args, {"magic"})
+        magic = _int(args, "magic", 0, 2**63 - 1)
+        with self._lock:
+            self._connected()
+            orders = self.mt5.orders_get()
+        return [
+            {
+                "ticket": int(o.ticket),
+                "symbol": str(o.symbol),
+                "type": int(o.type),
+                "volume": float(o.volume_current),
+                "price": float(o.price_open),
+                "sl": float(o.sl),
+                "tp": float(o.tp),
+                "expires": int(o.time_expiration),
+                "magic": int(o.magic),
+                "comment": str(o.comment),
+            }
+            for o in orders or ()
+            if int(o.magic) == magic
+        ]
+
+    def _op_deals(self, args: dict) -> list[dict]:
+        _only(args, {"magic", "from", "to"})
+        magic = _int(args, "magic", 0, 2**63 - 1)
+        start, end = _range(args)
+        with self._lock:
+            self._connected()
+            deals = self.mt5.history_deals_get(start, end)
+        # A close made by hand on the terminal has magic 0; keep it when its
+        # position was opened by a deal with this magic.
+        positions = {int(d.position_id) for d in deals or () if int(d.magic) == magic}
+        positions.discard(0)
+        return [
+            {
+                "ticket": int(d.ticket),
+                "order": int(d.order),
+                "position": int(d.position_id),
+                "time": int(d.time),
+                "type": int(d.type),
+                "entry": int(d.entry),
+                "volume": float(d.volume),
+                "price": float(d.price),
+                "commission": float(d.commission),
+                "swap": float(d.swap),
+                "profit": float(d.profit),
+                "reason": int(d.reason),
+                "magic": int(d.magic),
+            }
+            for d in deals or ()
+            if int(d.magic) == magic or int(d.position_id) in positions
         ]
 
     def _demo_only(self) -> None:
@@ -349,18 +459,13 @@ class Bridge:
         }
 
     def _op_open(self, args: dict) -> dict:
-        _only(args, {"symbol", "side", "volume", "magic", "comment"})
+        _only(args, {"symbol", "side", "volume", "magic", "comment", "sl", "tp"})
         symbol = _symbol(args)
-        side = args.get("side")
-        if side not in ("buy", "sell"):
-            raise BridgeError(400, "bad argument: side must be buy or sell")
-        volume = args.get("volume")
-        if isinstance(volume, bool) or not isinstance(volume, int | float) or not volume > 0:
-            raise BridgeError(400, "bad argument: volume must be a positive number")
+        side = _side(args)
+        volume = _positive(args, "volume")
         magic = _int(args, "magic", 0, 2**63 - 1)
-        comment = args.get("comment")
-        if not isinstance(comment, str) or len(comment) > 31 or not comment.isprintable():
-            raise BridgeError(400, "bad argument: comment must be at most 31 printable characters")
+        comment = _comment(args)
+        sl, tp = _price(args, "sl", 0.0), _price(args, "tp", 0.0)
         with self._lock:
             self._connected()
             self._demo_only()
@@ -377,6 +482,8 @@ class Bridge:
                     "volume": float(volume),
                     "type": self.mt5.ORDER_TYPE_BUY if buy else self.mt5.ORDER_TYPE_SELL,
                     "price": float(tick.ask if buy else tick.bid),
+                    "sl": sl,
+                    "tp": tp,
                     "deviation": DEVIATION_POINTS,
                     "magic": magic,
                     "comment": comment,
@@ -386,8 +493,9 @@ class Bridge:
             )
 
     def _op_close(self, args: dict) -> dict:
-        _only(args, {"ticket"})
+        _only(args, {"ticket", "volume"})
         ticket = _int(args, "ticket", 1, 2**63 - 1)
+        part = _positive(args, "volume") if "volume" in args else None
         with self._lock:
             self._connected()
             self._demo_only()
@@ -395,6 +503,8 @@ class Bridge:
             if not found:
                 raise BridgeError(400, f"unknown position: {ticket}")
             p = found[0]
+            if part is not None and part > float(p.volume):
+                raise BridgeError(400, "bad argument: volume is more than the position's")
             info = self._known(str(p.symbol))
             tick = self.mt5.symbol_info_tick(p.symbol)
             if tick is None:
@@ -404,7 +514,7 @@ class Bridge:
                 {
                     "action": self.mt5.TRADE_ACTION_DEAL,
                     "symbol": str(p.symbol),
-                    "volume": float(p.volume),
+                    "volume": float(p.volume) if part is None else part,
                     "type": self.mt5.ORDER_TYPE_SELL if was_buy else self.mt5.ORDER_TYPE_BUY,
                     "position": ticket,
                     "price": float(tick.bid if was_buy else tick.ask),
@@ -412,6 +522,113 @@ class Bridge:
                     "magic": int(p.magic),
                     "type_time": self.mt5.ORDER_TIME_GTC,
                     "type_filling": self._filling(info),
+                }
+            )
+
+    def _op_place(self, args: dict) -> dict:
+        keys = {"symbol", "type", "side", "volume", "price", "sl", "tp", "expires"}
+        _only(args, keys | {"magic", "comment"})
+        symbol = _symbol(args)
+        kind = args.get("type")
+        if kind not in ("limit", "stop"):
+            raise BridgeError(400, "bad argument: type must be limit or stop")
+        side = _side(args)
+        volume = _positive(args, "volume")
+        price = _positive(args, "price")
+        sl, tp = _price(args, "sl", 0.0), _price(args, "tp", 0.0)
+        expires = _expires(args, 0)
+        magic = _int(args, "magic", 0, 2**63 - 1)
+        comment = _comment(args)
+        order_type = {
+            ("limit", "buy"): self.mt5.ORDER_TYPE_BUY_LIMIT,
+            ("limit", "sell"): self.mt5.ORDER_TYPE_SELL_LIMIT,
+            ("stop", "buy"): self.mt5.ORDER_TYPE_BUY_STOP,
+            ("stop", "sell"): self.mt5.ORDER_TYPE_SELL_STOP,
+        }[(kind, side)]
+        with self._lock:
+            self._connected()
+            self._demo_only()
+            self._known(symbol)
+            self.mt5.symbol_select(symbol, True)
+            request = {
+                "action": self.mt5.TRADE_ACTION_PENDING,
+                "symbol": symbol,
+                "volume": volume,
+                "type": order_type,
+                "price": price,
+                "sl": sl,
+                "tp": tp,
+                "magic": magic,
+                "comment": comment,
+                "type_filling": self.mt5.ORDER_FILLING_RETURN,
+            }
+            request.update(self._expiry(expires))
+            return self._send(request)
+
+    def _expiry(self, expires: int) -> dict:
+        if not expires:
+            return {"type_time": self.mt5.ORDER_TIME_GTC}
+        # Server time counted as UTC, like the ranges (plan 1.6).
+        return {
+            "type_time": self.mt5.ORDER_TIME_SPECIFIED,
+            "expiration": datetime.fromtimestamp(expires, UTC),
+        }
+
+    def _op_modify(self, args: dict) -> dict:
+        _only(args, {"ticket", "price", "sl", "tp", "expires"})
+        ticket = _int(args, "ticket", 1, 2**63 - 1)
+        with self._lock:
+            self._connected()
+            self._demo_only()
+            found = self.mt5.orders_get(ticket=ticket)
+            if not found:
+                raise BridgeError(400, f"unknown order: {ticket}")
+            o = found[0]
+            # A field left out keeps the order's value.
+            price = _positive(args, "price") if "price" in args else float(o.price_open)
+            sl = _price(args, "sl", 0.0) if "sl" in args else float(o.sl)
+            tp = _price(args, "tp", 0.0) if "tp" in args else float(o.tp)
+            expires = _expires(args, int(o.time_expiration))
+            request = {
+                "action": self.mt5.TRADE_ACTION_MODIFY,
+                "order": ticket,
+                "symbol": str(o.symbol),
+                "price": price,
+                "sl": sl,
+                "tp": tp,
+            }
+            request.update(self._expiry(expires))
+            return self._send(request)
+
+    def _op_cancel(self, args: dict) -> dict:
+        _only(args, {"ticket"})
+        ticket = _int(args, "ticket", 1, 2**63 - 1)
+        with self._lock:
+            self._connected()
+            self._demo_only()
+            if not self.mt5.orders_get(ticket=ticket):
+                raise BridgeError(400, f"unknown order: {ticket}")
+            return self._send({"action": self.mt5.TRADE_ACTION_REMOVE, "order": ticket})
+
+    def _op_stops(self, args: dict) -> dict:
+        _only(args, {"ticket", "sl", "tp"})
+        ticket = _int(args, "ticket", 1, 2**63 - 1)
+        with self._lock:
+            self._connected()
+            self._demo_only()
+            found = self.mt5.positions_get(ticket=ticket)
+            if not found:
+                raise BridgeError(400, f"unknown position: {ticket}")
+            p = found[0]
+            sl = _price(args, "sl", 0.0) if "sl" in args else float(p.sl)
+            tp = _price(args, "tp", 0.0) if "tp" in args else float(p.tp)
+            return self._send(
+                {
+                    "action": self.mt5.TRADE_ACTION_SLTP,
+                    "position": ticket,
+                    "symbol": str(p.symbol),
+                    "sl": sl,
+                    "tp": tp,
                 }
             )
 

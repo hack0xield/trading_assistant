@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
 from backtester.adapters.storage.configs import ConfigStore
-from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, delete_run
+from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, RunRunning, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.ulid import is_run_id
@@ -151,6 +151,17 @@ class RunOriginOut(_Out):
     period: RunOriginPeriodOut | None = Field(description="the base file's own period, or null")
 
 
+class LiveOut(_Out):
+    """How a live or signal run went (B3-live-runner D-1)."""
+
+    warmup_from: str = Field(description="first day of the warm-up history, YYYY-MM-DD")
+    started_utc: str
+    ended_utc: str | None = Field(description="null while the run is running")
+    ended: Literal["stop", "error"] | None = Field(description="how it ended; null while running")
+    error: str | None = Field(description="the error of a failed run, as logged")
+    magic: int | None = Field(description="the magic number of the run's orders")
+
+
 class RecordOut(_Out):
     """`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`
     come with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of
@@ -181,6 +192,13 @@ class RecordOut(_Out):
     origin: RunOriginOut | None = Field(
         None, description="what the run was edited from; absent before run-origin-2026-12-13"
     )
+    mode: Literal["backtest", "live", "signal"] | None = Field(
+        None, description="absent for a backtest stored before B3-live-runner"
+    )
+    status: Literal["done", "running", "stopped", "failed"] | None = Field(
+        None, description="absent for a backtest stored before B3-live-runner"
+    )
+    live: LiveOut | None = Field(None, description="present for a live or signal run only")
 
 
 class WorstDayOut(_Open):
@@ -754,7 +772,11 @@ def runs_router(
             "/{run_id}",
             status_code=204,
             response_class=Response,
-            responses={404: {"description": "no stored run"}, 500: {"description": "failed"}},
+            responses={
+                404: {"description": "no stored run"},
+                409: {"description": "the run is running"},
+                500: {"description": "failed"},
+            },
         )
         def delete_stored_run(run_id: str) -> Response:
             """Remove the run's index row and folder for good (B2-run-panels AC-39–AC-41, AC-52,
@@ -764,6 +786,8 @@ def runs_router(
             with DELETES:
                 try:
                     found = delete_run(reader.root, index_path, run_id)
+                except RunRunning:
+                    raise HTTPException(409, f"run {run_id} is running; stop it first") from None
                 except DeleteFailed as e:
                     raise HTTPException(500, f"delete failed: {clean(e.reason)}") from None
             if not found:

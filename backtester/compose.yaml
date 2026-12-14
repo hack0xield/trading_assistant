@@ -203,6 +203,48 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # The live and signal runs (B3-live-runner D-2, AC-35, AC-50): each in a child process, resumed
+  # after a restart or a deploy. `depends_on` has no `restart: true`, so an mt5 restart leaves the
+  # runs alone (they retry the bridge, AC-38); it waits for mt5 only when it starts. No memory
+  # hold (AC-49). Healthy while its heartbeat is under 60 s old. `stop_grace_period` lets the
+  # runs write their state before SIGKILL.
+  live:
+    image: backtester-app:current
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command: ["python", "-m", "backtester.entrypoints.live"]
+    environment:
+      TZ: UTC
+      MT5_BRIDGE_URL: http://mt5:8100
+      MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
+      MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
+      WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
+    volumes:
+      - type: volume
+        source: price-cache
+        target: /app/data/price-cache
+      - type: volume
+        source: db
+        target: /app/data/db
+      - type: volume
+        source: runs
+        target: /app/runs
+      - type: volume
+        source: datasets
+        target: /app/data/datasets
+    depends_on:
+      mt5:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "backtester.entrypoints.live", "--health"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
   # `docker compose run --rm app bt <command>`, or `./bt.sh <target> <command>` (B0-mt5-bridge
   # D-6, B1-walking-skeleton AC-43). `bt run` finds the account's broker profile by MT5_LOGIN and
   # MT5_SERVER; it never gets the password (AC-48).

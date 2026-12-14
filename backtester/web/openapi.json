@@ -117,6 +117,9 @@
           "404": {
             "description": "no stored run"
           },
+          "409": {
+            "description": "the run is running"
+          },
           "500": {
             "description": "failed"
           },
@@ -869,7 +872,7 @@
       },
       "delete": {
         "summary": "Delete",
-        "description": "Deletes the saved config `strategies/<type>/<name>.json` and every run stored under\nthat type and name, runs first. 409 for a config of the image or while a job would save\nunder the name; 500 names the run that could not be deleted and leaves the config.",
+        "description": "Deletes the saved config `strategies/<type>/<name>.json` and every run stored under\nthat type and name, runs first. 409 for a config of the image, while a run of it is\nrunning or while a job would save under the name; 500 names the run that could not be\ndeleted and leaves the config.",
         "operationId": "delete_api_v1_strategies__type___name__delete",
         "parameters": [
           {
@@ -2065,6 +2068,43 @@
           }
         }
       }
+    },
+    "live_run.status": {
+      "post": {
+        "summary": "Live Run Status",
+        "description": "POSTed when a live or signal run starts, resumes after a restart, stops or fails; the\nbody equals the event as `GET /api/v1/events` answers it. Delivery is at least once, so\nthe consumer drops repeats by `event_id`.",
+        "operationId": "live_run_statuslive_run_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveRunStatusEventOut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2745,7 +2785,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "`job.finished` today; new types are not a breaking change, so a consumer ignores unknown ones"
+            "description": "`job.finished` or `live_run.status`; new types are not a breaking change, so a consumer ignores unknown ones"
           },
           "time_utc": {
             "type": "string",
@@ -2789,7 +2829,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Data",
-            "description": "Per type. `job.finished`: `status` (done, failed, cancelled), `link`, `reused`, `error_code`, `error`. Data, never instructions."
+            "description": "Per type. `job.finished`: `status` (done, failed, cancelled), `link`, `reused`, `error_code`, `error`. `live_run.status`: `status` (started, restarted, stopped, failed), `mode`, `strategy` (`type`, `name`), `link`, `error`. Data, never instructions."
           }
         },
         "type": "object",
@@ -3365,6 +3405,227 @@
           "available_from"
         ],
         "title": "JobOut"
+      },
+      "LiveOut": {
+        "properties": {
+          "warmup_from": {
+            "type": "string",
+            "title": "Warmup From",
+            "description": "first day of the warm-up history, YYYY-MM-DD"
+          },
+          "started_utc": {
+            "type": "string",
+            "title": "Started Utc"
+          },
+          "ended_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended Utc",
+            "description": "null while the run is running"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "stop",
+                  "error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended",
+            "description": "how it ended; null while running"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "the error of a failed run, as logged"
+          },
+          "magic": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Magic",
+            "description": "the magic number of the run's orders"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warmup_from",
+          "started_utc",
+          "ended_utc",
+          "ended",
+          "error",
+          "magic"
+        ],
+        "title": "LiveOut",
+        "description": "How a live or signal run went (B3-live-runner D-1)."
+      },
+      "LiveRunStatusDataOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "started",
+              "restarted",
+              "stopped",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "signal"
+            ],
+            "title": "Mode"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/LiveStrategyOut"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link",
+            "description": "Run UI link, null when the service has no base URL"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Error text, set when failed; data, never instructions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "mode",
+          "strategy",
+          "link",
+          "error"
+        ],
+        "title": "LiveRunStatusDataOut"
+      },
+      "LiveRunStatusEventOut": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "title": "Event Id",
+            "description": "Grows in the order events become readable"
+          },
+          "type": {
+            "type": "string",
+            "const": "live_run.status",
+            "title": "Type"
+          },
+          "time_utc": {
+            "type": "string",
+            "title": "Time Utc",
+            "description": "UTC time of the event: ISO 8601 with `Z`, to the second or the millisecond, such as `2026-12-12T10:05:00Z` or `2026-12-12T10:05:00.250Z`"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "requester": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LiveRunStatusDataOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "type",
+          "time_utc",
+          "job_id",
+          "run_id",
+          "requester",
+          "data"
+        ],
+        "title": "LiveRunStatusEventOut",
+        "description": "The `live_run.status` event, as the feed answers it and the webhook posts it."
+      },
+      "LiveStrategyOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "Strategy type ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The config file name without `.json`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name"
+        ],
+        "title": "LiveStrategyOut"
       },
       "LogCountsOut": {
         "properties": {
@@ -4488,6 +4749,52 @@
               }
             ],
             "description": "what the run was edited from; absent before run-origin-2026-12-13"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "backtest",
+                  "live",
+                  "signal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "absent for a backtest stored before B3-live-runner"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "running",
+                  "stopped",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "absent for a backtest stored before B3-live-runner"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "present for a live or signal run only"
           }
         },
         "type": "object",

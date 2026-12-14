@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B6.8`, `B6.9` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-2, in part (D-1)
+- Changed later: `B3-live-runner` (2026-12-14, after this spec was done): AC-9
 
 ## 1. Problem and motivation
 
@@ -47,6 +48,7 @@
 ### Config removal (D-2, D-3)
 
 - **AC-9** WHEN `DELETE /api/v1/strategies/{type}/{name}` names a config saved from the UI, the API shall delete every run whose strategy is `{type}/{name}`, as `DELETE /api/v1/runs/{run_id}` deletes one (`B2-run-panels` D-5), then remove the config for good and answer 204. (covers `B6.9`, `B4.17`, `BTS-1.40`, `BTS-1.47`)
+  *Changed after this spec was done, by `B3-live-runner` AC-47, 2026-12-14: while a run of the config is `running`, the API answers 409 naming the running run IDs and deletes nothing.*
 - **AC-10** IF `DELETE /api/v1/strategies/{type}/{name}` names a config that comes with the image, THEN the API shall answer 409 with a `detail` that names the config and says it is a repo config, and change nothing. (covers `B6.9`, `B4.17`)
 - **AC-11** IF `DELETE /api/v1/strategies/{type}/{name}` names no config, or a type or name not in their formats, THEN the API shall answer 404 with a `detail` that names `{type}/{name}`, and change nothing. (covers `B6.9`, `B4.17`)
 - **AC-12** WHEN a saved config and its runs are deleted, `GET /api/v1/strategies/{type}/{name}` shall answer 404, `GET /api/v1/strategies` and `GET /api/v1/runs` shall not list the name, and each deleted run's link shall open Not found; runs saved under another name stay, even when their base was this config. (covers `B6.9`, `B4.17`, `BTS-1.47`)

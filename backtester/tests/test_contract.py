@@ -41,7 +41,7 @@ def test_file_holds_exactly_the_agent_operations_and_the_event() -> None:
     ops = {(m, p) for p, methods in stored["paths"].items() for m in methods}
     assert ops == set(OPERATIONS)
     assert len(OPERATIONS) == 15  # AC-31: 11 GET, 2 POST; B4-mcp AC-19: 2 more GET
-    assert set(stored["webhooks"]) == {"job.finished"}
+    assert set(stored["webhooks"]) == {"job.finished", "live_run.status"}  # B3-live-runner AC-48
     body = stored["webhooks"]["job.finished"]["post"]["requestBody"]["content"]
     event = body["application/json"]["schema"]
     assert set(event["required"]) >= {"event_id", "type", "time_utc", "data"}
@@ -51,6 +51,21 @@ def test_file_holds_exactly_the_agent_operations_and_the_event() -> None:
         "cancelled",
     ]
     assert "$ref" not in raw
+
+
+def test_ac_48_the_live_run_status_event_is_in_the_contract(schema: dict) -> None:
+    stored = json.loads(FILE.read_text(encoding="utf-8"))
+    body = stored["webhooks"]["live_run.status"]["post"]["requestBody"]["content"]
+    event = body["application/json"]["schema"]
+    assert set(event["required"]) >= {"event_id", "type", "time_utc", "job_id", "data"}
+    assert event["properties"]["type"]["const"] == "live_run.status"
+    data = event["properties"]["data"]
+    assert data["properties"]["status"]["enum"] == ["started", "restarted", "stopped", "failed"]
+    assert data["properties"]["mode"]["enum"] == ["live", "signal"]
+    assert set(data["required"]) == {"status", "mode", "strategy", "link", "error"}
+    assert set(data["properties"]["strategy"]["required"]) == {"type", "name"}
+    types = subset(schema)["paths"]["/api/v1/events"]["get"]
+    assert "live_run.status" in json.dumps(types)
 
 
 def test_ac20_no_config_delete_in_the_contract_or_among_the_mcp_tools(schema: dict) -> None:

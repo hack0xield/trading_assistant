@@ -32,6 +32,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Table pager, sort, chart-to-row | [B6-table-navigation](../docs/specs/backtester/B6-table-navigation/spec.md) |
 | One paint per action | [B6-one-paint](../docs/specs/backtester/B6-one-paint/spec.md) |
 | Open public access, config delete | [B6-open-access](../docs/specs/backtester/B6-open-access/spec.md) |
+| Live and signal runs, `live` service, `bt live` | [B3-live-runner](../docs/specs/backtester/B3-live-runner/spec.md) |
 | Data page | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs, `worker` service, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API and `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |
@@ -67,6 +68,8 @@ flowchart LR
   worker["worker: jobs, one child per job"] -->|"JSON over HTTP"| bridge
   worker --> vols
   worker -->|"event webhook"| agents["AGENTS_WEBHOOK_URL"]
+  live["live: live and signal runs,<br/>one child per run"] -->|"JSON over HTTP: bars, demo orders"| bridge
+  live --> vols
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
   api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
@@ -79,6 +82,7 @@ flowchart LR
 - `api`: REST under `/api/v1`, MCP over Streamable HTTP at `/mcp`, the web UI on every other path. Published on `127.0.0.1:${API_PORT}`.
 - `refdata`: instrument specs snapshot daily at 00:30 UTC, then a trading calendar rebuild when due.
 - `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; pushes stored events to `AGENTS_WEBHOOK_URL` ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)). Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old).
+- `live`: runs every live and signal run from the SQLite `live_runs` table, each as a child process `python -m backtester.entrypoints.live --run <id>`; claims runs `bt live start` adds, restarts a child that dies, and resumes running runs after a restart ([B3-live-runner](../docs/specs/backtester/B3-live-runner/spec.md)). Health: `python -m backtester.entrypoints.live --health` (heartbeat under 60 s old). Not on the `trading` network; no memory hold.
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
 - `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`; its mode comes from `PUBLIC_ACCESS`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
@@ -132,6 +136,7 @@ flowchart LR
 - `data import <dataset> <file or -> [--profile ID]`, `data list [<dataset>]`, `data snapshot-specs`, `data infer-calendar`, `data refetch <symbol> --from YYYY-MM --to YYYY-MM`. `-` reads stdin, so `./bt.sh server data import vix - < vix.csv` imports a file from your machine. Run `refetch` after a fresh terminal volume (`docs/guides/data-sources.md` 1.3). The first `infer-calendar` on an empty cache takes about an hour on the server.
 - `data convert cme-margins <pdf>…`: prints the `cme_margins` CSV from CME's margin PDFs. They are downloaded by hand into `data/sources/cme/margins/` (`docs/guides/data-sources.md` 4.2), so run it on your machine: `uv run bt data convert cme-margins data/sources/cme/margins/*.pdf | ./bt.sh server data import cme_margins -`.
 - `new-type <name>`: development command, in a source checkout only (`uv run bt new-type <name>`, not `bt.sh`): writes a type built from the shared parts, `strategies/<name>/example.json` and a golden case, and prints the command that writes its golden result.
+- `live start <config> --mode live|signal [--from YYYY-MM-DD]`, `live stop <run_id> [--keep-positions]`, `live list`: start a live run (orders on the demo account only) or a signal run (simulated fills on live bars), stop one, list them; `--from` sets the warm-up start. The `live` service must be up. Example: `./bt.sh server live start strategies/sample_ma_cross/eurusd_m1.json --mode signal`.
 - `mt5 smoke [--symbol EURUSD]`: proves the path end to end, including one demo order of minimum volume that it opens and closes (magic `990001`). `mt5 info`: account, profile symbols and a server-time check. `mt5 depth`: history depth per symbol and timeframe; run it twice after a start, a full read takes 6–9 min.
 
 Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`.
@@ -148,7 +153,7 @@ Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
 - `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. It creates the external Docker network `trading` when missing and never changes or removes it; `api` (alias `backtester`) and `worker` join it, with no published port. On failure it prints `compose ps` and recent logs.
-- `./status.sh <target>`: image tags, each service's state and health, the health body, `public: open` or `public: read-only` where `PUBLIC_HOST` is set, disk use, and the last backup.
+- `./status.sh <target>`: image tags, each service's state and health, the health body, `live runs: N running`, `public: open` or `public: read-only` where `PUBLIC_HOST` is set, disk use, and the last backup.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
 - `./backup.sh <target>`: one backup now. `./restore.sh <target> <snapshot|latest> <dir>`: restores into an empty folder outside the volumes and checks the database. B1.30 counts as met once a restore has worked on `server`.

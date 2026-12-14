@@ -11,10 +11,12 @@ source deploy/lib.sh
 load_target "${1:-}"
 [[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
 
-SERVICES=(mt5 api refdata worker)
+SERVICES=(mt5 api refdata worker live)
 [[ -n $BACKUP_DIR ]] && SERVICES+=(backup)
 [[ -n $PUBLIC_HOST ]] && SERVICES+=(proxy)
 INSPECT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}} {{.Image}}'
+# The runs the `live` service has `running` (B3-live-runner AC-50).
+COUNT_PY='from backtester.adapters.storage.live_runs import SqliteLiveRuns as S; from backtester.entrypoints.run_exec import db_path; print(sum(r.status == "running" for r in S(db_path()).active()))'
 # Prints the body even on a 503; exits 1 unless the status is 200.
 HEALTH_PY='import sys, http.client as h; c = h.HTTPConnection("127.0.0.1", 8000, timeout=12); c.request("GET", "/api/v1/health"); r = c.getresponse(); print(r.read().decode()); sys.exit(r.status != 200)'
 
@@ -64,6 +66,14 @@ if [[ ${line[api]} == "api running "* ]]; then
     body=$(dc exec -T api python -c "$HEALTH_PY") || true
 fi
 echo "health: ${body:-unavailable}"
+
+# The number of running live and signal runs (B3-live-runner AC-50).
+runs=
+if [[ ${line[live]} == "live running "* ]]; then
+    runs=$(dc exec -T live python -c "$COUNT_PY") || runs=
+fi
+[[ $runs =~ ^[0-9]+$ ]] || runs=unavailable
+echo "live runs: $runs running"
 
 # The public proxy's mode: the running container's, else the target file's (B6-open-access AC-6).
 if [[ -n $PUBLIC_HOST ]]; then
