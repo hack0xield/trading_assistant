@@ -357,8 +357,18 @@ def _first_error(e: ValidationError) -> ConfigError:
     return ConfigError(path or "(root)", message)
 
 
-def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedConfig:
-    """The config validated against its type's model; defaults filled in."""
+# The Costs a live-mode config is checked with: no live order reads them (B3-live-runner D-4).
+NEUTRAL_COSTS = {"spread_points": 0}
+
+
+def parse_config(
+    data: object, types: Mapping[str, type[Strategy]], *, live: bool = False
+) -> ParsedConfig:
+    """The config validated against its type's model; defaults filled in. With `live`, the
+    config's `costs`, whatever they hold, are replaced by neutral ones and not checked
+    (B3-live-launcher D-8); `data` is not changed."""
+    if live and isinstance(data, dict):
+        data = {k: v for k, v in data.items() if k != "costs"} | {"costs": NEUTRAL_COSTS}
     try:
         type_id = _Typed.model_validate(data).type
     except ValidationError as e:
@@ -393,10 +403,33 @@ def parse_config(data: object, types: Mapping[str, type[Strategy]]) -> ParsedCon
     return ParsedConfig(config, config.params, strategy)
 
 
-def config_dict(config: RunConfig) -> dict:
-    """The validated config with defaults filled in, as stored in `record.json`."""
-    unset = {"period"} if config.period is None else set()
-    return config.model_dump(mode="json", by_alias=True, exclude=unset)
+def config_dict(config: RunConfig, *, live: bool = False) -> dict:
+    """The validated config with defaults filled in, as stored in `record.json`; with `live`,
+    without `costs` (B3-live-launcher D-8)."""
+    left_out = {"period"} if config.period is None else set()
+    if live:
+        left_out.add("costs")
+    return config.model_dump(mode="json", by_alias=True, exclude=left_out)
+
+
+# The Costs a rerun or a save of a live run takes in place of the ones its record leaves out:
+# each M1 bar's spread, the other fields at their defaults (B3-live-launcher D-9).
+BAR_COSTS = {
+    "spread_points": "bar",
+    "min_spread_points": 0,
+    "commission_per_lot": 0.0,
+    "slippage_points": 0,
+}
+
+
+def rerun_config(record: dict) -> dict:
+    """The config a rerun of `record` starts from: its `config`, with `costs` set to `BAR_COSTS`
+    when the run is of mode `live` and the config has no `costs` key (B3-live-launcher AC-52,
+    AC-57). Raises `KeyError` when the record has no `config`; `record` is not changed."""
+    config = record["config"]
+    if record.get("mode") == "live" and isinstance(config, dict) and "costs" not in config:
+        return config | {"costs": dict(BAR_COSTS)}
+    return config
 
 
 def merge_overrides(base: dict, overrides: dict) -> dict:
@@ -419,10 +452,11 @@ CONFIG_NAME = r"^[a-z0-9][a-z0-9_]*$"
 
 
 def config_file_problem(
-    rel_path: str, data: object, types: Mapping[str, type[Strategy]]
+    rel_path: str, data: object, types: Mapping[str, type[Strategy]], *, live: bool = False
 ) -> str | None:
     """Why a file under `strategies/` is not a valid config, naming it; None when it is
-    (AC-7). `rel_path` is relative to the project, `/`-separated; `data` its parsed JSON."""
+    (AC-7). `rel_path` is relative to the project, `/`-separated; `data` its parsed JSON;
+    `live` as `parse_config` takes it."""
     parts = rel_path.split("/")
     name = parts[-1].removesuffix(".json")
     placed = (
@@ -434,7 +468,7 @@ def config_file_problem(
     if not placed:
         return f"{rel_path}: not at strategies/<type>/<name>.json with <name> {CONFIG_NAME}"
     try:
-        parsed = parse_config(data, types)
+        parsed = parse_config(data, types, live=live)
     except ConfigError as e:
         return f"{rel_path}: {e.field}: {e.message}"
     except UnknownType as e:

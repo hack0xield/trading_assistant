@@ -1,11 +1,13 @@
 import { Link } from "react-router";
 import type { Connection, RunStream } from "@/api/live";
-import { type Run, type Strategies, useAccess } from "@/api/queries";
+import { type Run, type Strategies, useAccess, useStopRun } from "@/api/queries";
 import { SaveConfigDialog } from "@/components/SaveConfigDialog";
+import { StopRunDialog } from "@/components/StopRunDialog";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/lib/i18n";
+import { runConfig } from "@/lib/runConfig";
 import { formatLocal, isoSeconds, localParts, nextDay } from "@/lib/time";
 import { DeleteRun } from "./DeleteRun";
 
@@ -27,8 +29,9 @@ function TierBadge({ tier }: { tier: Tier }) {
 const link = (type: string, name?: string) =>
   `/strategies/${encodeURIComponent(type)}${name === undefined ? "" : `/${encodeURIComponent(name || "-")}`}`;
 
-/** Rerun opens Launch filled from the run, and Save as config… stores its config and period; only
- * where the API allows writes (B4-launcher AC-20, AC-29, AC-46). */
+/** Rerun opens Launch filled from the run, and Save as config… stores its config and period, a
+ * live run's with the bar Costs (B3-live-launcher AC-56); only where the API allows writes
+ * (B4-launcher AC-20, AC-29, AC-46). */
 function RunActions({ record }: { record: Run["record"] }) {
   const t = useT();
   const access = useAccess();
@@ -43,7 +46,7 @@ function RunActions({ record }: { record: Run["record"] }) {
       </Link>
       <SaveConfigDialog
         type={record.strategy.type}
-        config={record.config}
+        config={runConfig(record)}
         period={{ from: record.period.from, to: record.period.to }}
         runId={record.run_id ?? undefined}
       />
@@ -68,6 +71,32 @@ const clock = (at: Date, zone: string) =>
     hourCycle: "h23",
   }).format(at);
 
+/** The stop request the page knows: the stream's, else the run's, which a 202 sets at once
+ * (B3-live-launcher AC-33). */
+const stopRequested = (run: Run, live: LiveState) =>
+  (live.state ? (live.state.stop_requested ?? run.stop_requested) : run.stop_requested) ?? null;
+
+/** Stop… for a running live or signal run with no stop request, where writes are allowed
+ * (AC-25, AC-43). */
+function StopRun({ run, live }: { run: Run; live: LiveState }) {
+  const access = useAccess();
+  const stop = useStopRun(run.record.run_id);
+  const { record } = run;
+  const running = !live.state || live.state.status === "running";
+  if (access.data !== true || !running || stopRequested(run, live)) return null;
+  if (record.status !== "running" || (record.mode !== "live" && record.mode !== "signal")) {
+    return null;
+  }
+  return (
+    <StopRunDialog
+      strategy={record.strategy.name || record.strategy.type}
+      mode={record.mode}
+      stop={stop}
+      className="max-md:h-11"
+    />
+  );
+}
+
 /** The status of a live or signal run, in a polite live region: a screen reader hears the state,
  * not each `updated` time (spec 7.3). A glyph carries every state, never colour alone. */
 function LiveStatus({ run, live, zone }: { run: Run; live: LiveState; zone: string }) {
@@ -83,6 +112,7 @@ function LiveStatus({ run, live, zone }: { run: Run; live: LiveState; zone: stri
   if (live.connection === "reconnecting") {
     return <StatusText text={t("status_reconnecting")} className="text-warning" />;
   }
+  if (stopRequested(run, live)) return <StatusText text={t("status_stopping")} />;
   const since = (live.state ?? run).terminal_off_since;
   if (since) {
     const time = localParts(isoSeconds(since), zone).time;
@@ -182,6 +212,7 @@ export function RunHeader({ run, zone, strategies, live }: Props) {
           <span className="text-sm">{t("status_completed")}</span>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
+          {mode && live && <StopRun run={run} live={live} />}
           <RunActions record={record} />
           <DeleteRun record={record} />
         </div>

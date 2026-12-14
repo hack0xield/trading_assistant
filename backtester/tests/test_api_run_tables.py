@@ -180,6 +180,7 @@ def test_ac51_a_run_without_quality_answers_without_it(api: TestClient) -> None:
         "refused_orders",
         "position",
         "terminal_off_since",
+        "stop_requested",
     }
     assert body["metrics"] == METRICS
 

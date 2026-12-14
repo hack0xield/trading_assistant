@@ -278,6 +278,8 @@ class Bridge:
             "margin_mode": int(a.margin_mode),
             "leverage": int(a.leverage),
             "currency": str(a.currency),
+            "balance": float(a.balance),
+            "equity": float(a.equity),
         }
 
     def _op_symbols(self, args: dict) -> list[dict]:

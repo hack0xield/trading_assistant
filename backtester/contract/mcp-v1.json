@@ -507,6 +507,38 @@
       },
       "inputSchema": {
         "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "live",
+                  "signal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only running runs of this mode; both when left out.",
+            "title": "Mode"
+          }
+        },
+        "title": "list_live_runsArguments",
+        "type": "object"
+      },
+      "name": "list_live_runs"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "title": "list_strategiesArguments",
         "type": "object"

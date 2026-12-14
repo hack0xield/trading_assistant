@@ -9,8 +9,10 @@ import {
   useDatasets,
   useDatasetVersions,
   useJob,
+  useMt5Account,
   usePrices,
   useRun,
+  useStartLive,
   useStrategies,
   useStrategyConfig,
   useStrategyTypes,
@@ -19,13 +21,17 @@ import {
 import type { components } from "@/api/schema";
 import { SaveConfigDialog } from "@/components/SaveConfigDialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Key, type Translate, useT } from "@/lib/i18n";
+import { runConfig } from "@/lib/runConfig";
 import { isRunId } from "@/lib/runId";
 import { browserZone, periodEdge, type ServerTime } from "@/lib/time";
 import { DeleteConfig } from "./DeleteConfig";
-import { FieldRow, Row, RowActions, SELECT, TypeDefault } from "./FieldRow";
+import { DemoAccountPanel } from "./DemoAccountPanel";
+import { FieldRow, Row, RowActions, SELECT, Segmented, TypeDefault } from "./FieldRow";
 import {
+  accountCheck,
   applies,
   FIXED_GROUPS,
   fieldsOf,
@@ -33,7 +39,10 @@ import {
   isDay,
   isEdited,
   jobBody,
+  liveBody,
+  type Mode,
   mergeOverrides,
+  modeOf,
   type Origin,
   type Period,
   problems,
@@ -46,13 +55,15 @@ import {
   type Values,
   whole,
 } from "./form";
+import { StartLiveDialog } from "./StartLiveDialog";
 import { type Start, Summary } from "./Summary";
 import { type Entry, TierBadge, Tree } from "./Tree";
 
 type Json = Record<string, unknown>;
 type Dataset = components["schemas"]["ReferenceDatasetOut"];
 
-/** `?type=<t>`, `?config=<t>/<n>`, `?rerun=<run_id>` or `?job=<job_id>` (AC-20, AC-41). */
+/** `?type=<t>`, `?config=<t>/<n>`, `?rerun=<run_id>` or `?job=<job_id>` (AC-20, AC-41); `?mode=live`
+ * or `signal` beside it presses that segment (B3-live-launcher AC-2). */
 export function entryOf(search: URLSearchParams): Entry {
   const type = search.get("type");
   if (type) return { kind: "defaults", type };
@@ -171,7 +182,11 @@ function Loader({ entry }: { entry: NonNullable<Entry> }) {
     const record = run.data?.record;
     if (!record) return null;
     typeId = record.strategy.type;
-    startConfig = { ...record.config, period: { from: record.period.from, to: record.period.to } };
+    // A live run's record holds no Costs: the form starts from the bar Costs (D-9, AC-54).
+    startConfig = {
+      ...runConfig(record),
+      period: { from: record.period.from, to: record.period.to },
+    };
     name = record.strategy.name ?? "";
     seed = record.seed;
     datasets = pinned(record.config, record.datasets);
@@ -357,9 +372,94 @@ function PeriodRow({
 }
 
 const groupLabel = (id: string, t: Translate) =>
-  (FIXED_GROUPS as readonly string[]).includes(id) || id === "params" || id === "other"
+  (FIXED_GROUPS as readonly string[]).includes(id) ||
+  id === "params" ||
+  id === "other" ||
+  id === "demo"
     ? t(`launch_group_${id}` as Key)
     : id;
+
+/** A read-only row of the form: a key, the line it says and nothing to edit (DESIGN.md Field row). */
+function NoteRow({ label, note }: { label: string; note: string }) {
+  return (
+    <Row
+      label={label}
+      description={note}
+      edited={false}
+      problemId={`note-${label}`}
+      control={<span className="text-sm text-muted-foreground">—</span>}
+      aside={null}
+    />
+  );
+}
+
+/** The Demo account group: the terminal's account, for Live the check of it, and the
+ * send-signals choice (B3-live-launcher AC-7, AC-9, AC-13). */
+function DemoRows({
+  mode,
+  signals,
+  check,
+  onSignals,
+}: {
+  mode: Exclude<Mode, "backtest">;
+  signals: boolean;
+  check: string;
+  onSignals: (on: boolean) => void;
+}) {
+  const t = useT();
+  const account = useMt5Account(true);
+  const a = account.data;
+  const none = account.isError ? t("demo_unknown") : a ? null : t("check_loading");
+  const on = mode === "signal" || signals;
+  return (
+    <>
+      <Row
+        label="server"
+        description={t("demo_server")}
+        edited={false}
+        problemId="demo-server"
+        control={<span translate="no">{none ?? a?.server}</span>}
+        aside={null}
+      />
+      <Row
+        label="login"
+        description={t("demo_login")}
+        edited={false}
+        problemId="demo-login"
+        control={<span translate="no">{a ? a.login : "—"}</span>}
+        aside={null}
+      />
+      {mode === "live" && (
+        <Row
+          label="account_check"
+          description={t("demo_check_desc")}
+          edited={false}
+          problemId="demo-check"
+          control={<span role="status">{check}</span>}
+          aside={null}
+        />
+      )}
+      <Row
+        label="signals"
+        description={t("signals_desc")}
+        edited={false}
+        problemId="demo-signals"
+        control={
+          <span className="flex h-8 items-center gap-2 text-sm">
+            <Checkbox
+              aria-label={t("signals_label")}
+              checked={on}
+              disabled={mode === "signal"}
+              onCheckedChange={(v) => onSignals(v === true)}
+            />
+            {on ? t("on") : t("off")}
+          </span>
+        }
+        aside={null}
+      />
+    </>
+  );
+}
 
 /** Escapes control characters of a key from a hand-edited file (9.3). */
 const plain = (s: string) => JSON.stringify(s).slice(1, -1);
@@ -369,6 +469,13 @@ function LaunchForm({ ready }: { ready: Ready }) {
   const navigate = useNavigate();
   const { type, name, origin, from, start } = ready;
   const schema = type.config_schema;
+  const [search] = useSearchParams();
+  // A rerun is always a backtest (B3-live-launcher AC-1).
+  const [mode, setMode] = useState<Mode>(
+    from.kind === "rerun" ? "backtest" : modeOf(search.get("mode")),
+  );
+  const [signals, setSignals] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [values, setValues] = useState(ready.initial.values);
   const [period, setPeriod] = useState(ready.initial.period);
   const [datasets, setDatasets] = useState(ready.initial.datasets);
@@ -377,10 +484,13 @@ function LaunchForm({ ready }: { ready: Ready }) {
   const meta = useDatasets();
   const strategies = useStrategies();
   const submit = useSubmitJob();
+  const startLive = useStartLive();
+  const account = useMt5Account(mode !== "backtest");
+  const check = accountCheck(account.data, account.isError, t);
   const sent = useRef<{ key: string; json: string } | null>(null);
 
   const shown = fields.filter((f) => applies(f, values));
-  const wrong = problems(fields, values, period, t);
+  const wrong = problems(fields, values, period, t, mode);
   const unknown = unknownKeys(schema, values);
   const editedKeys = new Set(
     shown.filter((f) => isEdited(start.values, values, f.key)).map((f) => f.key),
@@ -404,9 +514,10 @@ function LaunchForm({ ready }: { ready: Ready }) {
       (id === "instrument" || id === "datasets" || shown.some((f) => f.group === id))
     )
       groups.push(id);
+  if (mode !== "backtest") groups.push("demo");
   const keysOf = (id: string) => [
     ...shown.filter((f) => f.group === id).map((f) => f.key),
-    ...(id === "instrument" ? ["period.from", "period.to"] : []),
+    ...(id === "instrument" && mode === "backtest" ? ["period.from", "period.to"] : []),
     ...(id === "datasets" ? datasets.map((d) => `datasets.${d.split("@")[0]}`) : []),
   ];
   const editedIn = (id: string) => keysOf(id).filter((k) => editedKeys.has(k)).length;
@@ -420,6 +531,11 @@ function LaunchForm({ ready }: { ready: Ready }) {
       { onSuccess: (job) => navigate(`/jobs/${encodeURIComponent(job.job_id)}`) },
     );
   };
+  const confirm = () =>
+    startLive.mutate(liveBody(origin, { mode, signals, values, period, datasets }), {
+      onSuccess: (started) => navigate(`/runs/${started.run_id}`),
+      onSettled: () => setConfirming(false),
+    });
   // Back to the values the page opened with, never a job's values (fixes AC-11, D-6).
   const undoAll = () => {
     setValues(start.values);
@@ -464,6 +580,19 @@ function LaunchForm({ ready }: { ready: Ready }) {
           <p className="text-xs text-muted-foreground" translate="no">
             {type.type} v{type.version} · {startsFrom} · {t("names_are_keys")}
           </p>
+          {from.kind !== "rerun" && (
+            <div className="flex flex-col gap-1 pt-1">
+              <Segmented
+                label={t("launch_mode")}
+                options={(["backtest", "live", "signal"] as const).map((m) => ({
+                  text: t(`mode_${m}` as Key),
+                  pressed: mode === m,
+                  pick: () => setMode(m),
+                }))}
+              />
+              <p className="text-xs text-muted-foreground">{t(`mode_note_${mode}` as Key)}</p>
+            </div>
+          )}
         </header>
         {from.kind === "rerun" && (
           <div className="rounded-sm border bg-surface-2 px-4 py-2 text-sm">
@@ -537,7 +666,7 @@ function LaunchForm({ ready }: { ready: Ready }) {
                 {groupLabel(id, t)}
                 <span className="text-xs font-normal text-muted-foreground">
                   {[
-                    t("n_fields", { n: count }),
+                    id === "demo" ? null : t("n_fields", { n: count }),
                     n > 0 ? t("n_edited", { n }) : null,
                     params ? t("params_of", { type: type.type }) : null,
                     id === "datasets" ? t("versions_from_data") : null,
@@ -547,21 +676,41 @@ function LaunchForm({ ready }: { ready: Ready }) {
                 </span>
               </h2>
               <div className="rounded-sm border bg-surface">
-                {own.map((f) => (
-                  <FieldRow
-                    key={f.key}
-                    field={f}
-                    type={type.type}
-                    value={getPath(values, f.key)}
-                    start={getPath(start.values, f.key)}
-                    problem={wrong[f.key]}
-                    symbols={symbols}
-                    onChange={(v) =>
-                      setValues((old) => setValue(fields, old, f.key, v, start.values))
-                    }
+                {id === "costs" && mode === "live" && (
+                  <NoteRow label="costs" note={t("live_costs_note")} />
+                )}
+                {id === "demo" && mode !== "backtest" && (
+                  <DemoRows
+                    mode={mode}
+                    signals={signals}
+                    check={check.text}
+                    onSignals={setSignals}
                   />
-                ))}
+                )}
+                {!(id === "costs" && mode === "live") &&
+                  own.map((f) => (
+                    <FieldRow
+                      key={f.key}
+                      field={
+                        id === "account" && mode !== "backtest"
+                          ? { ...f, description: t("live_account_note") }
+                          : f
+                      }
+                      type={type.type}
+                      value={getPath(values, f.key)}
+                      start={getPath(start.values, f.key)}
+                      problem={wrong[f.key]}
+                      symbols={symbols}
+                      onChange={(v) =>
+                        setValues((old) => setValue(fields, old, f.key, v, start.values))
+                      }
+                    />
+                  ))}
+                {id === "instrument" && mode !== "backtest" && (
+                  <NoteRow label="period" note={t("live_period_note")} />
+                )}
                 {id === "instrument" &&
+                  mode === "backtest" &&
                   (["from", "to"] as const).map((edge) => (
                     <PeriodRow
                       key={edge}
@@ -596,19 +745,35 @@ function LaunchForm({ ready }: { ready: Ready }) {
           );
         })}
       </div>
-      <Summary
-        type={type.type}
-        version={type.version}
-        name={name}
-        from={from}
-        values={values}
-        period={period}
-        edited={editedKeys.size}
-        wrong={Object.keys(wrong).length + unknown.length}
-        error={submit.error}
-        pending={submit.isPending}
-        onRun={run}
-      />
+      <div className="flex flex-col gap-4 self-start">
+        <Summary
+          mode={mode}
+          account={account.data}
+          refusal={check.refusal}
+          type={type.type}
+          version={type.version}
+          name={name}
+          from={from}
+          values={values}
+          period={period}
+          edited={editedKeys.size}
+          wrong={Object.keys(wrong).length + unknown.length}
+          error={mode === "backtest" ? submit.error : startLive.error}
+          pending={mode === "backtest" ? submit.isPending : startLive.isPending}
+          onRun={mode === "backtest" ? run : () => setConfirming(true)}
+        />
+        {mode !== "backtest" && <DemoAccountPanel />}
+      </div>
+      {mode !== "backtest" && (
+        <StartLiveDialog
+          open={confirming}
+          mode={mode}
+          strategy={name ? `${type.type}/${name}` : type.type}
+          pending={startLive.isPending}
+          onOpenChange={setConfirming}
+          onConfirm={confirm}
+        />
+      )}
     </>
   );
 }

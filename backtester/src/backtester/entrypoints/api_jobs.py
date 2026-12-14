@@ -46,6 +46,7 @@ from backtester.domain.strategy.config import (
     config_file_problem,
     merge_overrides,
     parse_config,
+    rerun_config,
 )
 
 JOBS_PATH = "/api/v1/jobs"
@@ -161,7 +162,7 @@ def job_out(job: Job) -> dict:
 
 
 AGENT_PATHS = re.compile(
-    r"^/api/v1/(runs/?|runs/compare/?|runs/[^/]+/summary/?|jobs(/.*)?|events/?)$"
+    r"^/api/v1/(runs/?|runs/compare/?|runs/[^/]+/summary/?|jobs(/.*)?|events/?|live-runs/?|runs/[^/]+/stop/?)$"
 )
 
 
@@ -175,6 +176,54 @@ async def jobs_validation_handler(request: Request, exc: Exception) -> Response:
     loc = first["loc"]
     field = str(loc[1]) if loc[0] in ("body", "query", "header") and len(loc) > 1 else str(loc[0])
     return JSONResponse({"detail": escape_controls(f"{field}: {first['msg']}")}, status_code=422)
+
+
+def from_file(
+    store: ConfigStore,
+    types: Mapping[str, type[Strategy]],
+    type_id: str,
+    name: str,
+    overrides: dict,
+    *,
+    live: bool = False,
+) -> tuple[ParsedConfig, dict | None]:
+    """The config file `<type_id>/<name>` with `overrides` merged, checked as `bt run` checks it,
+    and its origin (AC-2, AC-4); 422 on a problem. With `live`, the Costs of the file and of
+    `overrides` are left out and unchecked, and there is no origin (B3-live-launcher D-8)."""
+    shown = f"strategies/{type_id}/{name}.json"
+    path = store.path(type_id, name)
+    if path is None:
+        raise HTTPException(422, f"no strategy config {type_id}/{name}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        detail = f"{shown}: not a readable JSON file: {e}"
+        raise HTTPException(422, escape_controls(detail)) from e
+    problem = config_file_problem(shown, data, types, live=live)
+    if problem is not None:
+        raise HTTPException(422, escape_controls(problem))
+    if live:
+        overrides = {k: v for k, v in overrides.items() if k != "costs"}
+    try:
+        origin = None if live else config_origin(name, data, types)  # before `overrides` (AC-2)
+        return parse_config(merge_overrides(data, overrides), types, live=live), origin
+    except ConfigError as e:
+        detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
+        raise HTTPException(422, escape_controls(detail)) from e
+    except UnknownType as e:  # config_file_problem passed, so not reached
+        raise HTTPException(422, escape_controls(f"{shown}: {e}")) from e
+
+
+def from_config(
+    types: Mapping[str, type[Strategy]], config: dict, *, live: bool = False
+) -> ParsedConfig:
+    """A whole config as `bt run` reads a file (AC-17, AC-18); `live` as `from_file` takes it."""
+    try:
+        return parse_config(config, types, live=live)
+    except ConfigError as e:
+        raise HTTPException(422, escape_controls(f"config: {e.field}: {e.message}")) from e
+    except UnknownType as e:
+        raise HTTPException(422, escape_controls(f"config: {e}")) from e
 
 
 def _day(value: str | None, field: str, fallback: date | None) -> date:
@@ -205,37 +254,6 @@ def jobs_router(
         429: {"model": Detail},
     }
 
-    def _from_file(type_id: str, name: str, overrides: dict) -> tuple[ParsedConfig, dict]:
-        shown = f"strategies/{type_id}/{name}.json"
-        path = store.path(type_id, name)
-        if path is None:
-            raise HTTPException(422, f"no strategy config {type_id}/{name}")
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError) as e:
-            detail = f"{shown}: not a readable JSON file: {e}"
-            raise HTTPException(422, escape_controls(detail)) from e
-        problem = config_file_problem(shown, data, types)
-        if problem is not None:
-            raise HTTPException(422, escape_controls(problem))
-        try:
-            origin = config_origin(name, data, types)  # before `overrides` (AC-2)
-            return parse_config(merge_overrides(data, overrides), types), origin
-        except ConfigError as e:
-            detail = f"overrides: {e.field}: {e.message}" if overrides else f"{shown}: {e}"
-            raise HTTPException(422, escape_controls(detail)) from e
-        except UnknownType as e:  # config_file_problem passed, so not reached
-            raise HTTPException(422, escape_controls(f"{shown}: {e}")) from e
-
-    def _from_config(config: dict) -> ParsedConfig:
-        """A whole config as `bt run` reads a file (AC-17, AC-18)."""
-        try:
-            return parse_config(config, types)
-        except ConfigError as e:
-            raise HTTPException(422, escape_controls(f"config: {e.field}: {e.message}")) from e
-        except UnknownType as e:
-            raise HTTPException(422, escape_controls(f"config: {e}")) from e
-
     def _from_run(
         run_id: str, overrides: dict
     ) -> tuple[ParsedConfig, str, tuple[date, date], int, dict]:
@@ -246,7 +264,7 @@ def jobs_router(
             raise HTTPException(422, f"rerun_of: no run {shown}")
         try:
             record = runs.record(run_id)
-            config = record["config"]
+            config = rerun_config(record)  # before overrides: `{"costs": null}` removes it (6.19)
             period = record["period"]
             stored = (date.fromisoformat(period["from"]), date.fromisoformat(period["to"]))
             seed = record["seed"]
@@ -328,9 +346,9 @@ def jobs_router(
         stored: tuple[date, date] | None = None  # a rerun's period
         if body.strategy:
             type_id, name = body.strategy.split("/")
-            parsed, origin = _from_file(type_id, name, overrides)
+            parsed, origin = from_file(store, types, type_id, name, overrides)
         elif body.config is not None:
-            parsed = _from_config(body.config)
+            parsed = from_config(types, body.config)
             origin = defaults_origin(parsed.strategy)
         else:
             assert body.rerun_of is not None

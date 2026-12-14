@@ -33,13 +33,23 @@ const B = "01JFZ00000000000000000BBBB";
 const C = "01JFZ00000000000000000CCCC";
 
 /** `running` is what the server answers Live now's request with, changed by a test between asks. */
-function serve(state: { running: unknown[] }) {
+function serve(state: { running: unknown[] }, writes = false, stops: unknown[] = []) {
   const urls: URL[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn((request: Request) => {
+    vi.fn(async (request: Request) => {
       const url = new URL(request.url);
-      if (url.pathname === "/api/v1/access") return json({ writes: false });
+      if (url.pathname === "/api/v1/access") return json({ writes });
+      if (request.method === "POST" && url.pathname.endsWith("/stop")) {
+        stops.push({ path: url.pathname, body: await request.json() });
+        return new Response(
+          JSON.stringify({
+            run_id: url.pathname.split("/")[4],
+            stop_requested: "2026-12-14T11:00:00Z",
+          }),
+          { status: 202, headers: { "content-type": "application/json" } },
+        );
+      }
       urls.push(url);
       if (url.pathname === "/api/v1/strategies") return json({ types: [] });
       if (url.pathname === "/api/v1/jobs") return json({ jobs: [], total: 0 });
@@ -199,5 +209,66 @@ describe("Live now", () => {
     expect(within(table).getByText("3 + 1 открыта")).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "Вид" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "EN" }));
+  });
+});
+
+describe("Live now Stop…", () => {
+  // Rows come oldest first: A, then B (the same start time keeps the order).
+  const rowOf = (id: string) => screen.getAllByRole("row")[id === A ? 1 : 2] as HTMLElement;
+
+  it("AC-26: each row with no stop request ends with Stop… where writes are allowed", async () => {
+    serve({ running: [live(A), live(B, { mode: "signal" })] }, true);
+    open();
+    await screen.findByRole("heading", { name: /Live now/ });
+    expect(await screen.findAllByRole("button", { name: "Stop…" })).toHaveLength(2);
+  });
+
+  it("AC-26: Stop… opens the dialog, not the run; Stop and close all sends one request for the row", async () => {
+    const stops: unknown[] = [];
+    serve({ running: [live(A)] }, true, stops);
+    const router = open();
+    await userEvent.click(await screen.findByRole("button", { name: "Stop…" }));
+    expect(router.state.location.pathname).toBe("/strategies/sample_ma_cross");
+    await userEvent.click(screen.getByRole("button", { name: "Stop and close all" }));
+    await waitFor(() => expect(stops).toHaveLength(1));
+    expect(stops[0]).toEqual({ path: `/api/v1/runs/${A}/stop`, body: { keep_positions: false } });
+  });
+
+  it("AC-33: a row with a stop request reads Stopping… and has no Stop…", async () => {
+    serve(
+      {
+        running: [
+          live(A, {
+            stop_requested: "2026-12-14T11:00:00Z",
+            terminal_off_since: "2026-12-14T10:30:00Z",
+          }),
+          live(B),
+        ],
+      },
+      true,
+    );
+    open();
+    await screen.findByRole("heading", { name: /Live now/ });
+    expect(await screen.findAllByRole("button", { name: "Stop…" })).toHaveLength(1);
+    expect(rowOf(A)).toHaveTextContent("◌ Stopping…");
+    expect(rowOf(A)).not.toHaveTextContent("Terminal off");
+    expect(rowOf(B)).toHaveTextContent("● Live");
+  });
+
+  it("AC-33: a 202 shows the row as Stopping… at once", async () => {
+    serve({ running: [live(A)] }, true);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Stop…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop and close all" }));
+    await waitFor(() => expect(rowOf(A)).toHaveTextContent("◌ Stopping…"));
+    expect(screen.queryByRole("button", { name: "Stop…" })).toBeNull();
+  });
+
+  it("AC-43: no Stop… where writes are not allowed", async () => {
+    serve({ running: [live(A)] }, false);
+    open();
+    await screen.findByRole("heading", { name: /Live now/ });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Stop…" })).toBeNull();
   });
 });

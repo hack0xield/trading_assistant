@@ -515,6 +515,103 @@ describe("rerun", () => {
   });
 });
 
+// B3-live-launcher D-9: a live run's record holds no Costs; its rerun form shows the bar Costs.
+describe("rerun of a live run", () => {
+  const costs = {
+    additionalProperties: false,
+    properties: {
+      spread_points: {
+        anyOf: [
+          { minimum: 0, type: "integer" },
+          { const: "bar", type: "string" },
+        ],
+        description: "Spread",
+      },
+      min_spread_points: { default: 0, description: "Floor", minimum: 0, type: "integer" },
+      commission_per_lot: { default: 0, description: "Commission", minimum: 0, type: "number" },
+      slippage_points: { default: 0, description: "Slippage", minimum: 0, type: "integer" },
+    },
+    required: ["spread_points"],
+    type: "object",
+  };
+  const schema = {
+    ...SCHEMA,
+    $defs: { ...SCHEMA.$defs, Costs: costs },
+    properties: { ...SCHEMA.properties, costs: { $ref: "#/$defs/Costs" } },
+    required: [...SCHEMA.required, "costs"],
+  };
+  const COST_KEYS = [
+    "costs.spread_points",
+    "costs.min_spread_points",
+    "costs.commission_per_lot",
+    "costs.slippage_points",
+  ];
+  const serveRun = (over: Record<string, unknown>) =>
+    serve({
+      "GET /api/v1/strategy-types": json({
+        types: [{ type: "demo", version: 2, description: "Demo", config_schema: schema }],
+      }),
+      [`GET /api/v1/runs/${RUN}`]: json(record(over)),
+      "POST /api/v1/jobs": json({ ...job(), status: "queued" }, 201),
+    });
+  const spreadMode = (name: string) =>
+    within(row("costs.spread_points")).getByRole("button", { name });
+
+  it("AC-54 shows the bar Costs as the run's values, none edited and no problem", async () => {
+    serveRun({ mode: "live" });
+    open(`/launch?rerun=${RUN}`);
+    await form();
+    expect(spreadMode("bar")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("textbox", { name: "costs.min_spread_points" })).toHaveValue("0");
+    expect(screen.getByRole("textbox", { name: "costs.commission_per_lot" })).toHaveValue("0");
+    expect(screen.getByRole("textbox", { name: "costs.slippage_points" })).toHaveValue("0");
+    for (const key of COST_KEYS) expect(row(key)).not.toHaveTextContent("edited");
+    expect(screen.queryByText(/to fix before Run/)).toBeNull();
+    expect(runButton()).toBeEnabled();
+  });
+
+  it("AC-55 sends no costs override when no Costs field was edited", async () => {
+    const sent = serveRun({ mode: "live" });
+    open(`/launch?rerun=${RUN}`);
+    await form();
+    await userEvent.click(runButton());
+    await waitFor(() => expect(posts(sent)).toHaveLength(1));
+    expect(posts(sent)[0]?.body).toEqual({ rerun_of: RUN, from: "2021-01-04", to: "2021-06-30" });
+  });
+
+  it("AC-55 sends only the edited Costs field over the bar Costs", async () => {
+    const sent = serveRun({ mode: "live" });
+    open(`/launch?rerun=${RUN}`);
+    await form();
+    const commission = screen.getByRole("textbox", { name: "costs.commission_per_lot" });
+    await userEvent.clear(commission);
+    await userEvent.type(commission, "3.5");
+    expect(row("costs.commission_per_lot")).toHaveTextContent("edited");
+    await userEvent.click(runButton());
+    await waitFor(() => expect(posts(sent)).toHaveLength(1));
+    expect(posts(sent)[0]?.body).toEqual({
+      rerun_of: RUN,
+      from: "2021-01-04",
+      to: "2021-06-30",
+      overrides: { costs: { commission_per_lot: 3.5 } },
+    });
+  });
+
+  it("AC-57 keeps the Costs of a run whose record holds them", async () => {
+    const own = { spread_points: 7, min_spread_points: 0, commission_per_lot: 3.5 };
+    const config = { ...CONFIG, period: undefined, costs: own };
+    const sent = serveRun({ mode: "signal", config });
+    open(`/launch?rerun=${RUN}`);
+    await form();
+    expect(spreadMode("Number")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("textbox", { name: "costs.spread_points" })).toHaveValue("7");
+    expect(screen.getByRole("textbox", { name: "costs.commission_per_lot" })).toHaveValue("3.5");
+    await userEvent.click(runButton());
+    await waitFor(() => expect(posts(sent)).toHaveLength(1));
+    expect(JSON.stringify(posts(sent)[0]?.body)).not.toContain("costs");
+  });
+});
+
 // AC-41
 describe("a job", () => {
   it("opens with the job's period and its overrides edited, from its config", async () => {

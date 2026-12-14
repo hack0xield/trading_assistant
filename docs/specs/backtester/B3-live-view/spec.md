@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B3.9` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: —
+- Changed later: B3-live-launcher (2026-12-14, after this spec was done): AC-10, AC-13, AC-21
 
 ## 1. Problem and motivation
 
@@ -51,10 +52,10 @@
 ### Header and states (B3.9, BTS-1.37)
 
 - **AC-9** WHEN `/runs/<run_id>` opens a live or signal run, the run viewer shall show the title of `B2-run-viewer` AC-26 with the run's status in place of `✓ Completed`, and the meta line of AC-26 with `Live · ` or `Signal · ` in place of `Backtest · ` and `Started <start, local>` in place of the period. (covers `B3.9`, `BTS-1.12`)
-- **AC-10** WHILE a live run is `running` and the page receives updates, the status shall read `● Live · updated <HH:MM:SS>`, and `● Signal · updated <HH:MM:SS>` for a signal run, with the browser's local time of the last update the page received (of the page load before the first). (covers `B3.9`, `BTS-1.37`)
+- **AC-10** WHILE a live run is `running` and the page receives updates, the status shall read `● Live · updated <HH:MM:SS>`, and `● Signal · updated <HH:MM:SS>` for a signal run, with the browser's local time of the last update the page received (of the page load before the first). (covers `B3.9`, `BTS-1.37`) *Changed after this spec was done, by B3-live-launcher AC-33 (D-5), 2026-12-14: while the run has a stop request, the status reads `◌ Stopping…` instead.*
 - **AC-11** IF the page cannot reach the server, THEN the status shall read `⚠ Reconnecting` within 10 s **[P]**, the page shall keep everything it shows, and it shall try again until it reaches the server. (covers `B3.9`)
 - **AC-12** WHEN the page reaches the server again after `⚠ Reconnecting`, the run viewer shall show within 5 s **[P]** what AC-1 says a reload would, with nothing shown twice (AC-2), and the status of AC-10 or AC-14. (covers `B3.9`)
-- **AC-13** WHILE the run's log holds a terminal-lost row of `B3-live-events` AC-10 with no back row of its AC-11 and no start or resume row of its AC-8 after it, the status shall read `⚠ Terminal off · since <HH:MM>`, with the local time of that row, in place of AC-10's. (covers `B3.9`, `BTS-1.37`)
+- **AC-13** WHILE the run's log holds a terminal-lost row of `B3-live-events` AC-10 with no back row of its AC-11 and no start or resume row of its AC-8 after it, the status shall read `⚠ Terminal off · since <HH:MM>`, with the local time of that row, in place of AC-10's. (covers `B3.9`, `BTS-1.37`) *Changed after this spec was done, by B3-live-launcher AC-33 (D-5), 2026-12-14: while the run has a stop request, the status reads `◌ Stopping…` instead.*
 - **AC-14** WHEN a run the page shows as `running` ends, the run viewer shall show within 5 s **[P]**, with no reload, `■ Stopped` or `✕ Failed` as its status, its final bars, stats and tables, and no Follow latest button or `updated` time. (covers `B3.9`)
 - **AC-15** WHILE the run viewer shows a live or signal run whose `status` is `failed`, it shall show under the meta line an error strip `✕ Failed: <error>` with the run's error, above the chart, stats and tables. (covers `B3.9`)
 - **AC-16** WHILE the viewport is narrower than 768 px, the run viewer shall show the status of AC-10–AC-14 beside the title, the Follow latest button in the chart header, and the updates of AC-1, as on desktop (`B2-run-panels` AC-35, AC-38). (covers `B3.9`, `BTS-1.43`)
@@ -68,7 +69,7 @@
 
 ### Runs page (BTS-1.12, BTS-1.31)
 
-- **AC-21** WHILE runs of the type and strategy the Runs page's path names are `running`, the page shall show above History a `Live now <n>` table with columns Status (`● Live` or `● Signal`, or `⚠ Terminal off` as AC-13 decides), Kind, Strategy, Symbol · TF, Started, Requester, Trades (`<closed>`, `+ 1 open` while it holds a position), Net, USD and Open P&L, USD (`—` while flat), oldest start first, each row opening `/runs/<run_id>`. (covers `B3.9`, `BTS-1.12`, `BTS-1.31`)
+- **AC-21** WHILE runs of the type and strategy the Runs page's path names are `running`, the page shall show above History a `Live now <n>` table with columns Status (`● Live` or `● Signal`, or `⚠ Terminal off` as AC-13 decides), Kind, Strategy, Symbol · TF, Started, Requester, Trades (`<closed>`, `+ 1 open` while it holds a position), Net, USD and Open P&L, USD (`—` while flat), oldest start first, each row opening `/runs/<run_id>`. (covers `B3.9`, `BTS-1.12`, `BTS-1.31`) *Changed after this spec was done, by B3-live-launcher AC-33 (D-5), 2026-12-14: while the run has a stop request, the status reads `◌ Stopping…` instead.*
 - **AC-22** WHILE the Runs page is open, the Live now table shall show within 5 s **[P]** each row's trades, net and open P&L as a reload would, add a run that starts and drop a run that ends. (covers `B3.9`, `BTS-1.37`)
 - **AC-23** IF no run of the selection is `running`, THEN the Runs page shall show no Live now table. (covers `B3.9`)
 - **AC-24** The History table shall add the columns Kind (`backtest`, `live` or `signal`) after Created and Status (`✓ Completed`, `■ Stopped` or `✕ Failed`) after Kind, and shall leave out `running` live and signal runs, which Live now lists, as AC-29 answers them. (covers `B3.9`, `BTS-1.31`)

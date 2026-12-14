@@ -68,6 +68,9 @@ services:
     environment:
       TZ: UTC
       MT5_BRIDGE_URL: http://mt5:8100
+      # The account a started live run targets, as `bt live start` reads it (B3-live-launcher D-1)
+      MT5_LOGIN: ${MT5_LOGIN:?MT5_LOGIN is missing or empty}
+      MT5_SERVER: ${MT5_SERVER:?MT5_SERVER is missing or empty}
       # The base of the run links in `GET /api/v1/runs` (B4-api AC-6).
       WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL is missing or empty}
       # The MCP host check also accepts the public name (B6-open-access AC-3)

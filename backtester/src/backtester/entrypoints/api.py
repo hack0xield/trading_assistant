@@ -38,6 +38,7 @@ from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.ulid import new_run_id
 from backtester.app.data_view import DataView
+from backtester.app.ports import OrderTerminal
 from backtester.domain.market.broker import BrokerProfile
 from backtester.domain.market.terminal import (
     MARGIN_MODES,
@@ -53,10 +54,12 @@ from backtester.entrypoints.api_data import data_router
 from backtester.entrypoints.api_events import declare_webhooks, events_router
 from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
 from backtester.entrypoints.api_lists import lists_router
+from backtester.entrypoints.api_live import live_router
 from backtester.entrypoints.api_runs import runs_router
 from backtester.entrypoints.api_stream import stream_router
 from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
+from backtester.entrypoints.cli_data import DataError, account_from_env
 from backtester.entrypoints.cli_runs import tier_n
 from backtester.entrypoints.mcp_server import build_mcp
 from backtester.entrypoints.worker import _web_base_url
@@ -168,6 +171,9 @@ def create_app(
     datasets_dir: Path | str | None = None,
     web_base_url: str | None = None,
     public_host: str | None = None,
+    live_terminal: Callable[[BrokerProfile], OrderTerminal] | None = None,
+    live_sleep: Callable[[float], None] | None = None,
+    live_monotonic: Callable[[], float] | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
     env_url, env_brokers = settings()
@@ -243,7 +249,7 @@ def create_app(
             RunReader(runs_root), profiles, index_path, base_url, tier_n(), configs, STRATEGY_TYPES
         )
     )
-    app.include_router(stream_router(RunReader(runs_root)))  # B3-live-view D-1
+    app.include_router(stream_router(RunReader(runs_root), index_path))  # B3-live-view D-1
     app.include_router(types_router(STRATEGY_TYPES))
     app.include_router(
         lists_router(index_path, configs, STRATEGY_TYPES, tier_n(), base_url, RunReader(runs_root))
@@ -262,6 +268,28 @@ def create_app(
         jobs_router(jobs_store, configs, RunReader(runs_root), STRATEGY_TYPES, clock, new_run_id)
     )
     app.include_router(events_router(jobs_store))
+    brokers_path = Path(brokers_dir) if brokers_dir else env_brokers
+
+    def live_account() -> tuple[int, str]:
+        try:
+            return account_from_env()
+        except DataError as e:
+            raise ValueError(str(e)) from e
+
+    app.include_router(
+        live_router(
+            index_path,
+            configs,
+            STRATEGY_TYPES,
+            brokers_path,
+            base_url,
+            live_terminal or (lambda profile: Mt5(client, profile)),
+            live_account,
+            clock,
+            live_sleep or time.sleep,
+            live_monotonic or time.monotonic,
+        )
+    )  # B3-live-launcher D-1: UI only, outside the contract
     app.include_router(configs_router(configs, STRATEGY_TYPES, runs_root, index_path, jobs_store))
     declare_webhooks(app.webhooks)
     app.add_exception_handler(RequestValidationError, jobs_validation_handler)
@@ -314,6 +342,8 @@ def create_app(
             "margin_mode": mode_name(MARGIN_MODES, a["margin_mode"]),
             "leverage": a["leverage"],
             "currency": clean(str(a["currency"])),
+            "balance": a["balance"],
+            "equity": a["equity"],
         }
 
     @app.get("/api/v1/mt5/price")

@@ -514,6 +514,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Start a live or signal run; answers once the `live` service has taken it.
+         */
+        post: operations["start_api_v1_live_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop
+         * @description Store the run's stop request; the `live` service stops it, the page follows the
+         *     stream (D-5).
+         */
+        post: operations["stop_api_v1_runs__run_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -1422,6 +1463,49 @@ export interface components {
             requester: string | null;
             data: components["schemas"]["LiveRunStatusDataOut"];
         };
+        /** LiveStartIn */
+        LiveStartIn: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "signal";
+            /**
+             * Signals
+             * @description Send trade signals to the assistant
+             * @default false
+             */
+            signals: boolean;
+            /**
+             * Strategy
+             * @description A config name `<type>/<name>`. Exactly one of `strategy` and `config`.
+             */
+            strategy?: string;
+            /**
+             * Overrides
+             * @description Merged over the config file, as for a job
+             */
+            overrides?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Config
+             * @description A whole config in place of a name
+             */
+            config?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** LiveStartOut */
+        LiveStartOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Link
+             * @description The run viewer link, or null without `WEB_BASE_URL`
+             */
+            link: string | null;
+        };
         /** LiveStrategyOut */
         LiveStrategyOut: {
             /**
@@ -1959,6 +2043,11 @@ export interface components {
         };
         /** RunOut */
         RunOut: {
+            /**
+             * Stop Requested
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32).
+             */
+            stop_requested: string | null;
             /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
             position: components["schemas"]["PositionOut"] | null;
             /**
@@ -2065,6 +2154,11 @@ export interface components {
              * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run.
              */
             terminal_off_since: string | null;
+            /**
+             * Stop Requested
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32).
+             */
+            stop_requested: string | null;
         };
         /**
          * RunStreamOut
@@ -2088,6 +2182,11 @@ export interface components {
              * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28).
              */
             terminal_off_since: string | null;
+            /**
+             * Stop Requested
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32).
+             */
+            stop_requested: string | null;
             /**
              * End Utc
              * @description the record's `period.end_utc`: the end of the last bar
@@ -2165,6 +2264,8 @@ export interface components {
              * @description whether the run accepted a short history
              */
             short_history: boolean;
+            /** @description the run's counts after the `since` query value; null without `since` */
+            since: components["schemas"]["SinceOut"] | null;
             /**
              * Params
              * @description the `params` of the run's stored config; null when it has none
@@ -2260,6 +2361,44 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * SinceOut
+         * @description What a live or signal run did after the `since` time (B3-live-launcher AC-36, D-3).
+         */
+        SinceOut: {
+            /**
+             * From
+             * @description the `since` value, UTC
+             */
+            from: string;
+            /**
+             * Trades
+             * @description the run's trades whose exit time is after `from`
+             */
+            trades: number;
+            /**
+             * Net Usd
+             * @description those trades' profit plus commission and swap, in USD
+             */
+            net_usd: number;
+            /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
+            position: components["schemas"]["PositionOut"] | null;
+            /**
+             * Signals
+             * @description the strategy signals after `from`
+             */
+            signals: number;
+            /**
+             * Orders Rejected
+             * @description the `rejected` order events after `from`
+             */
+            orders_rejected: number;
+            /**
+             * Outages
+             * @description the terminal outages that began after `from`
+             */
+            outages: number;
+        };
         /** SnapshotMonthOut */
         SnapshotMonthOut: {
             /**
@@ -2278,6 +2417,24 @@ export interface components {
             stored: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** StopIn */
+        StopIn: {
+            /**
+             * Keep Positions
+             * @description Leave the run's open MT5 positions on MT5
+             */
+            keep_positions: boolean;
+        };
+        /** StopOut */
+        StopOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Stop Requested
+             * @description UTC time the stop request was stored
+             */
+            stop_requested: string;
         };
         /** StrategiesOut */
         StrategiesOut: {
@@ -3772,6 +3929,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    start_api_v1_live_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Requester"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveStartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStartOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    stop_api_v1_runs__run_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Requester"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

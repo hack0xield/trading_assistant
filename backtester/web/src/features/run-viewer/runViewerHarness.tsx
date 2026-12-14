@@ -59,6 +59,7 @@ export const RUN: Run = {
   refused_orders: [],
   position: null,
   terminal_off_since: null,
+  stop_requested: null,
 };
 export const STRATEGIES: Strategies = {
   types: [

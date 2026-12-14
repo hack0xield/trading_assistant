@@ -60,13 +60,14 @@ function serve(
   runs: Handler,
   live: Handler = () => json({ runs: [], total: 0 }),
   strategies: () => unknown = () => STRATEGIES,
+  writes = false,
 ) {
   const urls: URL[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
       const url = new URL(request.url);
-      if (url.pathname === "/api/v1/access") return json({ writes: false });
+      if (url.pathname === "/api/v1/access") return json({ writes });
       urls.push(url);
       if (url.pathname === "/api/v1/strategies") return json(strategies());
       return url.searchParams.get("status") === "running" ? live(url) : runs(url);
@@ -411,5 +412,87 @@ describe("Runs page History of live runs", () => {
     open("/strategies/margin_zone_e50/eurusd_a");
     await screen.findByRole("link", { name: row(1).run_id });
     expect(screen.queryByText("Live now")).toBeNull();
+  });
+});
+
+const SAVED = {
+  types: [
+    {
+      type: "margin_zone_e50",
+      version: 2,
+      runs: 1,
+      strategies: [
+        {
+          name: "eurusd_a",
+          config: "strategies/margin_zone_e50/eurusd_a.json",
+          runs: 1,
+          tier: "rare",
+          saved: true,
+        },
+        { name: "old_one", config: null, runs: 1, tier: "rare", saved: null },
+      ],
+    },
+    { type: "sample_ma_cross", version: 1, runs: 0, strategies: [] },
+  ],
+};
+
+describe("Start live…", () => {
+  const empty = (url: URL) =>
+    url.pathname.includes("/jobs") ? json({ jobs: [] }) : json({ runs: [], total: 0 });
+
+  it("AC-2: opens Launch in Live on the path's config, its type's defaults or the first type", async () => {
+    serve(empty, empty, () => SAVED, true);
+    const router = open("/strategies/margin_zone_e50/eurusd_a");
+    await userEvent.click(await screen.findByRole("link", { name: "Start live…" }));
+    expect(router.state.location.pathname + router.state.location.search).toBe(
+      "/launch?config=margin_zone_e50/eurusd_a&mode=live",
+    );
+  });
+
+  it("AC-2: a type alone opens its defaults, a config without a file too", async () => {
+    serve(empty, empty, () => SAVED, true);
+    open("/strategies/sample_ma_cross");
+    expect(await screen.findByRole("link", { name: "Start live…" })).toHaveAttribute(
+      "href",
+      "/launch?type=sample_ma_cross&mode=live",
+    );
+  });
+
+  it("AC-2: a config with no file opens its type's defaults", async () => {
+    serve(empty, empty, () => SAVED, true);
+    open("/strategies/margin_zone_e50/old_one");
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Start live…" })).toHaveAttribute(
+        "href",
+        "/launch?type=margin_zone_e50&mode=live",
+      ),
+    );
+  });
+
+  it("AC-2: a name the strategies list does not hold opens its type's defaults", async () => {
+    serve(empty, empty, () => SAVED, true);
+    open("/strategies/margin_zone_e50/never_saved");
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Start live…" })).toHaveAttribute(
+        "href",
+        "/launch?type=margin_zone_e50&mode=live",
+      ),
+    );
+  });
+
+  it("AC-2: no type in the path opens the first type's defaults", async () => {
+    serve(empty, empty, () => SAVED, true);
+    open("/strategies");
+    expect(await screen.findByRole("link", { name: "Start live…" })).toHaveAttribute(
+      "href",
+      "/launch?type=margin_zone_e50&mode=live",
+    );
+  });
+
+  it("AC-43: shows no Start live… where writes are not allowed", async () => {
+    serve(empty, empty, () => SAVED, false);
+    open("/strategies/margin_zone_e50");
+    await screen.findByText("History");
+    expect(screen.queryByRole("link", { name: "Start live…" })).toBeNull();
   });
 });

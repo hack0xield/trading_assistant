@@ -91,6 +91,8 @@ class FakeMt5:
     server: str = "MetaQuotes-Demo"
     trade_mode: int = ACCOUNT_TRADE_MODE_DEMO
     margin_mode: int = ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+    balance: float = 10_000.0
+    equity: float = 10_050.5
     build: int = 6380
     delay: float = 0.0
     # True: copy_rates_range returns nothing when its start is before the symbol's first rate,
@@ -177,6 +179,8 @@ class FakeMt5:
             margin_mode=self.margin_mode,
             leverage=100,
             currency="USD",
+            balance=self.balance,
+            equity=self.equity,
         )
 
     def symbol_info(self, name: str) -> SimpleNamespace | None:

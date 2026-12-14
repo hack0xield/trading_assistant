@@ -5,6 +5,7 @@
 - Supersedes: —
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-23, 7.2
 - Changed later: B3-live-view (2026-12-14, after this spec was done): 3.2
+- Changed later: B3-live-launcher (2026-12-14, after this spec was done): AC-1
 
 ## 1. Problem and motivation
 
@@ -43,7 +44,7 @@
 
 ### Tool set (B4.5, B4.14)
 
-- **AC-1** WHEN an MCP client lists the tools of `/mcp`, the MCP endpoint shall return exactly the tools of the table in 5.1, each with a description and an input schema in which every argument has a description. (covers `B4.5`, `B4.14`)
+- **AC-1** WHEN an MCP client lists the tools of `/mcp`, the MCP endpoint shall return exactly the tools of the table in 5.1, each with a description and an input schema in which every argument has a description. (covers `B4.5`, `B4.14`) *Changed after this spec was done, by B3-live-launcher AC-39 (D-4), 2026-12-14: the tool set adds `list_live_runs`.*
 - **AC-2** WHEN a tool of 5.1 is called with valid arguments and its endpoint answers 2xx, the tool's result shall be that endpoint's JSON body, as structured content and as its text, except where 5.1 says otherwise. (covers `B4.5`, `ARCH-4.7`)
 - **AC-3** The MCP endpoint shall offer no tool that starts, stops or deletes a live run, a signal run or a stored run, and no tool that reads MT5 directly. (covers `B4.5`, `ARCH-5.2`)
 - **AC-4** The MCP endpoint shall mark every tool but `run_backtest` and `cancel_job` read-only and not destructive, `run_backtest` not read-only and not destructive, and `cancel_job` not read-only and destructive. (covers `B4.5`)

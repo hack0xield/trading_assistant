@@ -173,6 +173,11 @@ def _price_row(time_text: str, level: str, message: str) -> LogRow:
 _ENDS_OUTAGE = (_BACK, _RUN["started"], _RUN["resumed"])
 
 
+def is_lost(row: LogRow) -> bool:
+    """Whether `row` is a lost row (`lost_row`): the start of an outage (B3-live-events AC-10)."""
+    return row.source == "run" and row.message.startswith(_LOST)
+
+
 def terminal_off_since(rows: Iterable[LogRow]) -> datetime | None:
     """The time of the last lost row (`lost_row`) among the `run` rows, when no back, start or
     resume row follows it; None otherwise (B3-live-view AC-13, AC-28). `rows` come in file order."""
@@ -180,7 +185,7 @@ def terminal_off_since(rows: Iterable[LogRow]) -> datetime | None:
     for row in rows:
         if row.source != "run":
             continue
-        if row.message.startswith(_LOST):
+        if is_lost(row):
             since = row.time_utc
         elif row.message.startswith(_ENDS_OUTAGE):
             since = None

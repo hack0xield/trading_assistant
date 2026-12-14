@@ -28,7 +28,7 @@ def listed() -> dict:
 def test_ac1_the_listed_tools_are_the_frozen_ones(listed: dict) -> None:
     stored = json.loads(MCP_FILE.read_text(encoding="utf-8"))
     assert [t["name"] for t in stored["tools"]] == sorted(t["name"] for t in listed["tools"])
-    assert len(stored["tools"]) == 14
+    assert len(stored["tools"]) == 15
 
 
 def test_ac20_the_file_holds_name_schema_and_annotations_sorted(listed: dict) -> None:

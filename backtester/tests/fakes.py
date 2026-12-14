@@ -470,6 +470,8 @@ class FakeOrderTerminal:
             "margin_mode": 2,
             "leverage": 100,
             "currency": "USD",
+            "balance": 10_000.0,
+            "equity": 10_050.5,
         }
     )
     open_positions: list[dict] = field(default_factory=list)

@@ -84,6 +84,10 @@ REFUSED_404 = [
 STREAM = "/api/v1/runs/01JFZ0000000000000000000AB/stream"  # B3-live-view D-2
 MESSAGE = b'data: {"status":"running"}\n\n'
 METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+START_STOP = [
+    "/api/v1/live-runs",  # the live and signal start (B3-live-launcher AC-44)
+    "/api/v1/runs/01JFZ0000000000000000000AB/stop",  # the stop request
+]
 WRITE_PATHS = [
     "/api/v1/runs",
     "/api/v1/runs/abc",
@@ -91,6 +95,7 @@ WRITE_PATHS = [
     "/api/v1/health",
     "/api/v1/jobs",  # the job start (B4-launcher AC-47)
     "/api/v1/jobs/01JFZ0000000000000000000AB",  # the job remove
+    *START_STOP,
     "/api/v1/strategies/sample_ma_cross/my_copy",  # the save as config
     "/api/v1/data/prices",
     "/api/v1/data/datasets",
@@ -256,6 +261,27 @@ def test_proxy_method_other_than_get_or_head_answers_405_before_any_path_rule(
     before = len(stub.seen)
     status = ask(proxy_port, method, path)
     assert (status, stub.seen[before:]) == (405, [])
+
+
+@pytest.mark.parametrize("path", START_STOP)
+def test_proxy_ac_44_never_passes_a_start_or_stop_request_to_api(
+    proxy_port: int, stub: Stub, path: str
+) -> None:
+    """B3-live-launcher AC-44: the read-only proxy answers 405 and `api` sees nothing."""
+    before = len(stub.seen)
+    statuses = [ask(proxy_port, "POST", path, {"X-Requester": "admin"}) for _ in range(2)]
+    assert (statuses, stub.seen[before:]) == ([405, 405], [])
+
+
+@pytest.mark.parametrize("path", START_STOP)
+def test_open_proxy_ac_45_passes_a_start_or_stop_request_unchanged(
+    open_port: int, stub: Stub, path: str
+) -> None:
+    """B3-live-launcher AC-45, B6-open-access AC-1."""
+    before = len(stub.seen)
+    assert ask(open_port, "POST", path, {"X-Requester": "tg-1001"}) == 200
+    assert stub.seen[before:] == [("POST", path)]
+    assert stub.requesters[before:] == ["tg-1001"]
 
 
 def test_proxy_ac_26_passes_a_run_stream_message_before_the_stream_ends(

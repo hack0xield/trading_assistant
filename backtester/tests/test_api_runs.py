@@ -246,6 +246,7 @@ def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     assert r.json() == {
         "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY,
         "refused_orders": [], "position": None, "terminal_off_since": None,
+        "stop_requested": None,
     }  # fmt: skip
 
 
@@ -530,6 +531,7 @@ def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) 
     assert r.json() == {
         "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY,
         "refused_orders": [], "position": None, "terminal_off_since": None,
+        "stop_requested": None,
     }  # fmt: skip
 
 
@@ -592,6 +594,7 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
     assert body == {
         "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": [],
         "position": None, "terminal_off_since": None,
+        "stop_requested": None,
     }  # fmt: skip
 
 

@@ -2010,6 +2010,159 @@
         }
       }
     },
+    "/api/v1/live-runs": {
+      "post": {
+        "summary": "Start",
+        "description": "Start a live or signal run; answers once the `live` service has taken it.",
+        "operationId": "start_api_v1_live_runs_post",
+        "parameters": [
+          {
+            "name": "X-Requester",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Requester"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveStartIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStartOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/stop": {
+      "post": {
+        "summary": "Stop",
+        "description": "Store the run's stop request; the `live` service stops it, the page follows the\nstream (D-5).",
+        "operationId": "stop_api_v1_runs__run_id__stop_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Requester",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Requester"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health",
@@ -4073,6 +4226,88 @@
         "title": "LiveRunStatusEventOut",
         "description": "The `live_run.status` event, as the feed answers it and the webhook posts it."
       },
+      "LiveStartIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "signal"
+            ],
+            "title": "Mode"
+          },
+          "signals": {
+            "type": "boolean",
+            "title": "Signals",
+            "description": "Send trade signals to the assistant",
+            "default": false
+          },
+          "strategy": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}/[a-z0-9_-]{1,64}$",
+            "title": "Strategy",
+            "description": "A config name `<type>/<name>`. Exactly one of `strategy` and `config`."
+          },
+          "overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides",
+            "description": "Merged over the config file, as for a job"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config",
+            "description": "A whole config in place of a name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "LiveStartIn"
+      },
+      "LiveStartOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link",
+            "description": "The run viewer link, or null without `WEB_BASE_URL`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "link"
+        ],
+        "title": "LiveStartOut"
+      },
       "LiveStrategyOut": {
         "properties": {
           "type": {
@@ -5552,6 +5787,18 @@
       },
       "RunOut": {
         "properties": {
+          "stop_requested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Requested",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32)."
+          },
           "position": {
             "anyOf": [
               {
@@ -5625,6 +5872,7 @@
         },
         "type": "object",
         "required": [
+          "stop_requested",
           "position",
           "terminal_off_since",
           "record",
@@ -5777,6 +6025,18 @@
             ],
             "title": "Terminal Off Since",
             "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run."
+          },
+          "stop_requested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Requested",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32)."
           }
         },
         "type": "object",
@@ -5796,7 +6056,8 @@
           "mode",
           "status",
           "position",
-          "terminal_off_since"
+          "terminal_off_since",
+          "stop_requested"
         ],
         "title": "RunRowOut"
       },
@@ -5847,6 +6108,18 @@
             "title": "Terminal Off Since",
             "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28)."
           },
+          "stop_requested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Requested",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32)."
+          },
           "end_utc": {
             "type": "string",
             "title": "End Utc",
@@ -5863,6 +6136,7 @@
           "error",
           "position",
           "terminal_off_since",
+          "stop_requested",
           "end_utc",
           "counts"
         ],
@@ -5978,6 +6252,17 @@
             "title": "Short History",
             "description": "whether the run accepted a short history"
           },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run's counts after the `since` query value; null without `since`"
+          },
           "params": {
             "anyOf": [
               {
@@ -6010,6 +6295,7 @@
           "metrics",
           "warnings",
           "short_history",
+          "since",
           "params"
         ],
         "title": "RunSummaryOut"
@@ -6213,6 +6499,63 @@
         ],
         "title": "SignalsOut"
       },
+      "SinceOut": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "the `since` value, UTC"
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades",
+            "description": "the run's trades whose exit time is after `from`"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd",
+            "description": "those trades' profit plus commission and swap, in USD"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
+          },
+          "signals": {
+            "type": "integer",
+            "title": "Signals",
+            "description": "the strategy signals after `from`"
+          },
+          "orders_rejected": {
+            "type": "integer",
+            "title": "Orders Rejected",
+            "description": "the `rejected` order events after `from`"
+          },
+          "outages": {
+            "type": "integer",
+            "title": "Outages",
+            "description": "the terminal outages that began after `from`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "trades",
+          "net_usd",
+          "position",
+          "signals",
+          "orders_rejected",
+          "outages"
+        ],
+        "title": "SinceOut",
+        "description": "What a live or signal run did after the `since` time (B3-live-launcher AC-36, D-3)."
+      },
       "SnapshotMonthOut": {
         "properties": {
           "month": {
@@ -6250,6 +6593,40 @@
           "stored"
         ],
         "title": "SnapshotMonthOut"
+      },
+      "StopIn": {
+        "properties": {
+          "keep_positions": {
+            "type": "boolean",
+            "title": "Keep Positions",
+            "description": "Leave the run's open MT5 positions on MT5"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "keep_positions"
+        ],
+        "title": "StopIn"
+      },
+      "StopOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "stop_requested": {
+            "type": "string",
+            "title": "Stop Requested",
+            "description": "UTC time the stop request was stored"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "stop_requested"
+        ],
+        "title": "StopOut"
       },
       "StrategiesOut": {
         "properties": {

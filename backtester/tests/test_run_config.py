@@ -11,6 +11,7 @@ from backtester.domain.strategy.config import (
     ConfigError,
     UnknownType,
     config_dict,
+    config_file_problem,
     dataset_ref,
     merge_overrides,
     parse_config,
@@ -659,3 +660,51 @@ def test_merged_overrides_are_validated_by_the_schema() -> None:
     assert (
         field_of(merge_overrides(VALID, {"account": {"leverage": 5000}}))[0] == "account.leverage"
     )
+
+
+# B3-live-launcher AC-48, AC-49, AC-50 (D-8): live mode neither checks nor stores Costs
+
+LIVE_COSTS = [
+    None,
+    {},
+    {"spread_points": -1},
+    {"spread_points": "abc"},
+    {"spread_points": 1, "min_spread_points": 5},
+    {"spread_points": 1, "unknown": 2},
+    "abc",
+]
+
+
+def with_costs(costs: object) -> dict:
+    return without("costs") if costs is None else VALID | {"costs": costs}
+
+
+@pytest.mark.parametrize("costs", LIVE_COSTS)
+def test_ac_48_live_mode_leaves_any_costs_unchecked(costs: object) -> None:
+    data = with_costs(costs)
+    before = json.dumps(data)
+    config = parse_config(data, TYPES, live=True).config
+    assert config.cost_settings() == CostSettings(0, 0, 0.0, 0)  # neutral, read by no order
+    assert json.dumps(data) == before
+    assert config_file_problem("strategies/sample_ma_cross/x.json", data, TYPES, live=True) is None
+
+
+@pytest.mark.parametrize("costs", LIVE_COSTS)
+def test_ac_50_outside_live_mode_the_costs_are_checked(costs: object) -> None:
+    assert field_of(with_costs(costs))[0].startswith("costs")
+    problem = config_file_problem("strategies/sample_ma_cross/x.json", with_costs(costs), TYPES)
+    assert problem is not None and ": costs" in problem
+
+
+def test_ac_48_live_mode_still_checks_every_other_field() -> None:
+    data = VALID | {"costs": {"spread_points": -1}, "risk": {"volume": -1}}
+    with pytest.raises(ConfigError) as e:
+        parse_config(data, TYPES, live=True)
+    assert e.value.field == "risk.volume"
+
+
+def test_ac_49_a_live_config_is_stored_without_costs() -> None:
+    config = parse_config(VALID, TYPES, live=True).config
+    assert "costs" not in config_dict(config, live=True)
+    assert config_dict(config, live=True)["params"]["fast"] == 5
+    assert config_dict(parse(VALID).config)["costs"]["spread_points"] == 10

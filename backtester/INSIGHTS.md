@@ -51,6 +51,8 @@ _None yet._
 - **2026-12-14**: The live child's run index, `live_runs` and event feed share one SQLite file: nothing may write through another connection (`EventSink.add`, `SqliteLiveRuns`) inside `index.held()` (`BEGIN IMMEDIATE`), or it waits the 5 s busy timeout and fails; `_LiveRun._write` stores its events after the held block (`_send`). `held()` is a plain `BEGIN IMMEDIATE`, so it can't nest: never call `_named()` or `_write()` inside it. Ref: `app/live.py` `_write`
 - **2026-12-14**: Building the app's OpenAPI schema costs about 0.2 s per app, so a test that only checks schema content (webhooks, descriptions) reads `web/openapi.json` instead of `GET /openapi.json`; `test_openapi_schema.py` keeps that file equal to the app. Ref: `tests/test_api_events.py` `openapi`
 - **2026-12-14**: A running run's chart reloads its visible range from the chart endpoint on each stream update, not `series.update()` as `react-spa` rule 7 says: the server builds higher-timeframe bars and element `before`/`after` values, which the UI must not compute (rule 2; founder). Ref: B3-live-view plan 1.4
+- **2026-12-15**: D-9's bar Costs live twice, `BAR_COSTS` and `rerun_config` in `domain/strategy/config.py` and `BAR_COSTS` and `runConfig` in `web/src/lib/runConfig.ts` (the UI fills a rerun's form and the viewer's Save itself); each side pins the literal in its own test, so change both together. Ref: `tests/test_live_rerun.py`, `web/src/lib/runConfig.test.ts`
+- **2026-12-14**: A new run response field (`RunOut`, `RunRowOut`, `RunSummaryOut`, `RunStreamOut`) breaks exact-dict tests outside the obvious ones: `test_api_runs.py` (3), `test_api_lists.py`, `test_api_run_tables.py` (key set), `test_api_summary.py` (incl. compare's `del summary[...]`), and the web fixtures `runViewerHarness.tsx` `RUN`, `api/live.test.ts` `msg` (tsc only); a new MCP tool, `test_mcp_contract.py`'s tool count. A plan lists them in `Files`. Ref: B3-live-launcher 2.1, 2.2
 
 ## Tool & Library Notes
 
@@ -77,6 +79,8 @@ _None yet._
 - **2026-12-14**: TanStack Query v5's `focusManager` refetches only on `visibilitychange` fired on `window`; a test firing `focus` on `window` or `visibilitychange` on `document` starts nothing, so a "no reload on focus" test built that way passes whatever the code does. Use `window.dispatchEvent(new Event("visibilitychange"))`. Ref: `RunViewerLive.test.tsx` AC-8, `RunViewerToRow.test.tsx:456`
 - **2026-12-14**: `RunViewerLive.test.tsx`'s `beforeEach` calls `vi.setSystemTime`, which freezes `Date.now()`, so the harness `quiet()` (measured by `Date.now()`) never returns and the test times out at 5 s; call `vi.useRealTimers()` first in a test that needs `quiet()`. Ref: `runViewerHarness.tsx` `quiet`
 
+- **2026-12-14**: A `<span role="status">` inside a `<Link>` drops its text from the link's accessible name in Chromium, so `getByRole("link", { name: "● Live" })` finds nothing (`e2e/runs.spec.ts` failed, jsdom Vitest passed); use a bare `aria-live="polite"` span there. Ref: `web/src/features/runs/LiveNow.tsx` `LiveRow`
+
 ## Recurring Errors & Fixes
 
 - **2026-12-07**: A test that drives `bt mt5 info` or `smoke` hangs forever when its fake `monotonic` never advances: `checks.changed_tick` waits until 120 s pass. Make the fake `sleep` advance `monotonic`. Ref: `tests/test_local_time.py` `test_info_shows_its_time_in_bt_timezone`
@@ -85,4 +89,5 @@ _None yet._
 
 ## Open Questions
 
+- **2026-12-15**: `e2e/one-paint.spec.ts` phone tests (lines 238, 254: a flip onto a preloaded or still-loading page) failed twice under `check.sh --full` load during B3-live-launcher, and passed alone and on rerun; the branch doesn't touch them. Unverified whether a timing margin in the test or a real race. Ref: B3-live-launcher review R1, R4
 - **2026-12-13**: Unverified: `RunChart` `redraw` settles a waiting jump on its own answer even when that answer has no bars (`jump()` checks bars, `redraw` doesn't), which would place a reversed view; no run source seen makes such a target. A Vitest case answering a jump's range with no bars settles it. Ref: `web/src/chart/RunChart.tsx` `redraw`, B6-one-paint review R2

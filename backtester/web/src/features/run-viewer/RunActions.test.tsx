@@ -3,9 +3,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Run } from "@/api/queries";
 import { I18nProvider } from "@/lib/i18n";
 import { routes } from "@/routes";
-import { RUN, RUN_ID, registerRunViewerHooks, TITLE } from "./runViewerHarness";
+import { RUN, RUN_ID, registerRunViewerHooks, replies, TITLE } from "./runViewerHarness";
 
 vi.mock("lightweight-charts", () => import("./chartRecorder").then((m) => m.chartLibrary()));
 registerRunViewerHooks();
@@ -91,6 +92,67 @@ describe("Rerun and Save as config…", () => {
       expect(reread(`/api/v1/runs/${RUN_ID}`)).toBe(run + 1);
       expect(reread("/api/v1/strategies")).toBe(strategies + 1);
     });
+  });
+
+  // B3-live-launcher D-9: a live run's record holds no Costs.
+  const liveRun = (config: Run["record"]["config"]): Run => ({
+    ...RUN,
+    record: {
+      ...RUN.record,
+      config,
+      mode: "live",
+      status: "stopped",
+      live: {
+        warmup_from: "2025-02-20",
+        started_utc: "2025-03-01T08:00:00Z",
+        ended_utc: "2025-06-30T21:00:00Z",
+        ended: "stop",
+        error: null,
+        magic: 1,
+      },
+    },
+  });
+  const saveAs = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Save as config…" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "mine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText("strategies/sample_ma_cross/mine.json");
+  };
+  const PERIOD = { from: "2025-03-01", to: "2025-06-30" };
+
+  it("AC-56 Save as config… of a live run stores the bar Costs as its costs", async () => {
+    replies.run = [{ status: 200, body: liveRun(RUN.record.config) }];
+    open();
+    await saveAs();
+    expect(saved).toEqual([
+      {
+        path: `/api/v1/strategies/sample_ma_cross/mine?run_id=${RUN_ID}`,
+        body: {
+          ...RUN.record.config,
+          costs: {
+            spread_points: "bar",
+            min_spread_points: 0,
+            commission_per_lot: 0,
+            slippage_points: 0,
+          },
+          period: PERIOD,
+        },
+      },
+    ]);
+  });
+
+  it("AC-57 Save as config… of a live run whose record holds Costs stores them unchanged", async () => {
+    const costs = { spread_points: 7, commission_per_lot: 3.5 };
+    replies.run = [{ status: 200, body: liveRun({ ...RUN.record.config, costs }) }];
+    open();
+    await saveAs();
+    expect(saved).toEqual([
+      {
+        path: `/api/v1/strategies/sample_ma_cross/mine?run_id=${RUN_ID}`,
+        body: { ...RUN.record.config, costs, period: PERIOD },
+      },
+    ]);
   });
 
   it("are hidden where writes are not allowed", async () => {

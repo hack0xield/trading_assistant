@@ -2476,6 +2476,18 @@
                             "title": "Status",
                             "type": "string"
                           },
+                          "stop_requested": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: when a stop request of this `running` run was stored; null for every run without one (B3-live-launcher AC-32).",
+                            "title": "Stop Requested"
+                          },
                           "strategy": {
                             "title": "Strategy",
                             "type": "string"
@@ -2526,7 +2538,8 @@
                           "mode",
                           "status",
                           "position",
-                          "terminal_off_since"
+                          "terminal_off_since",
+                          "stop_requested"
                         ],
                         "title": "RunRowOut",
                         "type": "object"
@@ -3172,6 +3185,109 @@
                       "title": "Short History",
                       "type": "boolean"
                     },
+                    "since": {
+                      "anyOf": [
+                        {
+                          "description": "What a live or signal run did after the `since` time (B3-live-launcher AC-36, D-3).",
+                          "properties": {
+                            "from": {
+                              "description": "the `since` value, UTC",
+                              "title": "From",
+                              "type": "string"
+                            },
+                            "net_usd": {
+                              "description": "those trades' profit plus commission and swap, in USD",
+                              "title": "Net Usd",
+                              "type": "number"
+                            },
+                            "orders_rejected": {
+                              "description": "the `rejected` order events after `from`",
+                              "title": "Orders Rejected",
+                              "type": "integer"
+                            },
+                            "outages": {
+                              "description": "the terminal outages that began after `from`",
+                              "title": "Outages",
+                              "type": "integer"
+                            },
+                            "position": {
+                              "anyOf": [
+                                {
+                                  "properties": {
+                                    "as_of": {
+                                      "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar",
+                                      "title": "As Of",
+                                      "type": "string"
+                                    },
+                                    "floating_usd": {
+                                      "description": "the account's equity minus its balance",
+                                      "title": "Floating Usd",
+                                      "type": "number"
+                                    },
+                                    "price": {
+                                      "description": "the average entry price",
+                                      "title": "Price",
+                                      "type": "number"
+                                    },
+                                    "side": {
+                                      "enum": [
+                                        "long",
+                                        "short"
+                                      ],
+                                      "title": "Side",
+                                      "type": "string"
+                                    },
+                                    "volume": {
+                                      "description": "lots",
+                                      "title": "Volume",
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "side",
+                                    "volume",
+                                    "price",
+                                    "floating_usd",
+                                    "as_of"
+                                  ],
+                                  "title": "PositionOut",
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
+                            },
+                            "signals": {
+                              "description": "the strategy signals after `from`",
+                              "title": "Signals",
+                              "type": "integer"
+                            },
+                            "trades": {
+                              "description": "the run's trades whose exit time is after `from`",
+                              "title": "Trades",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "trades",
+                            "net_usd",
+                            "position",
+                            "signals",
+                            "orders_rejected",
+                            "outages"
+                          ],
+                          "title": "SinceOut",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "the run's counts after the `since` query value; null without `since`"
+                    },
                     "status": {
                       "description": "`done` for a stored backtest; `running`, `stopped` or `failed` for live.",
                       "enum": [
@@ -3242,6 +3358,7 @@
                     "metrics",
                     "warnings",
                     "short_history",
+                    "since",
                     "params"
                   ],
                   "title": "RunSummaryOut",

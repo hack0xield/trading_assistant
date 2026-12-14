@@ -4,6 +4,7 @@ import {
   fieldsOf,
   isEdited,
   jobBody,
+  liveBody,
   mergeOverrides,
   overridesOf,
   problems,
@@ -562,5 +563,135 @@ describe("jobBody", () => {
       to: "2021-12-31",
       overrides: { extra: null, params: { old_depth: null } },
     });
+  });
+});
+
+// B3-live-launcher AC-11
+describe("problems outside Backtest", () => {
+  it("AC-11 leaves out the period checks in Live and Signal, not the fields' own", () => {
+    const fields = fieldsOf(SCHEMA);
+    const values = startValues(SCHEMA, { instruments: ["EURUSD"] });
+    const empty = { from: "", to: "" };
+    expect(Object.keys(problems(fields, values, empty))).toEqual(
+      expect.arrayContaining(["period.from", "period.to"]),
+    );
+    for (const mode of ["live", "signal"] as const)
+      expect(
+        Object.keys(problems(fields, values, empty, undefined, mode)).filter((k) =>
+          k.startsWith("period."),
+        ),
+      ).toEqual([]);
+    const bad = setPath(values, "params.zigzag_depth", 1);
+    expect(problems(fields, bad, empty, undefined, "signal")["params.zigzag_depth"]).toBeTruthy();
+  });
+});
+
+// B3-live-launcher AC-15
+describe("liveBody", () => {
+  const form = (mode: "live" | "signal", values: Record<string, unknown>, signals = false) => ({
+    mode,
+    signals,
+    values,
+    period: { from: "2020-01-01", to: "2020-02-01" },
+    datasets: [],
+  });
+
+  it("AC-15 sends the strategy and only the changed fields for a config, with no dates", () => {
+    const base = startValues(SCHEMA, { instruments: ["EURUSD"] });
+    const origin = { kind: "config", strategy: "demo/a", base } as const;
+    const edited = setPath(base, "params.zigzag_depth", 30);
+    expect(liveBody(origin, form("live", edited, true))).toEqual({
+      mode: "live",
+      signals: true,
+      strategy: "demo/a",
+      overrides: { params: { zigzag_depth: 30 } },
+    });
+    expect(liveBody(origin, form("live", base))).toEqual({
+      mode: "live",
+      signals: false,
+      strategy: "demo/a",
+    });
+  });
+
+  it("AC-15 sends the whole config for defaults, with no period, and signals on for Signal", () => {
+    const values = startValues(SCHEMA, { instruments: ["EURUSD"] });
+    const body = liveBody({ kind: "defaults", type: "demo" }, form("signal", values));
+    expect(body).toEqual({ mode: "signal", signals: true, config: whole(values, []) });
+    expect(JSON.stringify(body)).not.toContain("period");
+  });
+});
+
+// B3-live-launcher D-8: Live neither checks nor sends Costs; Signal does as a backtest does.
+describe("Costs in Live", () => {
+  const fields = fieldsOf(SCHEMA);
+  const days = { from: "2020-01-01", to: "2020-02-01" };
+  const form = (mode: "live" | "signal", values: Record<string, unknown>) => ({
+    mode,
+    signals: false,
+    values,
+    period: days,
+    datasets: [],
+  });
+  const defaults = { kind: "defaults", type: "demo" } as const;
+
+  it("AC-51 a type's defaults with no spread: no problem in Live, the spread's in Signal", () => {
+    const values = startValues(SCHEMA, { instruments: ["EURUSD"], timeframes: ["H1"] });
+    expect(problems(fields, values, days)).toHaveProperty(["costs.spread_points"]);
+    expect(problems(fields, values, days, undefined, "signal")).toHaveProperty([
+      "costs.spread_points",
+    ]);
+    expect(problems(fields, values, days, undefined, "live")).toEqual({});
+    const body = liveBody(defaults, form("live", values));
+    expect(body.config).toBeDefined();
+    expect(body.config).not.toHaveProperty("costs");
+    expect(JSON.stringify(body)).not.toContain("costs");
+  });
+
+  it("AC-51 a Costs value made invalid in Backtest: no problem in Live and none sent", () => {
+    const start = startValues(SCHEMA, {
+      instruments: ["EURUSD"],
+      timeframes: ["H1"],
+      costs: { spread_points: 10 },
+    });
+    for (const bad of [-1, "abc", 1.5]) {
+      const values = setPath(start, "costs.spread_points", bad);
+      expect(problems(fields, values, days)).toHaveProperty(["costs.spread_points"]);
+      expect(problems(fields, values, days, undefined, "live")).toEqual({});
+      const origin = { kind: "config", strategy: "demo/a", base: start } as const;
+      for (const body of [
+        liveBody(origin, form("live", values)),
+        liveBody(defaults, form("live", values)),
+      ])
+        expect(JSON.stringify(body)).not.toContain("costs");
+    }
+  });
+
+  it("AC-15 sends no costs key in Live, whatever the Costs differ by; Signal sends them", () => {
+    const base = startValues(SCHEMA, {
+      instruments: ["EURUSD"],
+      timeframes: ["H1"],
+      costs: { spread_points: 10 },
+    });
+    const origin = { kind: "config", strategy: "demo/a", base } as const;
+    const edited = setPath(setPath(base, "costs.spread_points", 3), "params.zigzag_depth", 30);
+    expect(liveBody(origin, form("live", edited))).toEqual({
+      mode: "live",
+      signals: false,
+      strategy: "demo/a",
+      overrides: { params: { zigzag_depth: 30 } },
+    });
+    const costsOnly = setPath(base, "costs.spread_points", 3);
+    expect(liveBody(origin, form("live", costsOnly))).toEqual({
+      mode: "live",
+      signals: false,
+      strategy: "demo/a",
+    });
+    const { costs: _gone, ...noCosts } = base;
+    expect(liveBody(origin, form("live", noCosts))).not.toHaveProperty("overrides");
+    expect(liveBody(origin, form("signal", edited)).overrides).toEqual({
+      costs: { spread_points: 3 },
+      params: { zigzag_depth: 30 },
+    });
+    expect(liveBody(defaults, form("signal", edited)).config).toHaveProperty("costs");
   });
 });

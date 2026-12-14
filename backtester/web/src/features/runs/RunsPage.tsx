@@ -7,11 +7,12 @@ import {
   type RunRow,
   retry,
   type Strategies,
+  useAccess,
   useRunList,
   useStrategies,
 } from "@/api/queries";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -317,6 +318,29 @@ function Pager({
   );
 }
 
+/** Start live… opens Launch in Live on the entry of the page's type and strategy, a type alone on
+ * its defaults, no type on the first type's defaults; only where writes are allowed (B3-live-
+ * launcher AC-2, AC-43). */
+function StartLive({ type, name }: { type?: string; name?: string }) {
+  const t = useT();
+  const access = useAccess();
+  const strategies = useStrategies();
+  if (access.data !== true) return null;
+  const types = strategies.data?.types ?? [];
+  const at = type ?? types[0]?.type;
+  if (at === undefined) return null;
+  const saved = types.find((x) => x.type === at)?.strategies.find((s) => s.name === name);
+  const entry =
+    name !== undefined && (strategies.data === undefined || (saved?.config ?? null) !== null)
+      ? `config=${encodeURIComponent(at)}/${encodeURIComponent(name)}`
+      : `type=${encodeURIComponent(at)}`;
+  return (
+    <Link to={`/launch?${entry}&mode=live`} className={buttonVariants({ variant: "outline" })}>
+      {t("start_live_link")}
+    </Link>
+  );
+}
+
 /** `/strategies`, `/strategies/:type` and `/strategies/:type/:name` (AC-23, AC-24, AC-25). */
 export function RunsPage() {
   const t = useT();
@@ -325,9 +349,12 @@ export function RunsPage() {
     <div className="flex flex-1 flex-col md:flex-row">
       <StrategyList type={type} name={name} />
       <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:p-6">
-        <h1 translate="no" className="text-base font-semibold break-all">
-          {type === undefined ? t("all_runs") : name === undefined ? type : `${type} / ${name}`}
-        </h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 translate="no" className="text-base font-semibold break-all">
+            {type === undefined ? t("all_runs") : name === undefined ? type : `${type} / ${name}`}
+          </h1>
+          <StartLive type={type} name={name} />
+        </div>
         <JobsBlock />
         <LiveNow key={`live/${type}/${name}`} type={type} name={name} />
         <History key={`${type}/${name}`} type={type} name={name} />

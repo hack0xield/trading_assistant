@@ -43,6 +43,7 @@ from backtester.domain.strategy.config import (
     ParsedConfig,
     UnknownType,
     parse_config,
+    rerun_config,
 )
 from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data, cli_live, cli_runs, new_type, run_exec
@@ -155,16 +156,18 @@ def _day(value: str) -> date:
         raise SettingsError(f"bad date: {clean(value)}") from None
 
 
-def _read_config(path: str, types: Mapping[str, type[Strategy]]) -> tuple[object, ParsedConfig]:
+def _read_config(
+    path: str, types: Mapping[str, type[Strategy]], *, live: bool = False
+) -> tuple[object, ParsedConfig]:
     """The file's JSON and its config, params and type, or SettingsError naming the file and
-    the field (B1-strategy-sdk AC-2–AC-4)."""
+    the field (B1-strategy-sdk AC-2–AC-4); `live` as `parse_config` takes it."""
     name = clean(path)
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as e:
         raise SettingsError(f"{name}: not a readable JSON file: {e}") from e
     try:
-        return data, parse_config(data, types)
+        return data, parse_config(data, types, live=live)
     except ConfigError as e:
         raise SettingsError(f"{name}: {e.field}: {e.message}") from e
     except UnknownType as e:
@@ -406,7 +409,7 @@ def _rerun(
         raise UsageError(f"no run {clean(run_id)}")
     try:
         record = reader.record(run_id)
-        config = record["config"]
+        config = rerun_config(record)  # before --set, so it can name a bar Costs field (AC-53)
         period = record["period"]
         stored_from, stored_to = period["from"], period["to"]
         seed = record["seed"]
@@ -544,7 +547,7 @@ def main(
                 bridge_url=url,
                 brokers=brokers,
                 base_url=_web_base_url(),
-                read_config=lambda path: _read_config(path, types),
+                read_config=lambda path, live: _read_config(path, types, live=live),
                 account=_account,
             )
             return cli_live.run(args, live_ctx)

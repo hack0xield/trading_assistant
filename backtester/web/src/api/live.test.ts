@@ -33,6 +33,7 @@ const msg = (over: Partial<RunStream> = {}): RunStream => ({
   error: null,
   position: null,
   terminal_off_since: null,
+  stop_requested: null,
   end_utc: "2026-12-14T10:00:00Z",
   counts: { trades: 0, orders: 0, signals: 0, log: { info: 1, warning: 0, error: 0 } },
   ...over,

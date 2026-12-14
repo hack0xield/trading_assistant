@@ -162,7 +162,8 @@ class LiveService:
 def state_from_row(row: LiveRow, web_base_url: str | None) -> LiveRunState:
     """The run as its row holds it (AC-35): strategy, mode, requester, start time, warm-up start.
     Raises what `parse_config` raises for a config that is no longer valid."""
-    parsed = parse_config(row.config, STRATEGY_TYPES)
+    # A live row stores no Costs (B3-live-launcher D-8); an older one's are not checked.
+    parsed = parse_config(row.config, STRATEGY_TYPES, live=row.mode == "live")
     assert row.started_utc is not None
     request = LiveRequest(
         parsed.config,

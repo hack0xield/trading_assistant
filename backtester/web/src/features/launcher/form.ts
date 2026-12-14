@@ -3,6 +3,7 @@
 // The API's 422 stays the final word (plan 1.5); these checks only keep Run from sending what the
 // schema plainly refuses.
 
+import type { MtAccount } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { type Translate, tEn } from "@/lib/i18n";
 import { choiceText } from "@/lib/values";
@@ -44,6 +45,23 @@ export type Field = {
 
 export type Period = { from: string; to: string };
 
+/** What a Launch press does (B3-live-launcher AC-1). */
+export type Mode = "backtest" | "live" | "signal";
+
+/** The form as 2.6's start sends it: the mode and the send-signals choice beside the values
+ * (B3-live-launcher AC-3). */
+export type LaunchForm = {
+  mode: Mode;
+  signals: boolean;
+  values: Values;
+  period: Period;
+  datasets: string[];
+};
+
+/** The press `?mode=` names; anything else is Backtest (B3-live-launcher AC-2). */
+export const modeOf = (text: string | null): Mode =>
+  text === "live" || text === "signal" ? text : "backtest";
+
 /** The config without `period` and `datasets`, which the form keeps apart. */
 export type Values = Json;
 
@@ -54,6 +72,9 @@ export type Origin =
 
 /** A job body; `seed` and `accept_short_history` are left out so a rerun keeps its run's seed. */
 export type JobBody = Partial<components["schemas"]["JobIn"]>;
+
+/** A live start body, `LiveStartIn`. */
+export type LiveBody = components["schemas"]["LiveStartIn"];
 
 const isObject = (v: unknown): v is Json =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -421,19 +442,25 @@ function problemOf(field: Field, v: unknown, t: Translate): string | null {
   return null;
 }
 
-/** What is wrong, by field key and `period.from`, `period.to` (AC-8); empty when Run may send. */
+/** What is wrong, by field key and `period.from`, `period.to` (AC-8); empty when Run may send.
+ * Outside Backtest the `period.*` checks are left out (B3-live-launcher AC-11). */
 export function problems(
   fields: Field[],
   values: Values,
   period: Period,
   t: Translate = tEn,
+  mode: Mode = "backtest",
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const field of fields) {
     if (!applies(field, values)) continue;
+    // Live shows no Costs rows, so it checks none (B3-live-launcher AC-6).
+    if (mode === "live" && field.group === "costs") continue;
     const p = problemOf(field, getPath(values, field.key), t);
     if (p) out[field.key] = p;
   }
+  // The period is neither shown nor checked in Live and Signal (AC-4, AC-11).
+  if (mode !== "backtest") return out;
   for (const edge of ["from", "to"] as const) {
     const day = period[edge];
     if (day === "") out[`period.${edge}`] = t("form_required");
@@ -494,4 +521,53 @@ export function jobBody(
   const head =
     origin.kind === "config" ? { strategy: origin.strategy } : { rerun_of: origin.runId };
   return overrides ? { ...head, ...days, overrides } : { ...head, ...days };
+}
+
+/** `config` without its `costs` key when `drop`. */
+function withoutCosts(config: Json, drop: boolean): Json {
+  if (!drop) return config;
+  const { costs: _costs, ...rest } = config;
+  return rest;
+}
+
+/** The body of `POST /api/v1/live-runs` for the form, by `jobBody`'s rules but with no `from`, `to`
+ * or `period` (B3-live-launcher AC-15, `B3-live-runner` D-5): `strategy` with the `overrides`
+ * that differ from the config file, or the whole `config` for a form from a type's defaults. A
+ * signal run always sends its signals (AC-9). Live sends no `costs` key in either (D-8). */
+export function liveBody(origin: Origin, form: LaunchForm): LiveBody {
+  const live = form.mode !== "signal";
+  const config = withoutCosts(whole(form.values, form.datasets), live);
+  const head = {
+    mode: live ? ("live" as const) : ("signal" as const),
+    signals: live ? form.signals : true,
+  };
+  if (origin.kind === "config") {
+    const changed = overridesOf(origin.base, config);
+    const overrides = changed && withoutCosts(changed, live);
+    return overrides && Object.keys(overrides).length > 0
+      ? { ...head, strategy: origin.strategy, overrides }
+      : { ...head, strategy: origin.strategy };
+  }
+  return { ...head, config };
+}
+
+/** What the account read says about starting a run (B3-live-launcher AC-7, AC-8, AC-13): the
+ * check row's text, and `refusal` when live mode would refuse the account. An unanswered read
+ * refuses nothing; the start itself answers (6.1). */
+export function accountCheck(
+  account: MtAccount | undefined,
+  failed: boolean,
+  t: Translate = tEn,
+): { text: string; refusal: string | null } {
+  if (failed) return { text: t("check_unknown"), refusal: null };
+  if (!account) return { text: t("check_loading"), refusal: null };
+  if (account.trade_mode !== "demo") {
+    const text = t("check_not_demo", { mode: account.trade_mode });
+    return { text, refusal: text };
+  }
+  if (account.margin_mode !== "hedging") {
+    const text = t("check_netting", { mode: account.margin_mode });
+    return { text, refusal: text };
+  }
+  return { text: t("check_ok"), refusal: null };
 }

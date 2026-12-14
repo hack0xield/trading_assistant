@@ -147,6 +147,7 @@ def test_a_summary_holds_the_stored_values(paths: tuple[Path, Path]) -> None:
         "warnings": 2,
         "short_history": True,
         "params": {"take_profit": "mz0", "depth": 2},
+        "since": None,
     }  # fmt: skip
 
 
@@ -221,7 +222,7 @@ def test_a_comparison_keeps_the_order_of_ids_and_shows_what_differs(
     assert [run["run_id"] for run in body["runs"]] == [B, OLD, A]
     assert all("params" not in run for run in body["runs"])
     summary = client(paths).get(f"/api/v1/runs/{A}/summary").json()
-    del summary["params"]
+    del summary["params"], summary["since"]
     assert body["runs"][2] == summary
     assert body["config_diff"] == {  # 6.6: two types, so `type` differs too
         "instruments": [["EURUSD"], None, ["EURUSD"]],

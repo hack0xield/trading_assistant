@@ -374,6 +374,19 @@ def test_ac_46_the_record_holds_how_the_run_was_started_and_how_it_ended(live: L
     assert (row.run_mode, row.run_status) == ("live", "stopped")  # type: ignore[attr-defined]
 
 
+def test_launcher_ac_49_a_live_run_s_record_holds_no_costs(live: Live) -> None:
+    from backtester.domain.runs.record import sha256_json
+
+    live.run()  # the request's config holds a spread of 1
+    for record in (live.runs.created[RUN_ID], live.runs.sealed[RUN_ID]):
+        assert "costs" not in record["config"]
+        assert record["config"]["instruments"] == ["EURUSD"]
+        assert record["config_sha256"] == sha256_json(record["config"])
+    signal = Live()
+    signal.run("signal")
+    assert signal.runs.created[RUN_ID]["config"]["costs"]["spread_points"] == 1
+
+
 def test_ac_48_the_run_stores_a_status_event_when_it_starts_and_ends(live: Live) -> None:
     live.run()
     started, stopped = live.events.stored
