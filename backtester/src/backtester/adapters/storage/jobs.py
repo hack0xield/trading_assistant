@@ -297,10 +297,14 @@ class SqliteJobs:
             for r in rows
         ]  # fmt: skip
 
-    def delete_events_before(self, utc: datetime) -> int:
-        """Delete events whose time is before `utc`; times compare as times (plan 1.2)."""
+    def delete_events_before(self, utc: datetime, types: Sequence[str] = ()) -> int:
+        """Delete events whose time is before `utc`, only those of `types` when given; times
+        compare as times (plan 1.2)."""
+        marks = ", ".join("?" for _ in types)
         cursor = self._db.execute(
-            "DELETE FROM events WHERE julianday(time_utc) < julianday(?)", (iso_utc(utc),)
+            "DELETE FROM events WHERE julianday(time_utc) < julianday(?)"
+            + (f" AND type IN ({marks})" if types else ""),
+            (iso_utc(utc), *types),
         )
         return cursor.rowcount
 

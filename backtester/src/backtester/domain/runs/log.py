@@ -1,4 +1,6 @@
-"""A run's log rows: what the run met on its way (B2-run-panels AC-9–AC-14, D-1)."""
+"""A run's log rows: what the run met on its way (B2-run-panels AC-9–AC-14, D-1), and what a live
+or signal run did: its order events, trades, requotes, starts and ends, and outages
+(B3-live-events AC-5–AC-11, D-5)."""
 
 from __future__ import annotations
 
@@ -6,8 +8,9 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Literal
 
-from backtester.domain.execution.broker import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.quality import RANGE_FACTOR
 
 LEVELS = ("info", "warning", "error")
@@ -87,6 +90,79 @@ def run_log(
             rows.append(LogRow(t.exit_time, "warning", "execution", message, number, None, None))
     rows.sort(key=lambda r: r.time_utc)
     return rows
+
+
+def order_row(e: OrderEvent) -> LogRow:
+    """The row of an order event (AC-5): its event, type, side, volume and price, the fill price
+    for `filled`, and its reason; `warning` for `rejected`."""
+    noun = "Position" if e.type == "position" else "Order"
+    what = e.side if e.type == "position" else f"{e.type} {e.side}"
+    if e.volume is not None:
+        what += f" {e.volume} lots"
+    price = e.fill_price if e.event == "filled" else e.price
+    if price is not None:
+        what += f" at {price}"
+    message = f"{noun} {e.event}: {what}"
+    if e.reason:
+        message += f"; reason: {e.reason}"
+    level = "warning" if e.event == "rejected" else "info"
+    return LogRow(e.time, level, "execution", f"{message}.", None, e.order_id, None)
+
+
+def trade_row(number: int, t: Trade) -> LogRow:
+    """The row of trade `number` at its exit (AC-6): its exit reason and net P&L in USD, profit
+    plus commission and swap."""
+    message = f"Trade {number} closed by {t.exit_reason}: net P&L {t.usd:.2f} USD."
+    return LogRow(t.exit_time, "info", "execution", message, number, None, None)
+
+
+def requote_row(
+    time: datetime, order_id: int | None, retcode: int, comment: str, attempt: int
+) -> LogRow:
+    """The row of an MT5 answer that requoted try `attempt` of an order (AC-7)."""
+    message = f"MT5 requoted try {attempt}: {retcode} {comment}."
+    return LogRow(time, "warning", "execution", message, None, order_id, None)
+
+
+_RUN = {
+    "started": "Run started.",
+    "resumed": "Run resumed after a restart of the live service",
+    "stopped": "Run stopped.",
+}
+
+
+def run_row(
+    time: datetime,
+    kind: Literal["started", "resumed", "stopped"],
+    untraded: tuple[datetime, datetime] | None = None,
+) -> LogRow:
+    """The row of a run's start, resume or stop (AC-8). A resume's names the first and last step
+    that got no order, `untraded`, or says none did."""
+    message = _RUN[kind]
+    if kind == "resumed":
+        if untraded is None:
+            message += "; every step got its orders."
+        else:
+            first, last = (f"{t:%Y-%m-%d %H:%M} UTC" for t in untraded)
+            message += f"; the steps from {first} to {last} got no order."
+    return LogRow(time, "info", "run", message, None, None, None)
+
+
+def failed_row(time: datetime, error: str) -> LogRow:
+    """The row of a run that ended `failed` with `error` (AC-9)."""
+    return LogRow(time, "error", "run", f"Run failed: {error}", None, None, None)
+
+
+def lost_row(time: datetime, error: str) -> LogRow:
+    """The row of an outage of 60 s or more, at its first failed read (AC-10, D-5)."""
+    message = f"MT5 has not answered for 60 s or more: {error}"
+    return LogRow(time, "warning", "run", message, None, None, None)
+
+
+def back_row(time: datetime, minutes: int) -> LogRow:
+    """The row of MT5 answering again after an outage of `minutes` (AC-11)."""
+    message = f"MT5 answers again after {gap_length(minutes)}."
+    return LogRow(time, "info", "run", message, None, None, None)
 
 
 def _price_row(time_text: str, level: str, message: str) -> LogRow:

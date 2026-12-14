@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import RunningBridge
-from fakes import MemoryClient
+from fakes import Clock, MemoryClient
 
 from backtester.adapters.mt5.client import Mt5
 from backtester.app.live_broker import LiveBroker
@@ -38,7 +38,9 @@ def broker(bridge: RunningBridge) -> LiveBroker:
     server_ms = int(datetime(2026, 7, 1, 12, 0, tzinfo=UTC).timestamp()) * 1000
     fake.last_tick_msc["EURUSD.r"] = server_ms  # the time of its deals
     mt5 = Mt5(MemoryClient(bridge.bridge), PROFILE)  # type: ignore[arg-type]
-    return LiveBroker(mt5, EURUSD, 4242, RUN_ID, AccountSettings(10_000.0, 100), volume=0.1)
+    clock = Clock(T0)
+    return LiveBroker(mt5, EURUSD, 4242, RUN_ID, AccountSettings(10_000.0, 100), volume=0.1,
+                      now=clock.now, sleep=clock.sleep)  # fmt: skip
 
 
 def test_ac_14_a_market_order_opens_an_mt5_position_through_the_bridge(

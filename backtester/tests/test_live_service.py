@@ -10,12 +10,15 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from api_server import api_client
 from fakes import FakeLiveRunStore, FakeRunIndex
 
 from backtester.adapters.storage.live_runs import SqliteLiveRuns
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
+from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.adapters.storage.ulid import ulid
-from backtester.app.live import EVENT_TYPE, LiveEnd, LiveRunState, StopRequest
+from backtester.app.live import EVENT_TYPE, LiveEnd, LiveRunState, Standing, StopRequest
+from backtester.domain.runs.index import IndexRow
 from backtester.entrypoints import live as live_mod
 from backtester.entrypoints.live import LiveService, health, run_child, state_from_row
 
@@ -121,6 +124,19 @@ def test_ac_35_a_child_that_dies_is_started_again_after_a_pause(rig: Rig) -> Non
     rig.tick(live_mod.RESTART_S)
     assert rig.spawned_ids() == [run_id(1), run_id(1)]
     assert rig.lines[-1]["event"] == "live_run_resumed"
+
+
+def test_events_ac_14_a_resumed_run_keeps_its_signals_choice(rig: Rig) -> None:
+    rig.store.create(
+        run_id(1), mode="live", config=CONFIG, name="eurusd_m1", requester="agent",
+        warmup_from="2026-11-01", login=7, server="S", seed=0, now=T0, signals=True,
+    )  # fmt: skip
+    rig.create(2)
+    for n in (1, 2):
+        rig.store.claim(run_id(n), T0)
+    rows = [rig.store.get(run_id(n)) for n in (1, 2)]
+    flags = [state_from_row(r, None).request.signals for r in rows if r is not None]
+    assert flags == [True, False]
 
 
 def test_a_run_that_ended_gets_no_new_child(rig: Rig) -> None:
@@ -292,6 +308,52 @@ def test_a_child_asked_to_end_leaves_between_polls() -> None:
     ending.set()
     with pytest.raises(SystemExit):
         sleep(5.0)
+
+
+# B3-live-events AC-19: a signal event's tier and newest backtest, from the run index
+
+
+def test_events_ac_19_the_standing_is_the_strategies_tier_and_the_newest_backtest_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, configs = tmp_path / "db" / "index.sqlite3", tmp_path / "strategies"
+    for name in ("eurusd_h1", "gbpusd_h1", "usdjpy_h1"):
+        (configs / "sample_ma_cross").mkdir(parents=True, exist_ok=True)
+        (configs / "sample_ma_cross" / f"{name}.json").write_text("{}")
+
+    def row(n: int, name: str, sha: int, mode: str = "backtest") -> IndexRow:
+        return IndexRow(
+            run_id(n), f"2026-12-07T1{n}:00:00Z", "sample_ma_cross", name, "EURUSD", "H1",
+            "2025-01-02", "2025-01-20", "admin", f"{sha:064x}", 1, 1.0, mode,
+        )  # fmt: skip
+
+    index = SqliteRunIndex(db)
+    for r in (
+        row(1, "eurusd_h1", 1),
+        row(2, "eurusd_h1", 2),
+        row(3, "eurusd_h1", 1, "live"),  # newer, but not a backtest
+        row(4, "gbpusd_h1", 4),
+    ):
+        index.add(r)
+    monkeypatch.setenv("BT_TIER_N", "1")
+    try:
+        strategies = api_client(db_path=db, strategies_dir=configs).get("/api/v1/strategies")
+        [ma] = [t for t in strategies.json()["types"] if t["type"] == "sample_ma_cross"]
+        tiers = {s["name"]: s["tier"] for s in ma["strategies"]}
+        assert tiers == {"eurusd_h1": "popular", "gbpusd_h1": "rare", "usdjpy_h1": "untested"}
+        linked = live_mod.IndexStanding(index, live_mod.cli_runs.tier_n(), BASE)
+        unlinked = live_mod.IndexStanding(index, live_mod.cli_runs.tier_n(), None)
+        for name, tier in tiers.items():
+            standing = linked.standing("sample_ma_cross", name)
+            assert standing.tier == tier == unlinked.standing("sample_ma_cross", name).tier
+        assert linked.standing("sample_ma_cross", "eurusd_h1") == Standing(
+            "popular", run_id(2), f"{BASE}/runs/{run_id(2)}"
+        )
+        assert linked.standing("sample_ma_cross", "usdjpy_h1") == Standing("untested", None, None)
+        gbpusd = unlinked.standing("sample_ma_cross", "gbpusd_h1")
+        assert gbpusd == Standing("rare", run_id(4), None)
+    finally:
+        index.close()
 
 
 # AC-33, D-1: the run's row and its folder end alike

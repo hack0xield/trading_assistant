@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS live_runs (
     claimed_utc TEXT,
     stop_requested_utc TEXT,
     keep_positions INTEGER NOT NULL DEFAULT 0,
+    signals INTEGER NOT NULL DEFAULT 0,
     stop_taken_utc TEXT,
     ended_utc TEXT,
     error TEXT
@@ -161,7 +162,7 @@ def _add_columns(db: sqlite3.Connection, table: str, columns: dict[str, str]) ->
 
 
 def migrate(db: sqlite3.Connection) -> None:
-    """Add what schemas 6 to 8 added to tables an older version created: the `jobs` columns
+    """Add what schemas 6 to 10 added to tables an older version created: the `jobs` columns
     (B4-launcher AC-19) and the `runs` mode and status, which old rows get as `backtest` and
     `done` (B3-live-runner D-1)."""
     _add_columns(
@@ -175,6 +176,7 @@ def migrate(db: sqlite3.Connection) -> None:
             "run_status": "TEXT NOT NULL DEFAULT 'done'",
         },
     )
+    _add_columns(db, "live_runs", {"signals": "INTEGER NOT NULL DEFAULT 0"})
 
 
 def connect(path: Path) -> sqlite3.Connection:

@@ -1,12 +1,14 @@
 """Renaming a stored run to a saved config (run-origin-2026-12-13 AC-14, AC-26, D-3, 7.1)."""
 
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from test_api_runs import BARS, METRICS, QUALITY, TRADES, record
 
 from backtester.adapters.storage import run_rename
+from backtester.adapters.storage.live_runs import SqliteLiveRuns
 from backtester.adapters.storage.run_files import RunFiles, json_text
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.adapters.storage.run_rename import RenameFailed, rename_run
@@ -111,3 +113,44 @@ def test_a_missing_index_fails_and_creates_no_file(paths: tuple[Path, Path]) -> 
 def test_the_record_is_written_in_the_one_json_form_of_run_files() -> None:
     data = {"b": [1, 2.5], "a": {"é": None}}
     assert run_rename._json_text(data) == json_text(data)
+
+
+def test_a_live_or_signal_runs_row_takes_the_new_name(paths: tuple[Path, Path]) -> None:
+    """B3-live-events 6.8: a resumed run is rebuilt from its `live_runs` row."""
+    runs, db = paths
+    live = SqliteLiveRuns(db)
+    try:
+        live.create(
+            RUN, mode="signal", config={"type": "sample_ma_cross"}, name="eurusd_a",
+            requester="admin", warmup_from="2025-03-01", login=7, server="S", seed=0,
+            now=datetime(2025, 3, 3, tzinfo=UTC),
+        )  # fmt: skip
+        assert rename_run(runs, db, RUN, "test1") is True
+        row = live.get(RUN)
+        assert row is not None and row.name == "test1"
+    finally:
+        live.close()
+
+
+def test_a_rename_waits_while_a_running_run_holds_the_index(
+    paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B3-live-events 6.8: a running run reads its name and writes its record and index row
+    under the index's write lock, so a rename can't fall between them."""
+    runs, db = paths
+    before, row_before = files(runs / RUN), row(db)
+    connect = sqlite3.connect
+
+    def impatient(*args: object, **kw: object) -> sqlite3.Connection:
+        return connect(*args, **(kw | {"timeout": 0.0}))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run_rename.sqlite3, "connect", impatient)
+    index = SqliteRunIndex(db)
+    try:
+        with index.held(), pytest.raises(RenameFailed) as e:
+            rename_run(runs, db, RUN, "test1")
+    finally:
+        index.close()
+    assert "locked" in e.value.reason
+    assert files(runs / RUN) == before and row(db) == row_before
+    assert rename_run(runs, db, RUN, "test1") is True  # once the run's write is done

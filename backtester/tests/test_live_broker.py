@@ -7,7 +7,7 @@ import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import DEAL_REASON_SL, FakeOrderTerminal
+from fakes import DEAL_REASON_SL, Clock, FakeOrderTerminal
 
 from backtester.adapters.mt5.client import Mt5Error
 from backtester.app.engine import Engine, OrderBroker
@@ -30,10 +30,15 @@ MINUTE = timedelta(minutes=1)
 
 
 def make(
-    fake: FakeOrderTerminal | None = None, magic: int = 7, run_id: str = RUN_ID
+    fake: FakeOrderTerminal | None = None,
+    magic: int = 7,
+    run_id: str = RUN_ID,
+    clock: Clock | None = None,
 ) -> tuple[FakeOrderTerminal, LiveBroker]:
     fake = fake or FakeOrderTerminal()
-    broker = LiveBroker(fake, EURUSD, magic, run_id, AccountSettings(10_000.0, 100), volume=0.1)
+    clock = clock or Clock(T0)
+    broker = LiveBroker(fake, EURUSD, magic, run_id, AccountSettings(10_000.0, 100), volume=0.1,
+                        now=clock.now, sleep=clock.sleep)  # fmt: skip
     return fake, broker
 
 
@@ -1184,3 +1189,186 @@ def test_ac_21_a_refused_change_then_a_refused_change_or_cancel_leave_what_mt5_h
     b.change(lim, at(fake, 2), tp=1.11)  # a change keeps what MT5 holds
     b.sync(at(fake, 2))
     assert (held["price"], held["sl"], held["tp"]) == (1.095, 1.09, 1.11)
+
+
+# B3-live-events AC-1–AC-4: requoted market orders and closes are sent again (D-4)
+
+REQUOTE = (10004, "Requote")
+CHANGED = (10020, "Prices changed")
+OFF = (10021, "Off quotes")
+
+
+class SlowClock(Clock):
+    """Each pause and try takes 4 s."""
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(4 * seconds)
+
+
+def requotes(b: LiveBroker) -> list[tuple]:
+    return [(r.time, r.order_id, r.retcode, r.comment, r.attempt) for r in b.requotes]
+
+
+def test_events_ac_1_requote_is_sent_again() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    fake.refuse_seq["open"] = [REQUOTE, CHANGED, OFF]
+    oid = b.place("market", "buy", T0, sl=1.09)
+    b.sync(T0)
+
+    opens = [c for c in fake.calls if c[0] == "open"]
+    assert opens == [("open", "EURUSD", "buy", 0.1, 7, RUN_ID, 1.09, None)] * 4
+    assert clock.t == T0 + timedelta(seconds=3)  # a 1 s pause before each try again
+    second = timedelta(seconds=1)
+    assert requotes(b) == [
+        (T0, oid, 10004, "Requote", 1),
+        (T0 + second, oid, 10020, "Prices changed", 2),
+        (T0 + 2 * second, oid, 10021, "Off quotes", 3),
+    ]
+    assert b.position is not None and b.position.volume == 0.1
+
+
+def test_events_ac_1_a_close_and_a_stop_close_out_are_sent_again() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    b.place("market", "buy", T0, volume=0.2)
+    b.sync(T0)
+    fake.refuse_seq["close"] = [REQUOTE]
+    cid = b.close(at(fake, 1), volume=0.1)
+    b.sync(at(fake, 1))
+    assert [c[0] for c in fake.writes()] == ["open", "close", "close"]
+    assert events(b)[-1] == (cid, "filled", "close", 1.1, None)
+    assert b.position is not None and b.position.volume == 0.1
+
+    fake.refuse_seq["close"] = [OFF, OFF]
+    assert b.close_out(keep_positions=False) == []
+    assert [c[0] for c in fake.writes()][3:] == ["close"] * 3
+    assert fake.open_positions == []
+    assert [r.order_id for r in b.requotes] == [cid, None, None]  # a stop's close has no order
+
+
+def test_events_ac_1_a_stray_close_is_sent_again() -> None:
+    fake, b = make()
+    b.place("market", "buy", T0)
+    b.place("limit", "sell", T0, price=1.1005)
+    b.sync(T0)
+    fake.refuse_seq["close"] = [REQUOTE]
+    stray = fake.fill(fake.pending_orders[0]["ticket"])["ticket"]
+    b.sync(at(fake, 1))
+    assert [c for c in fake.calls if c[0] == "close"] == [("close", stray, None)] * 2
+    assert b.open_strays == []
+
+
+def test_events_ac_1_tries_stop_after_three_more_or_after_ten_seconds() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    fake.refuse_seq["open"] = [REQUOTE] * 5
+    b.place("market", "buy", T0)
+    b.sync(T0)
+    assert fake.ops().count("open") == 4  # the first and 3 more
+    assert [r.attempt for r in b.requotes] == [1, 2, 3, 4]
+
+    fake, b = make(clock=SlowClock(T0))
+    fake.refuse_seq["open"] = [REQUOTE] * 5
+    b.place("market", "buy", T0)
+    b.sync(T0)
+    assert fake.ops().count("open") == 3  # at 0, 4 and 8 s; 12 s is past the window
+
+
+def test_events_ac_1_pending_orders_changes_cancels_and_stops_are_not_sent_again() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    lim = b.place("limit", "buy", T0, price=1.095)
+    b.place("market", "buy", T0)
+    b.sync(T0)
+    for op in ("place", "modify", "cancel", "stops"):
+        fake.refuse_seq[op] = [REQUOTE]
+    b.place("stop", "buy", at(fake, 1), price=1.105)
+    b.change(lim, at(fake, 1), price=1.094)
+    b.on_bar(T0, 1.1, 1.1, 1.1, 1.1, 2)
+    b.set_stops(at(fake, 1), 1.09, None)
+    b.sync(at(fake, 1))
+    b.cancel(lim, at(fake, 2))
+    b.sync(at(fake, 2))
+
+    assert [fake.ops().count(op) for op in ("place", "modify", "cancel", "stops")] == [2, 1, 1, 1]
+    assert clock.t == T0  # no pause
+    assert [r.retcode for r in b.requotes] == [10004] * 4  # each requote is kept
+    assert [e.reason for e in b.events if e.event == "rejected"] == ["MT5 10004: Requote"] * 4
+
+
+def test_events_ac_2_a_retried_order_is_filled_once_with_no_rejected_row() -> None:
+    fake, b = make()
+    fake.refuse_seq["open"] = [REQUOTE, REQUOTE]
+    oid = b.place("market", "buy", T0)
+    b.sync(T0)
+    b.sync(at(fake, 1))
+    assert events(b) == [
+        (oid, "placed", "market", None, None),
+        (oid, "filled", "market", 1.1002, None),
+    ]
+    assert len(fake.open_positions) == 1
+
+
+def test_events_ac_3_the_last_try_refused_rejects_the_order() -> None:
+    fake, b = make()
+    fake.refuse_seq["open"] = [REQUOTE, REQUOTE, REQUOTE, OFF]
+    oid = b.place("market", "buy", T0)
+    b.sync(T0)
+    assert events(b)[-1] == (oid, "rejected", "market", None, "MT5 10021: Off quotes")
+    assert b.position is None and b.pending == [] and fake.open_positions == []
+
+    again = b.place("market", "buy", at(fake, 1))  # the strategy sees it refused and goes on
+    b.sync(at(fake, 1))
+    assert events(b)[-1] == (again, "filled", "market", 1.1002, None)
+
+
+def test_events_ac_3_another_return_code_is_not_sent_again() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    fake.refuse_seq["open"] = [(10019, "No money")]
+    oid = b.place("market", "buy", T0)
+    b.sync(T0)
+    assert fake.ops().count("open") == 1 and clock.t == T0
+    assert events(b)[-1] == (oid, "rejected", "market", None, "MT5 10019: No money")
+    assert b.requotes == []
+
+
+def test_events_ac_4_a_lost_answer_is_not_sent_again() -> None:
+    clock = Clock(T0)
+    fake, b = make(clock=clock)
+    fake.refuse_seq["open"] = [REQUOTE]
+    fake.fail["open"] = Mt5Error("MT5 bridge timeout: open after 30 s")
+    oid = b.place("market", "buy", T0)
+    with pytest.raises(Mt5Error):
+        b.sync(T0)
+    assert fake.ops().count("open") == 1 and clock.t == T0
+    assert events(b)[-1] == (
+        oid, "rejected", "market", None, "not sent: MT5 bridge timeout: open after 30 s"
+    )  # fmt: skip
+    b.sync(at(fake, 1))
+    assert fake.ops().count("open") == 1
+
+
+def test_events_ac_4_a_retry_whose_answer_is_lost_is_not_sent_again() -> None:
+    fake, b = make()
+    fake.refuse_seq["close"] = [REQUOTE]
+    b.place("market", "buy", T0)
+    b.sync(T0)
+    made = fake.close
+    tries: list[int] = []
+
+    def lost(ticket: int, volume: float | None = None) -> dict:
+        tries.append(ticket)
+        answer = made(ticket, volume)
+        if len(tries) == 2:  # MT5 closed it, but the answer never came
+            raise Mt5Error("MT5 bridge timeout: close after 30 s")
+        return answer
+
+    fake.close = lost  # type: ignore[method-assign]
+    (left,) = b.close_out(keep_positions=False)
+    assert len(tries) == 2 and left.error == "MT5 bridge timeout: close after 30 s"
+    fake.close = made  # type: ignore[method-assign]
+    b.sync(at(fake, 1))
+    assert b.close_out(keep_positions=False) == []
+    assert [t.exit_reason for t in b.trades] == ["end_of_run"]

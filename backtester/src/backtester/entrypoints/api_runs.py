@@ -160,6 +160,9 @@ class LiveOut(_Out):
     ended: Literal["stop", "error"] | None = Field(description="how it ended; null while running")
     error: str | None = Field(description="the error of a failed run, as logged")
     magic: int | None = Field(description="the magic number of the run's orders")
+    signals: bool | None = Field(
+        None, description="true when the run sends signal events; absent before B3-live-events"
+    )
 
 
 class RecordOut(_Out):

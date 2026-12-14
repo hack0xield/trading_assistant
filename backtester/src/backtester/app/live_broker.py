@@ -15,7 +15,10 @@ Every MT5 write goes through `_write`, and what the run holds changes only once 
 read that answers is reconciled with MT5: what MT5 holds of a pending order is taken, and what the
 run still owes MT5 is sent again, a cancel of a one-cancels-other group, the run's stops on a leg
 that has others, the close of a fill against the position. A failed write is tried again at the
-next read until it is done, or until the run ends, when its error is the stop's (AC-32).
+next read until it is done, or until the run ends, when its error is the stop's (AC-32). A market
+order or a close that MT5 requotes is sent again inside `_write`, after `RETRY_PAUSE_S`, up to
+`RETRIES` more times within `RETRY_WINDOW` of the first try; a call that raised is never sent
+again, as MT5 may have done it (B3-live-events D-4, AC-1–AC-4).
 """
 
 from __future__ import annotations
@@ -55,6 +58,11 @@ _VOLUME_DIGITS = 8
 _EPS = 1e-9
 _M1 = timedelta(minutes=1)  # the bars `on_bar` gets
 NOT_TRIED = "not tried: the stop ran out of time"  # a stop's cancel or close never sent (AC-32)
+# TRADE_RETCODE_REQUOTE, _PRICE_CHANGED, _PRICE_OFF: MT5 did not execute (B3-live-events D-4)
+REQUOTES = frozenset({10004, 10020, 10021})
+RETRIES = 3  # more tries of a requoted market order or close (AC-1)
+RETRY_WINDOW = timedelta(seconds=10)  # from the first try
+RETRY_PAUSE_S = 1.0  # between tries
 
 
 @dataclass(frozen=True)
@@ -71,6 +79,19 @@ class Left:
     sl: float | None
     tp: float | None
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class Requote:
+    """An MT5 answer with a code of `REQUOTES` (B3-live-events AC-7): when it came, the order it
+    answered (None for a position's close the strategy did not order), MT5's code and comment,
+    and which try it was, 1 for the first."""
+
+    time: datetime
+    order_id: int | None
+    retcode: int
+    comment: str
+    attempt: int
 
 
 @dataclass
@@ -141,7 +162,8 @@ class LiveBroker:
     """The `OrderBroker` of a live run on `terminal`, for orders with `magic` and the run ID as
     their comment (AC-25). `account` is the config's: the strategy sees its balance plus the
     run's own P&L, never the demo account's (AC-22, D-6). `volume` is an order's volume when it
-    gives none, as for the simulated `Broker`.
+    gives none, as for the simulated `Broker`. `now` and `sleep` time the tries of a requoted
+    market order or close (`REQUOTES`); each requote MT5 answers is kept in `requotes`.
 
     The caller calls `sync(now)` after each step and each poll; a terminal error raised there
     leaves the step's unsent orders rejected, and the next `sync` adopts what MT5 did anyway.
@@ -158,8 +180,12 @@ class LiveBroker:
         account: AccountSettings,
         *,
         volume: float = 1.0,
+        now: Callable[[], datetime],
+        sleep: Callable[[float], None],
     ) -> None:
         self.terminal = terminal
+        self._clock, self._sleep = now, sleep
+        self.requotes: list[Requote] = []
         self.instrument = instrument
         self.magic = magic
         self.run_id = run_id
@@ -531,7 +557,9 @@ class LiveBroker:
         """Try again to close each fill against the position MT5 still had open (AC-19, AC-26);
         an error is kept for the stop that names it (AC-32)."""
         for ticket in sorted(self._open_strays):
-            _, error = self._write(partial(self.terminal.close, ticket), ("close", ticket))
+            _, error = self._write(
+                partial(self.terminal.close, ticket), ("close", ticket), retry=True
+            )
             if error is None:
                 self._open_strays.discard(ticket)
 
@@ -545,24 +573,46 @@ class LiveBroker:
         its last try."""
         if expired is not None and expired():
             return None, self._errors.get(key, NOT_TRIED)
-        return self._write(call, key)
+        return self._write(call, key, retry=key[0] == "close")
 
     def _write(
-        self, call: Callable[[], dict], key: tuple[str, int] | None = None, *, queued: bool = False
+        self,
+        call: Callable[[], dict],
+        key: tuple[str, int] | None = None,
+        *,
+        queued: bool = False,
+        retry: bool = False,
+        order_id: int | None = None,
     ) -> tuple[dict | None, str | None]:
         """Every MT5 write of the run: MT5's answer to `call`, and why it did not do it, its
         refusal (AC-21) or the error raised, or None when it did. The caller changes what it
         holds only when MT5 did it. A failure is kept by `key`, a cancel or close of a ticket,
         for the stop that names it (AC-32). For a queued command the error raised is raised
-        again, so `sync` rejects the rest of the queue (AC-38)."""
-        try:
-            answer = call()
-        except Exception as e:
-            if key is not None:
-                self._errors[key] = str(e)
-            if queued:
-                raise
-            return None, str(e)
+        again, so `sync` rejects the rest of the queue (AC-38). Each requote is kept in
+        `requotes` for `order_id`; with `retry`, a market order's or a close's, the call is sent
+        again while the tries and the window last, and the last answer counts (D-4)."""
+        first = self._clock()
+        attempt = 1
+        while True:
+            try:
+                answer = call()
+            except Exception as e:  # MT5 may have done it: never sent again (AC-4)
+                if key is not None:
+                    self._errors[key] = str(e)
+                if queued:
+                    raise
+                return None, str(e)
+            if answer["retcode"] not in REQUOTES:
+                break
+            self.requotes.append(
+                Requote(self._clock(), order_id, answer["retcode"], answer["comment"], attempt)
+            )
+            if not retry or attempt > RETRIES:
+                break
+            self._sleep(RETRY_PAUSE_S)
+            if self._clock() - first > RETRY_WINDOW:
+                break
+            attempt += 1
         error = _refusal(answer)
         if key is not None and error is not None:
             self._errors[key] = error
@@ -587,7 +637,7 @@ class LiveBroker:
             if ticket is None or oid not in self._orders:  # filled or gone meanwhile
                 return False
             call = partial(self.terminal.modify, ticket, new.price, new.sl, new.tp, new.expires)
-            _, refused = self._write(call, queued=True)
+            _, refused = self._write(call, queued=True, order_id=oid)
             if refused is None:
                 self._orders[oid] = self._awaiting[ticket] = new
             else:
@@ -599,7 +649,9 @@ class LiveBroker:
             ticket = self._tickets.get(oid)
             if ticket is None:
                 return False
-            _, refused = self._write(partial(self.terminal.cancel, ticket), queued=True)
+            _, refused = self._write(
+                partial(self.terminal.cancel, ticket), queued=True, order_id=oid
+            )
             if refused is not None:
                 # still pending on MT5 as it holds it, so a stop cancels it
                 self._orders[oid] = self._held(oid, order)
@@ -629,7 +681,7 @@ class LiveBroker:
             self.terminal.open,
             self.instrument.symbol, order.side, order.volume, self.magic, self.run_id, sl, tp,
         )  # fmt: skip
-        answer, refused = self._write(call, queued=True)
+        answer, refused = self._write(call, queued=True, retry=True, order_id=order.id)
         if answer is None or refused is not None:
             return self._reject(order, refused or "")
         del self._orders[order.id]
@@ -651,7 +703,7 @@ class LiveBroker:
             self.magic,
             self.run_id,
         )
-        answer, refused = self._write(call, queued=True)
+        answer, refused = self._write(call, queued=True, order_id=order.id)
         if answer is None or refused is not None:
             self._reject(order, refused or "")
             return
@@ -675,7 +727,7 @@ class LiveBroker:
             part = round(min(leg.volume, rest), _VOLUME_DIGITS)
             call = partial(self.terminal.close, leg.ticket, None if part >= leg.volume else part)
             try:
-                answer, refused = self._write(call, queued=True)
+                answer, refused = self._write(call, queued=True, retry=True, order_id=order.id)
             except Exception as e:
                 if closing.tickets:  # else `sync` rejects it as not sent
                     self._part_closed(order, closing, sent, f"not sent: {e}")
@@ -804,7 +856,9 @@ class LiveBroker:
                 # filled or gone, as the read records, or the strategy cancels it itself
                 del self._owed[oid]
                 continue
-            _, error = self._write(partial(self.terminal.cancel, ticket), ("cancel", ticket))
+            _, error = self._write(
+                partial(self.terminal.cancel, ticket), ("cancel", ticket), order_id=oid
+            )
             if error is None:
                 del self._orders[oid]
                 self._forget(oid)

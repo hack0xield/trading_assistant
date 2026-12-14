@@ -96,6 +96,7 @@ class Rig(Live):
             "runs": self.runs,
             "index": self.index,
             "events": self.events,
+            "strategies": self.strategies,
             "definitions": {SPECS: SPECS_D, CALENDAR: CALENDAR_D},
             "datasets": self.datasets,
             "make_rng": random.Random,

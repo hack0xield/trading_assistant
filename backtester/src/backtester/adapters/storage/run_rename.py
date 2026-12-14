@@ -1,10 +1,12 @@
 """Renaming a stored run to a saved config: its `record.json` and its row in the run index
 (run-origin-2026-12-13 AC-14, AC-26, D-3, 7.1).
 
-One SQLite transaction replaces the index row, then `record.json` is replaced whole from a temp
-file in the run folder, and the transaction commits only after that. A failure before the commit
-rolls back and leaves the old `record.json`. The worker calls this too, so the module imports no
-`pyarrow`.
+One SQLite transaction replaces the index row (and the name of a live or signal run's
+`live_runs` row), then `record.json` is replaced whole from a temp file in the run folder, and the
+transaction commits only after that. A running run writes its record and index row under the same
+write lock (`BEGIN IMMEDIATE`), so it keeps the new name (B3-live-events 6.8). A failure before
+the commit rolls back and leaves the old `record.json`. The worker calls this too, so the module
+imports no `pyarrow`.
 """
 
 from __future__ import annotations
@@ -35,6 +37,11 @@ def _json_text(obj: object) -> str:
     return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def _has_table(db: sqlite3.Connection, name: str) -> bool:
+    found = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    return db.execute(found, (name,)).fetchone() is not None
+
+
 def rename_run(runs_root: Path, index_path: Path, run_id: str, name: str) -> bool:
     """Rename the run `run_id`, an ID that passed `is_run_id`, to the config `name`; False when
     no run is stored under it. Raises `RenameFailed` when the record, the index or a file can't
@@ -63,6 +70,8 @@ def rename_run(runs_root: Path, index_path: Path, run_id: str, name: str) -> boo
             row = dataclasses.astuple(index_row(run_id, renamed, metrics))
             marks = ",".join("?" * len(row))
             db.execute(f"INSERT OR REPLACE INTO runs ({COLUMNS}) VALUES ({marks})", row)
+            if _has_table(db, "live_runs"):  # a live or signal run resumes under the name
+                db.execute("UPDATE live_runs SET name = ? WHERE run_id = ?", (name, run_id))
             temp.write_text(_json_text(renamed), encoding="utf-8")
             os.replace(temp, record_path)
         except BaseException:

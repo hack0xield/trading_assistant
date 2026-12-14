@@ -41,7 +41,9 @@ def test_file_holds_exactly_the_agent_operations_and_the_event() -> None:
     ops = {(m, p) for p, methods in stored["paths"].items() for m in methods}
     assert ops == set(OPERATIONS)
     assert len(OPERATIONS) == 15  # AC-31: 11 GET, 2 POST; B4-mcp AC-19: 2 more GET
-    assert set(stored["webhooks"]) == {"job.finished", "live_run.status"}  # B3-live-runner AC-48
+    assert set(stored["webhooks"]) == {  # B3-live-runner AC-48, B3-live-events AC-24
+        "job.finished", "live_run.status", "trade_signal", "strategy_signal", "live_run.problem",
+    }  # fmt: skip
     body = stored["webhooks"]["job.finished"]["post"]["requestBody"]["content"]
     event = body["application/json"]["schema"]
     assert set(event["required"]) >= {"event_id", "type", "time_utc", "data"}
@@ -335,3 +337,25 @@ def test_a_ref_keeps_its_sibling_keys() -> None:
         "properties": {"detail": {"type": "string"}},
         "description": "here",
     }
+
+
+def test_events_ac_24_the_signal_and_problem_events_are_in_the_contract() -> None:
+    stored = json.loads(FILE.read_text(encoding="utf-8"))
+    for name in ("trade_signal", "strategy_signal", "live_run.problem"):
+        body = stored["webhooks"][name]["post"]["requestBody"]["content"]
+        event = body["application/json"]["schema"]
+        assert event["properties"]["type"]["const"] == name
+        assert set(event["required"]) >= {"event_id", "type", "time_utc", "job_id", "data"}
+    data = stored["webhooks"]["trade_signal"]["post"]["requestBody"]["content"]["application/json"][
+        "schema"
+    ]["properties"]["data"]
+    assert {
+        "mode",
+        "strategy",
+        "instrument",
+        "timeframes",
+        "link",
+        "tier",
+        "backtest",
+        "order",
+    } <= set(data["required"])

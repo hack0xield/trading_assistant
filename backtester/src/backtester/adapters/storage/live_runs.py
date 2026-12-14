@@ -43,11 +43,12 @@ class LiveRow:
     keep_positions: bool
     stop_taken_utc: datetime | None
     error: str | None
+    signals: bool = False
 
 
 _COLUMNS = (
     "run_id, magic, mode, status, config_json, name, requester, warmup_from, login, server, seed, "
-    "created_utc, started_utc, stop_requested_utc, keep_positions, stop_taken_utc, error"
+    "created_utc, started_utc, stop_requested_utc, keep_positions, stop_taken_utc, error, signals"
 )
 
 
@@ -59,7 +60,7 @@ def _row(r: tuple) -> LiveRow:
     return LiveRow(
         r[0], r[1], r[2], r[3], json.loads(r[4]), r[5], r[6], r[7], r[8], r[9], r[10],
         datetime.fromisoformat(r[11]).astimezone(UTC), _time(r[12]), _time(r[13]),
-        bool(r[14]), _time(r[15]), r[16],
+        bool(r[14]), _time(r[15]), r[16], bool(r[17]),
     )  # fmt: skip
 
 
@@ -89,15 +90,16 @@ class SqliteLiveRuns:
         server: str,
         seed: int,
         now: datetime,
+        signals: bool = False,
     ) -> int:
         """A `starting` row; returns the run's magic number."""
         cursor = self._db.execute(
             "INSERT INTO live_runs (run_id, mode, status, config_json, name, requester, "
-            "warmup_from, login, server, seed, created_utc) "
-            "VALUES (?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?)",
+            "warmup_from, login, server, seed, created_utc, signals) "
+            "VALUES (?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id, mode, json.dumps(config, separators=(",", ":")), name, requester,
-                warmup_from, login, server, seed, iso_utc(now),
+                warmup_from, login, server, seed, iso_utc(now), int(signals),
             ),
         )  # fmt: skip
         assert cursor.lastrowid is not None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -16,7 +17,7 @@ from backtester.adapters.mt5 import checks, depth
 from backtester.adapters.mt5.client import Mt5, Mt5Error, clean
 from backtester.adapters.mt5.profiles import ProfileError, find_profile, load_profiles
 from backtester.app.datasets import import_rows
-from backtester.app.live import StoredLive
+from backtester.app.live import Standing, StoredLive
 from backtester.app.ports import DatasetStore, StoredMonth, VersionInfo
 from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.market.broker import Bar, ServerTimeRule, to_ms
@@ -247,6 +248,7 @@ class FakeLiveRunStore:
     created: dict[str, dict] = field(default_factory=dict)
     writes: dict[str, list[LiveWrite]] = field(default_factory=dict)
     sealed: dict[str, dict] = field(default_factory=dict)
+    sealed_log: dict[str, list[LogRow]] = field(default_factory=dict)
 
     def create(self, run_id: str, record: dict) -> str:
         assert run_id not in self.created, f"run {run_id} created twice"
@@ -283,12 +285,18 @@ class FakeLiveRunStore:
             )
         )
 
-    def seal(self, run_id: str, record: dict) -> None:
+    def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
         assert run_id in self.created and run_id not in self.sealed, f"run {run_id} not writable"
         self.sealed[run_id] = json.loads(json.dumps(record))
+        if log is not None:
+            self.sealed_log[run_id] = list(log)
 
     def last(self, run_id: str) -> LiveWrite:
         return self.writes[run_id][-1]
+
+    def record(self, run_id: str) -> dict:
+        """The record as last written, as `record.json` holds it."""
+        return self.load(run_id).record
 
     def load(self, run_id: str) -> StoredLive:
         """The folder as last written, for a resume (B3-live-runner D-5); a sealed folder's
@@ -306,6 +314,7 @@ class FakeLiveRunStore:
             list(w.orders),
             list(w.signals),
             dict(w.metrics),
+            list(w.log),
         )
 
 
@@ -314,9 +323,15 @@ class FakeRunIndex:
     """The run index's rows by run ID, a new row replacing the old one."""
 
     rows: dict[str, object] = field(default_factory=dict)
+    holds: int = 0  # blocks held so far
 
     def add(self, row: object) -> None:
         self.rows[row.run_id] = row  # type: ignore[attr-defined]
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        self.holds += 1
+        yield
 
 
 @dataclass
@@ -327,6 +342,19 @@ class FakeEvents:
 
     def add(self, event: dict) -> None:
         self.stored.append(event)
+
+
+@dataclass
+class FakeStrategyRuns:
+    """`StrategyRuns`: each (type, name) has the standing set in `by_name`, else `untested` with
+    no backtest; `asked` notes every query, in order."""
+
+    by_name: dict[tuple[str, str], Standing] = field(default_factory=dict)
+    asked: list[tuple[str, str]] = field(default_factory=list)
+
+    def standing(self, type_: str, name: str) -> Standing:
+        self.asked.append((type_, name))
+        return self.by_name.get((type_, name), Standing("untested", None, None))
 
 
 @dataclass
@@ -418,9 +446,10 @@ class FakeOrderTerminal:
     UTC times, 0 for no stop. Market orders fill at `bid` or `ask` at `time`; a pending order waits
     for `fill`, a stop for `hit`. A position's ticket is its order's plus `position_offset`, so a
     test can tell them apart. `refuse` answers an operation's next call with (retcode, comment),
-    `refuse_all` every call while it holds the operation, `refuse_ticket` every call on that order
-    or position ticket while it holds it, `fail` raises at it, `fail_ticket` at the next call on
-    that ticket. Records every call as (op, args)."""
+    `refuse_all` every call while it holds the operation, `refuse_seq` its next calls with its
+    refusals in turn, `refuse_ticket` every call on that order or position ticket while it holds
+    it, `fail` raises at it, `fail_ticket` at the next call on that ticket. Records every call as
+    (op, args)."""
 
     bid: float = 1.1
     ask: float = 1.1002
@@ -443,6 +472,7 @@ class FakeOrderTerminal:
     history: list[dict] = field(default_factory=list)
     refuse: dict[str, tuple[int, str]] = field(default_factory=dict)
     refuse_all: dict[str, tuple[int, str]] = field(default_factory=dict)
+    refuse_seq: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     refuse_ticket: dict[int, tuple[int, str]] = field(default_factory=dict)
     fail: dict[str, Exception] = field(default_factory=dict)
     fail_ticket: dict[int, Exception] = field(default_factory=dict)
@@ -466,6 +496,9 @@ class FakeOrderTerminal:
             raise self.fail.pop(op)
         if args and isinstance(args[0], int) and args[0] in self.fail_ticket:
             raise self.fail_ticket.pop(args[0])
+        if self.refuse_seq.get(op):
+            retcode, comment = self.refuse_seq[op].pop(0)
+            return {"retcode": retcode, "comment": comment, "order": 0}
         if op in self.refuse or op in self.refuse_all:
             retcode, comment = self.refuse.pop(op, None) or self.refuse_all[op]
             return {"retcode": retcode, "comment": comment, "order": 0}

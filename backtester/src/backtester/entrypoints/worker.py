@@ -35,6 +35,7 @@ from backtester.adapters.storage.run_rename import RenameFailed, rename_run
 from backtester.adapters.storage.ulid import is_run_id, new_run_id
 from backtester.domain.jobs.jobs import Job, JobStatus, crash_text, escape_controls, event_json
 from backtester.domain.market.broker import iso_utc
+from backtester.domain.runs.live_events import SIGNAL_TYPES
 from backtester.entrypoints.webhook import WebhookSender, http_post, webhook_url
 
 TICK_S = 0.5
@@ -45,6 +46,7 @@ DEFAULT_WORKERS = 2
 DEFAULT_TIMEOUT_S = 900
 STAGING = ".partial"
 EVENT_KEEP = timedelta(days=30)  # B4-api AC-29
+SIGNAL_KEEP = timedelta(hours=24)  # trade and strategy signals (B3-live-events AC-27, D-3)
 PRUNE_S = 3600.0
 FEED_BATCH = 200
 
@@ -340,9 +342,12 @@ class Worker:
     def _feed(self, mono: float) -> None:
         """Hand the sender the events above the highest queued, from the saved cursor (AC-28);
         with no sender the cursor follows the newest event, so a URL set later sends no backlog.
-        Once an hour, drop events older than 30 days (AC-29)."""
+        Once an hour, drop events older than 30 days (AC-29), and signal events older than 24 h
+        (B3-live-events AC-27)."""
         if self._pruned_at is None or mono - self._pruned_at >= PRUNE_S:
-            self._store.delete_events_before(self._now() - EVENT_KEEP)
+            now = self._now()
+            self._store.delete_events_before(now - EVENT_KEEP)
+            self._store.delete_events_before(now - SIGNAL_KEEP, SIGNAL_TYPES)
             self._pruned_at = mono
         if self._sender is None:
             head = self._store.last_event_id()
