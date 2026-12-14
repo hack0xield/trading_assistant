@@ -46,7 +46,7 @@
 
 ### The live run log (B3.6, B3.7)
 
-- **AC-5** WHEN a live or signal run records an order event (placed, changed, filled, cancelled, expired or rejected), its log shall get one row at the event's time, from `execution`, with `order_id` set, whose message names the event, order type, side, volume and price (the fill price for `filled`), and the reason when there is one; the row's level shall be `warning` for `rejected` and `info` otherwise. (covers `B3.7`, `B3.6`, `BTS-1.46`)
+- **AC-5** WHEN a live or signal run records an order event (placed, changed, filled, cancelled, expired or rejected), its log shall get one row at the event's time, from `execution`, with `order_id` set to the event's order ID (null for an event of type `position`), whose message names the event, order type, side, volume and price (the fill price for `filled`), and the reason when there is one; the row's level shall be `warning` for `rejected` and `info` otherwise. (covers `B3.7`, `B3.6`, `BTS-1.46`)
 - **AC-6** WHEN a live or signal run records a trade, its log shall get one `info` row from `execution` at the trade's exit time, with `trade` set to its number, whose message names the exit reason and the trade's net P&L in USD (profit plus commission and swap). (covers `B3.7`)
 - **AC-7** WHEN MT5 answers an order with a return code of AC-1, the run's log shall get one `warning` row from `execution` with `order_id` set, whose message names the return code, MT5's comment and which try it was. (covers `B3.6`, `BTS-1.46`)
 - **AC-8** WHEN a run starts, resumes after a restart of the `live` service, or ends `stopped`, its log shall get one `info` row from `run` at that time that says which; a resume's row shall name the first and last step that got no order, or say none did. (covers `B3.7`, `BTS-1.46`)
@@ -75,7 +75,7 @@
 
 ### Problem events (B3.6)
 
-- **AC-25** WHEN a live run records an order as rejected by MT5 (AC-3), `backtester` shall store a `live_run.problem` event with `job_id` null and `data` holding `problem` `order_rejected`, `mode`, `strategy` (`type`, `name`), `link`, `order_id` and `message` naming MT5's return code and comment. (covers `B3.6`)
+- **AC-25** WHEN a live run records a `rejected` order event whose reason is MT5's refusal (its return code and comment, AC-3), `backtester` shall store a `live_run.problem` event with `job_id` null and `data` holding `problem` `order_rejected`, `mode`, `strategy` (`type`, `name`), `link`, `order_id` (null for an event of type `position`) and `message` naming MT5's return code and comment; a `rejected` event for an order not sent because the terminal did not answer (6.3), or refused by the run's own checks (6.11), shall get none. (covers `B3.6`)
 - **AC-26** WHEN a run logs the outage row of AC-10, `backtester` shall store a `live_run.problem` event with `problem` `terminal_lost`, `order_id` null and `message` naming the error; WHEN it logs the row of AC-11, one with `problem` `terminal_back` and `message` naming the outage's length. (covers `B3.6`)
 
 ### Event retention (D-3)
@@ -96,7 +96,7 @@
 - 6.5 The terminal flaps every 30 s → no rows, no problem events (AC-12); the service's JSON log still shows each failed read.
 - 6.6 A strategy that records a signal on every M1 step → one `strategy_signal` event per step (1440 a day); kept 24 h (AC-27).
 - 6.7 A signal run whose strategy has no stored backtest → `backtest` null, `tier` as `GET /api/v1/strategies` gives it; `agents` decides (D-6).
-- 6.8 A run's config saved under another name later (`run-origin-2026-12-13` D-3) → events sent after that carry the new name and its latest backtest.
+- 6.8 A run's config saved under another name while it runs (`run-origin-2026-12-13` D-3) → the run keeps the new name in its record and index row, and events sent after that carry the new name and its latest backtest.
 - 6.9 `agents` down for more than 24 h → signal events older than 24 h are gone from the feed; `live_run.*` and `job.finished` stay 30 days.
 - 6.10 A pending order expires while the run is down → recorded at resume with its time (AC-22), so its `trade_signal` arrives late; the envelope's `time_utc` against `data.order.time` shows how late.
 - 6.11 A refusal by the run's own checks before MT5 (`opposite_position`, `invalid_stops`) → a `rejected` order event with its row and `trade_signal`, but no `live_run.problem` (AC-25 covers MT5's refusals only).
