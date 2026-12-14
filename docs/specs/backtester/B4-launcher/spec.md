@@ -6,6 +6,7 @@
 - Changed later: fixes-2026-12-13 (2026-12-13, after this spec was done): AC-2, AC-4, AC-6, AC-7
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-29, AC-30
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-47, 7.3
+- Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-20, AC-21, AC-22, AC-29
 - Changed later: B3-live-view (2026-12-14, after this spec was done): 3.2
 
 ## 1. Problem and motivation
@@ -69,9 +70,9 @@
 
 ### Rerun (B4.17)
 
-- **AC-20** WHEN the admin presses Rerun in the run viewer, the UI shall open the Launch form filled from the run's stored config and period, with each dataset pinned to the version the run read, and a note naming the run it reruns (D-3). (covers `B4.17`, `BTS-1.40`)
-- **AC-21** WHEN the admin presses Run on a rerun form, the launcher shall send one job with `rerun_of` the run's ID, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the run's config, each key the form dropped from it (a risk mode switch, a Remove of AC-26) as `null`, and never `config` (D-6). (covers `B4.17`, `BTS-1.40`)
-- **AC-22** WHEN `POST /api/v1/jobs` gets `rerun_of` naming a stored run, the job's run shall be made as `bt rerun` makes it (`B1-run-store` AC-16–AC-21): from that run's config with `overrides` merged per `B4-api` AC-17 and AC-50, its period and seed unless the body gives `from`, `to` or `seed`, the month and dataset versions it read, its strategy name, and `rerun_of` in its record. (covers `B4.17`, `BTS-1.40`)
+- **AC-20** WHEN the admin presses Rerun in the run viewer, the UI shall open the Launch form filled from the run's stored config and period, with each dataset pinned to the version the run read, and a note naming the run it reruns (D-3). (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by B3-live-launcher AC-54 (D-9), 2026-12-15: for a live run whose record's config holds no `costs`, the form's Costs are the bar Costs (`spread_points` `"bar"`, every other Costs field at its default).*
+- **AC-21** WHEN the admin presses Run on a rerun form, the launcher shall send one job with `rerun_of` the run's ID, `from` and `to` from the period fields, and `overrides` holding exactly the fields that differ from the run's config, each key the form dropped from it (a risk mode switch, a Remove of AC-26) as `null`, and never `config` (D-6). (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by B3-live-launcher AC-55 (D-9), 2026-12-15: for such a run, `overrides` hold the fields that differ from its config with the bar Costs.*
+- **AC-22** WHEN `POST /api/v1/jobs` gets `rerun_of` naming a stored run, the job's run shall be made as `bt rerun` makes it (`B1-run-store` AC-16–AC-21): from that run's config with `overrides` merged per `B4-api` AC-17 and AC-50, its period and seed unless the body gives `from`, `to` or `seed`, the month and dataset versions it read, its strategy name, and `rerun_of` in its record. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by B3-live-launcher AC-52 (D-9), 2026-12-15: for such a run, the base config is its config with the bar Costs.*
 - **AC-23** WHERE a rerun job's `overrides` sets `datasets`, its run shall read each dataset as that list says, the pinned version or the latest one, not the version the original run read **[P]**. (covers `B4.17`)
 - **AC-24** IF `rerun_of` is not a run ID or names no stored run, THEN the API shall answer 422 with a `detail` naming `rerun_of` and the ID, and store no job. (covers `B4.17`)
 - **AC-25** IF a rerun's merged config fails its type's current schema, THEN the API shall answer 422 with a `detail` naming the field, and store no job. (covers `B4.17`)
@@ -81,7 +82,7 @@
 ### Save as config (B4.17)
 
 - **AC-28** WHEN the admin chooses Save as config… on Launch, the dialog shall ask for a name, show the file it will be, `strategies/<type>/<name>.json`, and on Save store the form's values, period and dataset choices included, as a new config of that type. (covers `B4.17`, `BTS-1.40`)
-- **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by run-origin-2026-12-13 AC-14, AC-17 (D-3, D-4), 2026-12-13: the save also renames that run, or the job's run once it ends `done`, to the new config.*
+- **AC-29** WHEN the admin chooses Save as config… in the run viewer or on a job page, the dialog of AC-28 shall store that run's or job's config and period. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by run-origin-2026-12-13 AC-14, AC-17 (D-3, D-4), 2026-12-13: the save also renames that run, or the job's run once it ends `done`, to the new config.* *Changed after this spec was done, by B3-live-launcher AC-56 (D-9), 2026-12-15: for such a live run, the stored config also holds the bar Costs.*
 - **AC-30** WHEN a config is saved, `GET /api/v1/strategies` shall list it under its type as `untested` until a run of it completes, `GET /api/v1/strategies/{type}/{name}` shall answer it, and a job naming it shall run it. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by run-origin-2026-12-13 AC-15 (D-4), 2026-12-13: a config saved from a run is listed with 1 run, tier `rare`, since that run moves to it.*
 - **AC-31** WHEN `./deploy.sh <target>` redeploys or a service restarts, every config saved on that target shall stay, unchanged (D-1). (covers `B4.17`, `BTS-1.40`)
 - **AC-32** IF the name does not match `^[a-z0-9][a-z0-9_]{0,63}$`, the config-name rule of `B1-strategy-sdk` AC-7 within 64 characters, THEN the API shall answer 422 with a `detail` naming the name, store nothing, and the dialog shall show the `detail`. (covers `B4.17`)

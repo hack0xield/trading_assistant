@@ -4,6 +4,7 @@
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs/bugs_2026-12-13.md` 3.1, 3.2, and the issues like them found in analysis.
 - Supersedes: `B1-run-store` D-1, in part (D-3); `B2-run-panels` D-5, in part (D-3)
 - Changed later: founder (2026-12-14, after this spec was done): AC-21
+- Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-14
 
 ## 1. Problem and motivation
 
@@ -61,7 +62,7 @@ Terms used below: the run's **strategy** is the config named by its `strategy.na
 
 ### Save as config moves the run (bug 3.2)
 
-- **AC-14** WHEN the admin saves a config with Save as config… in the run viewer, the API shall store the config as `B4-launcher` AC-29 says, and rename that run to the new config: its record's `strategy.name` set to the new name, the `period` inside its record's `config` set to the run's period, so that config equals the saved one, and `config_sha256` and `record_sha256` recomputed, with nothing else in its folder changed. (covers `B4.17`, `BTS-1.40`)
+- **AC-14** WHEN the admin saves a config with Save as config… in the run viewer, the API shall store the config as `B4-launcher` AC-29 says, and rename that run to the new config: its record's `strategy.name` set to the new name, the `period` inside its record's `config` set to the run's period, so that config equals the saved one, and `config_sha256` and `record_sha256` recomputed, with nothing else in its folder changed. (covers `B4.17`, `BTS-1.40`) *Changed after this spec was done, by B3-live-launcher AC-56 (D-9), 2026-12-15: for a live run whose record's config holds no `costs`, the saved config also holds the bar Costs while the record's config still holds none, so the two differ in `costs`.*
 - **AC-15** WHEN a run has been renamed, `GET /api/v1/runs`, its `strategy` filter, the Runs page and `GET /api/v1/strategies` shall list and count it under the new name and no longer under the old one, so the new config shows 1 run and tier `rare`, and the run viewer shall show the new name and tier without a reload. (covers `B4.17`, `BTS-1.20`, `BTS-1.40`)
 - **AC-16** WHEN `bt runs reindex` rebuilds the index, a renamed run shall be indexed under its new name. (covers `B1.29`, `BTS-1.40`)
 - **AC-17** WHEN the admin saves a config with Save as config… on the page of a `queued` or `running` job, and the job later ends `done`, its run, a reused run included, shall be renamed to that config as AC-14 says. (covers `B4.17`, `BTS-1.40`)

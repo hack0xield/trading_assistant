@@ -10,6 +10,7 @@
 - 1.2 The morning brief asks each running run's summary what happened since the last brief (`B4-api` D-3), but the API checks `since` and ignores it: the answer is the whole run's summary (found 2026-12-14).
 - 1.3 The assistant has no MCP tool shaped for live runs: `find_runs` lists them by `mode` and `status`, but the `running` filter of `B3-live-view` AC-29 is not one of its arguments (`B4-mcp` 5.1). Starting and stopping must never reach it (ARCH-5.2).
 - 1.4 User: the admin (the founder), on desktop for Launch and on desktop or phone for Stop… (BTS-1.43); the assistant, reading for a trader.
+- 1.5 Since D-8 a live run's record holds no Costs, so Save as config… in its viewer is refused with 422 naming `costs` (a saved config needs valid Costs), and Rerun, `bt rerun` and `rerun_of` need a spread the admin must enter or guess (found 2026-12-15, plan R3.2).
 
 ## 2. Goals
 
@@ -17,6 +18,7 @@
 - 2.2 Stop a run from its viewer or from Live now, choosing for a live run whether its open positions stay on MT5 with their stops (B3.4, `B3-live-runner` D-7).
 - 2.3 See before starting which demo account the run will trade on, whether live mode accepts it, and the account's balance and equity now.
 - 2.4 The assistant lists running runs with their open position and link, and reads what a run did since a given time; it can never start or stop one (B3.11, ARCH-5.2).
+- 2.5 Save a live run as a config, or rerun it as a backtest, with no extra input: its Costs become each M1 bar's real spread (D-9).
 
 ## 3. Non-goals
 
@@ -115,6 +117,15 @@
 - **AC-50** IF a start in mode `signal` has a config whose Costs are missing or fail their schema or a range, THEN the start shall be refused as for a backtest, by the API with 422 (AC-20) and by `bt live start` with exit 1 (`B3-live-runner` AC-2), naming the Costs field, and no run shall be created. (covers `B3.4`, `B3.11`)
 - **AC-51** WHEN the admin opens Launch on a type's defaults, which give no `costs.spread_points`, presses Live, confirms with every other field valid, the summary panel shall show no problem, Start live run… shall be enabled, and the start request shall hold no `costs` key; the same shall hold for a Costs value made invalid in Backtest before switching to Live. (covers `B3.11`, `BTS-1.39`)
 
+### A live run's Costs in Save and Rerun (D-9)
+
+- **AC-52** WHEN `bt rerun` or `POST /api/v1/jobs` with `rerun_of` names a run of mode `live` whose record's config holds no `costs` key, the run shall be made as `B1-run-store` AC-16 and `B4-launcher` AC-22 say from the record's config with `costs` set to the bar Costs of D-9, before `--set` and `overrides` apply, so a rerun with no changes is not refused and its record's config holds the bar Costs. (covers `B3.11`, `BTS-1.40`)
+- **AC-53** WHERE `bt rerun` of a run of AC-52 is given `--set costs.<field>=<value>` for a field of the bar Costs, it shall accept the field as one of the stored config (`B1-run-store` AC-25), and the new run's config shall hold that value in place of the filled one. (covers `BTS-1.40`)
+- **AC-54** WHEN the admin presses Rerun in the viewer of a run of AC-52, the Launch form shall show the Costs group with the bar Costs as the run's values: spread `bar`, the other Costs fields at their schema defaults, none marked `edited`, and no problem for Costs. (covers `B3.11`, `BTS-1.40`)
+- **AC-55** WHEN the admin presses Run on the rerun form of a run of AC-52 with no Costs field edited, the job's `overrides` shall hold no `costs` key, so its resolved config equals that of `rerun_of` sent with the same other `overrides` by any API caller. (covers `B3.11`, `BTS-1.40`)
+- **AC-56** WHEN the admin saves a run of AC-52 with Save as config… in its viewer, the API shall answer 201, store the run's config and period with the bar Costs as its `costs` (`B4-launcher` AC-29), and rename the run (`run-origin-2026-12-13` AC-14), whose record's config shall still hold no `costs` key (AC-49). (covers `B3.11`, `BTS-1.40`)
+- **AC-57** WHERE a run's record config holds a `costs` key (a signal run, a backtest, a live run stored before D-8), Rerun in the UI, `bt rerun`, `rerun_of` and Save as config… in its viewer shall use those Costs, unchanged. (covers `B3.11`, `BTS-1.40`)
+
 ## 6. Edge cases
 
 - 6.1 Launch opened on Live while the terminal is down → the panel and check say so (AC-13); Start live run… stays enabled, and a start answers 503 (AC-22) or 422 if the terminal comes back on another account.
@@ -125,8 +136,8 @@
 - 6.6 Stop pressed while the `live` service is down → 202 and `◌ Stopping…`; the run stops when the service is back, before it trades again (`B3-live-runner` AC-54).
 - 6.7 Stop and close all while the market is closed → the closes fail, the run ends `stopped` with what it left recorded (`B3-live-runner` AC-32, 6.7); the Log tab shows the rows.
 - 6.8 The run ends on its own (failed) after Stopping showed → `✕ Failed` with its error strip (`B3-live-view` AC-14, AC-15).
-- 6.9 Rerun in a live or signal run's viewer → the Backtest form filled from the run's config, its period from its start to its last stored bar (3.5); for a live run, Costs are empty and the spread must be entered before Run (AC-49). `bt rerun` of a live run exits 1 naming `costs` (`B1-run-store` AC-27), and `--set costs.…` names no field of the stored config (`B1-run-store` AC-25): the UI's Rerun, whose `overrides` add the Costs, reruns it.
-- 6.10 Save as config… with Live pressed → stores the form's values with the period and the Costs the form holds, hidden but kept (AC-3, `B4-launcher` AC-28).
+- 6.9 Rerun in a live or signal run's viewer → the Backtest form filled from the run's config, its period from its start to its last stored bar (3.5); for a live run, Costs show the bar Costs and Run needs no extra input (AC-54); a signal run's Costs are its own (AC-57). `bt rerun` and `rerun_of` of a live run use the same bar Costs (AC-52), and `--set costs.spread_points=10` replaces `bar` (AC-53).
+- 6.10 Save as config… with Live pressed → stores the form's values with the period and the Costs the form holds, hidden but kept (AC-3, `B4-launcher` AC-28); with no spread set (a type's defaults), 422 naming `costs.spread_points`, shown in the dialog, and Backtest shows the field. Only a live run's Save fills the bar Costs (AC-56).
 - 6.11 A run started from the CLI → stoppable from the UI, and the reverse; both act on the same run state (D-1).
 - 6.12 More than 100 running runs → `list_live_runs` returns the first 100 and `total` (AC-39).
 - 6.13 `since` on a stopped or failed live run → answered as AC-36, `position` null (`B3-live-view` AC-17).
@@ -134,6 +145,11 @@
 - 6.15 A config file with valid Costs started in Live, from the UI or `bt live start` → starts; its record holds no Costs (AC-48, AC-49).
 - 6.16 A config file with invalid Costs (`spread_points` -1, `"abc"`, or `min_spread_points` above 0 with an integer spread) → starts in Live (AC-48); in Signal, 422 or exit 1 naming the field (AC-50).
 - 6.17 A Live start whose body still holds `costs` (a hand-made request, an older page) → the Costs are ignored and not stored (AC-48, AC-49).
+- 6.18 A live run stored before D-8, its record holding the config's Costs → Save and Rerun use those Costs (AC-57).
+- 6.19 `rerun_of` a live run with `overrides` `{"costs": null}` → the bar Costs are removed from the base and the rerun is refused with 422 naming `costs` (`B4-launcher` AC-25, AC-50).
+- 6.20 A rerun of a live run that sets `costs.min_spread_points` 2 → accepted, as with any `bar` spread (`B1-costs-margin`).
+- 6.21 Save as config… on the job page of a rerun of a live run → the job's config already holds the bar Costs (AC-52), saved as `B4-launcher` AC-29 says.
+- 6.22 The broker charges commission → the bar Costs hold none; the admin enters it in the rerun form or with `--set` (D-9).
 
 ## 7. Non-functional requirements
 
@@ -154,6 +170,8 @@
 - 8.7 Running runs, their position, terminal state and links — [reused: `B3-live-view` AC-17, AC-28, AC-29, run index]
 - 8.8 Trades, signals, order events and log rows for `since` — [deterministic: the run folder]
 - 8.9 UI design — [reused: `backtester/web/DESIGN.md`, the Launch, LaunchLiveDark, RunViewerLive, RunViewerPhoneLive and Runs artboards; changed by D-2]
+- 8.10 The bar Costs for a live run's Save and Rerun — [deterministic: the Costs schema's defaults, `B1-costs-margin`]
+- 8.11 Each M1 bar's spread for a rerun with the bar Costs, as any `bar` backtest reads it — [reused: `B1-market-data`, `B1-costs-margin`]
 
 ## 9. Untrusted inputs
 
@@ -171,6 +189,8 @@
 - **D-6** **[P]** `PUBLIC_ACCESS=open` exposes Live, Signal, Start and Stop like every other write; `read-only` hides and blocks them. This settles `B6-open-access` 3.2. Why: the founder chose open to mean "as through the tunnel" (`B6-open-access` 1.2), and every order goes to the demo account only (ARCH-7.2). Risk accepted: anyone with the address can start runs on the demo account, and each run loads the single terminal. Rejected: live controls through the tunnel only, even when open — a second rule on top of the switch.
 - **D-7** **[P]** A run from the UI warms up from 90 days before its start, as `bt live start` does by default, and keeps its name by the job rules (a config's name with overrides, none from a type's defaults, `B4-launcher` D-2). Why: the form stays as for a backtest, and no strategy type declares a warm-up length (`B3-live-runner` D-5). Rejected: a warm-up field in the form — one more field nobody has needed yet (3.2).
 - **D-8** A live-mode start neither checks nor stores Costs, in the API and in `bt live start` alike (D-1): whatever the config file, `overrides` or `config` holds for `costs`, present, missing or invalid, the run starts if every other check passes, and its record's config holds no `costs`. The UI leaves Costs out of a Live request and out of its Live checks. A signal run still needs valid Costs, as a backtest does (`B3-live-runner` D-4). This changes `B3-live-runner` AC-2 (founder, 2026-12-15). Why: a live run pays the broker's real spread and commission, so its config's Costs are never used, and Live hides them (AC-6): no strategy type gives `costs.spread_points` a default, so a Live start of a type's defaults was refused for a field the admin cannot see (plan R2.1). Rejected: keeping valid Costs and dropping invalid ones — what the record holds would depend on whether an unused field was valid; filling zeros — a rerun of the live run would backtest with no spread and overstate profit; checking Costs in Live — Start disabled by fields Live does not show.
+
+- **D-9** A rerun and a Save as config… of a run of mode `live` whose record's config holds no `costs` key use that config with `costs` set to the bar Costs: `{"spread_points": "bar", "min_spread_points": 0, "commission_per_lot": 0.0, "slippage_points": 0}`, `bar` for the spread and every other field at its schema default. The server fills the base of every rerun, `bt rerun` and `rerun_of` alike (so every API caller, the assistant included), before `--set` and `overrides` apply; the UI fills the same Costs where it builds a config from the run's record (the rerun form's base, the run viewer's save). A run whose record holds Costs (a signal run, a backtest, a live run stored before D-8) keeps them. The record never changes: a live run's record holds no `costs` (AC-49), also after a save renames it. This changes `B1-run-store` AC-16, AC-25; `B4-launcher` AC-20, AC-21, AC-22, AC-29; `run-origin-2026-12-13` AC-14; and 6.9, where Rerun asked for the spread (founder, 2026-12-15). Why: each M1 bar's spread is what MT5 quoted, the nearest a backtest gets to the spread the live run paid, so Save and Rerun work with no input and a rerun compares with what the run did. Risk accepted: commission and slippage are 0 until the admin sets them (6.22). Rejected: Costs left empty — Save as config… is refused (plan R3.2) and Rerun needs a value to guess; filling in the UI only — `bt rerun` and `rerun_of` would fail where the UI works; the API serving the filled config — a new field in the v1 contract for a constant; filling every live run — reruns of live runs stored before D-8 would change; the bar Costs in the record — D-8 keeps unused Costs out of it.
 
 ## 11. Open questions
 
