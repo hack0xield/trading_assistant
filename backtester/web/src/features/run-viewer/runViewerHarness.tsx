@@ -57,6 +57,8 @@ export const RUN: Run = {
   },
   chart: true,
   refused_orders: [],
+  position: null,
+  terminal_off_since: null,
 };
 export const STRATEGIES: Strategies = {
   types: [

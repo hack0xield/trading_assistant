@@ -50,6 +50,7 @@ class RunFilter:
     created_after: datetime | None = None
     mode: str | None = None
     status: str | None = None
+    running: bool | None = None  # False leaves `running` runs out; True keeps only them
 
 
 class SqliteRunIndex:
@@ -176,6 +177,8 @@ class ReadOnlyRunIndex:
             if value is not None:
                 clauses.append(f"{column} = ?")
                 args.append(value)
+        if f.running is not None:
+            clauses.append("run_status = 'running'" if f.running else "run_status != 'running'")
         if f.from_day is not None:
             clauses.append("last_day >= ?")
             args.append(f.from_day)

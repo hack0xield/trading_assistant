@@ -58,6 +58,7 @@ const path = (runId: string) => ({ params: { path: { run_id: runId } } });
 export function useRun(runId: string, enabled = true) {
   return useQuery({
     queryKey: ["run", runId],
+    staleTime: Number.POSITIVE_INFINITY,
     queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}", path(runId))),
     enabled,
   });
@@ -67,6 +68,7 @@ export function useRun(runId: string, enabled = true) {
 export function useOrders(runId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["orders", runId],
+    staleTime: Number.POSITIVE_INFINITY,
     queryFn: () =>
       answer(() =>
         api.GET("/api/v1/runs/{run_id}/orders", {
@@ -81,6 +83,7 @@ export function useOrders(runId: string, enabled: boolean) {
 export function useEquity(runId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["equity", runId],
+    staleTime: Number.POSITIVE_INFINITY,
     queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/equity", path(runId))),
     enabled,
   });
@@ -90,6 +93,7 @@ export function useEquity(runId: string, enabled: boolean) {
 export function useTrades(runId: string, enabled: boolean) {
   return useQuery({
     queryKey: ["trades", runId],
+    staleTime: Number.POSITIVE_INFINITY,
     queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/trades", path(runId))),
     enabled,
   });
@@ -118,9 +122,18 @@ export function useChartRange(runId: string, from: number | null, to: number | n
   });
 }
 
-export function useStrategies() {
+/** A table page or the viewer's strategy list never loads again on its own, not on focus or
+ * reconnect (B3-live-view AC-8). */
+const HELD_PAGE = { refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
+
+/** The strategy list. Each mount and window focus asks again, so run counts and tier badges follow
+ * finished runs; `held` still asks on mount but not on focus or reconnect (the run viewer,
+ * B3-live-view AC-8). */
+export function useStrategies(held = false) {
   return useQuery({
     queryKey: ["strategies"],
+    staleTime: 0,
+    ...(held ? HELD_PAGE : {}),
     queryFn: () => answer(() => api.GET("/api/v1/strategies")),
   });
 }
@@ -131,15 +144,55 @@ export function useRunList(
   strategy: string | undefined,
   offset: number,
   limit: number,
+  running?: boolean,
 ) {
   return useQuery({
-    queryKey: ["run-list", type ?? null, strategy ?? null, offset, limit],
+    queryKey: ["run-list", type ?? null, strategy ?? null, offset, limit, running ?? null],
     queryFn: () =>
       answer(() =>
-        api.GET("/api/v1/runs", { params: { query: { type, strategy, offset, limit } } }),
+        api.GET("/api/v1/runs", {
+          params: { query: { type, strategy, offset, limit, running } },
+        }),
       ),
     placeholderData: keepPreviousData,
   });
+}
+
+/** How often Live now asks again while its tab is shown (B3-live-view AC-22, plan 1.4 (b)). */
+export const LIVE_NOW_MS = 3000;
+
+/** The `running` runs of the page's type and strategy, oldest start first (AC-21). No stream: the
+ * list is asked again every 3 s while the tab is visible. A run that leaves the list has ended, so
+ * the run lists that leave out running runs load again and show it (AC-24). */
+export function useLiveRuns(type: string | undefined, strategy: string | undefined) {
+  const client = useQueryClient();
+  const live = useQuery({
+    queryKey: ["live-runs", type ?? null, strategy ?? null],
+    queryFn: async () => {
+      const list = await answer(() =>
+        api.GET("/api/v1/runs", {
+          params: { query: { type, strategy, status: "running", limit: 200 } },
+        }),
+      );
+      return {
+        ...list,
+        runs: [...list.runs].sort((a, b) => a.created_utc.localeCompare(b.created_utc)),
+      };
+    },
+    refetchInterval: () => (document.visibilityState === "hidden" ? false : LIVE_NOW_MS),
+    refetchIntervalInBackground: false,
+  });
+  const shown = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!live.data) return;
+    const now = new Set(live.data.runs.map((r) => r.run_id));
+    const before = shown.current;
+    shown.current = now;
+    if (before && [...before].some((id) => !now.has(id))) {
+      void client.invalidateQueries({ queryKey: ["run-list"] });
+    }
+  }, [client, live.data]);
+  return live;
 }
 
 /** Whether this host may delete runs; a failed or non-2xx answer means it may not (AC-43). */
@@ -161,14 +214,44 @@ export function useAccess() {
 
 export const LOG_PAGE = 50;
 
+/** The first page shown newest first: `[name, runId, "desc", 0]`, the log's `[…, level, 0, "desc"]`. */
+const isFirstNewest = (q: { queryKey: readonly unknown[] }) => {
+  const k = q.queryKey;
+  return k[0] === "log" ? k[3] === 0 && k[4] === "desc" : k[2] === "desc" && k[3] === 0;
+};
+
+/** A running run stored rows (B3-live-view AC-2, AC-3): the first page of each table shown newest
+ * first loads again; every other page only turns stale, so it keeps its rows while it is on screen
+ * and loads again when it is next opened. */
+export function refreshTables(client: QueryClient, runId: string): void {
+  for (const name of ["trades-page", "orders-page", "signals-page", "log"]) {
+    void client.invalidateQueries({
+      queryKey: [name, runId],
+      predicate: (q) => !isFirstNewest(q),
+      refetchType: "none",
+    });
+    void client.invalidateQueries({ queryKey: [name, runId], predicate: isFirstNewest });
+  }
+}
+
 /** One page of the log at `level` or above; its `counts` cover the whole log (AC-6, AC-16). */
-export function useLogPage(runId: string, level: LogLevel, offset: number) {
+export function useLogPage(
+  runId: string,
+  level: LogLevel,
+  offset: number,
+  sort: "asc" | "desc" = "asc",
+) {
   return useQuery({
-    queryKey: ["log", runId, level, offset],
+    queryKey: ["log", runId, level, offset, sort],
+    staleTime: Number.POSITIVE_INFINITY,
+    ...HELD_PAGE,
     queryFn: () =>
       answer(() =>
         api.GET("/api/v1/runs/{run_id}/log", {
-          params: { path: { run_id: runId }, query: { level, limit: LOG_PAGE, offset } },
+          params: {
+            path: { run_id: runId },
+            query: { level, limit: LOG_PAGE, offset, ...(sort === "desc" ? { sort } : {}) },
+          },
         }),
       ),
     placeholderData: keepPreviousData,
@@ -201,6 +284,7 @@ const tradesPage = (runId: string, offset: number, sort: Order) =>
         }),
       ),
     staleTime: Number.POSITIVE_INFINITY,
+    ...HELD_PAGE,
   });
 
 const ordersPage = (runId: string, offset: number, sort: Order) =>
@@ -213,6 +297,7 @@ const ordersPage = (runId: string, offset: number, sort: Order) =>
         }),
       ),
     staleTime: Number.POSITIVE_INFINITY,
+    ...HELD_PAGE,
   });
 
 const signalsPage = (runId: string, offset: number, sort: Order) =>
@@ -225,6 +310,7 @@ const signalsPage = (runId: string, offset: number, sort: Order) =>
         }),
       ),
     staleTime: Number.POSITIVE_INFINITY,
+    ...HELD_PAGE,
   });
 
 /** Once a page of a table with rows arrives, loads that table's first page in the other order, once

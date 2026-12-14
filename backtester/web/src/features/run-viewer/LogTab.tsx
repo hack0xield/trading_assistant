@@ -48,20 +48,27 @@ export function LogTab({
   narrow,
   selected,
   onSelect,
+  sort = "asc",
+  counts,
 }: {
   runId: string;
   zone: string;
   narrow: boolean;
   selected?: string | null;
   onSelect: (row: LogRow) => void;
+  /** A live or signal run's log opens newest first, with no flip button (B3-live-view AC-4). */
+  sort?: "asc" | "desc";
+  /** The update stream's counts: they replace the page's while a run is running (AC-3). */
+  counts?: LogPage["counts"];
 }) {
   const t = useT();
   const [level, setLevel] = useState<LogLevel>("info");
   const [offset, setOffset] = useState(0);
-  const page = useLogPage(runId, level, offset);
+  const page = useLogPage(runId, level, offset, sort);
   const data = page.data;
   if (data?.recorded === false) return <p className="p-3 text-sm">{t("log_old")}</p>;
   const list = data?.log ?? [];
+  const all = counts ?? data?.counts;
   const related = (x: LogRow) =>
     x.trade != null
       ? t("related_trade", { n: x.trade })
@@ -93,18 +100,18 @@ export function LogTab({
             )}
           >
             {t(LEVEL_KEY[l])}
-            {data && <span className="tabular-nums opacity-80">{levelCount(data.counts, l)}</span>}
+            {all && <span className="tabular-nums opacity-80">{levelCount(all, l)}</span>}
           </button>
         ))}
       </fieldset>
       <PagedPanel
         query={page}
-        total={data?.total}
+        total={data ? (counts ? levelCount(counts, level) : data.total) : undefined}
         what="what_log"
         offset={offset}
         onPage={setOffset}
         zone={zone}
-        empty={data && levelCount(data.counts, "info") > 0 ? t("log_level_empty") : t("log_empty")}
+        empty={all && levelCount(all, "info") > 0 ? t("log_level_empty") : t("log_empty")}
       >
         {narrow ? (
           <ul>

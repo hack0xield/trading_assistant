@@ -1,7 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { RunStream } from "@/api/live";
 import {
   type Order,
   type Run,
+  refreshTables,
   type Signal,
   type Trade,
   useLogPage,
@@ -40,6 +43,10 @@ type Paged = "trades" | "orders" | "signals";
  * `scroll` brings its row into view once its page shows (B6-table-navigation AC-18, plan 1.7). */
 export type Reveal = { seq: number; number: number; total: number; scroll: boolean };
 
+/** A running run's update stream: its `version` grows with each update, `counts` are its tables'
+ * row counts (B3-live-view D-1). */
+export type LiveTables = { version: number; counts: RunStream["counts"] };
+
 const muted = "font-normal text-muted-foreground tabular-nums";
 
 /** Trades · Orders · Signals · Log · Run details under the chart (AC-20). Trades open first; the
@@ -56,6 +63,8 @@ export function RunTabs({
   onSelectOrder,
   onSelectSignal,
   onSelectLog,
+  newest = false,
+  live = null,
 }: {
   runId: string;
   run: Run;
@@ -68,15 +77,29 @@ export function RunTabs({
   onSelectOrder?: (row: OrderRow) => void;
   onSelectSignal?: (row: Signal) => void;
   onSelectLog?: (row: LogRow) => void;
+  /** A live or signal run's tables open newest first (B3-live-view AC-4, D-5). */
+  newest?: boolean;
+  /** Set while a stream reports the run: its counts replace the tables' totals (AC-3). */
+  live?: LiveTables | null;
 }) {
   const t = useT();
   const narrow = useNarrow();
   const digits = run.record.instrument.digits;
+  const first: Order = newest ? "desc" : "asc";
   const [views, setViews] = useState<Record<Paged, { offset: number; order: Order }>>({
-    trades: { offset: 0, order: "asc" },
-    orders: { offset: 0, order: "asc" },
-    signals: { offset: 0, order: "asc" },
+    trades: { offset: 0, order: first },
+    orders: { offset: 0, order: first },
+    signals: { offset: 0, order: first },
   });
+  // An update reloads the first page of each table shown newest first; the rest keep their rows.
+  const client = useQueryClient();
+  const seenVersion = useRef(live?.version ?? 0);
+  const version = live?.version;
+  useEffect(() => {
+    if (version === undefined || version === seenVersion.current) return;
+    seenVersion.current = version;
+    refreshTables(client, runId);
+  }, [client, runId, version]);
   const page = (key: Paged) => (offset: number) =>
     setViews((old) => ({ ...old, [key]: { ...old[key], offset } }));
   /** A flip shows the first page of the new order and touches nothing else (AC-10, AC-12). */
@@ -122,9 +145,9 @@ export function RunTabs({
       orders: arrived.orders ?? held.orders,
       signals: arrived.signals ?? held.signals,
     });
-  const total = (k: Paged) => arrived[k] ?? held[k];
-  const logPage = useLogPage(runId, "info", 0);
-  const counts = logPage.data?.counts;
+  const total = (k: Paged) => live?.counts[k] ?? arrived[k] ?? held[k];
+  const logPage = useLogPage(runId, "info", 0, first);
+  const counts = live?.counts.log ?? logPage.data?.counts;
   const logTotal = counts ? counts.info + counts.warning + counts.error : undefined;
   const tabs: [TabId, string, number | undefined][] = [
     ["trades", t("tab_trades"), total("trades")],
@@ -213,6 +236,8 @@ export function RunTabs({
           narrow={narrow}
           selected={selected}
           onSelect={(r) => onSelectLog?.(r)}
+          sort={first}
+          counts={live?.counts.log}
         />
       </TabsContent>
       <TabsContent value="details">

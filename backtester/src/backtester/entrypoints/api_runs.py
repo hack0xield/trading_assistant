@@ -288,7 +288,27 @@ class RefusedOrderOut(_Out):
     count: int = Field(description="the run's `rejected` order events with this reason")
 
 
+class PositionOut(_Out):
+    side: Literal["long", "short"]
+    volume: float = Field(description="lots")
+    price: float = Field(description="the average entry price")
+    floating_usd: float = Field(description="the account's equity minus its balance")
+    as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
+
+
+POSITION_NOTE = (
+    "While the run is `running` and holds a position; null while it is flat and for every "
+    "other run (B3-live-view AC-17)."
+)
+OFF_NOTE = (
+    "UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it "
+    "does and for every run that is not `running` (B3-live-view AC-28)."
+)
+
+
 class RunOut(_Out):
+    position: PositionOut | None = Field(description=POSITION_NOTE)
+    terminal_off_since: str | None = Field(description=OFF_NOTE)
     record: RecordOut
     metrics: MetricsOut
     chart: bool = Field(description="whether the run folder holds bars.parquet")
@@ -645,6 +665,7 @@ def runs_router(
             "metrics": reader.metrics(run_id),
             "chart": reader.has_chart(run_id),
             "refused_orders": reader.refused_orders(run_id),  # B6-crowded-markers AC-10, AC-11
+            **reader.live_state(run_id),  # B3-live-view AC-17, AC-28
         }
         quality = reader.quality(run_id)
         if quality is not None:
@@ -722,10 +743,12 @@ def runs_router(
         level: Literal["info", "warning", "error"] = "info",
         limit: PageLimit = 50,
         offset: Offset = 0,
+        sort: Sort = "asc",
     ) -> Response:
-        """A page of the run log at `level` or above, and its counts (B2-run-panels AC-6)."""
+        """A page of the run log at `level` or above, and its counts (B2-run-panels AC-6), in
+        file order or newest first with `sort=desc` (B3-live-view AC-4)."""
         run_id = stored(run_id)
-        body = reader.log_json(run_id, level, offset, limit)
+        body = reader.log_json(run_id, level, offset, limit, sort == "desc")
         return Response(body, media_type="application/json")
 
     @router.get("/{run_id}/equity", response_model=EquityOut)

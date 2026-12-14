@@ -134,7 +134,7 @@ Contrast is against `surface` (`#ffffff` light, `#111316` dark). Text needs 4.5:
 ## Layout
 
 - **Desktop** (1440 reference): top nav 44 px. Pages with a list on the left (Runs, Launch) use a 240–280 px left panel and a fluid main area; side panels stack below the main area at narrow widths, never sticky.
-- **Run viewer, desktop**: 48 px left rail (opens the strategy tree); breadcrumb, title row with tier badge, status and actions (Rerun, Save as config…, Stop… for live); a meta line; warning strip if any; one row of key stats (Net P&L first, 20 px, then points, trades, win rate, avg R, profit factor, expectancy, max drawdown, losses in a row, worst day); then the chart (largest element) with the legend beside it (220–280 px); then tabs Trades · Orders · Signals · Log · Run details. Run details: the Edited from block (max width 880), then Parameters, then Run record, Account and costs and Data quality side by side (artboards RunViewerDetails, RunViewerDetailsDark). Live runs add two panes, Run P&L since start and Demo account equity (muted line); backtests keep one Equity pane.
+- **Run viewer, desktop**: 48 px left rail (opens the strategy tree); breadcrumb, title row with tier badge, status and actions (Rerun, Save as config…, Stop… for live); a meta line; warning strip if any; one row of key stats (Net P&L first, 20 px, then points, trades, win rate, avg R, profit factor, expectancy, max drawdown, losses in a row, worst day); then the chart (largest element) with the legend beside it (220–280 px); then tabs Trades · Orders · Signals · Log · Run details. Run details: the Edited from block (max width 880), then Parameters, then Run record, Account and costs and Data quality side by side (artboards RunViewerDetails, RunViewerDetailsDark). Live and signal runs show the same Equity and Drawdown panes as a backtest, from the run's stored balance of closed trades; the open position's floating P&L shows only in the key stats (Open P&L, then Running for) (`B3-live-view` D-3).
 - **Run viewer, phone (390)**: one column; 48 px top bar; title, tier, status, Stop… for live; headline Net P&L; chart edge to edge with prev/next trade and a Legend button that opens a bottom sheet; stats in a 2-column grid; tables as two-line rows; 44 px targets.
 - **Runs**: strategy types and their configs on the left with tier badges; the right shows Live now (pinned) above History, filtered by the selection.
 - **Launch**: left tree of types (defaults) and configs; main form with Backtest / Live / Signal; a summary panel on the right (run summary, errors, primary action, price-data or demo-account check). Field row: key and description (300 px) · control (230 px) · the type's default and range, with Undo edit and Set to default under them; Undo all edits in the header. Under `period.from` and `period.to` a line converts the broker day to the browser's zone as it is typed, both with their UTC offset (main-spec 4.7.5).
@@ -159,7 +159,6 @@ Drawn with Lightweight Charts; colours read from the CSS variables with `getComp
 | Marker | element n | — | ● at its price, text on hover |
 | Candles | candle | Up hollow, down filled, 1 px wick | — |
 | Equity · drawdown panes | foreground · loss | Line · area at 20 % with a 1 px line | — |
-| Demo account equity (live) | muted-foreground | Line | — |
 
 ## States
 
@@ -169,7 +168,7 @@ Every data view designs these; mock numbers appear only in mockups.
 - **Empty**: a title, one line saying why and what to do, and an action when there is one (e.g. "No trades in this run … Open signals ›").
 - **Error**: an error strip with the reason and the HTTP status, and Retry.
 - **Partial**: a warning strip (gaps, warnings, short history) linking to the Log tab; the page still shows everything it has.
-- **Live**: `● Live · updated HH:MM:SS`; reconnecting (the page lost the server), terminal off (the run lost MT5), stopped.
+- **Live**: `● Live · updated HH:MM:SS`, and `● Signal · updated HH:MM:SS` for a signal run; reconnecting (the page lost the server), terminal off (the run lost MT5), stopped.
 - **Running backtest**: `◌ Queued · Nth in line`, `◌ Loading price data`, `◌ Running · 46%`; stages ✓ ◌ ○; progress from months simulated; last progress time; stalled warning. Turns into the results with no reload.
 - **Not found**: a run link with an unknown or cut-off ID opens its own page: the ID, why it did not open, and a way on (Open Runs on desktop; ask the assistant again on phones). A load error is different: the viewer keeps its layout with an error strip and Retry.
 - **Reused run** (B4.8): when Run in Launch matches an existing run, the viewer opens that run with a neutral note (`surface-2`, border, no glyph): "Same inputs as the run of <time>; opened it instead of running again." Dismissable.

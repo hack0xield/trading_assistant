@@ -13,6 +13,8 @@ import math
 import random
 import socket
 import tempfile
+import threading
+import time as time_module
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from fakes import calendar_rows, store_calendar
 
 from backtester.adapters.storage.dataset_store import FileDatasetStore
 from backtester.adapters.storage.price_cache import ParquetPriceCache
-from backtester.adapters.storage.run_files import RunFiles
+from backtester.adapters.storage.run_files import LiveRunFiles, RunFiles
 from backtester.adapters.storage.run_index import SqliteRunIndex
 from backtester.app.datasets import import_rows
 from backtester.app.engine import run_engine
@@ -53,6 +55,7 @@ DELETE_PHONE = "01JFZ00000000000000000E2E7"
 CROWDED = "01JFZ00000000000000000E2E8"  # 48 H1 bars, crowded entries, refused orders (B6)
 LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
 ONE_PAINT = "01JFZ00000000000000000E2E9"  # LONG's M1 bars, M1 and H4, 3 trades (B6-one-paint)
+LIVE = "01JFZ00000000000000000E2EA"  # a running live run that grows by a bar every 2 s (B3)
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -497,7 +500,80 @@ def write_crowded(root: Path, index: SqliteRunIndex) -> None:
     index.add(index_row(CROWDED, rec, stats))
 
 
-def write_runs(root: Path, db: Path) -> None:
+LIVE_FIRST_BARS = 48  # the live run's bars when the app starts; it never grows past LIVE_MAX_BARS
+LIVE_MAX_BARS = 400
+LIVE_TICK_S = 2.0
+
+
+def live_record(bars: list[Bar]) -> dict:
+    """The `record.json` of the running live run `LIVE` with `bars`; its period ends at the last
+    bar's close, as the live runner stamps it."""
+    rec = record(LIVE, bars, SampleMaCrossParams(fast=10, slow=30), [])
+    end = iso_utc(bars[-1].time_utc + Timeframe.H1.bar)
+    rec["period"] = rec["period"] | {"to": end[:10], "end_utc": end}
+    rec["mode"], rec["status"] = "live", "running"
+    rec["live"] = {
+        "warmup_from": "2025-02-01",
+        "started_utc": rec["period"]["start_utc"],
+        "ended_utc": None,
+        "ended": None,
+        "error": None,
+        "magic": 7,
+        "position": None,
+    }
+    return rec
+
+
+def live_write(files: LiveRunFiles, bars: list[Bar], n: int) -> None:
+    """One folder write of the live run at tick `n`: bars up to `len(bars)`, an order event every
+    5th tick and a log row every 3rd (B3-live-view AC-2, AC-3)."""
+    t = [b.time_utc for b in bars]
+    off = timedelta(minutes=7)
+    orders = [
+        OrderEvent(k, t[LIVE_FIRST_BARS - 1 + k] + off, "placed", "limit", "buy", 1.0, price=1.07)
+        for k in range(1, n // 5 + 1)
+    ]
+    log = [
+        LogRow(t[LIVE_FIRST_BARS - 1 + k] + off, "info", "run", f"Tick {k}", None, None, None)
+        for k in range(1, n // 3 + 1)
+    ]
+    stats = metrics([], 100_000.0, EURUSD.point, lambda d: d.date()).as_dict()
+    files.update(
+        LIVE,
+        record=live_record(bars),
+        metrics=stats,
+        trades=[],
+        bars={Timeframe.H1: bars},
+        elements=[],
+        orders=orders,
+        signals=[],
+        equity=[],
+        log=log,
+    )
+
+
+def start_live(root: Path, index: SqliteRunIndex) -> threading.Thread:
+    """Makes the running live run `LIVE` with `LIVE_FIRST_BARS` bars and starts the thread that
+    adds one bar every `LIVE_TICK_S` through `LiveRunFiles.update`, up to `LIVE_MAX_BARS`."""
+    all_bars = hourly(LIVE_MAX_BARS)
+    files = LiveRunFiles(root)
+    rec = live_record(all_bars[:LIVE_FIRST_BARS])
+    files.create(LIVE, rec)
+    live_write(files, all_bars[:LIVE_FIRST_BARS], 0)
+    stats = metrics([], 100_000.0, EURUSD.point, lambda d: d.date()).as_dict()
+    index.add(index_row(LIVE, rec, stats))
+
+    def grow() -> None:
+        for n in range(1, LIVE_MAX_BARS - LIVE_FIRST_BARS + 1):
+            time_module.sleep(LIVE_TICK_S)
+            live_write(files, all_bars[: LIVE_FIRST_BARS + n], n)
+
+    thread = threading.Thread(target=grow, daemon=True)
+    thread.start()
+    return thread
+
+
+def write_runs(root: Path, db: Path) -> SqliteRunIndex:
     index = SqliteRunIndex(db)
     params = SampleMaCrossParams(fast=10, slow=30)
     write_run(root, WITH_TRADES, hourly(400), params, index)
@@ -509,7 +585,7 @@ def write_runs(root: Path, db: Path) -> None:
     write_crowded(root, index)
     for run_id in (DELETE_DESKTOP, DELETE_PHONE):
         write_run(root, run_id, hourly(20), params, index)
-    index.close()
+    return index
 
 
 PROFILE = "metaquotes-demo"  # `brokers/metaquotes-demo.json`: EURUSD, GBPUSD and XAUUSD
@@ -582,7 +658,9 @@ def main() -> None:
     base = Path(tempfile.mkdtemp(prefix="bt-e2e-"))
     runs = base / "runs"
     db = base / "db" / "backtester.sqlite3"
-    write_runs(runs, db)
+    index = write_runs(runs, db)
+    start_live(runs, index)
+    index.close()
     cache, datasets = base / "cache", base / "datasets"
     write_data(cache, datasets)
     with socket.socket() as s:  # a bridge URL nobody listens at: the UI never needs it

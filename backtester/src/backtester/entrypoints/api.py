@@ -54,6 +54,7 @@ from backtester.entrypoints.api_events import declare_webhooks, events_router
 from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
 from backtester.entrypoints.api_lists import lists_router
 from backtester.entrypoints.api_runs import runs_router
+from backtester.entrypoints.api_stream import stream_router
 from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
 from backtester.entrypoints.cli_runs import tier_n
@@ -242,8 +243,11 @@ def create_app(
             RunReader(runs_root), profiles, index_path, base_url, tier_n(), configs, STRATEGY_TYPES
         )
     )
+    app.include_router(stream_router(RunReader(runs_root)))  # B3-live-view D-1
     app.include_router(types_router(STRATEGY_TYPES))
-    app.include_router(lists_router(index_path, configs, STRATEGY_TYPES, tier_n(), base_url))
+    app.include_router(
+        lists_router(index_path, configs, STRATEGY_TYPES, tier_n(), base_url, RunReader(runs_root))
+    )
     app.include_router(data_router(view, clock))
     thread_jobs = threading.local()
 

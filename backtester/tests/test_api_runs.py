@@ -245,7 +245,7 @@ def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     assert r.status_code == 200
     assert r.json() == {
         "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY,
-        "refused_orders": [],
+        "refused_orders": [], "position": None, "terminal_off_since": None,
     }  # fmt: skip
 
 
@@ -529,7 +529,7 @@ def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) 
     assert r.status_code == 200
     assert r.json() == {
         "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY,
-        "refused_orders": [],
+        "refused_orders": [], "position": None, "terminal_off_since": None,
     }  # fmt: skip
 
 
@@ -590,7 +590,8 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
     RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
     body = api.get(f"/api/v1/runs/{new}").json()
     assert body == {
-        "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": []
+        "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": [],
+        "position": None, "terminal_off_since": None,
     }  # fmt: skip
 
 

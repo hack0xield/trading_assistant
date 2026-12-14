@@ -249,6 +249,7 @@ class FakeLiveRunStore:
     writes: dict[str, list[LiveWrite]] = field(default_factory=dict)
     sealed: dict[str, dict] = field(default_factory=dict)
     sealed_log: dict[str, list[LogRow]] = field(default_factory=dict)
+    log_writes: dict[str, list[list[LogRow]]] = field(default_factory=dict)  # `write_log` calls
 
     def create(self, run_id: str, record: dict) -> str:
         assert run_id not in self.created, f"run {run_id} created twice"
@@ -284,6 +285,10 @@ class FakeLiveRunStore:
                 list(log),
             )
         )
+
+    def write_log(self, run_id: str, log: Sequence[LogRow]) -> None:
+        assert run_id in self.created and run_id not in self.sealed, f"run {run_id} not writable"
+        self.log_writes.setdefault(run_id, []).append(list(log))
 
     def seal(self, run_id: str, record: dict, log: Sequence[LogRow] | None = None) -> None:
         assert run_id in self.created and run_id not in self.sealed, f"run {run_id} not writable"

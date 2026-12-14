@@ -1,6 +1,7 @@
 import type { Run, Trade } from "@/api/queries";
 import {
   DASH,
+  gapLength,
   orDash,
   pct,
   plain2,
@@ -14,6 +15,15 @@ import { type Key, useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type Metrics = Run["metrics"];
+
+/** What a `running` live or signal run adds to the stats (B3-live-view AC-18, AC-19). */
+export type LiveStats = {
+  position: Run["position"];
+  /** The instrument's price digits. */
+  digits: number;
+  /** Whole minutes since the run started. */
+  runningMinutes: number;
+};
 
 /** Profit and loss colour, with the sign in the text, so colour is never alone (AC-17). */
 const tone = (v: number | null | undefined) => {
@@ -63,6 +73,39 @@ function TradeCount({ metrics, trades }: { metrics: Metrics; trades: Trade[] | u
   );
 }
 
+function LiveTrades({ metrics, live }: { metrics: Metrics; live: LiveStats }) {
+  const t = useT();
+  return (
+    <>{t(live.position ? "stat_trades_open" : "stat_trades_closed", { closed: metrics.trades })}</>
+  );
+}
+
+/** `+12.40 USD ▲ Long 0.5 at 1.04123`, or `— Flat` (AC-18). The sign is in the text. */
+function OpenPnl({ live }: { live: LiveStats }) {
+  const t = useT();
+  const p = live.position;
+  if (!p) {
+    return (
+      <>
+        {DASH} <Unit>{t("stat_flat")}</Unit>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className={tone(p.floating_usd)}>{signedUsd(p.floating_usd)}</span> <Unit>USD</Unit>{" "}
+      <Unit>
+        {t(p.side === "long" ? "long" : "short")} {p.volume}{" "}
+        {t("stat_at_price", { price: p.price.toFixed(live.digits) })}
+      </Unit>
+    </>
+  );
+}
+
+function RunningFor({ live }: { live: LiveStats }) {
+  return <>{gapLength(live.runningMinutes)}</>;
+}
+
 function netUsd(metrics: Metrics) {
   return (
     <>
@@ -95,7 +138,15 @@ const lossTone = (metrics: Metrics) => tone(-metrics.max_drawdown_usd);
 
 /** The key stats of a run: one row on desktop, the Net P&L headline on a phone (AC-17, AC-35).
  * Every value is the API's own; a missing one is `—`. */
-export function KeyStats({ metrics, trades }: { metrics: Metrics; trades: Trade[] | undefined }) {
+export function KeyStats({
+  metrics,
+  trades,
+  live,
+}: {
+  metrics: Metrics;
+  trades: Trade[] | undefined;
+  live?: LiveStats;
+}) {
   const t = useT();
   const netTone = tone(metrics.net_usd);
   return (
@@ -107,15 +158,24 @@ export function KeyStats({ metrics, trades }: { metrics: Metrics; trades: Trade[
       >
         <div className="flex flex-col gap-0.5 border-r pr-6">
           <span data-label className="text-xs text-muted-foreground">
-            {t("stat_net_pnl")}
+            {t(live ? "stat_net_pnl_closed" : "stat_net_pnl")}
           </span>
           <span className={cn("text-xl font-semibold tabular-nums", netTone)}>
             {netUsd(metrics)}
           </span>
         </div>
+        {live && (
+          <Stat label="stat_open_pnl">
+            <OpenPnl live={live} />
+          </Stat>
+        )}
         <Stat label="stat_net_points">{signedPoints(metrics.net_points)}</Stat>
         <Stat label="stat_trades">
-          <TradeCount metrics={metrics} trades={trades} />
+          {live ? (
+            <LiveTrades metrics={metrics} live={live} />
+          ) : (
+            <TradeCount metrics={metrics} trades={trades} />
+          )}
         </Stat>
         <Stat label="stat_win_rate">{orDash(metrics.win_rate, (v) => pct(v * 100))}</Stat>
         <Stat label="stat_avg_r">{orDash(metrics.avg_r, signedR)}</Stat>
@@ -134,21 +194,42 @@ export function KeyStats({ metrics, trades }: { metrics: Metrics; trades: Trade[
         <Stat label="stat_worst_day" className={tone(metrics.worst_day?.usd)}>
           {worstDay(metrics)}
         </Stat>
+        {live && (
+          <Stat label="stat_running_for">
+            <RunningFor live={live} />
+          </Stat>
+        )}
       </section>
       <section data-testid="stats-headline" className="flex flex-col gap-0.5 md:hidden">
-        <span className="text-xs text-muted-foreground">{t("stat_net_pnl")}</span>
+        <span className="text-xs text-muted-foreground">
+          {t(live ? "stat_net_pnl_closed" : "stat_net_pnl")}
+        </span>
         <span className={cn("text-xl font-semibold tabular-nums", netTone)}>{netUsd(metrics)}</span>
         <span className="text-xs text-muted-foreground tabular-nums">
           {signedPoints(metrics.net_points)} {t("stat_points_word")} · {metrics.trades}{" "}
           {t("stat_trades_word")}
         </span>
+        {live && (
+          <span className="text-sm tabular-nums">
+            <span className="text-xs text-muted-foreground">{t("stat_open_pnl")}: </span>
+            <OpenPnl live={live} />
+          </span>
+        )}
       </section>
     </>
   );
 }
 
 /** The phone's Statistics grid: the other stats of AC-17 and the final balance (AC-35). */
-export function StatsGrid({ metrics, trades }: { metrics: Metrics; trades: Trade[] | undefined }) {
+export function StatsGrid({
+  metrics,
+  trades,
+  live,
+}: {
+  metrics: Metrics;
+  trades: Trade[] | undefined;
+  live?: LiveStats;
+}) {
   const t = useT();
   return (
     <section
@@ -162,7 +243,11 @@ export function StatsGrid({ metrics, trades }: { metrics: Metrics; trades: Trade
       <div className="grid grid-cols-2 gap-x-4 gap-y-3">
         <Stat label="stat_net_points">{signedPoints(metrics.net_points)}</Stat>
         <Stat label="stat_trades">
-          <TradeCount metrics={metrics} trades={trades} />
+          {live ? (
+            <LiveTrades metrics={metrics} live={live} />
+          ) : (
+            <TradeCount metrics={metrics} trades={trades} />
+          )}
         </Stat>
         <Stat label="stat_win_rate">{orDash(metrics.win_rate, (v) => pct(v * 100))}</Stat>
         <Stat label="stat_avg_r">{orDash(metrics.avg_r, signedR)}</Stat>
@@ -184,6 +269,11 @@ export function StatsGrid({ metrics, trades }: { metrics: Metrics; trades: Trade
         <Stat label="stat_final_balance">
           {plain2(metrics.final_balance)} <Unit>USD</Unit>
         </Stat>
+        {live && (
+          <Stat label="stat_running_for">
+            <RunningFor live={live} />
+          </Stat>
+        )}
       </div>
     </section>
   );

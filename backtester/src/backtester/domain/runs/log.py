@@ -5,7 +5,7 @@ or signal run did: its order events, trades, requotes, starts and ends, and outa
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -124,6 +124,7 @@ def requote_row(
     return LogRow(time, "warning", "execution", message, None, order_id, None)
 
 
+_LOST, _BACK = "MT5 has not answered for 60 s or more", "MT5 answers again after "
 _RUN = {
     "started": "Run started.",
     "resumed": "Run resumed after a restart of the live service",
@@ -155,15 +156,32 @@ def failed_row(time: datetime, error: str) -> LogRow:
 
 def lost_row(time: datetime, error: str) -> LogRow:
     """The row of an outage of 60 s or more, at its first failed read (AC-10, D-5)."""
-    message = f"MT5 has not answered for 60 s or more: {error}"
+    message = f"{_LOST}: {error}"
     return LogRow(time, "warning", "run", message, None, None, None)
 
 
 def back_row(time: datetime, minutes: int) -> LogRow:
     """The row of MT5 answering again after an outage of `minutes` (AC-11)."""
-    message = f"MT5 answers again after {gap_length(minutes)}."
+    message = f"{_BACK}{gap_length(minutes)}."
     return LogRow(time, "info", "run", message, None, None, None)
 
 
 def _price_row(time_text: str, level: str, message: str) -> LogRow:
     return LogRow(datetime.fromisoformat(time_text), level, "price_data", message, None, None, None)
+
+
+_ENDS_OUTAGE = (_BACK, _RUN["started"], _RUN["resumed"])
+
+
+def terminal_off_since(rows: Iterable[LogRow]) -> datetime | None:
+    """The time of the last lost row (`lost_row`) among the `run` rows, when no back, start or
+    resume row follows it; None otherwise (B3-live-view AC-13, AC-28). `rows` come in file order."""
+    since = None
+    for row in rows:
+        if row.source != "run":
+            continue
+        if row.message.startswith(_LOST):
+            since = row.time_utc
+        elif row.message.startswith(_ENDS_OUTAGE):
+            since = None
+    return since

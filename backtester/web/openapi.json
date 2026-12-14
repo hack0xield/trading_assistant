@@ -473,7 +473,7 @@
     "/api/v1/runs/{run_id}/log": {
       "get": {
         "summary": "Get Log",
-        "description": "A page of the run log at `level` or above, and its counts (B2-run-panels AC-6).",
+        "description": "A page of the run log at `level` or above, and its counts (B2-run-panels AC-6), in\nfile order or newest first with `sort=desc` (B3-live-view AC-4).",
         "operationId": "get_log_api_v1_runs__run_id__log_get",
         "parameters": [
           {
@@ -521,6 +521,20 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Sort"
             }
           }
         ],
@@ -653,6 +667,56 @@
               }
             },
             "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/stream": {
+      "get": {
+        "summary": "Stream Run",
+        "description": "The run's updates as server-sent events, each a `data:` line of one `RunStreamOut`:\none at once, one after each change of the run folder (checked about every second),\nan `event: ping` after 5 s with nothing sent; the stream ends after a message whose\n`status` is not `running`, so an ended run gets one message (B3-live-view D-1).",
+        "operationId": "stream_run_api_v1_runs__run_id__stream_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStreamOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such run",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -944,7 +1008,7 @@
     "/api/v1/runs": {
       "get": {
         "summary": "Runs",
-        "description": "The indexed runs matching every filter given: newest first, or by net profit with\n`sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the\nempty name.",
+        "description": "The indexed runs matching every filter given: newest first, or by net profit with\n`sort=net_usd`. `from` and `to` match runs whose period overlaps them; `strategy=-` is the\nempty name. `running=false` leaves the `running` runs out and `running=true` keeps only\nthem (B3-live-view AC-29).",
         "operationId": "runs_api_v1_runs_get",
         "parameters": [
           {
@@ -1123,6 +1187,22 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "name": "running",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Running"
             }
           },
           {
@@ -4722,6 +4802,47 @@
         ],
         "title": "PeriodOut"
       },
+      "PositionOut": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Side"
+          },
+          "volume": {
+            "type": "number",
+            "title": "Volume",
+            "description": "lots"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price",
+            "description": "the average entry price"
+          },
+          "floating_usd": {
+            "type": "number",
+            "title": "Floating Usd",
+            "description": "the account's equity minus its balance"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "volume",
+          "price",
+          "floating_usd",
+          "as_of"
+        ],
+        "title": "PositionOut"
+      },
       "PriceGapOut": {
         "properties": {
           "start": {
@@ -5431,6 +5552,29 @@
       },
       "RunOut": {
         "properties": {
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
+          },
+          "terminal_off_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Off Since",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28)."
+          },
           "record": {
             "$ref": "#/components/schemas/RecordOut"
           },
@@ -5481,12 +5625,55 @@
         },
         "type": "object",
         "required": [
+          "position",
+          "terminal_off_since",
           "record",
           "metrics",
           "chart",
           "refused_orders"
         ],
         "title": "RunOut"
+      },
+      "RunPositionOut": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Side"
+          },
+          "volume": {
+            "type": "number",
+            "title": "Volume",
+            "description": "lots"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price",
+            "description": "the average entry price"
+          },
+          "floating_usd": {
+            "type": "number",
+            "title": "Floating Usd",
+            "description": "the account's equity minus its balance"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "volume",
+          "price",
+          "floating_usd",
+          "as_of"
+        ],
+        "title": "RunPositionOut"
       },
       "RunRowOut": {
         "properties": {
@@ -5567,6 +5754,29 @@
             ],
             "title": "Status",
             "description": "`done` for a stored backtest; `running`, `stopped` or `failed` for live."
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `running` run's open position; null while flat and for every other run."
+          },
+          "terminal_off_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Off Since",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run."
           }
         },
         "type": "object",
@@ -5584,9 +5794,80 @@
           "net_usd",
           "link",
           "mode",
-          "status"
+          "status",
+          "position",
+          "terminal_off_since"
         ],
         "title": "RunRowOut"
+      },
+      "RunStreamOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "stopped",
+              "failed",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "the error of a failed run, as logged"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
+          },
+          "terminal_off_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal Off Since",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28)."
+          },
+          "end_utc": {
+            "type": "string",
+            "title": "End Utc",
+            "description": "the record's `period.end_utc`: the end of the last bar"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StreamCountsOut",
+            "description": "the rows the run's tables hold now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "error",
+          "position",
+          "terminal_off_since",
+          "end_utc",
+          "counts"
+        ],
+        "title": "RunStreamOut",
+        "description": "One `data:` message of the update stream: the run as its folder holds it now."
       },
       "RunSummaryOut": {
         "properties": {
@@ -6167,6 +6448,35 @@
           "types"
         ],
         "title": "StrategyTypesOut"
+      },
+      "StreamCountsOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "orders": {
+            "type": "integer",
+            "title": "Orders",
+            "description": "every order event, of every type"
+          },
+          "signals": {
+            "type": "integer",
+            "title": "Signals"
+          },
+          "log": {
+            "$ref": "#/components/schemas/LogCountsOut",
+            "description": "log rows per level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "orders",
+          "signals",
+          "log"
+        ],
+        "title": "StreamCountsOut"
       },
       "SummaryMetricsOut": {
         "properties": {
