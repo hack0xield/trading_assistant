@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `B3.1`, `B3.2`, `B3.3`, `B3.5` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
-- Supersedes: —
+- Supersedes: `B1-run-store` D-1, in part (by D-1: a live or signal run's folder grows while it runs)
 
 ## 1. Problem and motivation
 
@@ -52,7 +52,7 @@
 ### Warm-up and steps (B3.1)
 
 - **AC-10** WHEN a run starts, the strategy shall get the steps from `--from` up to the start before any step after it, and the run shall record no order, fill or trade for those steps and send nothing to MT5 for them (D-5). (covers `B3.1`)
-- **AC-11** The strategy shall get, at each step of a live or signal run, the same closed bars, timeframes and step times that a backtest of the same config over the same M1 bars gives it. (covers `B3.1`, `ARCH-4.4`)
+- **AC-11** The strategy shall get, at each step of a live or signal run, the same closed bars, timeframes and step times that the engine gives it when it runs the same config over the same M1 bars from the run's warm-up start (D-5). (covers `B3.1`, `ARCH-4.4`)
 - **AC-12** WHEN MT5 shows the first M1 bar after a step, a live run shall send to MT5 the orders the strategy placed at that step within 10 s **[P]**. (covers `B3.1`, `BTS-1.3`)
 - **AC-13** WHILE a run waits for bars because the market is closed, it shall stay `running` and record no error. (covers `B3.1`)
 
@@ -71,7 +71,7 @@
 ### Signal mode (B3.1, D-4)
 
 - **AC-23** WHILE a signal run runs, it shall send no operation to MT5 that places, changes, cancels or closes an order or position. (covers `B3.1`)
-- **AC-24** WHEN a signal run and a backtest of the same config run over the same M1 bars, they shall record the same orders, fills and trades. (covers `B3.1`, `BTS-1.3`)
+- **AC-24** WHEN a signal run and the engine run the same config over the same M1 bars from the run's warm-up start, the engine trading only from the run's start with the warm-up's orders dropped (D-5), they shall record the same orders, fills and trades. (covers `B3.1`, `BTS-1.3`)
 
 ### Several runs (B3.3)
 
@@ -114,6 +114,9 @@
 - **AC-49** WHERE `RUN_MEMORY_MIB` is set, a job's or `bt run`'s memory wait (`B4-jobs` AC-17) shall not count live or signal runs (D-10). (covers `B3.3`)
 - **AC-50** WHEN `./deploy.sh <target>` exits 0, the `live` service shall be running, and `./status.sh <target>` shall show it with the number of running runs. (covers `B3.5`)
 - **AC-51** WHEN `./deploy.sh server` has exited 0 and the EURUSD market is open, `bt live start strategies/sample_ma_cross/eurusd_m1.json --mode live` shall place at least one MT5 order within 1 h whose comment holds the run ID; after a second `./deploy.sh server` the run shall be `running` with no order for a step that closed while it was down; and after `bt live stop` it shall hold no MT5 order or position. (covers `B3.1`, `B3.3`, `B3.5`, `ARCH-2.5`)
+- **AC-52** WHEN a signal run resumes, it shall hold the simulated position and pending orders it had when it stopped, and record each fill, stop loss and take profit its simulated broker gives them on the M1 bars it missed, with the prices a backtest would fill them at (D-11). (covers `B3.5`)
+- **AC-53** IF the `live` service has not taken a stop request within 30 s **[P]**, THEN `bt live stop` shall exit 1 with a message saying the `live` service is not running, and keep the stop request. (covers `B3.4`, `B3.5`)
+- **AC-54** WHEN the `live` service starts and a run has a stop request it has not carried out, the run shall stop as AC-28–AC-30 say before it acts on any step. (covers `B3.5`)
 
 ## 6. Edge cases
 
@@ -128,6 +131,8 @@
 - 6.9 A deploy that changes only engine code → the run resumes on it (AC-39 checks only the strategy type's version).
 - 6.10 An MT5 order of the run with no matching record after a crash (sent, answer lost) → found by its magic number at resume and adopted (AC-37).
 - 6.11 `bt runs reindex` while runs are running → they stay listed with their status (D-1).
+- 6.12 `bt live stop` while the `live` service is down → `bt` exits 1 after 30 s (AC-53); the run stops when the service is back, before it trades again (AC-54).
+- 6.13 A signal run's stop loss reached while the `live` service is down → recorded at the price a backtest gives on the missed M1 bars (AC-52).
 
 ## 7. Non-functional requirements
 
@@ -166,6 +171,7 @@
 - **D-8** Live mode refuses a netting account (founder, 2026-12-14). Why: on a netting account two runs on one symbol share one position, so one run's close or stop changes the other's volume, which breaks B3.3. Rejected: one run per symbol on a netting account — a limit no current need justifies; the MetaQuotes demo account is hedging.
 - **D-9** **[P]** A run resumes on new code when its strategy type's version is unchanged, and ends `failed` when it changed. Why: a type's version marks a change in its results (`B1-strategy-sdk` D-8), so a run would mix two strategies; engine changes do not change a type's decisions. Rejected: resuming on any code — the run's record would name a version it no longer runs; failing on any deploy — every deploy would end every run.
 - **D-10** **[P]** Live and signal runs are outside the `RUN_MEMORY_MIB` budget of `B4-jobs` D-3 (settles `B4-jobs` 3.7). Why: a run holds its warm-up and live bars only, a few MiB, and a live run cannot wait for memory as a job does. Rejected: holding an estimate — a long run would block backtests for days for memory it does not use.
+- **D-11** A signal run resumes with the simulated position and pending orders it had when it stopped, and its simulated broker fills them on the M1 bars it missed, as a live run records what MT5 did while it was down (AC-37); the strategy's orders for the missed steps are dropped (AC-36) (founder, 2026-12-14). Why: the stage's "Done when" compares a signal run with the engine over the same week, and a deploy in that week must not break the comparison. Rejected: resuming flat — every restart would lose the run's open position and its trade.
 
 ## 11. Open questions
 
