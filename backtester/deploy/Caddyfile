@@ -7,12 +7,21 @@
 	admin off
 }
 
-{$PUBLIC_HOST} {
-	log {
-		output stdout
-		format json
-	}
+# `PUBLIC_ACCESS` picks the snippet `access-<value>`: `read-only` (the default, also for an empty
+# value) or `open`, which passes every request to the API unchanged (B6-open-access D-1, AC-1,
+# AC-4). Caddy takes a set but empty variable as empty, not as its default, so `access-` is
+# the read-only mode too.
+(access-) {
+	import access-read-only
+}
 
+(access-open) {
+	handle {
+		reverse_proxy {$API_UPSTREAM}
+	}
+}
+
+(access-read-only) {
 	@not_read not method GET HEAD
 	@allowed path /api/v1/runs /api/v1/runs/* /api/v1/strategies /api/v1/strategies/* /api/v1/strategy-types /api/v1/data /api/v1/data/*
 	@private path /api/* /mcp /mcp/*
@@ -30,4 +39,13 @@
 	handle {
 		reverse_proxy {$API_UPSTREAM}
 	}
+}
+
+{$PUBLIC_HOST} {
+	log {
+		output stdout
+		format json
+	}
+
+	import access-{$PUBLIC_ACCESS:read-only}
 }

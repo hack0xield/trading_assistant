@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-import threading
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backtester.adapters.mt5.client import clean
 from backtester.adapters.storage.configs import ConfigStore
-from backtester.adapters.storage.run_delete import DeleteFailed, delete_run
+from backtester.adapters.storage.run_delete import DELETES, DeleteFailed, delete_run
 from backtester.adapters.storage.run_files import BadChartRange, NoBrokerProfile, RunReader
 from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.ulid import is_run_id
@@ -46,8 +45,6 @@ from backtester.entrypoints.api_jobs import Detail
 from backtester.entrypoints.api_lists import TIME, UNAVAILABLE
 
 ORDER_TYPES = ("market", "limit", "stop", "close", "position")  # B2-run-viewer AC-60
-# One delete at a time in the process (B2-run-panels 6.10, plan 1.9).
-_DELETES = threading.Lock()
 
 
 class _Out(BaseModel):
@@ -764,7 +761,7 @@ def runs_router(
             D-5); 500 `delete failed: <reason>` leaves it whole or unlisted and not found."""
             if not is_run_id(run_id):
                 raise HTTPException(404, f"run not found: {clean(run_id)}")
-            with _DELETES:
+            with DELETES:
                 try:
                     found = delete_run(reader.root, index_path, run_id)
                 except DeleteFailed as e:

@@ -12,9 +12,14 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+import threading
 from pathlib import Path
 
 from backtester.adapters.storage.run_files import STAGING
+
+# One delete at a time in the process, of a run or of a config with its runs (B2-run-panels
+# 6.10, B6-open-access 1.3).
+DELETES = threading.Lock()
 
 
 class DeleteFailed(Exception):

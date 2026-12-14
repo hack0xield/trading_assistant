@@ -1,5 +1,8 @@
-"""The public read-only proxy: the pinned Caddy image with `deploy/Caddyfile`, in front of a stub
-upstream that records what reaches it (B2-run-viewer AC-46, AC-47, AC-57, plan 1.12, 1.13).
+"""The public proxy, read-only or open: the pinned Caddy image with `deploy/Caddyfile`, in front
+of a stub upstream that records what reaches it (B2-run-viewer AC-46, AC-47, AC-57, plan 1.12,
+1.13; B6-open-access AC-1–AC-4).
+The module's proxy runs once per `PUBLIC_ACCESS`: unset, `read-only` and empty give the read-only
+handlers (AC-4), `open` passes every request through.
 
 Caddy runs with `--network host` on `PUBLIC_HOST=:<port>`, so it serves plain HTTP and asks Let's
 Encrypt for nothing. Requests go out as raw request lines, so no client tidies a path first.
@@ -28,6 +31,7 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker"),
 ]
 
+MODES = [None, "read-only", "", "open"]
 READ_METHODS = ("GET", "HEAD")
 PASSED = [
     "/api/v1/runs",
@@ -106,11 +110,13 @@ class Stub:
 
     def __init__(self) -> None:
         self.seen: list[tuple[str, str]] = []
-        seen = self.seen
+        self.requesters: list[str | None] = []  # the X-Requester of each request in `seen`
+        seen, requesters = self.seen, self.requesters
 
         class Handler(BaseHTTPRequestHandler):
             def handle_any(self) -> None:
                 seen.append((self.command, self.path))
+                requesters.append(self.headers.get("X-Requester"))
                 body = b"" if self.command == "HEAD" else b"stub"
                 self.send_response(200)
                 self.send_header("Content-Length", "4")
@@ -134,8 +140,9 @@ def stub() -> Iterator[Stub]:
     s.server.shutdown()
 
 
-@pytest.fixture(scope="module")
-def proxy_port(stub: Stub) -> Iterator[int]:
+@pytest.fixture(scope="module", params=MODES, ids=lambda m: f"access-{m!r}")
+def proxy(request: pytest.FixtureRequest, stub: Stub) -> Iterator[tuple[int, str | None]]:
+    access: str | None = request.param
     port = free_port()
     name = f"bt-proxy-test-{uuid.uuid4().hex[:8]}"
     started = subprocess.run(
@@ -152,6 +159,7 @@ def proxy_port(stub: Stub) -> Iterator[int]:
             f"PUBLIC_HOST=:{port}",
             "-e",
             f"API_UPSTREAM=127.0.0.1:{stub.port}",
+            *([] if access is None else ["-e", f"PUBLIC_ACCESS={access}"]),
             "-v",
             f"{CADDYFILE}:/etc/caddy/Caddyfile:ro",
             IMAGE,
@@ -172,17 +180,34 @@ def proxy_port(stub: Stub) -> Iterator[int]:
                     logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
                     pytest.fail(f"proxy did not start: {logs.stdout}{logs.stderr}")
                 time.sleep(0.2)
-        yield port
+        yield port, access
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
 
-def ask(port: int, method: str, path: str) -> int:
+@pytest.fixture
+def proxy_port(proxy: tuple[int, str | None]) -> int:
+    """The read-only proxy; the tests of the other mode skip."""
+    if proxy[1] == "open":
+        pytest.skip("open mode")
+    return proxy[0]
+
+
+@pytest.fixture
+def open_port(proxy: tuple[int, str | None]) -> int:
+    if proxy[1] != "open":
+        pytest.skip("read-only mode")
+    return proxy[0]
+
+
+def ask(port: int, method: str, path: str, headers: dict[str, str] | None = None) -> int:
     """Status of one raw request, sent as written."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         conn.putrequest(method, path, skip_host=False, skip_accept_encoding=True)
         conn.putheader("Content-Length", "0")
+        for name, value in (headers or {}).items():
+            conn.putheader(name, value)
         conn.endheaders()
         return conn.getresponse().status
     finally:
@@ -218,6 +243,20 @@ def test_proxy_method_other_than_get_or_head_answers_405_before_any_path_rule(
     before = len(stub.seen)
     status = ask(proxy_port, method, path)
     assert (status, stub.seen[before:]) == (405, [])
+
+
+@pytest.mark.parametrize("method", [*READ_METHODS, *METHODS])
+@pytest.mark.parametrize("path", [*PASSED, *REFUSED_404, *WRITE_PATHS])
+def test_open_proxy_passes_every_method_and_path_to_api_unchanged(
+    open_port: int, stub: Stub, method: str, path: str
+) -> None:
+    """B6-open-access AC-1–AC-3: `/api/v1/access`, `/mcp` and the writes reach `api`."""
+    before = len(stub.seen)
+    status = ask(open_port, method, path, {"X-Requester": "tg-1001"})
+    assert status == 200
+    # Caddy merges repeated slashes before it proxies, whatever the mode
+    assert stub.seen[before:] == [(method, re.sub(r"/{2,}", "/", path))]
+    assert stub.requesters[before:] == ["tg-1001"]
 
 
 def test_proxy_logs_each_request_as_json() -> None:

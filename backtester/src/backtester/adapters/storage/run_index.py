@@ -178,6 +178,13 @@ class ReadOnlyRunIndex:
         where, args = self._where(f or RunFilter())
         return self._db.execute(f"SELECT COUNT(*) FROM runs {where}", args).fetchone()[0]
 
+    def run_ids(self, type_: str, name: str) -> list[str]:
+        """The ID of every indexed run of that type and name, each once, oldest first."""
+        rows = self._db.execute(
+            "SELECT run_id FROM runs WHERE type = ? AND name = ? ORDER BY run_id", (type_, name)
+        )
+        return [r[0] for r in rows]
+
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (B1-run-store AC-37)."""
         rows = self._db.execute(

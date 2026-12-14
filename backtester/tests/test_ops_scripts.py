@@ -381,6 +381,62 @@ def test_status_shows_the_proxy_with_public_host(tmp_path: Path, health: str, co
     assert f"proxy running {health} started" in result.stdout
 
 
+ENV_TEMPLATE = "{{range .Config.Env}}{{println .}}{{end}}"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("file_value", "container_env", "shown"),
+    [
+        ("", "TZ=UTC\nPUBLIC_ACCESS=open\nPUBLIC_HOST=h.example\n", "open"),
+        ("open", "TZ=UTC\nPUBLIC_ACCESS=read-only\n", "read-only"),
+        ("open", "TZ=UTC\n", "read-only"),
+        (None, None, "read-only"),
+        ("", None, "read-only"),
+        ("open", None, "open"),
+    ],
+    ids=[
+        "container-open",
+        "container-wins",
+        "no-var",
+        "no-container-unset",
+        "empty",
+        "fallback-open",
+    ],
+)
+def test_b6_ac6_status_prints_the_mode_of_the_public_proxy(
+    tmp_path: Path, file_value: str | None, container_env: str | None, shown: str
+) -> None:
+    """B6-open-access AC-6: the running proxy's `PUBLIC_ACCESS`, else the target file's."""
+    copy = project_copy(tmp_path)
+    target = copy / "deploy/targets/local.env"
+    access = "" if file_value is None else f"PUBLIC_ACCESS={file_value}\n"
+    target.write_text(target.read_text() + "PUBLIC_HOST=203.0.113.7.sslip.io\n" + access)
+    proxy = service(
+        "proxy",
+        "backtester-proxy-1",
+        "cid-proxy",
+        "sha256:caddyimage",
+        ["caddy:2.10.2-alpine"],
+        "running" if container_env is not None else None,
+        "healthy",
+        API_STARTED,
+    )
+    if container_env is not None:
+        proxy.insert(0, {"match": ["inspect", ENV_TEMPLATE], "stdout": container_env})
+    result, _calls = run_script(copy, "status.sh", "local", scenario=status_scenario() + proxy)
+    assert f"public: {shown}\n" in result.stdout, result.stdout + result.stderr
+    assert result.stdout.count("public:") == 1
+
+
+@pytest.mark.slow
+def test_b6_status_prints_no_public_line_without_public_host(project: Path) -> None:
+    target = project / "deploy/targets/local.env"
+    target.write_text(target.read_text() + "PUBLIC_ACCESS=open\n")
+    result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
+    assert "public:" not in result.stdout
+
+
 # logs.sh (AC-15)
 
 

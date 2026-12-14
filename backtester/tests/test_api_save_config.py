@@ -60,6 +60,7 @@ def test_ac30_a_saved_config_is_listed_read_and_run(client: TestClient, saved: P
         "config": "strategies/sample_ma_cross/my_copy.json",
         "runs": 0,
         "tier": "untested",
+        "saved": True,
     }
     assert client.get(f"{URL}/my_copy").json() == config()
     job = client.post(

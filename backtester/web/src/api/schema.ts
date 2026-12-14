@@ -253,7 +253,13 @@ export interface paths {
          *     by `run_id`, or the run of the job `job_id`, to it.
          */
         post: operations["save_api_v1_strategies__type___name__post"];
-        delete?: never;
+        /**
+         * Delete
+         * @description Deletes the saved config `strategies/<type>/<name>.json` and every run stored under
+         *     that type and name, runs first. 409 for a config of the image or while a job would save
+         *     under the name; 500 names the run that could not be deleted and leaves the config.
+         */
+        delete: operations["delete_api_v1_strategies__type___name__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2028,6 +2034,11 @@ export interface components {
             runs: number;
             /** Tier */
             tier: string;
+            /**
+             * Saved
+             * @description true for a config saved from the UI, which can be deleted; false for one of the repository; null for a name that has runs but no config.
+             */
+            saved: boolean | null;
         };
         /** StrategyOut */
         backtester__entrypoints__api_runs__StrategyOut: {
@@ -2548,6 +2559,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    delete_api_v1_strategies__type___name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Internal Server Error */

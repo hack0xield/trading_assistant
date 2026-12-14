@@ -65,14 +65,14 @@ def test_strategies_sorted_with_counts_tiers_and_dash_names(db: Path, configs: P
     ma = by_type["sample_ma_cross"]
     assert ma["version"] == 1 and ma["runs"] == 4  # rows, not distinct records
     assert ma["strategies"] == [
-        {"name": "-", "config": None, "runs": 1, "tier": "rare"},
+        {"name": "-", "config": None, "runs": 1, "tier": "rare", "saved": None},
         {
             "name": "eurusd_h1", "config": "strategies/sample_ma_cross/eurusd_h1.json",
-            "runs": 2, "tier": "rare",
+            "runs": 2, "tier": "rare", "saved": False,
         },
         {
             "name": "gbpusd_h1", "config": "strategies/sample_ma_cross/gbpusd_h1.json",
-            "runs": 0, "tier": "untested",
+            "runs": 0, "tier": "untested", "saved": False,
         },
     ]  # fmt: skip
     assert by_type["alpha"]["strategies"][0]["tier"] == "untested"
@@ -84,7 +84,9 @@ def test_strategies_config_is_null_for_a_renamed_config_and_version_for_a_remove
     body = client(db, configs).get("/api/v1/strategies").json()
     zeta = next(t for t in body["types"] if t["type"] == "zeta")
     assert zeta["version"] is None and zeta["runs"] == 1
-    assert zeta["strategies"] == [{"name": "gone", "config": None, "runs": 1, "tier": "rare"}]
+    assert zeta["strategies"] == [
+        {"name": "gone", "config": None, "runs": 1, "tier": "rare", "saved": None}
+    ]
 
 
 def test_strategies_tiers_follow_bt_tier_n(

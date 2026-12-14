@@ -264,6 +264,29 @@ def test_ac25_mcp_answers_its_trading_network_name_and_refuses_other_hosts(
     assert world.rest("POST", "/mcp", json=body, headers=headers).status_code == status
 
 
+def test_b6_ac3_mcp_answers_the_public_host_only_when_one_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The host comes from `public_host`, else from env `PUBLIC_HOST`, in any letter case."""
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    accept = "application/json, text/event-stream"
+    kwargs = app_files(tmp_path)
+    with mcp_app(public_host="h.example", **kwargs) as app:
+        for host, status in [("h.example", 200), ("h.example:443", 200), ("evil.example", 421)]:
+            headers = {"Host": host, "Accept": accept}
+            assert app.rest("POST", "/mcp", json=body, headers=headers).status_code == status, host
+    monkeypatch.setenv("PUBLIC_HOST", "Box.sslip.io")
+    with mcp_app(**kwargs) as app:
+        for host, origin, status in [
+            ("box.sslip.io", "https://box.sslip.io", 200), ("Box.sslip.io:443", None, 200),
+            ("box.sslip.io:443", None, 200), ("evil.example", None, 421),
+            ("box.sslip.io", "https://evil.example", 403),
+        ]:  # fmt: skip
+            headers = {"Host": host, "Accept": accept} | ({"Origin": origin} if origin else {})
+            r = app.rest("POST", "/mcp", json=body, headers=headers)
+            assert r.status_code == status, (host, origin)
+
+
 def test_ac14_a_4xx_is_the_detail_or_its_status(world: McpApp) -> None:
     gone = "01JFZ0000000000000000000ZZ"
     result = world.call("get_run_summary", {"run_id": gone})

@@ -10,7 +10,7 @@ die() {
 }
 
 # load_target <target>: checks and reads deploy/targets/<target>.env, then sets TARGET, ENV_FILE,
-# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, API_PORT, BACKUP_DIR, PUBLIC_HOST and BACKUP_PASSWORD_SET
+# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, API_PORT, BACKUP_DIR, PUBLIC_HOST, PUBLIC_ACCESS and BACKUP_PASSWORD_SET
 # (1 when the file gives RESTIC_PASSWORD a value; the value itself is never kept). It also exports
 # COMPOSE_PROFILES: `backup` with BACKUP_DIR set (B1-run-store D-10), `public` with PUBLIC_HOST set
 # (B2-run-viewer AC-45, AC-48). Runs no docker command.
@@ -34,7 +34,7 @@ load_target() {
         value=${BASH_REMATCH[2]}
         [[ $value == *[[:cntrl:]]* ]] && die "$rel: $key has a control character"
         case $key in
-        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | API_PORT | BACKUP_DIR | PUBLIC_HOST) settings[$key]=$value ;;
+        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | API_PORT | BACKUP_DIR | PUBLIC_HOST | PUBLIC_ACCESS) settings[$key]=$value ;;
         RESTIC_PASSWORD) [[ -n $value ]] && settings[$key]=1 ;;
         esac
     done <"$file"
@@ -48,6 +48,7 @@ load_target() {
     API_PORT=${settings[API_PORT]:-8000}
     BACKUP_DIR=${settings[BACKUP_DIR]:-}
     PUBLIC_HOST=${settings[PUBLIC_HOST]:-}
+    PUBLIC_ACCESS=${settings[PUBLIC_ACCESS]:-}
     BACKUP_PASSWORD_SET=${settings[RESTIC_PASSWORD]:-0}
     if [[ $target == local ]]; then
         DOCKER_CONTEXT=${DOCKER_CONTEXT:-default}
@@ -57,6 +58,10 @@ load_target() {
     fi
     [[ $WAIT_TIMEOUT =~ ^[0-9]+$ ]] || die "$rel: WAIT_TIMEOUT must be an integer"
     [[ $API_PORT =~ ^[0-9]+$ ]] || die "$rel: API_PORT must be an integer"
+    case $PUBLIC_ACCESS in
+    open | read-only | '') ;;
+    *) die "$rel: PUBLIC_ACCESS must be open, read-only or empty" ;;
+    esac
     if [[ -n $BACKUP_DIR ]]; then
         # No colon or comma either: the path goes into `docker run -v`.
         [[ $BACKUP_DIR =~ ^/[^[:space:][:cntrl:]:,]*$ ]] ||

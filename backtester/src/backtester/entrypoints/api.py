@@ -133,7 +133,8 @@ class JsonLogFormatter(logging.Formatter):
 
 
 def json_logs() -> None:
-    """Send uvicorn's and every library's log records to stderr as JSON lines.
+    """Send uvicorn's and every library's log records to stderr as JSON lines, and the
+    `backtester.*` loggers' records from INFO up (B6-open-access 7.2: the config delete line).
 
     uvicorn sets up its plain-text logging before it calls the factory, so this replaces it.
     """
@@ -147,6 +148,7 @@ def json_logs() -> None:
     uvicorn.handlers.clear()
     uvicorn.propagate = True
     uvicorn.setLevel(logging.INFO)
+    logging.getLogger("backtester").setLevel(logging.INFO)
 
 
 def create_app(
@@ -164,6 +166,7 @@ def create_app(
     cache_dir: Path | str | None = None,
     datasets_dir: Path | str | None = None,
     web_base_url: str | None = None,
+    public_host: str | None = None,
 ) -> FastAPI:
     """The app; each argument left out comes from its env var (plan 2.2)."""
     env_url, env_brokers = settings()
@@ -204,13 +207,17 @@ def create_app(
     # The SDK's default host check knows only loopback names; `agents` calls by the
     # `trading` network alias (B4-mcp D-6), so that name is allowed too.
     local = ["127.0.0.1:*", "localhost:*", "[::1]:*", "backtester:*"]
+    public = (public_host if public_host is not None else os.environ.get("PUBLIC_HOST", "")).strip()
+    # Under `PUBLIC_ACCESS=open` the proxy passes `Host: <PUBLIC_HOST>` on (B6-open-access AC-3).
+    # Clients send the host in lower case, and the SDK compares it exactly: allow both forms.
+    names = list(dict.fromkeys([public, public.lower()])) if public else []
+    hosts = [*local, *(h for n in names for h in (n, f"{n}:*"))]
+    origins = [f"http://{h}" for h in local] + [f"https://{n}" for n in names]
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
-        transport_security=TransportSecuritySettings(
-            allowed_hosts=local, allowed_origins=[f"http://{h}" for h in local]
-        ),
+        transport_security=TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins),
     )
 
     view = DataView(

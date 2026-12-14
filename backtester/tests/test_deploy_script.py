@@ -133,6 +133,18 @@ def test_compose_labels_every_build_for_the_prune(project: Path) -> None:
     assert "backtester.image: mt5" in text
 
 
+@pytest.mark.parametrize("host", ["", "PUBLIC_HOST=1.2.3.4.sslip.io\n"])
+def test_b6_ac5_bad_public_access_stops_the_deploy_before_any_docker_call(
+    project: Path, host: str
+) -> None:
+    target = project / "deploy" / "targets" / "local.env"
+    target.write_text(target.read_text() + host + "PUBLIC_ACCESS=public\n")
+    result, calls = deploy(project, "local", healthy_status())
+    assert result.returncode != 0
+    assert "PUBLIC_ACCESS" in result.stderr and "open, read-only or empty" in result.stderr
+    assert calls == []
+
+
 def test_removes_containers_of_profiles_the_target_turns_off(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr

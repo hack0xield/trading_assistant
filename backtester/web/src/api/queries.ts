@@ -289,6 +289,33 @@ export function useDeleteRun() {
   });
 }
 
+/** Deletes a saved config and its runs; on 204 opens the type's defaults, drops the config's cached
+ * copy and refreshes the tree and the Runs lists (B6-open-access AC-16, AC-18). A failure throws an `ApiError` for the dialog (AC-17). */
+export function useDeleteConfig() {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: async ({ type, name }: { type: string; name: string }) => {
+      const r = await api
+        .DELETE("/api/v1/strategies/{type}/{name}", { params: { path: { type, name } } })
+        .catch(() => {
+          throw new ApiError(null, null);
+        });
+      if (!r.response.ok) {
+        const detail = (r.error as { detail?: unknown } | undefined)?.detail;
+        throw new ApiError(r.response.status, typeof detail === "string" ? detail : null);
+      }
+    },
+    onSuccess: (_, { type, name }) => {
+      navigate(`/launch?type=${encodeURIComponent(type)}`);
+      // A config saved again under this name must open with its own values, not these.
+      client.removeQueries({ queryKey: ["strategy-config", type, name] });
+      void client.invalidateQueries({ queryKey: ["strategies"] });
+      void client.invalidateQueries({ queryKey: ["run-list"] });
+    },
+  });
+}
+
 // The Data page shows what it read when it opened: a new month version shows after a reload, not on
 // window focus or reconnect (B2-data-view 6.8). Retry still refetches.
 const STILL = Number.POSITIVE_INFINITY;

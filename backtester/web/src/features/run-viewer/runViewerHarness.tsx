@@ -64,7 +64,7 @@ export const STRATEGIES: Strategies = {
       type: "sample_ma_cross",
       version: 1,
       runs: 4,
-      strategies: [{ name: "eurusd_h1", config: null, runs: 4, tier: "rare" }],
+      strategies: [{ name: "eurusd_h1", config: null, runs: 4, tier: "rare", saved: null }],
     },
   ],
 };
