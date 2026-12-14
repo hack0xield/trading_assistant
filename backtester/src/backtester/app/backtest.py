@@ -14,7 +14,7 @@ engine fills orders on their M1 bars, kept as columns, so a run needs no other b
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 
@@ -311,34 +311,63 @@ def _history(
     return accepted, entry
 
 
-def run_backtest(
+@dataclass(frozen=True)
+class Prepared:
+    """What a run reads before its bars: the broker profile, the datasets, the instrument specs
+    and the terminal, checked as a backtest checks them; shared by backtests and live runs
+    (B3-live-runner D-5, 6.2). `request` runs from the history start when short history was
+    accepted; `asked` is the request as given."""
+
+    request: RunRequest
+    asked: RunRequest
+    found: ProfileFile
+    listed: list[ResolvedDataset]
+    calendar: ResolvedDataset
+    calendar_rows: list[Row]
+    specs: ResolvedDataset
+    short: dict | None
+    start: datetime
+    end: datetime
+    last_day: date
+    terminal: Callable[[], Terminal]
+
+    @property
+    def profile(self) -> BrokerProfile:
+        return self.found.profile
+
+    def used(self) -> dict[str, ResolvedDataset]:
+        """Every dataset the run reads, by name."""
+        return {r.info.name: r for r in self.listed} | {SPECS: self.specs, CALENDAR: self.calendar}
+
+    def instrument(self, at: datetime) -> Instrument:
+        """The symbol's instrument as of `at`, the first bar's close (AC-35)."""
+        symbol = self.request.config.symbol
+        row = self.specs.data.row((symbol,), at)
+        if row is None:
+            raise RunError(f"dataset {SPECS} has no row for {symbol} at the first bar")
+        instrument = specs_instrument(symbol, row)
+        if instrument.currency_profit != PROFIT_CURRENCY:
+            raise RunError(
+                f"{symbol} pays profit in {instrument.currency_profit}; only USD is supported yet"
+            )
+        return instrument
+
+
+def prepare(
     request: RunRequest,
     *,
     profiles: list[ProfileFile],
     catalog: Catalog,
-    cache: PriceCache,
     terminal_for: Callable[[BrokerProfile], Terminal],
-    runs: RunStore,
     now: datetime,
-    run_id: str,
-    make_rng: Callable[[int], Rng],
-    app_version: str,
     progress: Callable[[str], None],
     definitions: Mapping[str, DatasetDefinition],
     datasets: DatasetStore,
     show_time: Callable[[datetime], str] = iso_utc,
     admit: Callable[[int, int], None] | None = None,
-    loaded: Callable[[], None] | None = None,
-    reuse: Callable[[list[str]], str | None] | None = None,
-) -> RunResult | ReusedRun:
-    warnings = list(request.warnings)
-    shown = progress
-
-    def progress(line: str) -> None:
-        if line.startswith(WARNING):  # kept for the run log (B2-run-panels AC-14)
-            warnings.append(line)
-        shown(line)
-
+) -> Prepared:
+    """The run's profile, datasets, history start and instrument specs, in the order of the
+    module's docstring; raises RunError or ShortHistory."""
     config = request.config
     symbol, tf = config.symbol, config.lowest
     found = _profile(request, profiles, catalog, now)
@@ -393,25 +422,96 @@ def run_backtest(
     refused = unsupported(symbol, own, start, end)  # before any bars are requested
     if refused is not None:
         raise RunError(refused)
+    return Prepared(
+        request=request,
+        asked=asked,
+        found=found,
+        listed=listed,
+        calendar=calendar,
+        calendar_rows=calendar_rows,
+        specs=specs,
+        short=short,
+        start=start,
+        end=end,
+        last_day=last_day,
+        terminal=terminal,
+    )
 
-    # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
-    tfs = lowest_first(config.timeframes)
-    builders = {t: BarBuilder(t, profile.server_time) for t in tfs}
-    quality = QualityCheck(profile.server_time, calendar_rows, last_day, start, end)
-    m1 = M1Columns(profile.server_time)
-    months: list[dict] = []
-    for month in touched_periods(M1, start, end):
+
+def month_bars(
+    p: Prepared, cache: PriceCache, now: datetime, progress: Callable[[str], None]
+) -> Iterator[tuple[dict, list[Bar]]]:
+    """Per M1 month of the run that has started, oldest first: its `data_snapshot` entry and its
+    M1 bars inside the run's range; ended months from the cache, the current one from the
+    terminal (B1-market-data AC-1, AC-9, plan 1.5)."""
+    request, profile = p.request, p.profile
+    symbol, pins = request.config.symbol, request.pins
+    for month in touched_periods(M1, p.start, p.end):
         if period_bounds(M1, month)[0] > now:  # not started (6.1)
             continue
         if is_ended(M1, month, now):
             month_pin = None
             if pins is not None and (pins.profile_id, pins.symbol) == (profile.id, symbol):
                 month_pin = pins.months.get(month)  # 6.14
-            got = ended_month(profile.id, symbol, month, cache, terminal, progress, month_pin)
+            got = ended_month(profile.id, symbol, month, cache, p.terminal, progress, month_pin)
         else:  # fetched on every run, never stored
-            got = current_month(symbol, month, terminal(), progress)
-        months.append(got.entry())
-        inside = [b for b in got.bars if start <= b.time_utc < end]
+            got = current_month(symbol, month, p.terminal(), progress)
+        yield got.entry(), [b for b in got.bars if p.start <= b.time_utc < p.end]
+
+
+def run_backtest(
+    request: RunRequest,
+    *,
+    profiles: list[ProfileFile],
+    catalog: Catalog,
+    cache: PriceCache,
+    terminal_for: Callable[[BrokerProfile], Terminal],
+    runs: RunStore,
+    now: datetime,
+    run_id: str,
+    make_rng: Callable[[int], Rng],
+    app_version: str,
+    progress: Callable[[str], None],
+    definitions: Mapping[str, DatasetDefinition],
+    datasets: DatasetStore,
+    show_time: Callable[[datetime], str] = iso_utc,
+    admit: Callable[[int, int], None] | None = None,
+    loaded: Callable[[], None] | None = None,
+    reuse: Callable[[list[str]], str | None] | None = None,
+) -> RunResult | ReusedRun:
+    warnings = list(request.warnings)
+    shown = progress
+
+    def progress(line: str) -> None:
+        if line.startswith(WARNING):  # kept for the run log (B2-run-panels AC-14)
+            warnings.append(line)
+        shown(line)
+
+    p = prepare(
+        request,
+        profiles=profiles,
+        catalog=catalog,
+        terminal_for=terminal_for,
+        now=now,
+        progress=progress,
+        definitions=definitions,
+        datasets=datasets,
+        show_time=show_time,
+        admit=admit,
+    )
+    request, asked, found, profile = p.request, p.asked, p.found, p.profile
+    config, specs, calendar = request.config, p.specs, p.calendar
+    symbol, tf = config.symbol, config.lowest
+    start, end = p.start, p.end
+
+    # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
+    tfs = lowest_first(config.timeframes)
+    builders = {t: BarBuilder(t, profile.server_time) for t in tfs}
+    quality = QualityCheck(profile.server_time, p.calendar_rows, p.last_day, start, end)
+    m1 = M1Columns(profile.server_time)
+    months: list[dict] = []
+    for entry, inside in month_bars(p, cache, now, progress):
+        months.append(entry)
         for builder in builders.values():
             builder.add(inside)
         quality.add(inside)
@@ -436,18 +536,10 @@ def run_backtest(
             f"no bars for {symbol} {tf} from {asked.from_day.isoformat()} "
             f"to {asked.to_day.isoformat()}"
         )
-    checked_quality = quality.result(short) | {
+    checked_quality = quality.result(p.short) | {
         "trading_calendar": {"profile": calendar.info.scope, "version": calendar.info.number}
     }
-
-    row = specs.data.row((symbol,), bars[0].time_utc + tf.bar)  # AC-35
-    if row is None:
-        raise RunError(f"dataset {SPECS} has no row for {symbol} at the first bar")
-    instrument = specs_instrument(symbol, row)
-    if instrument.currency_profit != PROFIT_CURRENCY:
-        raise RunError(
-            f"{symbol} pays profit in {instrument.currency_profit}; only USD is supported yet"
-        )
+    instrument = p.instrument(bars[0].time_utc + tf.bar)  # AC-35
 
     strategy_type = request.strategy
     declared = _declared(strategy_type, request.params)
@@ -458,7 +550,7 @@ def run_backtest(
     record["fill_model"] = dict(FILL_MODEL)
     record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
     record["data_snapshot"] = {"id": sha256_json(months), "months": months}  # AC-17
-    used = {r.info.name: r for r in listed} | {SPECS: specs, CALENDAR: calendar}
+    used = p.used()
     record["datasets"] = [used[name].record() for name in sorted(used)]  # AC-29, AC-20
     record["record_sha256"] = record_sha256(record)  # AC-13
     if reuse is not None:  # B4-jobs AC-29: the engine has not run, so the flags are not final
@@ -476,7 +568,7 @@ def run_backtest(
         config.cost_settings(),
         request.seed,
         make_rng,
-        datasets={r.info.name: r.data for r in listed},
+        datasets={r.info.name: r.data for r in p.listed},
         elements=declared,
         m1=m1,
         period_end=end,

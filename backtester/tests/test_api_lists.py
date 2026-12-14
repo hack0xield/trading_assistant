@@ -362,3 +362,93 @@ def test_a_renamed_run_is_listed_and_counted_under_its_new_name(tmp_path: Path) 
     assert state() == ({"eurusd_a": (2, "rare"), "test1": (0, "untested")}, ["2", "1"], [])
     assert rename_run(runs, db, "01JFZ000000000000000000601", "test1")
     assert state() == ({"eurusd_a": (1, "rare"), "test1": (1, "rare")}, ["2"], ["1"])
+
+
+# B3-live-runner AC-43, AC-45: live and signal runs in the run list and the tier counts
+
+BASE = "https://bt.example"
+
+
+def run_record(n: int, name: str, mode: str | None = None, status: str | None = None) -> dict:
+    """A record of sample_ma_cross/`name`; with `mode`, a live or signal run's (D-1)."""
+    record: dict = {
+        "run_id": f"01JFZ00000000000000000070{n}", "created_utc": f"2026-12-08T1{n}:00:00Z",
+        "strategy": {"type": "sample_ma_cross", "version": 1, "name": name},
+        "instrument": {"symbol": "EURUSD"}, "timeframe": "H1",
+        "period": {"from": "2025-01-02", "to": "2025-01-20"},
+        "config": {"type": "sample_ma_cross", "n": n},
+    }  # fmt: skip
+    if mode is not None:
+        record |= {
+            "mode": mode,
+            "status": status,
+            "live": {
+                "warmup_from": "2024-12-20", "started_utc": "2025-01-02T08:00:00Z",
+                "ended_utc": None if status == "running" else "2025-01-20T12:00:00Z",
+                "ended": None, "error": "boom" if status == "failed" else None, "magic": 990000 + n,
+            },
+        }  # fmt: skip
+    return record
+
+
+BACKTEST, LIVE, SIGNAL, FAILED = (f"01JFZ00000000000000000070{n}" for n in (1, 2, 3, 4))
+
+
+@pytest.fixture
+def live_db(tmp_path: Path) -> Path:
+    """A backtest and a running live run and a stopped signal run of eurusd_h1; a failed live run
+    of gbpusd_h1, which has no backtest."""
+    path = tmp_path / "db" / "live.sqlite3"
+    index = SqliteRunIndex(path)
+    for record in (
+        run_record(1, "eurusd_h1"),
+        run_record(2, "eurusd_h1", "live", "running"),
+        run_record(3, "eurusd_h1", "signal", "stopped"),
+        run_record(4, "gbpusd_h1", "live", "failed"),
+    ):
+        index.add(index_row(record["run_id"], record, {"trades": 1, "net_usd": 1.0}))
+    index.close()
+    return path
+
+
+FILTERS = [
+    ("mode=live", [FAILED, LIVE]),
+    ("mode=signal", [SIGNAL]),
+    ("mode=backtest", [BACKTEST]),
+    ("status=running", [LIVE]),
+    ("status=done", [BACKTEST]),
+    ("mode=live&status=failed", [FAILED]),
+    ("mode=signal&status=running", []),
+]
+
+
+def test_ac_43_a_running_run_is_listed_with_its_mode_status_and_link_and_filtered_on_them(
+    live_db: Path, configs: Path
+) -> None:
+    """One client for every case: each `api_client` costs about 0.07 s (INSIGHTS 2026-12-13)."""
+    c = api_client(db_path=live_db, strategies_dir=configs, web_base_url=BASE)
+    rows = {r["run_id"]: r for r in c.get("/api/v1/runs").json()["runs"]}
+
+    assert set(rows) == {BACKTEST, LIVE, SIGNAL, FAILED}
+    assert (rows[LIVE]["mode"], rows[LIVE]["status"], rows[LIVE]["link"]) == (
+        "live", "running", f"{BASE}/runs/{LIVE}"
+    )  # fmt: skip
+    assert (rows[SIGNAL]["mode"], rows[SIGNAL]["status"]) == ("signal", "stopped")
+    assert (rows[BACKTEST]["mode"], rows[BACKTEST]["status"]) == ("backtest", "done")
+    for query, expected in FILTERS:
+        body = c.get(f"/api/v1/runs?{query}").json()
+        assert ([r["run_id"] for r in body["runs"]], body["total"]) == (expected, len(expected)), (
+            query
+        )
+
+
+def test_ac_45_tier_counts_leave_out_live_and_signal_runs(
+    live_db: Path, configs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BT_TIER_N", "1")  # popular above 1 run
+    body = client(live_db, configs).get("/api/v1/strategies").json()
+    [ma] = [t for t in body["types"] if t["type"] == "sample_ma_cross"]
+    counts = {s["name"]: (s["runs"], s["tier"]) for s in ma["strategies"]}
+
+    assert counts["eurusd_h1"] == (1, "rare")
+    assert counts["gbpusd_h1"] == (0, "untested")

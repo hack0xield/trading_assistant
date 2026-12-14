@@ -302,7 +302,7 @@ def test_a_row_with_control_characters_or_a_bad_time_is_printed_clean_in_one_lin
     SqliteRunIndex(p.db).close()
     db = sqlite3.connect(p.db)
     db.execute(
-        "INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'backtest','done')",
         (run_id, "bad\x1b[2Jtime", "t", "n", "s", "M1", "a\x1b[2J", "b\x07", "admin", "h", 1, 1.0),
     )
     db.commit()
@@ -328,6 +328,7 @@ def test_ac28_bt_run_adds_one_row_after_the_rename(
         folder.name: (
             folder.name, "2026-12-07T10:00:00Z", "sample_ma_cross", "eurusd_h1", "EURUSD", "H1",
             ARGS[1], ARGS[3], "alice", record_sha256(record), metrics["trades"], metrics["net_usd"],
+            "backtest", "done",
         )
     }  # fmt: skip
 
@@ -350,3 +351,23 @@ def test_ac29_a_failed_index_write_keeps_the_folder_and_exits_0(
     monkeypatch.setattr(SqliteRunIndex, "add", add)
     out, _ = reindex(paths, capsys)
     assert out == "indexed 1, added 1, dropped 0, skipped 0\n"
+
+
+# B3-live-runner D-1: reindex reads mode and status from the folder's record
+
+
+def test_reindex_reads_mode_and_status_from_the_record(
+    offline: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = offline
+    plain, live = store(p, 1), store(p, 2)
+    path = p.runs / live / "record.json"
+    record = json.loads(path.read_text()) | {"mode": "live", "status": "running"}
+    path.write_text(json_text(record))
+    reindex(p, capsys)
+    db = sqlite3.connect(p.db)
+    try:
+        found = dict(db.execute("SELECT run_id, run_mode || '/' || run_status FROM runs"))
+    finally:
+        db.close()
+    assert found == {plain: "backtest/done", live: "live/running"}

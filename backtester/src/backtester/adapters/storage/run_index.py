@@ -10,15 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from backtester.adapters.storage.catalog import SCHEMA, SCHEMA_VERSION
+from backtester.adapters.storage.catalog import SCHEMA, SCHEMA_VERSION, migrate
 from backtester.domain.runs.index import IndexRow
 
 COLUMNS = (
     "run_id, created_utc, type, name, symbol, timeframe, first_day, last_day, requester, "
-    "record_sha256, trades, net_usd"
+    "record_sha256, trades, net_usd, run_mode, run_status"
 )
 
-STORED_MODE, STORED_STATUS = "backtest", "done"  # what every stored run has (plan 1.7)
 ORDER = {
     "created": "julianday(created_utc) DESC, run_id DESC",
     "net_usd": "net_usd DESC, julianday(created_utc) DESC, run_id DESC",
@@ -49,6 +48,7 @@ class SqliteRunIndex:
         self._db.execute("PRAGMA busy_timeout = 5000")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
+        migrate(self._db)
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:
@@ -56,11 +56,11 @@ class SqliteRunIndex:
 
     def add(self, row: IndexRow) -> None:
         self._db.execute(
-            f"INSERT OR REPLACE INTO runs ({COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO runs ({COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 row.run_id, row.created_utc, row.type, row.name, row.symbol, row.timeframe,
                 row.first_day, row.last_day, row.requester, row.record_sha256, row.trades,
-                row.net_usd,
+                row.net_usd, row.run_mode, row.run_status,
             ),
         )  # fmt: skip
 
@@ -109,7 +109,9 @@ class SqliteRunIndex:
             return []
         marks = ",".join("?" * len(shas))
         rows = self._db.execute(
-            f"SELECT run_id, created_utc FROM runs WHERE record_sha256 IN ({marks})", tuple(shas)
+            "SELECT run_id, created_utc FROM runs "
+            f"WHERE run_mode = 'backtest' AND record_sha256 IN ({marks})",
+            tuple(shas),
         ).fetchall()
         rows.sort(key=lambda r: (datetime.fromisoformat(r[1]), r[0]), reverse=True)
         return [r[0] for r in rows]
@@ -117,7 +119,8 @@ class SqliteRunIndex:
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (AC-37)."""
         rows = self._db.execute(
-            "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs GROUP BY type, name"
+            "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs "
+            "WHERE run_mode = 'backtest' GROUP BY type, name"
         )
         return {(t, n): c for t, n, c in rows}
 
@@ -135,12 +138,12 @@ class ReadOnlyRunIndex:
 
     @staticmethod
     def _where(f: RunFilter) -> tuple[str, list[str]]:
-        """The WHERE clause of a filter; every value is a bound parameter (plan 1.3). Stored runs
-        are all `backtest` and `done` (plan 1.7), so any other `mode` or `status` matches none."""
+        """The WHERE clause of a filter; every value is a bound parameter (plan 1.3)."""
         clauses, args = [], []
         for column, value in (
             ("type", f.type), ("name", f.name), ("symbol", f.symbol),
             ("timeframe", f.timeframe), ("requester", f.requester),
+            ("run_mode", f.mode), ("run_status", f.status),
         ):  # fmt: skip
             if value is not None:
                 clauses.append(f"{column} = ?")
@@ -154,8 +157,6 @@ class ReadOnlyRunIndex:
         if f.created_after is not None:
             clauses.append("julianday(created_utc) > julianday(?)")
             args.append(f.created_after.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
-        if f.mode not in (None, STORED_MODE) or f.status not in (None, STORED_STATUS):
-            clauses.append("0")
         return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), args
 
     def find(
@@ -188,9 +189,20 @@ class ReadOnlyRunIndex:
     def counts(self) -> dict[tuple[str, str], int]:
         """Distinct `record_sha256` per (type, name) (B1-run-store AC-37)."""
         rows = self._db.execute(
-            "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs GROUP BY type, name"
+            "SELECT type, name, COUNT(DISTINCT record_sha256) FROM runs "
+            "WHERE run_mode = 'backtest' GROUP BY type, name"
         )
         return {(t, n): c for t, n, c in rows}
+
+    def running_ids(self, type_: str, name: str) -> list[str]:
+        """The ID of every `running` run of that type and name, oldest first (B3-live-runner
+        AC-47)."""
+        rows = self._db.execute(
+            "SELECT run_id FROM runs WHERE type = ? AND name = ? AND run_status = 'running' "
+            "ORDER BY run_id",
+            (type_, name),
+        )
+        return [r[0] for r in rows]
 
     def type_runs(self) -> dict[str, int]:
         """Indexed rows per type."""

@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Literal
 
 from backtester.domain.runs.record import record_sha256
+from backtester.domain.runs.summary import run_mode, run_status
 
 DEFAULT_TIER_N = 10
 
@@ -31,6 +32,8 @@ class IndexRow:
     record_sha256: str
     trades: int
     net_usd: float
+    run_mode: str = "backtest"
+    run_status: str = "done"
 
 
 def _need(source: object, file: str, *path: str) -> object:
@@ -83,6 +86,8 @@ def index_row(run_id: str, record: dict, metrics: dict) -> IndexRow:
         record_sha256=record_sha256(record),
         trades=int(_need(metrics, "metrics.json", "trades")),  # type: ignore[call-overload]
         net_usd=float(_need(metrics, "metrics.json", "net_usd")),  # type: ignore[arg-type]
+        run_mode=run_mode(record),
+        run_status=run_status(record),
     )
 
 

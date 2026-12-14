@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS runs (
     requester TEXT NOT NULL,
     record_sha256 TEXT NOT NULL,
     trades INTEGER NOT NULL,
-    net_usd REAL NOT NULL
+    net_usd REAL NOT NULL,
+    run_mode TEXT NOT NULL DEFAULT 'backtest',
+    run_status TEXT NOT NULL DEFAULT 'done'
 );
 CREATE INDEX IF NOT EXISTS runs_type_name ON runs (type, name);
 CREATE INDEX IF NOT EXISTS runs_symbol ON runs (symbol);
@@ -109,17 +111,41 @@ CREATE TABLE IF NOT EXISTS worker_heartbeat (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     utc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS live_runs (
+    magic INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL UNIQUE,
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    name TEXT NOT NULL,
+    requester TEXT NOT NULL,
+    warmup_from TEXT NOT NULL,
+    login INTEGER NOT NULL,
+    server TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    created_utc TEXT NOT NULL,
+    started_utc TEXT,
+    claimed_utc TEXT,
+    stop_requested_utc TEXT,
+    keep_positions INTEGER NOT NULL DEFAULT 0,
+    stop_taken_utc TEXT,
+    ended_utc TEXT,
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS live_runs_status ON live_runs (status);
+CREATE TABLE IF NOT EXISTS live_heartbeat (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    utc TEXT NOT NULL
+);
 """
 
 
-def _add_job_columns(db: sqlite3.Connection) -> None:
-    """The `jobs` columns schemas 6 and 7 added, for a table an older version created (B4-launcher
-    AC-19). Another connection may migrate at the same time, so the columns are read again under
-    the write lock before any is added."""
-    columns = ("overrides_json", "rerun_of", "origin_json", "save_as")
+def _add_columns(db: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """The columns (name to definition) a table of an older schema lacks. Another connection may
+    migrate at the same time, so they are read again under the write lock before any is added."""
 
     def missing() -> list[str]:
-        have = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+        have = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
         return [c for c in columns if c not in have]
 
     if not missing():
@@ -127,11 +153,28 @@ def _add_job_columns(db: sqlite3.Connection) -> None:
     db.execute("BEGIN IMMEDIATE")
     try:
         for column in missing():
-            db.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {columns[column]}")
     except BaseException:
         db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
+
+
+def migrate(db: sqlite3.Connection) -> None:
+    """Add what schemas 6 to 8 added to tables an older version created: the `jobs` columns
+    (B4-launcher AC-19) and the `runs` mode and status, which old rows get as `backtest` and
+    `done` (B3-live-runner D-1)."""
+    _add_columns(
+        db, "jobs", {c: "TEXT" for c in ("overrides_json", "rerun_of", "origin_json", "save_as")}
+    )
+    _add_columns(
+        db,
+        "runs",
+        {
+            "run_mode": "TEXT NOT NULL DEFAULT 'backtest'",
+            "run_status": "TEXT NOT NULL DEFAULT 'done'",
+        },
+    )
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -142,7 +185,7 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA busy_timeout = 5000")
     db.execute("PRAGMA journal_mode = WAL")
     db.executescript(SCHEMA)
-    _add_job_columns(db)
+    migrate(db)
     db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return db
 
@@ -154,7 +197,7 @@ class SqliteCatalog:
         self._db.execute("PRAGMA busy_timeout = 5000")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
-        _add_job_columns(self._db)
+        migrate(self._db)
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:

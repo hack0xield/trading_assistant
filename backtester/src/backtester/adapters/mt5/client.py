@@ -16,7 +16,18 @@ import httpx
 from backtester.domain.market.broker import Bar, BrokerProfile, Tick
 
 CONNECT_TIMEOUT = 10.0  # AC-18
-READ_TIMEOUTS = {"bars": 60.0, "ticks": 60.0, "open": 30.0, "close": 30.0}  # AC-19
+READ_TIMEOUTS = {  # AC-19
+    "bars": 60.0,
+    "ticks": 60.0,
+    "open": 30.0,
+    "close": 30.0,
+    "place": 30.0,
+    "modify": 30.0,
+    "cancel": 30.0,
+    "stops": 30.0,
+}
+# MT5 order types 2..5 (ORDER_TYPE_BUY_LIMIT .. ORDER_TYPE_SELL_STOP) as (type, side).
+ORDER_KINDS = {2: ("limit", "buy"), 3: ("limit", "sell"), 4: ("stop", "buy"), 5: ("stop", "sell")}
 DEFAULT_READ_TIMEOUT = 10.0
 EPOCH = datetime(1970, 1, 1)
 
@@ -148,13 +159,141 @@ class Mt5:
             raise Mt5Error("MT5 bridge sent an unexpected answer: symbols")
         return [{"symbol": s, **r} for s, r in zip(plain, result, strict=True)]
 
+    def _plain(self, broker_name: str) -> str:
+        for plain, name in self.profile.symbols.items():
+            if name == broker_name:
+                return plain
+        return broker_name
+
+    def _utc(self, server_seconds: int) -> datetime | None:
+        return self.to_utc(int(server_seconds) * 1000) if server_seconds else None
+
+    def _server_seconds(self, utc: datetime | None) -> int:
+        return 0 if utc is None else int((self._rule.to_server(utc) - EPOCH).total_seconds())
+
     def positions(self, symbol: str | None = None) -> list[dict]:
+        """Positions as the bridge sends them (`symbol` is the broker name), plus `side` and
+        `time_utc`."""
         args = {} if symbol is None else {"symbol": self.broker_name(symbol)}
-        return self.client.call("positions", args)
+        rows = self.client.call("positions", args)
+        return [
+            {**p, "side": "buy" if p["type"] == 0 else "sell", "time_utc": self._utc(p["time"])}
+            for p in rows
+        ]
 
-    def open(self, symbol: str, side: str, volume: float, magic: int, comment: str) -> dict:
+    def orders(self, magic: int) -> list[dict]:
+        rows = self.client.call("orders", {"magic": magic})
+        out = []
+        for o in rows:
+            kind, side = ORDER_KINDS.get(int(o["type"]), (None, None))
+            out.append(
+                {
+                    "ticket": o["ticket"],
+                    "symbol": self._plain(o["symbol"]),
+                    "type": kind,
+                    "side": side,
+                    "volume": o["volume"],
+                    "price": o["price"],
+                    "sl": o["sl"],
+                    "tp": o["tp"],
+                    "expires_utc": self._utc(o["expires"]),
+                    "magic": o["magic"],
+                    "comment": o["comment"],
+                }
+            )
+        return out
+
+    def deals(self, magic: int, start_utc: datetime, end_utc: datetime) -> list[dict]:
+        rows = self.client.call("deals", {"magic": magic} | self._server_range(start_utc, end_utc))
+        return [
+            {
+                "ticket": d["ticket"],
+                "order": d["order"],
+                "position": d["position"],
+                "time_utc": self.to_utc(int(d["time"]) * 1000),
+                "side": "buy" if d["type"] == 0 else "sell",
+                "entry": "in" if d["entry"] == 0 else "out",
+                "volume": d["volume"],
+                "price": d["price"],
+                "commission": d["commission"],
+                "swap": d["swap"],
+                "profit": d["profit"],
+                "reason": d["reason"],
+                "magic": d["magic"],
+            }
+            for d in rows
+        ]
+
+    def open(
+        self,
+        symbol: str,
+        side: str,
+        volume: float,
+        magic: int,
+        comment: str,
+        sl: float | None = None,
+        tp: float | None = None,
+    ) -> dict:
         args = {"symbol": self.broker_name(symbol), "side": side, "volume": volume}
-        return self.client.call("open", args | {"magic": magic, "comment": comment})
+        args |= {"magic": magic, "comment": comment}
+        if sl is not None:
+            args["sl"] = sl
+        if tp is not None:
+            args["tp"] = tp
+        return self.client.call("open", args)
 
-    def close(self, ticket: int) -> dict:
-        return self.client.call("close", {"ticket": ticket})
+    def close(self, ticket: int, volume: float | None = None) -> dict:
+        args: dict = {"ticket": ticket}
+        if volume is not None:
+            args["volume"] = volume
+        return self.client.call("close", args)
+
+    def place(
+        self,
+        symbol: str,
+        type: str,  # noqa: A002 (the bridge's argument name)
+        side: str,
+        volume: float,
+        price: float,
+        sl: float | None,
+        tp: float | None,
+        expires_utc: datetime | None,
+        magic: int,
+        comment: str,
+    ) -> dict:
+        args = {
+            "symbol": self.broker_name(symbol),
+            "type": type,
+            "side": side,
+            "volume": volume,
+            "price": price,
+            "sl": sl or 0.0,
+            "tp": tp or 0.0,
+            "expires": self._server_seconds(expires_utc),
+            "magic": magic,
+            "comment": comment,
+        }
+        return self.client.call("place", args)
+
+    def modify(
+        self,
+        ticket: int,
+        price: float,
+        sl: float | None,
+        tp: float | None,
+        expires_utc: datetime | None,
+    ) -> dict:
+        args = {
+            "ticket": ticket,
+            "price": price,
+            "sl": sl or 0.0,
+            "tp": tp or 0.0,
+            "expires": self._server_seconds(expires_utc),
+        }
+        return self.client.call("modify", args)
+
+    def cancel(self, ticket: int) -> dict:
+        return self.client.call("cancel", {"ticket": ticket})
+
+    def stops(self, ticket: int, sl: float | None, tp: float | None) -> dict:
+        return self.client.call("stops", {"ticket": ticket, "sl": sl or 0.0, "tp": tp or 0.0})

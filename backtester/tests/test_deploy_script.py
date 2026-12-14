@@ -29,6 +29,12 @@ def healthy_status() -> list[dict]:
             "match": ["inspect", "cid-worker"],
             "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
         },
+        {"match": ["compose", "ps", "-a", "-q", "live"], "stdout": "cid-live\n"},
+        {
+            "match": ["inspect", "cid-live"],
+            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
+        },
+        {"match": ["exec", "live"], "stdout": "2\n"},
         {
             "match": ["inspect", "cid-mt5"],
             "stdout": "running healthy 2026-12-07T10:02:11Z sha256:m\n",
@@ -86,6 +92,15 @@ def test_deploy_exits_with_status_code(project: Path, target: str) -> None:
     assert "mt5 running healthy" in result.stdout
     up = compose_calls(calls, "up")
     assert up == [["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "300"]]
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_ac_50_deploy_brings_up_live_and_status_counts_its_runs(project: Path, target: str) -> None:
+    """B3-live-runner AC-50: the `live` service is up and status shows its running runs."""
+    result, _ = deploy(project, target, healthy_status())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "live running healthy" in result.stdout
+    assert "live runs: 2 running" in result.stdout
 
 
 def test_ac2_missing_target_file(project: Path) -> None:
@@ -398,6 +413,8 @@ def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
         {"match": ["inspect", "cid-refdata"], "stdout": "healthy\n"},
         {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
         {"match": ["inspect", "cid-worker"], "stdout": "healthy\n"},
+        {"match": ["compose", "ps", "-a", "-q", "live"], "stdout": "cid-live\n"},
+        {"match": ["inspect", "cid-live"], "stdout": "healthy\n"},
         {"match": ["compose", "logs", "api"], "stdout": "api log line\n"},
     ]
     result, calls = deploy(project, "server", scenario)
@@ -424,6 +441,7 @@ def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
         ["logs", "--no-color", "--tail", "100", "api"],
         ["logs", "--no-color", "--tail", "100", "refdata"],
         ["logs", "--no-color", "--tail", "100", "worker"],
+        ["logs", "--no-color", "--tail", "100", "live"],
     ]
 
 
@@ -473,11 +491,12 @@ def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(proje
         {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
         {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
         {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
+        {"match": ["compose", "ps", "-a", "-q", "live"], "stdout": "cid-live\n"},
         {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
         {"match": ["inspect", "cid-proxy"], "stdout": "starting\n"},
         *[
             {"match": ["inspect", f"cid-{name}"], "stdout": "healthy\n"}
-            for name in ("mt5", "api", "refdata", "worker")
+            for name in ("mt5", "api", "refdata", "worker", "live")
         ],
         {"match": ["compose", "logs", "proxy"], "stdout": "proxy log line\n"},
     ]

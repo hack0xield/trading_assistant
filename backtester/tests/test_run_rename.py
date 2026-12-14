@@ -62,7 +62,7 @@ def test_the_record_and_the_index_row_change_together(paths: tuple[Path, Path]) 
     new = index_row(RUN, expected, METRICS)
     assert row(db) == (
         RUN, new.created_utc, "sample_ma_cross", "test1", "EURUSD", "H1", "2025-03-03",
-        "2025-03-03", "admin", new.record_sha256, 2, 50.0,
+        "2025-03-03", "admin", new.record_sha256, 2, 50.0, "backtest", "done",
     )  # fmt: skip
     assert new.record_sha256 == expected["record_sha256"]
 

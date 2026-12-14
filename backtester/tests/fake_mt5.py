@@ -29,6 +29,17 @@ ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = 2
 TRADE_ACTION_DEAL = 1
 ORDER_TYPE_BUY = 0
 ORDER_TYPE_SELL = 1
+ORDER_TYPE_BUY_LIMIT = 2
+ORDER_TYPE_SELL_LIMIT = 3
+ORDER_TYPE_BUY_STOP = 4
+ORDER_TYPE_SELL_STOP = 5
+TRADE_ACTION_PENDING = 5
+TRADE_ACTION_SLTP = 6
+TRADE_ACTION_MODIFY = 7
+TRADE_ACTION_REMOVE = 8
+ORDER_TIME_SPECIFIED = 2
+DEAL_ENTRY_IN = 0
+DEAL_ENTRY_OUT = 1
 ORDER_FILLING_FOK = 0
 ORDER_FILLING_IOC = 1
 ORDER_FILLING_RETURN = 2
@@ -110,6 +121,8 @@ class FakeMt5:
     ticks: dict[str, list[dict]] = field(default_factory=dict)
     last_tick_msc: dict[str, int] = field(default_factory=dict)
     positions: list[dict] = field(default_factory=list)
+    orders: list[dict] = field(default_factory=list)  # pending orders
+    deals: list[dict] = field(default_factory=list)  # the deal history
     open_retcode: int = TRADE_RETCODE_DONE
     close_failures: int = 0  # close attempts to answer with a rejection before one succeeds
     next_ticket: int = 900001
@@ -207,33 +220,121 @@ class FakeMt5:
             found = [p for p in found if p["symbol"] == kwargs["symbol"]]
         if "ticket" in kwargs:
             found = [p for p in found if p["ticket"] == kwargs["ticket"]]
-        return tuple(SimpleNamespace(**p) for p in found)
+        defaults = {"price_open": 0.0, "sl": 0.0, "tp": 0.0, "profit": 0.0, "swap": 0.0, "time": 0}
+        return tuple(SimpleNamespace(**(defaults | p)) for p in found)
+
+    def orders_get(self, **kwargs: Any) -> tuple[SimpleNamespace, ...]:
+        self._record("orders_get", (), kwargs, time.perf_counter())
+        found = self.orders
+        if "ticket" in kwargs:
+            found = [o for o in found if o["ticket"] == kwargs["ticket"]]
+        return tuple(SimpleNamespace(**o) for o in found)
+
+    def history_deals_get(self, start: datetime, end: datetime) -> tuple[SimpleNamespace, ...]:
+        self._record("history_deals_get", (start, end), {}, time.perf_counter())
+        lo, hi = start.timestamp(), end.timestamp()
+        return tuple(SimpleNamespace(**d) for d in self.deals if lo <= d["time"] <= hi)
+
+    def _ticket(self) -> int:
+        ticket, self.next_ticket = self.next_ticket, self.next_ticket + 1
+        return ticket
+
+    def _deal(self, order: int, position: int, request: dict, entry: int, volume: float) -> None:
+        self.deals.append(
+            {
+                "ticket": self._ticket(),
+                "order": order,
+                "position_id": position,
+                "time": self.last_tick_msc.get(request["symbol"], 1_782_900_000_000) // 1000,
+                "type": request["type"],
+                "entry": entry,
+                "volume": volume,
+                "price": request.get("price", 0.0),
+                "commission": 0.0,
+                "swap": 0.0,
+                "profit": 0.0,
+                "reason": 0,
+                "magic": request.get("magic", 0),
+                "symbol": request["symbol"],
+            }
+        )
+
+    def _done(self, order: int) -> SimpleNamespace:
+        return SimpleNamespace(retcode=TRADE_RETCODE_DONE, comment="Request executed", order=order)
 
     def order_send(self, request: dict) -> SimpleNamespace | None:
         self._record("order_send", (request,), {}, time.perf_counter())
+        action = request["action"]
+        if action == TRADE_ACTION_PENDING:
+            ticket = self._ticket()
+            self.orders.append(
+                {
+                    "ticket": ticket,
+                    "symbol": request["symbol"],
+                    "type": request["type"],
+                    "volume_current": request["volume"],
+                    "price_open": request["price"],
+                    "sl": request.get("sl", 0.0),
+                    "tp": request.get("tp", 0.0),
+                    "time_expiration": self._expiration(request),
+                    "magic": request["magic"],
+                    "comment": request["comment"],
+                }
+            )
+            return self._done(ticket)
+        if action == TRADE_ACTION_MODIFY:
+            for o in self.orders:
+                if o["ticket"] == request["order"]:
+                    o.update(
+                        price_open=request["price"],
+                        sl=request["sl"],
+                        tp=request["tp"],
+                        time_expiration=self._expiration(request),
+                    )
+            return self._done(request["order"])
+        if action == TRADE_ACTION_REMOVE:
+            self.orders = [o for o in self.orders if o["ticket"] != request["order"]]
+            return self._done(request["order"])
+        if action == TRADE_ACTION_SLTP:
+            for p in self.positions:
+                if p["ticket"] == request["position"]:
+                    p.update(sl=request["sl"], tp=request["tp"])
+            return self._done(request["position"])
         if "position" in request:
             if self.close_failures > 0:
                 self.close_failures -= 1
                 return SimpleNamespace(retcode=10004, comment="Requote", order=0)
-            self.positions = [p for p in self.positions if p["ticket"] != request["position"]]
-            ticket, self.next_ticket = self.next_ticket, self.next_ticket + 1
-            return SimpleNamespace(
-                retcode=TRADE_RETCODE_DONE, comment="Request executed", order=ticket
-            )
+            ticket = self._ticket()
+            for p in self.positions:
+                if p["ticket"] == request["position"]:
+                    self._deal(ticket, p["ticket"], request, DEAL_ENTRY_OUT, request["volume"])
+                    p["volume"] = round(p["volume"] - request["volume"], 8)
+            self.positions = [p for p in self.positions if p["volume"] > 0]
+            return self._done(ticket)
         if self.open_retcode != TRADE_RETCODE_DONE:
             return SimpleNamespace(retcode=self.open_retcode, comment="Market closed", order=0)
-        ticket, self.next_ticket = self.next_ticket, self.next_ticket + 1
+        ticket = self._ticket()
+        position = ticket + self.position_ticket_offset
         self.positions.append(
             {
-                "ticket": ticket + self.position_ticket_offset,
+                "ticket": position,
                 "symbol": request["symbol"],
                 "type": request["type"],
                 "volume": request["volume"],
+                "price_open": request.get("price", 0.0),
+                "sl": request.get("sl", 0.0),
+                "tp": request.get("tp", 0.0),
                 "magic": request["magic"],
                 "comment": request["comment"],
             }
         )
-        return SimpleNamespace(retcode=TRADE_RETCODE_DONE, comment="Request executed", order=ticket)
+        self._deal(ticket, position, request, DEAL_ENTRY_IN, request["volume"])
+        return self._done(ticket)
+
+    @staticmethod
+    def _expiration(request: dict) -> int:
+        expiration = request.get("expiration")
+        return int(expiration.timestamp()) if expiration is not None else 0
 
     def sent_orders(self) -> list[dict]:
         return [c.args[0] for c in self.calls if c.name == "order_send"]

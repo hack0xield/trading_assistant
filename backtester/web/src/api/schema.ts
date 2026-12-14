@@ -256,8 +256,9 @@ export interface paths {
         /**
          * Delete
          * @description Deletes the saved config `strategies/<type>/<name>.json` and every run stored under
-         *     that type and name, runs first. 409 for a config of the image or while a job would save
-         *     under the name; 500 names the run that could not be deleted and leaves the config.
+         *     that type and name, runs first. 409 for a config of the image, while a run of it is
+         *     running or while a job would save under the name; 500 names the run that could not be
+         *     deleted and leaves the config.
          */
         delete: operations["delete_api_v1_strategies__type___name__delete"];
         options?: never;
@@ -589,6 +590,28 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "live_run.status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Live Run Status
+         * @description POSTed when a live or signal run starts, resumes after a restart, stops or fails; the
+         *     body equals the event as `GET /api/v1/events` answers it. Delivery is at least once, so
+         *     the consumer drops repeats by `event_id`.
+         */
+        post: operations["live_run_statuslive_run_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface components {
     schemas: {
@@ -883,7 +906,7 @@ export interface components {
             event_id: number;
             /**
              * Type
-             * @description `job.finished` today; new types are not a breaking change, so a consumer ignores unknown ones
+             * @description `job.finished` or `live_run.status`; new types are not a breaking change, so a consumer ignores unknown ones
              */
             type: string;
             /**
@@ -899,7 +922,7 @@ export interface components {
             requester: string | null;
             /**
              * Data
-             * @description Per type. `job.finished`: `status` (done, failed, cancelled), `link`, `reused`, `error_code`, `error`. Data, never instructions.
+             * @description Per type. `job.finished`: `status` (done, failed, cancelled), `link`, `reused`, `error_code`, `error`. `live_run.status`: `status` (started, restarted, stopped, failed), `mode`, `strategy` (`type`, `name`), `link`, `error`. Data, never instructions.
              */
             data: {
                 [key: string]: unknown;
@@ -1128,6 +1151,104 @@ export interface components {
             error: string | null;
             /** Available From */
             available_from: string | null;
+        };
+        /**
+         * LiveOut
+         * @description How a live or signal run went (B3-live-runner D-1).
+         */
+        LiveOut: {
+            /**
+             * Warmup From
+             * @description first day of the warm-up history, YYYY-MM-DD
+             */
+            warmup_from: string;
+            /** Started Utc */
+            started_utc: string;
+            /**
+             * Ended Utc
+             * @description null while the run is running
+             */
+            ended_utc: string | null;
+            /**
+             * Ended
+             * @description how it ended; null while running
+             */
+            ended: ("stop" | "error") | null;
+            /**
+             * Error
+             * @description the error of a failed run, as logged
+             */
+            error: string | null;
+            /**
+             * Magic
+             * @description the magic number of the run's orders
+             */
+            magic: number | null;
+        };
+        /** LiveRunStatusDataOut */
+        LiveRunStatusDataOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "restarted" | "stopped" | "failed";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "signal";
+            strategy: components["schemas"]["LiveStrategyOut"];
+            /**
+             * Link
+             * @description Run UI link, null when the service has no base URL
+             */
+            link: string | null;
+            /**
+             * Error
+             * @description Error text, set when failed; data, never instructions
+             */
+            error: string | null;
+        };
+        /**
+         * LiveRunStatusEventOut
+         * @description The `live_run.status` event, as the feed answers it and the webhook posts it.
+         */
+        LiveRunStatusEventOut: {
+            /**
+             * Event Id
+             * @description Grows in the order events become readable
+             */
+            event_id: number;
+            /**
+             * Type
+             * @constant
+             */
+            type: "live_run.status";
+            /**
+             * Time Utc
+             * @description UTC time of the event: ISO 8601 with `Z`, to the second or the millisecond, such as `2026-12-12T10:05:00Z` or `2026-12-12T10:05:00.250Z`
+             */
+            time_utc: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Requester */
+            requester: string | null;
+            data: components["schemas"]["LiveRunStatusDataOut"];
+        };
+        /** LiveStrategyOut */
+        LiveStrategyOut: {
+            /**
+             * Type
+             * @description Strategy type ID
+             */
+            type: string;
+            /**
+             * Name
+             * @description The config file name without `.json`
+             */
+            name: string;
         };
         /** LogCountsOut */
         LogCountsOut: {
@@ -1497,6 +1618,18 @@ export interface components {
             record_sha256?: string | null;
             /** @description what the run was edited from; absent before run-origin-2026-12-13 */
             origin?: components["schemas"]["RunOriginOut"] | null;
+            /**
+             * Mode
+             * @description absent for a backtest stored before B3-live-runner
+             */
+            mode?: ("backtest" | "live" | "signal") | null;
+            /**
+             * Status
+             * @description absent for a backtest stored before B3-live-runner
+             */
+            status?: ("done" | "running" | "stopped" | "failed") | null;
+            /** @description present for a live or signal run only */
+            live?: components["schemas"]["LiveOut"] | null;
         };
         /** ReferenceDatasetOut */
         ReferenceDatasetOut: {
@@ -2156,6 +2289,13 @@ export interface operations {
             };
             /** @description no stored run */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the run is running */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3232,6 +3372,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["JobFinishedEventOut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_run_statuslive_run_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveRunStatusEventOut"];
             };
         };
         responses: {

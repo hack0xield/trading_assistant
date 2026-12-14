@@ -79,7 +79,7 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (7,)  # run-origin-2026-12-13 1.10
+    assert conn.execute("PRAGMA user_version").fetchone() == (9,)  # B3-live-runner 2.3
 
 
 def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
@@ -101,4 +101,24 @@ def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
     assert {"origin_json", "save_as"} <= columns
     assert conn.execute("SELECT origin_json, save_as FROM jobs").fetchone() == (None, None)
-    assert conn.execute("PRAGMA user_version").fetchone() == (7,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (9,)
+
+
+def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path) -> None:
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    added = ",\n    run_mode TEXT NOT NULL DEFAULT 'backtest'"
+    added += ",\n    run_status TEXT NOT NULL DEFAULT 'done'"
+    schema_7 = SCHEMA.replace(added, "")
+    assert schema_7 != SCHEMA
+    conn.executescript(schema_7)
+    conn.execute(
+        "INSERT INTO runs VALUES ('R1', 'c', 't', 'n', 'S', 'M1', 'a', 'b', 'admin', 'h', 1, 2.0)"
+    )
+    conn.execute("PRAGMA user_version = 7")
+    conn.commit()
+    conn.close()
+    SqliteCatalog(db).close()
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT run_mode, run_status FROM runs").fetchone() == ("backtest", "done")
+    assert conn.execute("PRAGMA user_version").fetchone() == (9,)

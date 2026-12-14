@@ -22,6 +22,14 @@ from backtester.adapters.storage.run_files import STAGING
 DELETES = threading.Lock()
 
 
+class RunRunning(Exception):
+    """The run is still running, so it is not deleted (B3-live-runner AC-47)."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(run_id)
+        self.run_id = run_id
+
+
 class DeleteFailed(Exception):
     """Removing a run failed; `reason` says why."""
 
@@ -33,7 +41,8 @@ class DeleteFailed(Exception):
 def delete_run(runs_root: Path, index_path: Path, run_id: str) -> bool:
     """Delete the run `run_id`, an ID that passed `is_run_id`; False when no run is stored under
     it, after removing what an earlier failed delete left in `.partial/` (AC-52). Raises
-    `DeleteFailed` when the index or a file can't be changed (AC-41)."""
+    `DeleteFailed` when the index or a file can't be changed (AC-41), and `RunRunning` for a run
+    the index says is running (B3-live-runner AC-47)."""
     folder = runs_root / run_id
     leftover = runs_root / STAGING / run_id
     if not folder.is_dir():
@@ -50,6 +59,9 @@ def delete_run(runs_root: Path, index_path: Path, run_id: str) -> bool:
     try:
         db.execute("BEGIN IMMEDIATE")
         try:
+            row = db.execute("SELECT run_status FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            if row is not None and row[0] == "running":
+                raise RunRunning(run_id)
             db.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
             leftover.parent.mkdir(exist_ok=True)
             os.rename(folder, leftover)

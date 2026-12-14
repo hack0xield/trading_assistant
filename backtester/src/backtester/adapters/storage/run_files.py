@@ -24,9 +24,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -54,6 +55,9 @@ from backtester.domain.runs.chart import (
 from backtester.domain.runs.log import LEVELS, LogRow
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.signals import Signal
+
+if TYPE_CHECKING:
+    from backtester.app.live import StoredLive
 
 STAGING = ".partial"
 # Rows per Parquet row group of the bars and elements: a chart range reads whole row groups, so a
@@ -340,6 +344,160 @@ class RunFiles:
             shutil.rmtree(staging, ignore_errors=True)
             raise
         return str(final)
+
+
+class RunSealed(Exception):
+    """The run folder is sealed: its run has ended, and nothing is written into it any more."""
+
+
+class LiveRunFiles:
+    """The folder of a live or signal run, which grows while the run runs (B3-live-runner D-1,
+    AC-43). It is made in `<root>` at once and each file is replaced whole through a temp file
+    and `os.replace`, so a reader sees an old file or a new one, never half of one. No
+    `quality.json`: a live run has none. After `seal` any write raises `RunSealed`."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._sealed: set[str] = set()
+
+    def _put(self, folder: Path, name: str, write: Callable[[Path], None]) -> None:
+        temp = folder / f".{name}.tmp"
+        try:
+            write(temp)
+            os.replace(temp, folder / name)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+
+    def _json(self, folder: Path, name: str, obj: object) -> None:
+        self._put(folder, name, lambda p: p.write_text(json_text(obj), encoding="utf-8"))
+
+    def _table(self, folder: Path, name: str, table: pa.Table) -> None:
+        self._put(
+            folder,
+            name,
+            lambda p: pq.write_table(table, p, row_group_size=ROW_GROUP_ROWS),
+        )
+
+    def _folder(self, run_id: str) -> Path:
+        if run_id in self._sealed:
+            raise RunSealed(f"run {run_id} is sealed")
+        folder = self.root / run_id
+        if not folder.is_dir():
+            raise FileNotFoundError(f"no run folder {folder}")
+        return folder
+
+    def create(self, run_id: str, record: dict) -> str:
+        """The folder with `record.json` and empty files, so every endpoint reads it from the
+        start; raises `RunExists` when the folder is there. It is written in the staging folder
+        and renamed into place, so a process killed meanwhile leaves no run folder, and the
+        staging folder it left is replaced at the next `create`."""
+        folder = self.root / run_id
+        if folder.exists():
+            raise RunExists(f"run folder {folder} already exists")
+        staging = self.root / STAGING / run_id
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True)
+        try:
+            self._json(staging, "record.json", record)
+            self._json(staging, "metrics.json", {})
+            for name, table in (
+                ("trades.parquet", trades_table([])),
+                ("bars.parquet", bars_table({})),
+                ("elements.parquet", elements_table([])),
+                ("orders.parquet", orders_table([])),
+                ("signals.parquet", signals_table([])),
+                ("equity.parquet", equity_table([])),
+                ("log.parquet", log_table([])),
+            ):
+                self._table(staging, name, table)
+            if folder.exists():
+                raise RunExists(f"run folder {folder} already exists")
+            os.rename(staging, folder)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        return str(folder)
+
+    def update(
+        self,
+        run_id: str,
+        *,
+        record: dict,
+        metrics: dict,
+        trades: list[Trade],
+        bars: Mapping[Timeframe, Sequence[Bar]],
+        elements: list[ElementRow],
+        orders: list[OrderEvent],
+        signals: list[Signal],
+        equity: Sequence[EquityPoint],
+        log: Sequence[LogRow],
+    ) -> None:
+        """Replace every file with what the run has now. The data files come first and
+        `record.json` last, so a record never describes more than the files hold."""
+        folder = self._folder(run_id)
+        self._json(folder, "metrics.json", metrics)
+        self._table(folder, "trades.parquet", trades_table(trades))
+        self._table(folder, "bars.parquet", bars_table(bars))
+        self._table(folder, "elements.parquet", elements_table(elements))
+        self._table(folder, "orders.parquet", orders_table(orders))
+        self._table(folder, "signals.parquet", signals_table(signals))
+        self._table(folder, "equity.parquet", equity_table(equity))
+        self._table(folder, "log.parquet", log_table(log))
+        self._json(folder, "record.json", record)
+
+    def load(self, run_id: str) -> StoredLive:
+        """Read the record and the data files back into the objects `update` took, for a resume
+        (D-5). Rows come in the order the files keep them."""
+        from backtester.app.live import StoredLive  # lazy: the API imports this module too
+
+        folder = self.root / run_id
+        record = json.loads((folder / "record.json").read_text(encoding="utf-8"))
+
+        def rows(name: str) -> list[dict]:
+            return pq.read_table(folder / name).to_pylist()
+
+        bars: dict[Timeframe, list[Bar]] = {}
+        for r in rows("bars.parquet"):
+            bars.setdefault(Timeframe(r["timeframe"]), []).append(
+                Bar(
+                    r["time"], r["open"], r["high"], r["low"], r["close"],
+                    r["tick_volume"], r["spread"],
+                )
+            )  # fmt: skip
+        return StoredLive(
+            record=record,
+            trades=[
+                Trade(
+                    1 if r["direction"] == "long" else -1,
+                    r["entry_time"],
+                    r["entry_price"],
+                    r["exit_time"],
+                    r["exit_price"],
+                    r["volume"],
+                    r["points"],
+                    r["usd"],
+                    r["exit_reason"],
+                    r["initial_sl"],
+                    r["initial_tp"],
+                    r["ambiguous"],
+                    r["commission"],
+                    r["swap"],
+                )
+                for r in rows("trades.parquet")
+            ],  # fmt: skip
+            bars=bars,
+            elements=[ElementRow(**r) for r in rows("elements.parquet")],
+            orders=[OrderEvent(**r) for r in rows("orders.parquet")],
+            signals=[Signal(**r) for r in rows("signals.parquet")],
+            metrics=json.loads((folder / "metrics.json").read_text(encoding="utf-8")),
+        )
+
+    def seal(self, run_id: str, record: dict) -> None:
+        """Write the final `record.json`; the folder takes no write after it."""
+        folder = self._folder(run_id)
+        self._json(folder, "record.json", record)
+        self._sealed.add(run_id)
 
 
 class RunReader:

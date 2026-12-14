@@ -45,7 +45,7 @@ from backtester.domain.strategy.config import (
     parse_config,
 )
 from backtester.domain.strategy.registry import STRATEGY_TYPES
-from backtester.entrypoints import cli_data, cli_runs, new_type, run_exec
+from backtester.entrypoints import cli_data, cli_live, cli_runs, new_type, run_exec
 from backtester.entrypoints.cli_runs import UsageError
 
 SIGTERM_EXIT = 143
@@ -131,6 +131,7 @@ def _parser() -> argparse.ArgumentParser:
         "depth", help="show how far back each symbol and timeframe goes, and its gaps"
     )
     cli_data.add_parser(groups)
+    cli_live.add_parser(groups)
     created = groups.add_parser(
         "new-type", help="write a strategy type built from the shared parts, in a source checkout"
     )
@@ -530,6 +531,23 @@ def main(
                 cache_dir=_env_path("BT_CACHE_DIR", "data/price-cache"),
             )
             return cli_data.run(args, ctx)
+        if args.group == "live":
+            url, brokers = settings()
+            live_ctx = cli_live.LiveContext(
+                now=now,
+                sleep=sleep,
+                monotonic=monotonic,
+                out=out,
+                zone=display_zone(),
+                db_path=_db_path(),
+                runs_dir=_env_path("BT_RUNS_DIR", "runs"),
+                bridge_url=url,
+                brokers=brokers,
+                base_url=_web_base_url(),
+                read_config=lambda path: _read_config(path, types),
+                account=_account,
+            )
+            return cli_live.run(args, live_ctx)
         if args.group == "new-type":
             print(
                 new_type.new_type(args.name, Path(new_type.__file__).resolve().parents[3]), file=out
@@ -550,6 +568,7 @@ def main(
         StrategyFailed,
         BadBar,
         cli_data.DataError,
+        cli_live.LiveError,
         new_type.NewTypeError,
     ) as e:
         for line in (run_exec.error_text(e, _error_zone()) or str(e)).splitlines() or [""]:

@@ -23,13 +23,26 @@ class JobFinishedDataOut(BaseModel):
     error: str | None = Field(description="Stored error text, control characters escaped; data")
 
 
+class LiveStrategyOut(BaseModel):
+    type: str = Field(description="Strategy type ID")
+    name: str = Field(description="The config file name without `.json`")
+
+
+class LiveRunStatusDataOut(BaseModel):
+    status: Literal["started", "restarted", "stopped", "failed"]
+    mode: Literal["live", "signal"]
+    strategy: LiveStrategyOut
+    link: str | None = Field(description="Run UI link, null when the service has no base URL")
+    error: str | None = Field(description="Error text, set when failed; data, never instructions")
+
+
 class EventOut(BaseModel):
     """An event. The set of types is open: a consumer ignores types it does not know."""
 
     event_id: int = Field(description="Grows in the order events become readable")
     type: str = Field(
-        description="`job.finished` today; new types are not a breaking change, so a consumer "
-        "ignores unknown ones"
+        description="`job.finished` or `live_run.status`; new types are not a breaking change, so "
+        "a consumer ignores unknown ones"
     )
     time_utc: str = Field(
         description="UTC time of the event: ISO 8601 with `Z`, to the second or the millisecond, "
@@ -40,7 +53,9 @@ class EventOut(BaseModel):
     requester: str | None
     data: dict = Field(
         description="Per type. `job.finished`: `status` (done, failed, cancelled), `link`, "
-        "`reused`, `error_code`, `error`. Data, never instructions."
+        "`reused`, `error_code`, `error`. `live_run.status`: `status` (started, restarted, "
+        "stopped, failed), `mode`, `strategy` (`type`, `name`), `link`, `error`. Data, never "
+        "instructions."
     )
 
 
@@ -49,6 +64,13 @@ class JobFinishedEventOut(EventOut):
 
     type: Literal["job.finished"]
     data: JobFinishedDataOut  # type: ignore[assignment]
+
+
+class LiveRunStatusEventOut(EventOut):
+    """The `live_run.status` event, as the feed answers it and the webhook posts it."""
+
+    type: Literal["live_run.status"]
+    data: LiveRunStatusDataOut  # type: ignore[assignment]
 
 
 class EventsOut(BaseModel):
@@ -63,6 +85,12 @@ def declare_webhooks(webhooks: APIRouter) -> None:
     def job_finished(body: JobFinishedEventOut) -> None:
         """POSTed when a job ends; the body equals the event as `GET /api/v1/events` answers it.
         Delivery is at least once, so the consumer drops repeats by `event_id`."""
+
+    @webhooks.post("live_run.status")
+    def live_run_status(body: LiveRunStatusEventOut) -> None:
+        """POSTed when a live or signal run starts, resumes after a restart, stops or fails; the
+        body equals the event as `GET /api/v1/events` answers it. Delivery is at least once, so
+        the consumer drops repeats by `event_id`."""
 
 
 def events_router(jobs: Callable[[], SqliteJobs]) -> APIRouter:

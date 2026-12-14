@@ -7,7 +7,14 @@ from collections.abc import Iterator
 
 import bridge
 import pytest
-from fake_mt5 import ACCOUNT_TRADE_MODE_REAL, ORDER_FILLING_FOK, ORDER_FILLING_IOC, FakeMt5
+from fake_mt5 import (
+    ACCOUNT_TRADE_MODE_CONTEST,
+    ACCOUNT_TRADE_MODE_DEMO,
+    ACCOUNT_TRADE_MODE_REAL,
+    ORDER_FILLING_FOK,
+    ORDER_FILLING_IOC,
+    FakeMt5,
+)
 
 T0 = 1_782_900_000  # 2026-07-01 10:00:00 as server time counted as UTC
 
@@ -95,8 +102,14 @@ def test_allowed_operations() -> None:
         "bars",
         "ticks",
         "positions",
+        "orders",
+        "deals",
         "open",
         "close",
+        "place",
+        "modify",
+        "cancel",
+        "stops",
     }
 
 
@@ -257,6 +270,121 @@ def test_close_refused_on_non_demo_account(server: Server, fake: FakeMt5) -> Non
 
 def test_close_unknown_position(server: Server) -> None:
     assert server.call("close", {"ticket": 99}) == (400, {"error": "unknown position: 99"})
+
+
+# B3-live-runner AC-42
+
+TERMINAL_WRITES = {"order_send", "order_check"}
+NOT_DEMO = (422, {"error": "not a demo account, no order placed"})
+
+
+def _demo_position_and_pending_order(server: Server) -> tuple[int, int]:
+    """A position (with stops) and a pending order of magic 7, made on the demo account through
+    the bridge itself: their tickets."""
+    status, _ = server.call(
+        "open",
+        {
+            "symbol": "EURUSD",
+            "side": "buy",
+            "volume": 0.02,
+            "magic": 7,
+            "comment": "run",
+            "sl": 1.09,
+            "tp": 1.12,
+        },
+    )
+    assert status == 200
+    [position] = server.call("positions")[1]["result"]
+    status, body = server.call(
+        "place",
+        {
+            "symbol": "EURUSD",
+            "type": "limit",
+            "side": "buy",
+            "volume": 0.01,
+            "price": 1.09,
+            "sl": 1.08,
+            "tp": 1.12,
+            "expires": T0 + 3600,
+            "magic": 7,
+            "comment": "run",
+        },
+    )
+    assert status == 200
+    assert body["result"]["retcode"] == 10009
+    return position["ticket"], body["result"]["order"]
+
+
+def _write_calls(position: int, order: int) -> dict[str, dict]:
+    return {
+        "open": {
+            "symbol": "EURUSD",
+            "side": "sell",
+            "volume": 0.01,
+            "magic": 7,
+            "comment": "run",
+            "sl": 1.12,
+            "tp": 1.09,
+        },
+        "close": {"ticket": position, "volume": 0.01},
+        "place": {
+            "symbol": "EURUSD",
+            "type": "stop",
+            "side": "sell",
+            "volume": 0.01,
+            "price": 1.09,
+            "sl": 1.1,
+            "tp": 1.08,
+            "expires": T0 + 3600,
+            "magic": 7,
+            "comment": "run",
+        },
+        "modify": {"ticket": order, "price": 1.095, "sl": 1.085, "tp": 1.125, "expires": T0 + 7200},
+        "cancel": {"ticket": order},
+        "stops": {"ticket": position, "sl": 1.095, "tp": 1.13},
+    }
+
+
+@pytest.mark.parametrize("trade_mode", [ACCOUNT_TRADE_MODE_REAL, ACCOUNT_TRADE_MODE_CONTEST])
+@pytest.mark.parametrize("op", ["open", "close", "place", "modify", "cancel", "stops"])
+def test_ac_42_every_order_write_refused_on_non_demo_account(
+    server: Server, fake: FakeMt5, op: str, trade_mode: int
+) -> None:
+    position, order = _demo_position_and_pending_order(server)
+    before = len(fake.calls)
+    positions_before = server.call("positions")[1]["result"]
+    orders_before = server.call("orders", {"magic": 7})[1]["result"]
+    fake.trade_mode = trade_mode
+
+    assert server.call(op, _write_calls(position, order)[op]) == NOT_DEMO
+
+    assert not TERMINAL_WRITES & {c.name for c in fake.calls[before:]}
+    fake.trade_mode = ACCOUNT_TRADE_MODE_DEMO
+    assert server.call("positions")[1]["result"] == positions_before
+    assert server.call("orders", {"magic": 7})[1]["result"] == orders_before
+
+
+@pytest.mark.parametrize("op", ["open", "close", "place", "modify", "cancel", "stops"])
+def test_ac_42_order_writes_reach_the_terminal_on_demo(
+    server: Server, fake: FakeMt5, op: str
+) -> None:
+    position, order = _demo_position_and_pending_order(server)
+    before = len(fake.calls)
+
+    status, body = server.call(op, _write_calls(position, order)[op])
+
+    assert status == 200
+    assert body["result"]["retcode"] == 10009
+    assert "order_send" in {c.name for c in fake.calls[before:]}
+
+
+def test_ac_42_reads_still_answer_on_non_demo_account(server: Server, fake: FakeMt5) -> None:
+    _demo_position_and_pending_order(server)
+    fake.trade_mode = ACCOUNT_TRADE_MODE_REAL
+
+    assert server.call("positions")[0] == 200
+    assert server.call("orders", {"magic": 7})[0] == 200
+    assert server.call("deals", {"magic": 7, "from": T0 - 86400, "to": T0 + 86400})[0] == 200
 
 
 # AC-7
@@ -511,7 +639,20 @@ def test_symbols_gives_contract_size_and_profit_currency(server: Server, fake: F
 def test_positions(server: Server, fake: FakeMt5) -> None:
     fake.positions = [
         {"ticket": 11, "symbol": "EURUSD", "type": 0, "volume": 0.1, "magic": 7, "comment": "a"},
-        {"ticket": 12, "symbol": "XAUUSD", "type": 1, "volume": 0.01, "magic": 1, "comment": "b"},
+        {
+            "ticket": 12,
+            "symbol": "XAUUSD",
+            "type": 1,
+            "volume": 0.01,
+            "price_open": 2300.5,
+            "sl": 2310.0,
+            "tp": 2290.0,
+            "profit": 1.5,
+            "swap": -0.2,
+            "time": 1_782_900_000,
+            "magic": 1,
+            "comment": "b",
+        },
     ]
 
     assert server.call("positions", {"symbol": "XAUUSD"}) == (
@@ -523,6 +664,12 @@ def test_positions(server: Server, fake: FakeMt5) -> None:
                     "symbol": "XAUUSD",
                     "type": 1,
                     "volume": 0.01,
+                    "price_open": 2300.5,
+                    "sl": 2310.0,
+                    "tp": 2290.0,
+                    "profit": 1.5,
+                    "swap": -0.2,
+                    "time": 1_782_900_000,
                     "magic": 1,
                     "comment": "b",
                 }
@@ -657,3 +804,21 @@ def test_bad_body_is_logged(server: Server) -> None:
 
     [line] = server.log()
     assert (line["op"], line["result"]) == ("health", "bad request: body is not JSON")
+
+
+def test_deals_include_a_hand_close_of_the_runs_position(server: Server, fake: FakeMt5) -> None:
+    """6.4, AC-20: a close made by hand has magic 0 but belongs to the run's position."""
+    common = {"commission": 0.0, "swap": 0.0, "profit": 0.0, "reason": 0, "symbol": "EURUSD.r"}
+    fake.deals = [
+        {"ticket": 1, "order": 11, "position_id": 11, "time": T0, "type": 0, "entry": 0,
+         "volume": 0.1, "price": 1.1, "magic": 7, **common},
+        {"ticket": 2, "order": 12, "position_id": 11, "time": T0 + 60, "type": 1, "entry": 1,
+         "volume": 0.1, "price": 1.2, "magic": 0, **common},
+        {"ticket": 3, "order": 13, "position_id": 13, "time": T0 + 60, "type": 0, "entry": 0,
+         "volume": 0.1, "price": 1.1, "magic": 0, **common},
+        {"ticket": 4, "order": 14, "position_id": 14, "time": T0 + 60, "type": 0, "entry": 0,
+         "volume": 0.1, "price": 1.1, "magic": 8, **common},
+    ]  # fmt: skip
+    status, body = server.call("deals", {"magic": 7, "from": T0 - 60, "to": T0 + 120})
+    assert status == 200
+    assert [d["ticket"] for d in body["result"]] == [1, 2]

@@ -58,7 +58,7 @@ def services(tmp_path: Path) -> dict:
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["name"] == "backtester"
-    assert sorted(config["services"]) == ["api", "app", "mt5", "refdata", "worker"]
+    assert sorted(config["services"]) == ["api", "app", "live", "mt5", "refdata", "worker"]
     return config["services"]
 
 
@@ -85,6 +85,11 @@ def refdata(services: dict) -> dict:
 @pytest.fixture
 def worker(services: dict) -> dict:
     return services["worker"]
+
+
+@pytest.fixture
+def live(services: dict) -> dict:
+    return services["live"]
 
 
 @pytest.mark.slow
@@ -312,7 +317,7 @@ def test_ac19_example_files_cover_compose_and_script_variables() -> None:
 def test_images_run_the_current_tag_and_build_the_deploy_tag(services: dict) -> None:
     assert services["mt5"]["image"] == "backtester-mt5:current"
     assert services["mt5"]["build"]["tags"] == ["backtester-mt5:dev"]
-    for name in ("api", "app", "refdata", "worker"):
+    for name in ("api", "app", "live", "refdata", "worker"):
         assert services[name]["image"] == "backtester-app:current"
         assert services[name]["build"]["tags"] == ["backtester-app:dev"]
         assert services[name]["build"]["args"] == {"APP_VERSION": "dev"}
@@ -491,6 +496,7 @@ def test_ac23_only_the_api_port_and_debug_vnc_are_published_on_localhost(service
         "app": [],
         "refdata": [],
         "worker": [],
+        "live": [],
     }
 
 
@@ -764,3 +770,59 @@ def test_trading_network_publishes_no_new_port(services: dict) -> None:
     assert published["api"] == [("127.0.0.1", "8000", 8000)]
     assert published["mt5"] == [("127.0.0.1", "5900", 5900)]
     assert not published["worker"] and not published["refdata"] and not published["app"]
+    assert not published["live"]
+
+
+# B3-live-runner AC-35, AC-50, D-2
+
+
+@pytest.mark.slow
+def test_live_is_a_long_running_service_on_the_app_image(live: dict) -> None:
+    assert live["command"] == ["python", "-m", "backtester.entrypoints.live"]
+    assert live["restart"] == "unless-stopped"
+    assert live["init"] is True
+    assert live["stop_grace_period"] == "30s"
+    assert "profiles" not in live
+    assert "env_file" not in live
+    assert DUMMY["MT5_PASSWORD"] not in json.dumps(live)
+    assert "trading" not in live.get("networks", {})
+
+
+@pytest.mark.slow
+def test_live_environment_comes_from_the_target_file(tmp_path: Path) -> None:
+    result = compose_config(tmp_path, DUMMY, "live")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["services"]["live"]["environment"] == {
+        "TZ": "UTC",
+        "MT5_BRIDGE_URL": "http://mt5:8100",
+        "MT5_LOGIN": DUMMY["MT5_LOGIN"],
+        "MT5_SERVER": DUMMY["MT5_SERVER"],
+        "WEB_BASE_URL": DUMMY["WEB_BASE_URL"],
+    }
+
+
+@pytest.mark.slow
+def test_live_mounts_the_app_volumes_read_write(live: dict, worker: dict) -> None:
+    assert live["volumes"] == worker["volumes"]
+
+
+@pytest.mark.slow
+def test_live_waits_for_mt5_but_does_not_restart_with_it(live: dict) -> None:
+    mt5_dep = live["depends_on"]["mt5"]
+    assert mt5_dep["condition"] == "service_healthy"
+    assert mt5_dep.get("restart") is not True
+
+
+@pytest.mark.slow
+def test_live_health_check_reads_the_heartbeat(live: dict) -> None:
+    health = live["healthcheck"]
+    assert health["test"] == ["CMD", "python", "-m", "backtester.entrypoints.live", "--health"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("var", ["MT5_LOGIN", "MT5_SERVER", "WEB_BASE_URL"])
+def test_live_refused_without_a_required_variable(tmp_path: Path, var: str) -> None:
+    values = {k: v for k, v in DUMMY.items() if k != var}
+    result = compose_config(tmp_path, values, "live")
+    assert result.returncode != 0
+    assert f"{var} is missing or empty" in result.stderr

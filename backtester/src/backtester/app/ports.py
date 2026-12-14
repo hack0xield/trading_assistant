@@ -40,6 +40,75 @@ class Terminal(Protocol):
         ...
 
 
+class OrderTerminal(Protocol):
+    """The demo account's orders through the bridge, for a live run (B3-live-runner D-3): plain
+    symbols, UTC times, 0 for no stop loss, take profit or expiry. A write answers
+    `{retcode, comment, order}`, where a retcode other than done is MT5's refusal; an unreachable
+    bridge or a bridge error raises (on a non-demo account every write does, AC-42)."""
+
+    def account(self) -> dict:
+        """`login`, `server`, `trade_mode`, `margin_mode`, `leverage` and `currency`."""
+        ...
+
+    def positions(self) -> list[dict]:
+        """Every open position of the account, the run's or not: `ticket`, `side`, `volume`,
+        `price_open`, `sl`, `tp`, `profit`, `swap`, `time_utc`, `magic`, `comment`."""
+        ...
+
+    def orders(self, magic: int) -> list[dict]:
+        """The pending orders with `magic`: `ticket`, `type` (`limit`|`stop`), `side`, `volume`,
+        `price`, `sl`, `tp`, `expires_utc`, `magic`, `comment`."""
+        ...
+
+    def deals(self, magic: int, start_utc: datetime, end_utc: datetime) -> list[dict]:
+        """The deals from `start_utc` to `end_utc` of the positions opened with `magic`, a close
+        made by hand included: `ticket`, `order`, `position`, `time_utc`, `side`, `entry`
+        (`in`|`out`), `volume`, `price`, `commission`, `swap`, `profit`, `reason`, `magic`."""
+        ...
+
+    def open(
+        self,
+        symbol: str,
+        side: str,
+        volume: float,
+        magic: int,
+        comment: str,
+        sl: float | None = None,
+        tp: float | None = None,
+    ) -> dict: ...
+
+    def place(
+        self,
+        symbol: str,
+        type: str,  # noqa: A002 (the bridge's argument name)
+        side: str,
+        volume: float,
+        price: float,
+        sl: float | None,
+        tp: float | None,
+        expires_utc: datetime | None,
+        magic: int,
+        comment: str,
+    ) -> dict: ...
+
+    def modify(
+        self,
+        ticket: int,
+        price: float,
+        sl: float | None,
+        tp: float | None,
+        expires_utc: datetime | None,
+    ) -> dict: ...
+
+    def cancel(self, ticket: int) -> dict: ...
+
+    def stops(self, ticket: int, sl: float | None, tp: float | None) -> dict: ...
+
+    def close(self, ticket: int, volume: float | None = None) -> dict:
+        """Close `volume` lots of the position, or all of it."""
+        ...
+
+
 @dataclass(frozen=True)
 class StoredMonth:
     """One stored version of an M1 month (B1-market-data AC-9)."""

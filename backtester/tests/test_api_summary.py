@@ -14,10 +14,16 @@ from pathlib import Path
 import pytest
 from api_server import api_client
 from big_run import FIVE_YEARS_M1, LOG_ROWS, TRADE_ROWS, write_big_run
+from big_run import START as BIG_START
+from big_run import record as big_record
 from fastapi.testclient import TestClient
+from test_api_runs import BROKERS, free_port
 
 from backtester.adapters.storage.run_files import RunFiles, RunReader
 from backtester.adapters.storage.run_index import SqliteRunIndex
+from backtester.domain.execution.broker import OrderEvent, Trade
+from backtester.domain.market.broker import Bar
+from backtester.domain.market.timeframe import Timeframe
 from backtester.domain.runs.index import index_row
 from backtester.domain.runs.log import LogRow
 
@@ -313,3 +319,159 @@ def test_summary_and_comparison_of_5_year_runs_are_quick_and_small(tmp_path: Pat
     r = c.get("/api/v1/runs/compare", params={"ids": ",".join(ids)})
     assert time.perf_counter() - start < 3.0
     assert r.status_code == 200 and len(r.json()["runs"]) == 10
+
+
+# B3-live-runner AC-43, AC-44: a live run while it runs, its folder growing, and once it ends
+# (D-1). Each update stores what the run has from its start up to its last closed M1 bar, then
+# indexes it, as the live run does.
+
+RUNNING = "01JFZ0000000000000000000E5"
+MIN = timedelta(minutes=1)
+LIVE_START_S = int(BIG_START.timestamp())
+FAILED_ERROR = "strategy sample_ma_cross failed at 2021-01-04T01:00:00+00:00: boom"
+
+
+def live_record(run_id: str, minutes: int, status: str = "running", error: str | None = None):
+    rec = big_record(run_id, minutes)
+    rec["strategy"]["name"] = "eurusd_m1"
+    ended = None if status == "running" else "2021-01-04T02:00:00Z"
+    rec |= {
+        "mode": "live",
+        "status": status,
+        "live": {
+            "warmup_from": "2020-12-28",
+            "started_utc": "2021-01-04T00:00:00Z",
+            "ended_utc": ended,
+            "ended": None if status == "running" else ("stop" if status == "stopped" else "error"),
+            "error": error,
+            "magic": 990123,
+        },
+    }
+    return rec
+
+
+def live_bars(minutes: int) -> list[Bar]:
+    return [
+        Bar(BIG_START + i * MIN, 1.1 + i / 1e5, 1.1002 + i / 1e5, 1.0998 + i / 1e5,
+            1.1001 + i / 1e5, 1, 3)
+        for i in range(minutes)
+    ]  # fmt: skip
+
+
+def live_trades(n: int) -> list[Trade]:
+    """One trade every 30 minutes from minute 1."""
+    out = []
+    for k in range(n):
+        entry, exit_ = BIG_START + (1 + 30 * k) * MIN, BIG_START + (20 + 30 * k) * MIN
+        out.append(Trade(1, entry, 1.1, exit_, 1.1010, 1.0, 10.0, 100.0, "signal"))
+    return out
+
+
+def live_orders(trades: list[Trade]) -> list[OrderEvent]:
+    out = []
+    for k, t in enumerate(trades):
+        out.append(
+            OrderEvent(
+                2 * k + 1, t.entry_time, "filled", "market", "buy", 1.0, fill_price=t.entry_price
+            )
+        )
+        out.append(
+            OrderEvent(
+                2 * k + 2, t.exit_time, "filled", "close", "sell", 1.0, fill_price=t.exit_price
+            )
+        )
+    return out  # fmt: skip
+
+
+def live_metrics(trades: int) -> dict:
+    return A_METRICS | {"trades": trades, "net_usd": 100.0 * trades}
+
+
+def store_live(runs: Path, db: Path, rec: dict, trades: int, *, first: bool = False) -> None:
+    from backtester.adapters.storage.run_files import LiveRunFiles  # B3-live-runner
+
+    files = LiveRunFiles(runs)
+    if first:
+        files.create(RUNNING, rec)
+    made = live_trades(trades)
+    files.update(
+        RUNNING, record=rec, metrics=live_metrics(trades), trades=made,
+        bars={Timeframe.M1: live_bars(rec["bars"]["count"])}, elements=[],
+        orders=live_orders(made), signals=[], equity=[], log=[],
+    )  # fmt: skip
+    index = SqliteRunIndex(db)
+    index.add(index_row(RUNNING, rec, live_metrics(trades)))
+    index.close()
+
+
+def live_client(paths: tuple[Path, Path]) -> TestClient:
+    runs, db = paths
+    return api_client(
+        runs_dir=runs, db_path=db, web_base_url=BASE, brokers_dir=BROKERS,
+        bridge_url=f"http://127.0.0.1:{free_port()}",
+    )  # fmt: skip
+
+
+def shown(c: TestClient, minutes: int) -> tuple:
+    """What the API shows of RUNNING: its summary's mode, status and trades, its trade and order
+    totals, and its chart's bar times over the whole stored range."""
+    summary = c.get(f"/api/v1/runs/{RUNNING}/summary").json()
+    trades = c.get(f"/api/v1/runs/{RUNNING}/trades").json()
+    orders = c.get(f"/api/v1/runs/{RUNNING}/orders").json()
+    chart = c.get(
+        f"/api/v1/runs/{RUNNING}/chart",
+        params={"from": LIVE_START_S, "to": LIVE_START_S + minutes * 60},
+    ).json()
+    return (
+        (summary["mode"], summary["status"], summary["metrics"]["trades"]),
+        trades["total"],
+        orders["total"],
+        chart["bars"]["time"],
+    )
+
+
+def test_ac_43_a_running_run_shows_what_it_stored_up_to_its_last_m1_bar(
+    paths: tuple[Path, Path],
+) -> None:
+    runs, db = paths
+    c = live_client(paths)
+
+    store_live(runs, db, live_record(RUNNING, 30), 1, first=True)
+    first = shown(c, 90)
+    store_live(runs, db, live_record(RUNNING, 90), 3)
+    then = shown(c, 90)
+
+    assert first == (
+        ("live", "running", 1), 1, 2, [LIVE_START_S + 60 * i for i in range(30)]
+    )  # fmt: skip
+    assert then == (
+        ("live", "running", 3), 3, 6, [LIVE_START_S + 60 * i for i in range(90)]
+    )  # fmt: skip
+    body = c.get(f"/api/v1/runs/{RUNNING}/trades").json()
+    assert [t["number"] for t in body["trades"]] == [1, 2, 3]
+
+
+@pytest.mark.parametrize(("status", "error"), [("stopped", None), ("failed", FAILED_ERROR)])
+def test_ac_44_an_ended_run_shows_its_status_and_a_failed_ones_error(
+    paths: tuple[Path, Path], status: str, error: str | None
+) -> None:
+    from backtester.adapters.storage.run_files import LiveRunFiles  # B3-live-runner
+
+    runs, db = paths
+    store_live(runs, db, live_record(RUNNING, 60), 2, first=True)
+    ended = live_record(RUNNING, 60, status, error)
+    LiveRunFiles(runs).seal(RUNNING, ended)
+    index = SqliteRunIndex(db)
+    index.add(index_row(RUNNING, ended, live_metrics(2)))
+    index.close()
+    c = live_client(paths)
+
+    [row] = [r for r in c.get("/api/v1/runs").json()["runs"] if r["run_id"] == RUNNING]
+    summary = c.get(f"/api/v1/runs/{RUNNING}/summary").json()
+    record = c.get(f"/api/v1/runs/{RUNNING}").json()["record"]
+
+    assert (row["mode"], row["status"]) == ("live", status)
+    assert (summary["mode"], summary["status"]) == ("live", status)
+    assert record["status"] == status
+    assert record["live"]["error"] == error
+    assert c.get(f"/api/v1/runs/{RUNNING}/trades").json()["total"] == 2
