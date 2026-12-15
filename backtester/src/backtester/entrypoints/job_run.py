@@ -26,7 +26,7 @@ from backtester.adapters.storage.jobs import SqliteJobs
 from backtester.adapters.storage.memory_holds import SqliteMemoryBudget
 from backtester.adapters.storage.run_files import RunReader
 from backtester.adapters.storage.run_index import SqliteRunIndex
-from backtester.app.backtest import FILL_MODEL, RunRequest, RunResult, ShortHistory
+from backtester.app.backtest import FILL_MODEL, Replay, RunRequest, RunResult, ShortHistory
 from backtester.app.engine import ENGINE_VERSION
 from backtester.domain.runs.budget import too_large_text
 from backtester.domain.runs.record import pins_from_record, version_changes
@@ -45,14 +45,20 @@ def memory_limit() -> int | None:
     return int(value) if re.fullmatch(r"[1-9][0-9]*", value) else None
 
 
-def reuse_from(index_path: Path, runs_root: Path) -> Callable[[list[str]], str | None]:
+def reuse_from(
+    index_path: Path, runs_root: Path, replay_of: str | None = None
+) -> Callable[[list[str]], str | None]:
     """The newest indexed run whose `record_sha256` is a candidate and whose folder exists
-    (AC-29)."""
+    (AC-29); for a replay job only a replay of the same run (B3-drift-check AC-17)."""
 
     def reuse(shas: list[str]) -> str | None:
         index = SqliteRunIndex(index_path)
         try:
-            ids = index.with_records(shas)
+            ids = (
+                index.with_records(shas)
+                if replay_of is None
+                else index.with_replays(replay_of, shas)
+            )
         finally:
             index.close()
         return next((i for i in ids if (runs_root / i).is_dir()), None)
@@ -73,6 +79,13 @@ def _request(job_id: str) -> RunRequest:
     rerun: dict = {}
     if job.rerun_of is not None:
         rerun = _rerun_facts(job.rerun_of, job.overrides, parsed.strategy.version)
+    replay = None
+    if job.replay is not None:
+        replay = Replay(
+            job.replay["run_id"],
+            datetime.fromisoformat(job.replay["start_utc"]),
+            datetime.fromisoformat(job.replay["cutoff_utc"]),
+        )
     return RunRequest(
         parsed.config,
         parsed.params,
@@ -86,6 +99,7 @@ def _request(job_id: str) -> RunRequest:
         name=job.name,
         requester=job.requester,
         origin=job.origin,
+        replay=replay,
         **rerun,
     )
 
@@ -153,7 +167,11 @@ def main(
             request,
             admit=None if budget is None else admit,
             loaded=lambda: emit({"loaded": True}),
-            reuse=reuse_from(run_exec.db_path(), run_exec.env_path("BT_RUNS_DIR", "runs")),
+            reuse=reuse_from(
+                run_exec.db_path(),
+                run_exec.env_path("BT_RUNS_DIR", "runs"),
+                None if request.replay is None else request.replay.run_id,
+            ),
             progress=progress,
             zone=None,
             now=now,

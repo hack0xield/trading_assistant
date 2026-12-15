@@ -2010,6 +2010,162 @@
         }
       }
     },
+    "/api/v1/runs/{run_id}/drift": {
+      "get": {
+        "summary": "Get Drift",
+        "description": "The run's newest replay job and replay, and the comparison with that replay\n(AC-10, AC-23–AC-29); the Costs a live run's replay starts from (AC-7, AC-8).",
+        "operationId": "get_drift_api_v1_runs__run_id__drift_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/replay": {
+      "post": {
+        "summary": "Start Replay",
+        "description": "Store a replay job of the run (AC-10, AC-12, D-4); 200 with the run's queued or\nrunning replay job instead of a new one (AC-16).",
+        "operationId": "start_replay_api_v1_runs__run_id__replay_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Requester",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Requester"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
     "/api/v1/live-runs": {
       "post": {
         "summary": "Start",
@@ -2820,6 +2976,43 @@
         "title": "CompareRunOut",
         "description": "A run's summary without `params` (B4-api AC-9–AC-11, AC-14)."
       },
+      "CostsOut": {
+        "properties": {
+          "spread_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "const": "bar"
+              }
+            ],
+            "title": "Spread Points"
+          },
+          "min_spread_points": {
+            "type": "integer",
+            "title": "Min Spread Points"
+          },
+          "commission_per_lot": {
+            "type": "number",
+            "title": "Commission Per Lot"
+          },
+          "slippage_points": {
+            "type": "integer",
+            "title": "Slippage Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spread_points",
+          "min_spread_points",
+          "commission_per_lot",
+          "slippage_points"
+        ],
+        "title": "CostsOut",
+        "description": "A config's `costs` object (`B1-costs-margin`)."
+      },
       "DataSnapshotOut": {
         "properties": {
           "id": {
@@ -2906,6 +3099,517 @@
           "detail"
         ],
         "title": "Detail"
+      },
+      "DriftComparisonOut": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/DriftSummaryOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DriftRowOut"
+            },
+            "type": "array",
+            "title": "Rows",
+            "description": "newest entry first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "rows"
+        ],
+        "title": "DriftComparisonOut"
+      },
+      "DriftJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "status",
+          "error"
+        ],
+        "title": "DriftJobOut"
+      },
+      "DriftLegOut": {
+        "properties": {
+          "trade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade",
+            "description": "1-based place in the side's trades; null for a position still held"
+          },
+          "entry_time": {
+            "type": "string",
+            "title": "Entry Time"
+          },
+          "entry_price": {
+            "type": "number",
+            "title": "Entry Price"
+          },
+          "exit_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Time"
+          },
+          "exit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Price"
+          },
+          "exit_reason": {
+            "type": "string",
+            "title": "Exit Reason",
+            "description": "the trade's exit reason, or `open`"
+          },
+          "volume": {
+            "type": "number",
+            "title": "Volume"
+          },
+          "net_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Usd",
+            "description": "profit plus commission and swap; null while open"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trade",
+          "entry_time",
+          "entry_price",
+          "exit_time",
+          "exit_price",
+          "exit_reason",
+          "volume",
+          "net_usd"
+        ],
+        "title": "DriftLegOut",
+        "description": "One side's trade in a row; an open trade has exit reason `open` and no exit (AC-26)."
+      },
+      "DriftOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "signal"
+            ],
+            "title": "Mode"
+          },
+          "cutoff_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff Utc",
+            "description": "the end of the run's last stored bar; null while none ends after its start"
+          },
+          "offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Costs a live run's replay dialog starts from (AC-7, AC-8); null for a signal run"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run's newest replay job"
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftReplayOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run's newest replay that ended done"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run against that replay"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "mode",
+          "cutoff_utc",
+          "offer",
+          "job",
+          "replay",
+          "comparison"
+        ],
+        "title": "DriftOut"
+      },
+      "DriftReplayOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link",
+            "description": "`<WEB_BASE_URL>/runs/<run_id>`; null without it"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostsOut",
+            "description": "the Costs the replay ran with"
+          },
+          "started_utc": {
+            "type": "string",
+            "title": "Started Utc",
+            "description": "when the replay was started: its record's creation"
+          },
+          "cutoff_utc": {
+            "type": "string",
+            "title": "Cutoff Utc",
+            "description": "the end of the run's last stored bar it replayed to"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "link",
+          "costs",
+          "started_utc",
+          "cutoff_utc"
+        ],
+        "title": "DriftReplayOut"
+      },
+      "DriftRowOut": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "paired",
+              "missed",
+              "extra"
+            ],
+            "title": "Result"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "rejected",
+                  "not_filled",
+                  "run_down",
+                  "no_order"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "why a missed or extra trade has no pair (AC-24); null for a pair"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Direction"
+          },
+          "step_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Utc",
+            "description": "when its entry order was placed"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftLegOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftLegOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_slippage_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Slippage Points",
+            "description": "positive: the run was worse"
+          },
+          "exit_slippage_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Slippage Points",
+            "description": "positive: the run was worse"
+          },
+          "extra_costs_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Costs Usd",
+            "description": "positive: the run paid more"
+          },
+          "net_difference_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Difference Usd",
+            "description": "the run's net minus the replay's"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result",
+          "reason",
+          "direction",
+          "step_utc",
+          "run",
+          "replay",
+          "entry_slippage_points",
+          "exit_slippage_points",
+          "extra_costs_usd",
+          "net_difference_usd"
+        ],
+        "title": "DriftRowOut"
+      },
+      "DriftSummaryOut": {
+        "properties": {
+          "cutoff_utc": {
+            "type": "string",
+            "title": "Cutoff Utc"
+          },
+          "run_trades": {
+            "type": "integer",
+            "title": "Run Trades"
+          },
+          "replay_trades": {
+            "type": "integer",
+            "title": "Replay Trades"
+          },
+          "paired": {
+            "type": "integer",
+            "title": "Paired"
+          },
+          "missed": {
+            "type": "integer",
+            "title": "Missed"
+          },
+          "extra": {
+            "type": "integer",
+            "title": "Extra"
+          },
+          "missed_reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Missed Reasons"
+          },
+          "extra_reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Extra Reasons"
+          },
+          "run_net_usd": {
+            "type": "number",
+            "title": "Run Net Usd"
+          },
+          "replay_net_usd": {
+            "type": "number",
+            "title": "Replay Net Usd"
+          },
+          "net_difference_usd": {
+            "type": "number",
+            "title": "Net Difference Usd"
+          },
+          "paired_usd": {
+            "type": "number",
+            "title": "Paired Usd"
+          },
+          "missed_usd": {
+            "type": "number",
+            "title": "Missed Usd"
+          },
+          "extra_usd": {
+            "type": "number",
+            "title": "Extra Usd"
+          },
+          "entry_slippage_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Slippage Points"
+          },
+          "exit_slippage_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Slippage Points"
+          },
+          "extra_costs_usd": {
+            "type": "number",
+            "title": "Extra Costs Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutoff_utc",
+          "run_trades",
+          "replay_trades",
+          "paired",
+          "missed",
+          "extra",
+          "missed_reasons",
+          "extra_reasons",
+          "run_net_usd",
+          "replay_net_usd",
+          "net_difference_usd",
+          "paired_usd",
+          "missed_usd",
+          "extra_usd",
+          "entry_slippage_points",
+          "exit_slippage_points",
+          "extra_costs_usd"
+        ],
+        "title": "DriftSummaryOut",
+        "description": "The numbers of AC-27; `paired_usd + missed_usd + extra_usd` is `net_difference_usd`."
       },
       "ElementColumnsOut": {
         "properties": {
@@ -5600,6 +6304,17 @@
               }
             ],
             "description": "present for a live or signal run only"
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordReplayOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "present for a replay only"
           }
         },
         "type": "object",
@@ -5621,6 +6336,27 @@
         ],
         "title": "RecordOut",
         "description": "`record.json` as stored (B1-walking-skeleton AC-35). `timeframes` and `chart_elements`\ncome with B1-strategy-sdk (AC-24, AC-33); runs stored before have neither. The keys of\nB1-run-store reach the answer when the record holds them (B2-run-panels AC-2)."
+      },
+      "RecordReplayOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "description": "the live or signal run it replayed"
+          },
+          "cutoff_utc": {
+            "type": "string",
+            "title": "Cutoff Utc",
+            "description": "the end of that run's last stored bar it replayed to"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "cutoff_utc"
+        ],
+        "title": "RecordReplayOut",
+        "description": "What a replay replayed (B3-drift-check AC-12, AC-22)."
       },
       "ReferenceDatasetOut": {
         "properties": {
@@ -5700,20 +6436,41 @@
         ],
         "title": "RefusedOrderOut"
       },
+      "ReplayIn": {
+        "properties": {
+          "costs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costs",
+            "description": "the Costs of a live run's replay; null for a signal run (D-4)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReplayIn"
+      },
       "RunOriginOut": {
         "properties": {
           "kind": {
             "type": "string",
             "enum": [
               "config",
-              "defaults"
+              "defaults",
+              "replay"
             ],
             "title": "Kind"
           },
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "the config's name; the type ID for `defaults`"
+            "description": "the config's name; the type ID for `defaults`; the replayed run's ID for `replay`"
           },
           "found": {
             "type": "boolean",

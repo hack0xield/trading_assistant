@@ -56,6 +56,7 @@ CROWDED = "01JFZ00000000000000000E2E8"  # 48 H1 bars, crowded entries, refused o
 LONG = "01JFZ00000000000000000E2E4"  # 86,400 M1 bars and sparse elements, for the zoom tests
 ONE_PAINT = "01JFZ00000000000000000E2E9"  # LONG's M1 bars, M1 and H4, 3 trades (B6-one-paint)
 LIVE = "01JFZ00000000000000000E2EA"  # a running live run that grows by a bar every 2 s (B3)
+REPLAY = "01JFZ00000000000000000E2EB"  # the stored replay of LIVE's first bars (B3-drift-check)
 EURUSD = Instrument("EURUSD", 5, 100_000.0, "USD")
 QUALITY = {  # B1-market-data plan 1.9
     "range": {"start_utc": "2025-01-01T22:00:00Z", "end_utc": "2025-01-02T22:00:00Z"},
@@ -524,6 +525,26 @@ def live_record(bars: list[Bar]) -> dict:
     return rec
 
 
+def drift_trades(bars: list[Bar], replay: bool) -> tuple[list[Trade], list[OrderEvent]]:
+    """The live run's one closed trade, and the replay's: the same trade filled 1.5 points
+    better, and one more the live run missed; each trade has its entry order (B3-drift-check)."""
+    t = [b.time_utc for b in bars]
+    off = timedelta(minutes=7)
+    spec = [(20, 23, 0.0)] + ([(30, 33, 0.0)] if replay else [])
+    trades, orders = [], []
+    for k, (i, j, _) in enumerate(spec):
+        entry = round(bars[i].open - (0.000015 if replay and k == 0 else 0.0), 5)
+        points = round((bars[j].close - entry) / EURUSD.point, 1)
+        trades.append(
+            Trade(1, t[i] + off, entry, t[j] + off, bars[j].close, 1.0, points,
+                  round(points * 0.1, 2), "take_profit")
+        )  # fmt: skip
+        oid = 900 + k
+        orders.append(OrderEvent(oid, t[i] + off, "placed", "market", "buy", 1.0))
+        orders.append(OrderEvent(oid, t[i] + off, "filled", "market", "buy", 1.0, fill_price=entry))
+    return trades, orders
+
+
 def live_write(files: LiveRunFiles, bars: list[Bar], n: int) -> None:
     """One folder write of the live run at tick `n`: bars up to `len(bars)`, an order event every
     5th tick and a log row every 3rd (B3-live-view AC-2, AC-3)."""
@@ -537,15 +558,16 @@ def live_write(files: LiveRunFiles, bars: list[Bar], n: int) -> None:
         LogRow(t[LIVE_FIRST_BARS - 1 + k] + off, "info", "run", f"Tick {k}", None, None, None)
         for k in range(1, n // 3 + 1)
     ]
-    stats = metrics([], 100_000.0, EURUSD.point, lambda d: d.date()).as_dict()
+    trades, entries = drift_trades(bars, replay=False)
+    stats = metrics(trades, 100_000.0, EURUSD.point, lambda d: d.date()).as_dict()
     files.update(
         LIVE,
         record=live_record(bars),
         metrics=stats,
-        trades=[],
+        trades=trades,
         bars={Timeframe.H1: bars},
         elements=[],
-        orders=orders,
+        orders=[*orders, *entries],
         signals=[],
         equity=[],
         log=log,
@@ -571,6 +593,30 @@ def start_live(root: Path, index: SqliteRunIndex) -> threading.Thread:
     thread = threading.Thread(target=grow, daemon=True)
     thread.start()
     return thread
+
+
+def write_replay(root: Path, index: SqliteRunIndex) -> None:
+    """The stored replay of `LIVE`'s first bars with the Costs the Drift tab shows, so the tab has
+    a comparison with a paired and a missed trade (B3-drift-check AC-33)."""
+    bars = hourly(LIVE_MAX_BARS)[:LIVE_FIRST_BARS]
+    rec = record(REPLAY, bars, SampleMaCrossParams(fast=10, slow=30), [])
+    end = iso_utc(bars[-1].time_utc + Timeframe.H1.bar)
+    rec["period"] = rec["period"] | {"to": end[:10], "end_utc": end}
+    rec["config"] |= {
+        "costs": {
+            "spread_points": 12,
+            "min_spread_points": 5,
+            "commission_per_lot": 3.5,
+            "slippage_points": 0,
+        }
+    }
+    rec["replay"] = {"run_id": LIVE, "cutoff_utc": end}
+    trades, orders = drift_trades(bars, replay=True)
+    stats = metrics(trades, 100_000.0, EURUSD.point, lambda d: d.date()).as_dict()
+    RunFiles(root).write(
+        REPLAY, rec, stats, trades, {Timeframe.H1: bars}, [], QUALITY, orders, [], ()
+    )
+    index.add(index_row(REPLAY, rec, stats))
 
 
 def write_runs(root: Path, db: Path) -> SqliteRunIndex:
@@ -660,6 +706,7 @@ def main() -> None:
     db = base / "db" / "backtester.sqlite3"
     index = write_runs(runs, db)
     start_live(runs, index)
+    write_replay(runs, index)
     index.close()
     cache, datasets = base / "cache", base / "datasets"
     write_data(cache, datasets)

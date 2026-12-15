@@ -92,6 +92,15 @@ def missing_origin(name: str) -> dict:
     }
 
 
+def replay_origin(run_id: str, replayed_config: dict) -> dict:
+    """The origin of a replay of the run `run_id`: its base is that run's recorded config, every
+    leaf of it set (run-origin-2026-12-13 AC-2's note, B3-drift-check AC-22)."""
+    period = replayed_config.get("period")
+    own = None if not isinstance(period, dict) else {"from": period["from"], "to": period["to"]}
+    config = copy.deepcopy(replayed_config)
+    return _origin("replay", run_id, config, leaf_paths(config), own)
+
+
 def rerun_origin(
     parent: dict,
     read: Callable[[str], object | None],

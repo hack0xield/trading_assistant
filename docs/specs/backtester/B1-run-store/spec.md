@@ -7,6 +7,7 @@
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-12, AC-13, AC-16, D-1
 - Changed later: B3-live-runner (2026-12-14, after this spec was done): D-1
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-16, AC-25
+- Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-37
 
 ## 1. Problem and motivation
 
@@ -96,7 +97,7 @@
 ### Tiers (B1.29)
 
 - **AC-36** WHEN `bt tiers` runs, it shall list each strategy, every config under `strategies/<type>/<name>.json` and every type and name in the index, sorted by type and name, with its run count, tier and whether it is validated. (covers `B1.29`, `BTS-1.18`, `BTS-1.19`)
-- **AC-37** The `bt tiers` run count shall be the number of distinct `record_sha256` values among the strategy's indexed runs, and the tier `untested` at 0, `rare` from 1 to N, `popular` above N; a strategy is validated when its count is at least 1. (covers `B1.29`, `BTS-1.18`, `BTS-1.19`, `BTS-1.20`)
+- **AC-37** The `bt tiers` run count shall be the number of distinct `record_sha256` values among the strategy's indexed runs, and the tier `untested` at 0, `rare` from 1 to N, `popular` above N; a strategy is validated when its count is at least 1. (covers `B1.29`, `BTS-1.18`, `BTS-1.19`, `BTS-1.20`) *Changed after this spec was done, by B3-drift-check AC-19 (D-2), 2026-12-15: a replay of a live or signal run is not counted.*
 - **AC-38** WHERE `BT_TIER_N` is set, `bt tiers` shall use it as N; without it, 10. (covers `BTS-1.20`)
 - **AC-39** IF `BT_TIER_N` is not a positive integer, THEN `bt tiers` shall exit 2 with `BT_TIER_N must be a positive integer`. (covers `BTS-1.20`)
 

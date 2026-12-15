@@ -10,6 +10,7 @@
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-42, AC-47
 - Changed later: B3-live-runner (2026-12-14, after this spec was done): AC-39
 - Changed later: B3-live-view (2026-12-14, after this spec was done): AC-6, AC-17, AC-24
+- Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-20
 
 ## 1. Problem and motivation
 
@@ -75,7 +76,7 @@
 
 ### Tabs and tables
 
-- **AC-20** The run viewer shall show tabs Trades · Orders · Signals · Log · Run details under the chart, each of the first four with its row count in muted text, the Log tab also with `⚠ <n>` for warnings and `✕ <n>` for errors when not 0; Trades shall be open first. (covers `B2.8`, `B2.13`, `BTS-1.35`)
+- **AC-20** The run viewer shall show tabs Trades · Orders · Signals · Log · Run details under the chart, each of the first four with its row count in muted text, the Log tab also with `⚠ <n>` for warnings and `✕ <n>` for errors when not 0; Trades shall be open first. (covers `B2.8`, `B2.13`, `BTS-1.35`) *Changed after this spec was done, by B3-drift-check AC-1, 2026-12-15: a live or signal run's viewer shows Trades · Orders · Signals · Log · Drift · Run details.*
 - **AC-21** WHEN the Trades tab is open, the run viewer shall show 50 trades a page with columns #, direction (`▲ Long` or `▼ Short`), entry time, entry, exit time, exit, volume, points, P&L USD, R and exit reason, with `⚠ ambiguous` after the reason of a flagged trade. (covers `B2.8`, `BTS-1.35`)
 - **AC-22** WHEN the Orders tab is open, the run viewer shall show 50 order rows a page with columns order ID, time, event, type, side (`▲ Buy` or `▼ Sell`), volume, price, SL, TP, expires, fill price and reason. (covers `B2.8`, `BTS-1.35`)
 - **AC-23** WHEN the Signals tab is open, the run viewer shall show 50 signals a page with columns #, time, name, price and text. (covers `B2.8`, `BTS-1.35`)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backtester.domain.market.broker import iso_utc
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mt5_accounts (
     login INTEGER NOT NULL,
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS runs (
     trades INTEGER NOT NULL,
     net_usd REAL NOT NULL,
     run_mode TEXT NOT NULL DEFAULT 'backtest',
-    run_status TEXT NOT NULL DEFAULT 'done'
+    run_status TEXT NOT NULL DEFAULT 'done',
+    replay_of TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_type_name ON runs (type, name);
 CREATE INDEX IF NOT EXISTS runs_symbol ON runs (symbol);
@@ -77,7 +78,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     overrides_json TEXT,
     rerun_of TEXT,
     origin_json TEXT,
-    save_as TEXT
+    save_as TEXT,
+    replay_of TEXT,
+    replay_json TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, created_utc);
 CREATE INDEX IF NOT EXISTS jobs_request ON jobs (request_sha256);
@@ -162,7 +165,7 @@ def _add_columns(db: sqlite3.Connection, table: str, columns: dict[str, str]) ->
 
 
 def migrate(db: sqlite3.Connection) -> None:
-    """Add what schemas 6 to 10 added to tables an older version created: the `jobs` columns
+    """Add what schemas 6 to 11 added to tables an older version created: the `jobs` columns
     (B4-launcher AC-19) and the `runs` mode and status, which old rows get as `backtest` and
     `done` (B3-live-runner D-1)."""
     _add_columns(
@@ -174,8 +177,10 @@ def migrate(db: sqlite3.Connection) -> None:
         {
             "run_mode": "TEXT NOT NULL DEFAULT 'backtest'",
             "run_status": "TEXT NOT NULL DEFAULT 'done'",
+            "replay_of": "TEXT",
         },
     )
+    _add_columns(db, "jobs", {"replay_of": "TEXT", "replay_json": "TEXT"})
     _add_columns(db, "live_runs", {"signals": "INTEGER NOT NULL DEFAULT 0"})
 
 

@@ -5,6 +5,7 @@
 - Supersedes: `B1-run-store` D-1, in part (D-3); `B2-run-panels` D-5, in part (D-3)
 - Changed later: founder (2026-12-14, after this spec was done): AC-21
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-14
+- Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-2, AC-6
 
 ## 1. Problem and motivation
 
@@ -44,14 +45,14 @@ Terms used below: the run's **strategy** is the config named by its `strategy.na
 ### The base, recorded at launch (bug 3.1)
 
 - **AC-1** WHEN a run is stored, its record shall hold its origin: the base kind (`config` or `defaults`), the config's name for `config`, the base's resolved values as they were at launch, which of those keys the base config itself set, and the base's period, or none for `defaults`. (covers `B1.27`, `BTS-1.10`)
-- **AC-2** The base of a run shall be its strategy as read at launch: for a job from a config, with or without `overrides`, that config; for a rerun (`rerun_of`, `bt rerun`), the config named by the parent run's `strategy.name`; for `bt run <file>`, that file; for a job with a whole `config` or a rerun of a run with an empty name, the type's defaults. (covers `B1.27`, `BTS-1.10`)
+- **AC-2** The base of a run shall be its strategy as read at launch: for a job from a config, with or without `overrides`, that config; for a rerun (`rerun_of`, `bt rerun`), the config named by the parent run's `strategy.name`; for `bt run <file>`, that file; for a job with a whole `config` or a rerun of a run with an empty name, the type's defaults. (covers `B1.27`, `BTS-1.10`) *Changed after this spec was done, by B3-drift-check AC-22 (D-2), 2026-12-15: the base of a replay is the replayed run's recorded config.*
 - **AC-3** IF a rerun's strategy names a config that no longer exists at launch, THEN its base shall be the parent run's recorded base when that names the same config, and otherwise the record shall say the base was not found. (covers `B1.27`)
 - **AC-4** The run record's `record_sha256` shall leave out the origin, so a run whose inputs match an earlier run's, stored before this spec or with another origin, still has that run's `record_sha256` and is reused (`B4-jobs` AC-29). (covers `B1.27`, `B4.8`)
 - **AC-5** WHEN `GET /api/v1/runs/{run_id}` answers a run stored with an origin, its record shall hold that origin; for a run stored before this spec, none. (covers `B2.5`, `BTS-1.10`)
 
 ### Run details: Edited from (bug 3.1)
 
-- **AC-6** WHEN the Run details tab is open on a run with an origin, the run viewer shall show, before the groups of `B2-run-panels` AC-18, a block naming the base ("Edited from `eurusd_a`", or from `<type>` defaults) and one line per leaf key, except the config's top-level `period` (AC-8 shows the period), whose value differs between the base's resolved values and the run's config, each with the key as a dotted path (as Launch rows name it), the base's value and the run's value. (covers `B2.5`, `BTS-1.10`)
+- **AC-6** WHEN the Run details tab is open on a run with an origin, the run viewer shall show, before the groups of `B2-run-panels` AC-18, a block naming the base ("Edited from `eurusd_a`", or from `<type>` defaults) and one line per leaf key, except the config's top-level `period` (AC-8 shows the period), whose value differs between the base's resolved values and the run's config, each with the key as a dotted path (as Launch rows name it), the base's value and the run's value. (covers `B2.5`, `BTS-1.10`) *Changed after this spec was done, by B3-drift-check AC-22 (D-2), 2026-12-15: on a replay the block is headed `Replay of <run_id>`, linking the replayed run.*
 - **AC-7** WHERE a changed key's base value comes from a key the base config did not set, the line shall name that value as the type's default in the words of Launch rows (`fixes-2026-12-13` AC-6: `margin_zone_e50 default: On`); a key that has no value on one side shall show `—` there. (covers `B2.5`, `BTS-1.10`)
 - **AC-8** WHERE the run's period (the record's `period`) differs from the base's period, or the base has none, the block shall show a period line with both periods. (covers `B2.5`, `BTS-1.10`)
 - **AC-9** WHILE no key and no period differs, the block shall say the run has no changes from its base. (covers `B2.5`)

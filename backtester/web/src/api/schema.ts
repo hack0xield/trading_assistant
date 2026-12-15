@@ -514,6 +514,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Drift
+         * @description The run's newest replay job and replay, and the comparison with that replay
+         *     (AC-10, AC-23–AC-29); the Costs a live run's replay starts from (AC-7, AC-8).
+         */
+        get: operations["get_drift_api_v1_runs__run_id__drift_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Replay
+         * @description Store a replay job of the run (AC-10, AC-12, D-4); 200 with the run's queued or
+         *     running replay job instead of a new one (AC-16).
+         */
+        post: operations["start_replay_api_v1_runs__run_id__replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/live-runs": {
         parameters: {
             query?: never;
@@ -926,6 +968,20 @@ export interface components {
              */
             short_history: boolean;
         };
+        /**
+         * CostsOut
+         * @description A config's `costs` object (`B1-costs-margin`).
+         */
+        CostsOut: {
+            /** Spread Points */
+            spread_points: number | "bar";
+            /** Min Spread Points */
+            min_spread_points: number;
+            /** Commission Per Lot */
+            commission_per_lot: number;
+            /** Slippage Points */
+            slippage_points: number;
+        };
         /** DataSnapshotOut */
         DataSnapshotOut: {
             /** Id */
@@ -965,6 +1021,192 @@ export interface components {
         Detail: {
             /** Detail */
             detail: string;
+        };
+        /** DriftComparisonOut */
+        DriftComparisonOut: {
+            summary: components["schemas"]["DriftSummaryOut"];
+            /**
+             * Rows
+             * @description newest entry first
+             */
+            rows: components["schemas"]["DriftRowOut"][];
+        };
+        /** DriftJobOut */
+        DriftJobOut: {
+            /** Job Id */
+            job_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * DriftLegOut
+         * @description One side's trade in a row; an open trade has exit reason `open` and no exit (AC-26).
+         */
+        DriftLegOut: {
+            /**
+             * Trade
+             * @description 1-based place in the side's trades; null for a position still held
+             */
+            trade: number | null;
+            /** Entry Time */
+            entry_time: string;
+            /** Entry Price */
+            entry_price: number;
+            /** Exit Time */
+            exit_time: string | null;
+            /** Exit Price */
+            exit_price: number | null;
+            /**
+             * Exit Reason
+             * @description the trade's exit reason, or `open`
+             */
+            exit_reason: string;
+            /** Volume */
+            volume: number;
+            /**
+             * Net Usd
+             * @description profit plus commission and swap; null while open
+             */
+            net_usd: number | null;
+        };
+        /** DriftOut */
+        DriftOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "signal";
+            /**
+             * Cutoff Utc
+             * @description the end of the run's last stored bar; null while none ends after its start
+             */
+            cutoff_utc: string | null;
+            /** @description the Costs a live run's replay dialog starts from (AC-7, AC-8); null for a signal run */
+            offer: components["schemas"]["CostsOut"] | null;
+            /** @description the run's newest replay job */
+            job: components["schemas"]["DriftJobOut"] | null;
+            /** @description the run's newest replay that ended done */
+            replay: components["schemas"]["DriftReplayOut"] | null;
+            /** @description the run against that replay */
+            comparison: components["schemas"]["DriftComparisonOut"] | null;
+        };
+        /** DriftReplayOut */
+        DriftReplayOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Link
+             * @description `<WEB_BASE_URL>/runs/<run_id>`; null without it
+             */
+            link: string | null;
+            /** @description the Costs the replay ran with */
+            costs: components["schemas"]["CostsOut"];
+            /**
+             * Started Utc
+             * @description when the replay was started: its record's creation
+             */
+            started_utc: string;
+            /**
+             * Cutoff Utc
+             * @description the end of the run's last stored bar it replayed to
+             */
+            cutoff_utc: string;
+        };
+        /** DriftRowOut */
+        DriftRowOut: {
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "paired" | "missed" | "extra";
+            /**
+             * Reason
+             * @description why a missed or extra trade has no pair (AC-24); null for a pair
+             */
+            reason: ("rejected" | "not_filled" | "run_down" | "no_order") | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "long" | "short";
+            /**
+             * Step Utc
+             * @description when its entry order was placed
+             */
+            step_utc: string | null;
+            run: components["schemas"]["DriftLegOut"] | null;
+            replay: components["schemas"]["DriftLegOut"] | null;
+            /**
+             * Entry Slippage Points
+             * @description positive: the run was worse
+             */
+            entry_slippage_points: number | null;
+            /**
+             * Exit Slippage Points
+             * @description positive: the run was worse
+             */
+            exit_slippage_points: number | null;
+            /**
+             * Extra Costs Usd
+             * @description positive: the run paid more
+             */
+            extra_costs_usd: number | null;
+            /**
+             * Net Difference Usd
+             * @description the run's net minus the replay's
+             */
+            net_difference_usd: number | null;
+        };
+        /**
+         * DriftSummaryOut
+         * @description The numbers of AC-27; `paired_usd + missed_usd + extra_usd` is `net_difference_usd`.
+         */
+        DriftSummaryOut: {
+            /** Cutoff Utc */
+            cutoff_utc: string;
+            /** Run Trades */
+            run_trades: number;
+            /** Replay Trades */
+            replay_trades: number;
+            /** Paired */
+            paired: number;
+            /** Missed */
+            missed: number;
+            /** Extra */
+            extra: number;
+            /** Missed Reasons */
+            missed_reasons: {
+                [key: string]: number;
+            };
+            /** Extra Reasons */
+            extra_reasons: {
+                [key: string]: number;
+            };
+            /** Run Net Usd */
+            run_net_usd: number;
+            /** Replay Net Usd */
+            replay_net_usd: number;
+            /** Net Difference Usd */
+            net_difference_usd: number;
+            /** Paired Usd */
+            paired_usd: number;
+            /** Missed Usd */
+            missed_usd: number;
+            /** Extra Usd */
+            extra_usd: number;
+            /** Entry Slippage Points */
+            entry_slippage_points: number | null;
+            /** Exit Slippage Points */
+            exit_slippage_points: number | null;
+            /** Extra Costs Usd */
+            extra_costs_usd: number;
         };
         /**
          * ElementColumnsOut
@@ -1956,6 +2198,24 @@ export interface components {
             status?: ("done" | "running" | "stopped" | "failed") | null;
             /** @description present for a live or signal run only */
             live?: components["schemas"]["LiveOut"] | null;
+            /** @description present for a replay only */
+            replay?: components["schemas"]["RecordReplayOut"] | null;
+        };
+        /**
+         * RecordReplayOut
+         * @description What a replay replayed (B3-drift-check AC-12, AC-22).
+         */
+        RecordReplayOut: {
+            /**
+             * Run Id
+             * @description the live or signal run it replayed
+             */
+            run_id: string;
+            /**
+             * Cutoff Utc
+             * @description the end of that run's last stored bar it replayed to
+             */
+            cutoff_utc: string;
         };
         /** ReferenceDatasetOut */
         ReferenceDatasetOut: {
@@ -1993,6 +2253,16 @@ export interface components {
              */
             count: number;
         };
+        /** ReplayIn */
+        ReplayIn: {
+            /**
+             * Costs
+             * @description the Costs of a live run's replay; null for a signal run (D-4)
+             */
+            costs?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * RunOriginOut
          * @description What the run was edited from (run-origin-2026-12-13 AC-1–AC-3).
@@ -2002,10 +2272,10 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "config" | "defaults";
+            kind: "config" | "defaults" | "replay";
             /**
              * Name
-             * @description the config's name; the type ID for `defaults`
+             * @description the config's name; the type ID for `defaults`; the replayed run's ID for `replay`
              */
             name: string;
             /**
@@ -3924,6 +4194,119 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    get_drift_api_v1_runs__run_id__drift_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    start_replay_api_v1_runs__run_id__replay_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Requester"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

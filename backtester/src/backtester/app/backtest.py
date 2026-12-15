@@ -100,6 +100,17 @@ class ProfileFile:
 
 
 @dataclass(frozen=True)
+class Replay:
+    """A backtest that replays the live or signal run `run_id`: it reads from the request's
+    warm-up start and trades and records only from `start_utc`, the run's start, up to
+    `cutoff_utc`, the end of the run's last stored bar (B3-drift-check AC-12, D-1)."""
+
+    run_id: str
+    start_utc: datetime
+    cutoff_utc: datetime
+
+
+@dataclass(frozen=True)
 class RunRequest:
     config: RunConfig
     params: StrategyParams
@@ -116,6 +127,7 @@ class RunRequest:
     pins: Pins | None = None  # versions to read again (AC-19, AC-20)
     warnings: tuple[str, ...] = ()  # `warning: ` lines printed before the run (B2-run-panels AC-14)
     origin: dict | None = None  # what the run was edited from (run-origin-2026-12-13 AC-1)
+    replay: Replay | None = None  # B3-drift-check AC-12
 
 
 @dataclass(frozen=True)
@@ -439,15 +451,22 @@ def prepare(
 
 
 def month_bars(
-    p: Prepared, cache: PriceCache, now: datetime, progress: Callable[[str], None]
+    p: Prepared,
+    cache: PriceCache,
+    now: datetime,
+    progress: Callable[[str], None],
+    cutoff: datetime | None = None,
 ) -> Iterator[tuple[dict, list[Bar]]]:
     """Per M1 month of the run that has started, oldest first: its `data_snapshot` entry and its
     M1 bars inside the run's range; ended months from the cache, the current one from the
-    terminal (B1-market-data AC-1, AC-9, plan 1.5)."""
+    terminal (B1-market-data AC-1, AC-9, plan 1.5). With `cutoff`, only the bars opening before
+    it, and the current month's entry covers only those (B3-drift-check D-7)."""
     request, profile = p.request, p.profile
     symbol, pins = request.config.symbol, request.pins
+    end = p.end if cutoff is None else min(p.end, cutoff)
     for month in touched_periods(M1, p.start, p.end):
-        if period_bounds(M1, month)[0] > now:  # not started (6.1)
+        first = period_bounds(M1, month)[0]
+        if first > now or first >= end:  # not started (6.1), or after the cut-off
             continue
         if is_ended(M1, month, now):
             month_pin = None
@@ -456,7 +475,9 @@ def month_bars(
             got = ended_month(profile.id, symbol, month, cache, p.terminal, progress, month_pin)
         else:  # fetched on every run, never stored
             got = current_month(symbol, month, p.terminal(), progress)
-        yield got.entry(), [b for b in got.bars if p.start <= b.time_utc < p.end]
+            if cutoff is not None:
+                got = replace(got, bars=[b for b in got.bars if b.time_utc < cutoff])
+        yield got.entry(), [b for b in got.bars if p.start <= b.time_utc < end]
 
 
 def run_backtest(
@@ -481,6 +502,9 @@ def run_backtest(
 ) -> RunResult | ReusedRun:
     warnings = list(request.warnings)
     shown = progress
+    replay = request.replay
+    if replay is not None:  # reads what there is before the run's start (B3-drift-check D-1)
+        request = replace(request, accept_short_history=True)
 
     def progress(line: str) -> None:
         if line.startswith(WARNING):  # kept for the run log (B2-run-panels AC-14)
@@ -502,7 +526,13 @@ def run_backtest(
     request, asked, found, profile = p.request, p.asked, p.found, p.profile
     config, specs, calendar = request.config, p.specs, p.calendar
     symbol, tf = config.symbol, config.lowest
+    # A replay stores and checks only its run's period: from its start to the cut-off, read
+    # from the warm-up start (B3-drift-check AC-12, D-1).
     start, end = p.start, p.end
+    if replay is not None:
+        start, end = replay.start_utc, replay.cutoff_utc
+    until = now if replay is None else min(now, replay.cutoff_utc)
+    cutoff = None if replay is None else replay.cutoff_utc
 
     # One builder per timeframe, all fed from the same M1 months (B1-strategy-sdk AC-14).
     tfs = lowest_first(config.timeframes)
@@ -510,12 +540,12 @@ def run_backtest(
     quality = QualityCheck(profile.server_time, p.calendar_rows, p.last_day, start, end)
     m1 = M1Columns(profile.server_time)
     months: list[dict] = []
-    for entry, inside in month_bars(p, cache, now, progress):
+    for entry, inside in month_bars(p, cache, now, progress, cutoff):
         months.append(entry)
         for builder in builders.values():
             builder.add(inside)
         quality.add(inside)
-        m1.add(b for b in inside if b.time_utc + M1.bar <= now)
+        m1.add(b for b in inside if b.time_utc + M1.bar <= until)
     if loaded is not None:
         loaded()
     c = config.costs
@@ -527,9 +557,10 @@ def run_backtest(
                 "set costs.min_spread_points"
             )
     # A bar closing after `now` is still forming: dropped (AC-17).
-    kept, run_steps = steps({t: b.closed() for t, b in builders.items()}, now)
+    kept, run_steps = steps({t: b.closed() for t, b in builders.items()}, until)
     del builders
-    by_tf = {t: [c.bar for c in kept[t]] for t in tfs}
+    # A replay keeps the bars of the steps it trades: those closing at or after its start.
+    by_tf = {t: [c.bar for c in kept[t] if replay is None or c.close_utc >= start] for t in tfs}
     bars = by_tf[tf]
     if not bars:  # 6.1: also a period that ends before an accepted history start
         raise RunError(
@@ -539,13 +570,19 @@ def run_backtest(
     checked_quality = quality.result(p.short) | {
         "trading_calendar": {"profile": calendar.info.scope, "version": calendar.info.number}
     }
-    instrument = p.instrument(bars[0].time_utc + tf.bar)  # AC-35
+    # AC-35; a replay's as of its warm-up's first bar, as its run's (app/live.py)
+    instrument = p.instrument(kept[tf][0].bar.time_utc + tf.bar)
 
     strategy_type = request.strategy
     declared = _declared(strategy_type, request.params)
     record = _record(
         request, run_id, now, app_version, strategy_type, found, instrument, (start, end), bars
     )
+    from_day, to_day = request.from_day, request.to_day
+    if replay is not None:  # as a live record's period (app/live.py `_stamp`)
+        from_day = profile.server_time.to_server(start).date()
+        to_day = profile.server_time.to_server(bars[-1].time_utc).date()
+        record["period"]["from"], record["period"]["to"] = from_day.isoformat(), to_day.isoformat()
     record["chart_elements"] = [{"name": e.name, "kind": e.kind} for e in declared]  # AC-33
     record["fill_model"] = dict(FILL_MODEL)
     record["timeframes"] = [_bars_info(by_tf[t]) | {"timeframe": str(t)} for t in tfs]  # AC-24
@@ -578,6 +615,7 @@ def run_backtest(
         account=config.account_settings(),
         daily_close=profile.daily_close,
         rules_at=lambda t: specs_volume_rules(specs.data.row((symbol,), t)),
+        trade_from=None if replay is None else replay.start_utc,
     )
     del m1
     balance = config.account_settings().balance
@@ -620,8 +658,8 @@ def run_backtest(
         symbol=symbol,
         timeframe=str(tf),
         timeframes=tuple(str(t) for t in tfs),
-        from_day=request.from_day,
-        to_day=request.to_day,
+        from_day=from_day,
+        to_day=to_day,
         start_utc=start,
         end_utc=end,
         bar_count=len(bars),
@@ -695,6 +733,11 @@ def _record(
         record["rerun_of"] = request.rerun_of
     if request.origin is not None:
         record["origin"] = request.origin
+    if request.replay is not None:  # in `record_sha256` (B3-drift-check AC-21)
+        record["replay"] = {
+            "run_id": request.replay.run_id,
+            "cutoff_utc": iso_utc(request.replay.cutoff_utc),
+        }
     return record
 
 

@@ -5,6 +5,7 @@ import { useRunStream } from "@/api/live";
 import {
   ApiError,
   type Chart,
+  type DriftRow,
   type Run,
   retry,
   type Signal,
@@ -36,6 +37,7 @@ import { type Key, useT } from "@/lib/i18n";
 import { isRunId } from "@/lib/runId";
 import { browserZone, isoSeconds } from "@/lib/time";
 import { ChartHeader } from "./ChartHeader";
+import { driftKey, driftTime } from "./DriftTab";
 import { KeyStats, type LiveStats, StatsGrid } from "./KeyStats";
 import { Legend } from "./Legend";
 import { type LogRow, logKey } from "./LogTab";
@@ -354,6 +356,10 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
           onSelectOrder={(r: OrderRow) => move(orderKey(r), { time: r.time })}
           onSelectSignal={(r: Signal) => move(signalKey(r), { time: isoSeconds(r.time) })}
           onSelectLog={(r: LogRow) => move(logKey(r), { time: isoSeconds(r.time) })}
+          onSelectDrift={(r: DriftRow) => {
+            const time = driftTime(r);
+            if (time !== null) move(driftKey(r), { time });
+          }}
         />
       )}
       {!data && <ChartSkeleton />}

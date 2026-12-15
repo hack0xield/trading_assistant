@@ -302,7 +302,7 @@ def test_a_row_with_control_characters_or_a_bad_time_is_printed_clean_in_one_lin
     SqliteRunIndex(p.db).close()
     db = sqlite3.connect(p.db)
     db.execute(
-        "INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'backtest','done')",
+        "INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'backtest','done',NULL)",
         (run_id, "bad\x1b[2Jtime", "t", "n", "s", "M1", "a\x1b[2J", "b\x07", "admin", "h", 1, 1.0),
     )
     db.commit()
@@ -328,7 +328,7 @@ def test_ac28_bt_run_adds_one_row_after_the_rename(
         folder.name: (
             folder.name, "2026-12-07T10:00:00Z", "sample_ma_cross", "eurusd_h1", "EURUSD", "H1",
             ARGS[1], ARGS[3], "alice", record_sha256(record), metrics["trades"], metrics["net_usd"],
-            "backtest", "done",
+            "backtest", "done", None,
         )
     }  # fmt: skip
 

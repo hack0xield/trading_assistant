@@ -51,6 +51,7 @@ from backtester.domain.strategy.registry import STRATEGY_TYPES
 from backtester.entrypoints import cli_data
 from backtester.entrypoints.api_configs import configs_router
 from backtester.entrypoints.api_data import data_router
+from backtester.entrypoints.api_drift import drift_router
 from backtester.entrypoints.api_events import declare_webhooks, events_router
 from backtester.entrypoints.api_jobs import jobs_router, jobs_validation_handler
 from backtester.entrypoints.api_lists import lists_router
@@ -268,6 +269,10 @@ def create_app(
         jobs_router(jobs_store, configs, RunReader(runs_root), STRATEGY_TYPES, clock, new_run_id)
     )
     app.include_router(events_router(jobs_store))
+    drift = drift_router(
+        RunReader(runs_root), index_path, jobs_store, STRATEGY_TYPES, base_url, clock, new_run_id
+    )
+    app.include_router(drift)  # B3-drift-check D-5: UI only, outside the contract
     brokers_path = Path(brokers_dir) if brokers_dir else env_brokers
 
     def live_account() -> tuple[int, str]:

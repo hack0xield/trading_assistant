@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import type { Run } from "@/api/queries";
 import { Slots } from "@/components/Slots";
 import { DASH, gapLength, orDash, plain2 } from "@/lib/format";
@@ -64,6 +65,7 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
     );
   }
   const defaults = origin.kind === "defaults";
+  const replay = origin.kind === "replay";
   const base = defaults ? `${origin.name} ${t("origin_defaults_word")}` : origin.name;
   const baseNode = (
     <>
@@ -71,8 +73,21 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
       {defaults && ` ${t("origin_defaults_word")}`}
     </>
   );
+  // A replay's head names the replayed run and links it (B3-drift-check AC-22).
+  const headNode = replay ? (
+    <>
+      {t("replay_of")}{" "}
+      <Link to={`/runs/${origin.name}`} className="text-primary underline underline-offset-2">
+        <Mono>{origin.name}</Mono>
+      </Link>
+    </>
+  ) : (
+    <>
+      {t("origin_edited_from")} {baseNode}
+    </>
+  );
   const own = record.strategy.name ?? "";
-  const saved = own !== (defaults ? "" : origin.name) ? own : null;
+  const saved = replay ? null : own !== (defaults ? "" : origin.name) ? own : null;
   const savedNode = saved !== null && (
     <span>
       {t("origin_saved_as")} <Mono>{saved}</Mono>
@@ -88,8 +103,8 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
           : "origin_changed"
         : null;
   const note = key === null ? null : t(key, { name: "{name}" });
-  const head = t("origin_col_base", { base });
-  const label = t("origin_changes_label", { base });
+  const head = replay ? t("replay_col_base") : t("origin_col_base", { base });
+  const label = replay ? t("replay_changes_label") : t("origin_changes_label", { base });
   const rows = [
     ...lines.map((l) => ({
       key: l.key,
@@ -127,18 +142,21 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
       valueText(r.base, t)
     );
   return (
-    <section aria-label={t("origin_edited_from")} className="flex max-w-[880px] flex-col gap-2">
+    <section
+      aria-label={replay ? t("replay_of") : t("origin_edited_from")}
+      className="flex max-w-[880px] flex-col gap-2"
+    >
       {narrow ? (
         <>
           <h3 className="flex flex-wrap items-baseline gap-x-1.5 text-[15px] font-semibold">
-            {t("origin_edited_from")} {baseNode}
+            {headNode}
           </h3>
           {savedNode}
         </>
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <h3 className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-semibold">
-            {t("origin_edited_from")} {baseNode}
+            {headNode}
           </h3>
           {savedNode && (
             <>
@@ -157,7 +175,11 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
       )}
       {rows.length === 0 ? (
         <p className="text-muted-foreground">
-          <Slots text={t("origin_no_changes", { base: "{base}" })} nodes={{ base: baseNode }} />
+          {replay ? (
+            t("replay_no_changes")
+          ) : (
+            <Slots text={t("origin_no_changes", { base: "{base}" })} nodes={{ base: baseNode }} />
+          )}
         </p>
       ) : narrow ? (
         // Phone: two-line rows, key then "base → run"; read as key, base value, to, run value.
@@ -191,7 +213,7 @@ function OriginBlock({ run, narrow }: { run: Run; narrow: boolean }) {
                   <span className="sr-only">{t("origin_to")}</span>
                 </th>
                 <th scope="col" className="px-3 py-1 font-medium">
-                  {t("origin_col_run")}
+                  {replay ? t("replay_col_run") : t("origin_col_run")}
                 </th>
               </tr>
             </thead>

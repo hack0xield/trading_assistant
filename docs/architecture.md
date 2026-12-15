@@ -37,7 +37,7 @@ v2/
 - **2.3** Each project runs in Docker Compose.
 - **2.4** Secrets (MT5 logins, API keys) live in per-target `.env` files, never in git.
 - **2.5** Every stage ends deployed and running on the server, not only locally.
-- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). Runs are stored as `runs/<run_id>/` folders, which are the source of truth: a backtest's folder is written once; a live or signal run's folder exists from its start, grows while it runs and changes no more once it ends, and the index lists it from its start with `mode` and `status` (B3-live-runner D-1); only a rename (Save as config… from a run or its job) replaces `record.json`, changing its name, its config's period and their hashes, in one transaction with the run's index row (run-origin-2026-12-13 D-3); the SQLite `runs` table is an index derived from them and rebuilt by `bt runs reindex` (B1-run-store D-1).
+- **2.6** `backtester`: FastAPI for REST, MCP over the same API, SQLite as its database, Parquet for the price cache (B1.1, B4.1, B4.5). Runs are stored as `runs/<run_id>/` folders, which are the source of truth: a backtest's folder is written once; a live or signal run's folder exists from its start, grows while it runs and changes no more once it ends, and the index lists it from its start with `mode` and `status` (B3-live-runner D-1); only a rename (Save as config… from a run or its job) replaces `record.json`, changing its name, its config's period and their hashes, in one transaction with the run's index row (run-origin-2026-12-13 D-3); a drift check's replay is a stored backtest whose record names the run it replays, never counted in tiers, used as a strategy's newest backtest or reused for a request that is not a replay (B3-drift-check D-2); the SQLite `runs` table is an index derived from them and rebuilt by `bt runs reindex` (B1-run-store D-1).
 - **2.7** **[P]** `backtester` web UI: a React single-page app served by `backtester`, using the REST API (4.7).
 
 ## 3. MT5
@@ -75,7 +75,7 @@ flowchart LR
 - **4.4** The same strategy class and config run in backtest, live and signal modes (B1.13, B3.1).
 - **4.5** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
 - **4.6** *Dropped 2026-12-05: the run storage layout is decided when B1 is planned.*
-- **4.7** The web UI and MCP both go through the same REST API, so every UI action is also an API call and the assistant can use the same functions (BTS-1.29). Exception: MCP never exposes starting or stopping live and signal runs (5.2), and MCP never deletes runs (B2.14; `B2-run-panels` D-5).
+- **4.7** The web UI and MCP both go through the same REST API, so every UI action is also an API call and the assistant can use the same functions (BTS-1.29). Exception: MCP never exposes starting or stopping live and signal runs (5.2), and MCP never deletes runs (B2.14; `B2-run-panels` D-5). Starting a drift check's replay and reading its comparison are UI-only endpoints, outside the v1 contract and MCP (`B3-drift-check` D-5).
 
 ## 5. Contracts
 

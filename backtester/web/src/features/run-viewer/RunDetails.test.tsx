@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { Run } from "@/api/queries";
 import { I18nProvider } from "@/lib/i18n";
@@ -45,7 +46,9 @@ const full = {
 const show = (run: Run, narrow = false) =>
   render(
     <I18nProvider>
-      <RunDetails run={run} zone="UTC" narrow={narrow} />
+      <MemoryRouter>
+        <RunDetails run={run} zone="UTC" narrow={narrow} />
+      </MemoryRouter>
     </I18nProvider>,
   );
 
@@ -272,5 +275,41 @@ describe("RunDetails", () => {
       expect(screen.getByRole("heading", { name: "Parameters" })).toBeTruthy();
       unmount();
     }
+  });
+
+  // B3-drift-check AC-22
+  it("AC-22: a replay's block is headed Replay of <run_id>, linked, with one line per changed key", () => {
+    const replayed = "01JFZ8M3QK7T2V9C4XWB6N5RDY";
+    const origin = {
+      kind: "replay",
+      name: replayed,
+      found: true,
+      config: { fast: 10, costs: { slippage_points: 0 }, period: {} },
+      set: ["costs.slippage_points", "fast"],
+      period: null,
+    };
+    show(withOrigin(origin, { config: { fast: 10, costs: { slippage_points: 2 } } }));
+    const head = screen.getByRole("heading", { name: `Replay of ${replayed}` });
+    expect(within(head).getByRole("link").getAttribute("href")).toBe(`/runs/${replayed}`);
+    expect(screen.queryByText(/Edited from/)).toBeNull();
+    const table = screen.getByRole("table", { name: "Changes from the replayed run" });
+    expect(within(table).getByText("costs.slippage_points").closest("tr")?.textContent).toBe(
+      "costs.slippage_points0→2",
+    );
+    expect(screen.queryByText("Saved as")).toBeNull();
+  });
+
+  it("AC-22: a replay that changes nothing says so", () => {
+    const origin = {
+      kind: "replay",
+      name: "01JFZ8M3QK7T2V9C4XWB6N5RDY",
+      found: true,
+      config: { fast: 10, params: { early_exit: true }, period: {} },
+      set: ["fast", "params.early_exit"],
+      period: { from: "2024-01-01", to: "2024-12-31" },
+    };
+    show(withOrigin(origin, { config: { fast: 10, params: { early_exit: true } } }));
+    expect(screen.getByText(/No changes: the replay used/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: /Changes from/ })).toBeNull();
   });
 });

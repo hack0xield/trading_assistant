@@ -36,6 +36,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Requote retries, live run log, signal and problem events | [B3-live-events](../docs/specs/backtester/B3-live-events/spec.md) |
 | Live view: run viewer and Runs page update on their own, Live now | [B3-live-view](../docs/specs/backtester/B3-live-view/spec.md) |
 | Live launcher: start and stop from the UI, `since` summary, `list_live_runs` | [B3-live-launcher](../docs/specs/backtester/B3-live-launcher/spec.md) |
+| Drift check: replay a live or signal run, Drift tab | [B3-drift-check](../docs/specs/backtester/B3-drift-check/spec.md) |
 | Data page | [B2-data-view](../docs/specs/backtester/B2-data-view/spec.md) |
 | Jobs, `worker` service, job webhook | [B4-jobs](../docs/specs/backtester/B4-jobs/spec.md) |
 | Public API and `contract/v1.json` | [B4-api](../docs/specs/backtester/B4-api/spec.md) |

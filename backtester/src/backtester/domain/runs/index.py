@@ -34,6 +34,7 @@ class IndexRow:
     net_usd: float
     run_mode: str = "backtest"
     run_status: str = "done"
+    replay_of: str | None = None  # the run a replay replays (B3-drift-check AC-19)
 
 
 def _need(source: object, file: str, *path: str) -> object:
@@ -68,6 +69,12 @@ def _created(record: dict) -> str:
     return value
 
 
+def _replay_of(record: dict) -> str | None:
+    replay = record.get("replay")
+    run_id = replay.get("run_id") if isinstance(replay, dict) else None
+    return run_id if isinstance(run_id, str) else None
+
+
 def index_row(run_id: str, record: dict, metrics: dict) -> IndexRow:
     """The row of a run; requester `admin` and name `""` when a record from before B1-run-store
     lacks them, and the hash AC-13 gives for the record."""
@@ -88,6 +95,7 @@ def index_row(run_id: str, record: dict, metrics: dict) -> IndexRow:
         net_usd=float(_need(metrics, "metrics.json", "net_usd")),  # type: ignore[arg-type]
         run_mode=run_mode(record),
         run_status=run_status(record),
+        replay_of=_replay_of(record),
     )
 
 

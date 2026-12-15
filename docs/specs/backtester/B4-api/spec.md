@@ -9,6 +9,7 @@
 - Changed later: B6-open-access (2026-12-14, after this spec was done): AC-36, 7.2
 - Changed later: B3-live-events (2026-12-14, after this spec was done): AC-29
 - Changed later: B3-live-view (2026-12-14, after this spec was done): D-3
+- Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-1
 
 ## 1. Problem and motivation
 
@@ -48,7 +49,7 @@
 
 ### Strategies and configs (B4.1)
 
-- **AC-1** The `GET /api/v1/strategies` answer shall list every strategy type with each of its configs and strategy names, and for each its number of completed historical runs and its tier (BTS-1.19), as `B2-run-viewer` built it (D-7). (covers `B4.1`, `BTS-1.21`)
+- **AC-1** The `GET /api/v1/strategies` answer shall list every strategy type with each of its configs and strategy names, and for each its number of completed historical runs and its tier (BTS-1.19), as `B2-run-viewer` built it (D-7). (covers `B4.1`, `BTS-1.21`) *Changed after this spec was done, by B3-drift-check AC-19 (D-2), 2026-12-15: the counts leave out replays of live and signal runs.*
 - **AC-2** WHEN `GET /api/v1/strategies/{type}/{name}` names a config under `strategies/`, the API shall answer 200 with the file's JSON object as stored. (covers `B4.1`, `BTS-1.4`)
 - **AC-3** IF `{type}` or `{name}` breaks the patterns of `B4-jobs` AC-3, or no such config file exists, or the file is not readable JSON or not a JSON object, THEN the API shall answer 404 with `detail` `no strategy config <type>/<name>` (control characters escaped) and read no other path. (covers `B4.1`)
 
