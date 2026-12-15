@@ -445,6 +445,80 @@ def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
     ]
 
 
+RESTARTS = ["inspect", "--format", "{{.Name}} {{.RestartCount}}"]
+STARTING_MT5 = {
+    "match": ["inspect", "cid-mt5"],
+    "stdout": "running starting 2026-12-07T10:03:00Z sha256:m\n",
+    "times": 1,
+}
+PROJECT_CONTAINERS = {"match": ["compose", "ps", "-a", "-q"], "stdout": "cid-mt5\ncid-api\n"}
+
+
+def test_a_service_restarted_after_the_wait_is_waited_for_again(project: Path) -> None:
+    """An MT5 terminal update restarts `mt5` once after `up --wait` saw it healthy."""
+    scenario = [
+        {"match": RESTARTS, "stdout": "/backtester-mt5 0\n/backtester-api-1 0\n", "times": 1},
+        {"match": RESTARTS, "stdout": "/backtester-mt5 1\n/backtester-api-1 0\n"},
+        STARTING_MT5,
+        *healthy_status(),
+        PROJECT_CONTAINERS,
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "restarted after it was healthy: backtester-mt5; waiting" in result.stdout
+    assert "mt5 running starting" in result.stdout  # the first status
+    assert result.stdout.rstrip().count("mt5 running healthy") == 1  # the second
+    up = compose_calls(calls, "up")
+    assert up[1:] == [["up", "-d", "--wait", "--wait-timeout", "300"]]
+
+
+def test_an_unhealthy_service_with_no_restart_fails_with_no_second_wait(project: Path) -> None:
+    scenario = [
+        {"match": RESTARTS, "stdout": "/backtester-mt5 0\n/backtester-api-1 0\n"},
+        {**STARTING_MT5, "times": 5},
+        *healthy_status(),
+        PROJECT_CONTAINERS,
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert "restarted after it was healthy" not in result.stdout
+    assert len(compose_calls(calls, "up")) == 1
+
+
+def test_a_container_removed_after_the_wait_is_no_restart(project: Path) -> None:
+    """`backup` of a profile the target turns off is removed after the wait; a status failing for
+    another reason then fails the deploy with no second wait."""
+    scenario = [
+        {"match": RESTARTS, "stdout": "/backtester-mt5 0\n/backtester-backup-1 3\n", "times": 1},
+        {"match": RESTARTS, "stdout": "/backtester-mt5 0\n"},
+        {**STARTING_MT5, "times": 5},
+        *healthy_status(),
+        PROJECT_CONTAINERS,
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert "restarted after it was healthy" not in result.stdout
+    assert len(compose_calls(calls, "up")) == 1
+
+
+def test_a_restarted_service_still_unhealthy_after_the_second_wait_fails(project: Path) -> None:
+    scenario = [
+        {"match": ["compose", "up"], "times": 1},
+        {"match": ["compose", "up"], "exit": 1},
+        {"match": RESTARTS, "stdout": "/backtester-mt5 0\n", "times": 1},
+        {"match": RESTARTS, "stdout": "/backtester-mt5 1\n"},
+        STARTING_MT5,
+        *healthy_status(),
+        PROJECT_CONTAINERS,
+    ]
+    result, calls = deploy(project, "server", scenario)
+    assert result.returncode == 1
+    assert "services not healthy within 300 s" in result.stdout
+    assert len(compose_calls(calls, "up")) == 2
+    assert ["ps", "-a"] in compose_calls(calls, "ps")  # AC-12, as after the first wait
+    assert ["logs", "--no-color", "--tail", "100", "mt5"] in compose_calls(calls, "logs")
+
+
 @pytest.mark.parametrize("target", ["local", "server"])
 @pytest.mark.parametrize("outcome", ["ok", "build", "failed"])
 def test_ac17_every_docker_command_printed_to_stderr_first(
