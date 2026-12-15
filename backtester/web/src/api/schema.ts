@@ -567,7 +567,8 @@ export interface paths {
         put?: never;
         /**
          * Start
-         * @description Start a live or signal run; answers once the `live` service has taken it.
+         * @description Start a live or signal run; answers 201 once its page exists, 202 if it is still
+         *     starting after the wait, 422 if it failed at once.
          */
         post: operations["start_api_v1_live_runs_post"];
         delete?: never;
@@ -809,10 +810,16 @@ export interface components {
         BarsInfoOut: {
             /** Count */
             count: number;
-            /** First Utc */
-            first_utc: string;
-            /** Last Utc */
-            last_utc: string;
+            /**
+             * First Utc
+             * @description null while the run has no bar
+             */
+            first_utc: string | null;
+            /**
+             * Last Utc
+             * @description null while the run has no bar
+             */
+            last_utc: string | null;
             /** Sha256 */
             sha256: string;
         };
@@ -1410,16 +1417,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** InstrumentOut */
+        /**
+         * InstrumentOut
+         * @description null values: a run refused before they resolved (live-start AC-6).
+         */
         InstrumentOut: {
             /** Symbol */
             symbol: string;
             /** Digits */
-            digits: number;
+            digits: number | null;
             /** Contract Size */
-            contract_size: number;
+            contract_size: number | null;
             /** Currency Profit */
-            currency_profit: string;
+            currency_profit: string | null;
         };
         /** JobFinishedDataOut */
         JobFinishedDataOut: {
@@ -1744,9 +1754,14 @@ export interface components {
             run_id: string;
             /**
              * Link
-             * @description The run viewer link, or null without `WEB_BASE_URL`
+             * @description The run viewer link, or null without `WEB_BASE_URL` or while still starting
              */
             link: string | null;
+            /**
+             * Detail
+             * @description Set when the run is still starting (202)
+             */
+            detail?: string | null;
         };
         /** LiveStrategyOut */
         LiveStrategyOut: {
@@ -2136,7 +2151,8 @@ export interface components {
             /** App Version */
             app_version: string;
             account: components["schemas"]["AccountOut"];
-            broker_profile: components["schemas"]["BrokerProfileOut"];
+            /** @description null for a run refused before its broker profile resolved */
+            broker_profile: components["schemas"]["BrokerProfileOut"] | null;
             instrument: components["schemas"]["InstrumentOut"];
             /** Timeframe */
             timeframe: string;
@@ -4333,6 +4349,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStartOut"];
+                };
+            };
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -39,23 +39,26 @@ from backtester.adapters.storage.live_runs import LiveRow, SqliteLiveRuns
 from backtester.adapters.storage.price_cache import ParquetPriceCache
 from backtester.adapters.storage.run_files import LiveRunFiles
 from backtester.adapters.storage.run_index import SqliteRunIndex
-from backtester.app.backtest import RunError
+from backtester.app.backtest import ProfileFile, RunError
 from backtester.app.live import (
     EVENT_TYPE,
     LiveEnd,
     LiveRefused,
     LiveRequest,
     LiveRunState,
+    RefusedStart,
     ResumableRunStore,
     RunIndexWriter,
     Standing,
     StopRequest,
     _run_profile,
     fail_stored,
+    fail_unstarted,
     resume_live,
     run_live,
     stored_end,
 )
+from backtester.app.ports import Catalog
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile, iso_utc
 from backtester.domain.runs.index import tier
@@ -229,14 +232,28 @@ def fail_run(
     link: str | None,
     now: datetime,
     log: Callable[[dict], None] = json_log,
+    profiles: Sequence[ProfileFile] = (),
+    catalog: Catalog | None = None,
+    app_version: str = "dev",
 ) -> int:
     """End `failed` a run that cannot go on (its config, profile or history is refused): its
-    row, and its folder and index row when it has a folder, so they agree (D-1, AC-33). A folder
-    that ended already ends the row as it says, with no new event. A live run that ran is not
-    closed out, so its error says so (cf. AC-32, AC-40). Returns 0."""
+    folder and index row, then its row and event, so a caller that sees the row `failed` finds
+    the run's page (D-1, AC-33; live-start AC-6). A run with no folder gets one, its record built
+    from the row and what `profiles` and `catalog` resolve. A folder that ended already ends the
+    row as it says, with no new event. A live run that ran is not closed out, so its error says
+    so (cf. AC-32, AC-40). Returns 0."""
     text = escape_controls(error)
-    end = LiveEnd("failed", text, ended_utc=now)
-    if (runs_root / row.run_id).is_dir():
+    if not (runs_root / row.run_id).is_dir():
+        assert row.started_utc is not None  # a claimed run (`run_child`)
+        refused = RefusedStart(
+            row.run_id, row.mode, row.config, row.name, row.requester, row.seed, row.login,
+            row.server, row.warmup_from, row.started_utc, row.magic, row.signals,
+        )  # fmt: skip
+        end = fail_unstarted(
+            refused, text, types=STRATEGY_TYPES, profiles=profiles, catalog=catalog, runs=files,
+            index=index, app_version=app_version, now=now,
+        )  # fmt: skip
+    else:
         stored = files.load(row.run_id)
         ended = stored_end(stored.record)
         if ended is not None:
@@ -265,11 +282,15 @@ def run_child(
     files: ResumableRunStore,
     index: RunIndexWriter,
     log: Callable[[dict], None] = json_log,
+    profiles: Sequence[ProfileFile] = (),
+    catalog: Catalog | None = None,
+    app_version: str = "dev",
 ) -> int:
     """Run one run to its end and record it; 0 once the run ended `stopped` or `failed`. A
     terminal that does not answer, or a bug, ends the process nonzero with the run still
     `running`, so the supervisor starts it again (AC-35). `files` and `index` are the run
-    folders and the run index, for a run that fails before it runs."""
+    folders and the run index, and `profiles`, `catalog` and `app_version` what its record is
+    built from, for a run that fails before it runs (live-start AC-6)."""
     row = store.get(run_id)
     if row is None or row.status != "running":
         return 0  # ended or abandoned meanwhile
@@ -278,7 +299,7 @@ def run_child(
     def refused(error: str) -> int:
         return fail_run(
             row, error, store=store, runs_root=runs_root, files=files, index=index, link=link,
-            now=now(), log=log,
+            now=now(), log=log, profiles=profiles, catalog=catalog, app_version=app_version,
         )  # fmt: skip
 
     try:
@@ -355,13 +376,14 @@ def _child(
     files = LiveRunFiles(runs_root)
     web = _web_base_url()
     profiles = load_profile_files(brokers)
+    app_version = os.environ.get("APP_VERSION") or "dev"
     try:
         profile = _run_profile(row.login, row.server, catalog, profiles)
     except LiveRefused as e:
         link = None if web is None else f"{web}/runs/{run_id}"
         return fail_run(
             row, str(e), store=store, runs_root=runs_root, files=files, index=index, link=link,
-            now=datetime.now(UTC),
+            now=datetime.now(UTC), profiles=profiles, catalog=catalog, app_version=app_version,
         )  # fmt: skip
     client = BridgeClient(url)
 
@@ -381,7 +403,7 @@ def _child(
         "definitions": cli_data.load_definitions(cli_data.definitions_dir()),
         "datasets": FileDatasetStore(cli_data.datasets_dir()),
         "make_rng": random.Random,
-        "app_version": os.environ.get("APP_VERSION") or "dev",
+        "app_version": app_version,
         "now": lambda: datetime.now(UTC),
         "sleep": sleep_or_end(ending),
         "log": json_log,
@@ -404,6 +426,9 @@ def _child(
         web_base_url=web,
         files=files,
         index=index,
+        profiles=profiles,
+        catalog=catalog,
+        app_version=app_version,
     )
 
 

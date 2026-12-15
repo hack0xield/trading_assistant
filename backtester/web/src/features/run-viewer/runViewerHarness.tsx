@@ -61,6 +61,33 @@ export const RUN: Run = {
   terminal_off_since: null,
   stop_requested: null,
 };
+/** A running M1 live run with no bar yet, as the API answers it (live-start AC-9): started
+ * 2026-12-14 08:00:27.345, its period ending at its start, no bars and the metrics of no trades. */
+export const NO_BAR_START = "2026-12-14T08:00:27.345Z";
+export const NO_BAR_RUN: Run = {
+  ...RUN,
+  record: {
+    ...RUN.record,
+    mode: "live",
+    status: "running",
+    timeframe: "M1",
+    period: {
+      from: "2026-12-14",
+      to: "2026-12-14",
+      start_utc: NO_BAR_START,
+      end_utc: NO_BAR_START,
+    },
+    bars: { count: 0, first_utc: null, last_utc: null, sha256: "c".repeat(64) },
+    live: {
+      warmup_from: "2026-12-01",
+      started_utc: NO_BAR_START,
+      ended_utc: null,
+      ended: null,
+      error: null,
+      magic: 1,
+    },
+  },
+};
 export const STRATEGIES: Strategies = {
   types: [
     {

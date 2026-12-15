@@ -62,6 +62,7 @@ from backtester.entrypoints.api_types import types_router
 from backtester.entrypoints.cli import settings
 from backtester.entrypoints.cli_data import DataError, account_from_env
 from backtester.entrypoints.cli_runs import tier_n
+from backtester.entrypoints.live_control import page_status
 from backtester.entrypoints.mcp_server import build_mcp
 from backtester.entrypoints.worker import _web_base_url
 
@@ -293,6 +294,7 @@ def create_app(
             clock,
             live_sleep or time.sleep,
             live_monotonic or time.monotonic,
+            page_status(RunReader(runs_root)),
         )
     )  # B3-live-launcher D-1: UI only, outside the contract
     app.include_router(configs_router(configs, STRATEGY_TYPES, runs_root, index_path, jobs_store))

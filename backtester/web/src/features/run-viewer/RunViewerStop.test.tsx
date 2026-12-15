@@ -110,7 +110,7 @@ describe("run viewer Stop…", () => {
     replies.run = [{ status: 200, body: liveRun() }];
     open();
     await userEvent.click(await stopButton());
-    await userEvent.click(screen.getByRole("button", { name: /^Stop Open positions/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(screen.getByTestId("run-status")).toHaveTextContent("◌ Stopping…"));
     expect(screen.queryByRole("button", { name: "Stop…" })).toBeNull();
     expect(screen.getByRole("status", { name: "" })).toBeInTheDocument();

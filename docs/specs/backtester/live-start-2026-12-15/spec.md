@@ -1,6 +1,6 @@
 # Fixes 2026-12-15: a live run's start, its first minutes, and the Stop dialog
 
-- Status: draft
+- Status: done
 - Stage: — (a bug-fix spec has no stage item, `backtester/main-spec` 8.9). Fixes `bugs_2026-12-15.md` 1.1, 1.2, 1.3, 1.4, and the issues like them found in analysis.
 - Supersedes: —
 

@@ -91,7 +91,7 @@ export function RunTabs({
 }) {
   const t = useT();
   const narrow = useNarrow();
-  const digits = run.record.instrument.digits;
+  const digits = run.record.instrument.digits ?? 0; // null only for a run with no price
   const first: Order = newest ? "desc" : "asc";
   const [views, setViews] = useState<Record<Paged, { offset: number; order: Order }>>({
     trades: { offset: 0, order: first },

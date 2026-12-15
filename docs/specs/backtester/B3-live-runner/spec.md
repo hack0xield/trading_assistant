@@ -6,6 +6,7 @@
 - Changed later: B3-live-events (2026-12-14, after this spec was done): AC-21
 - Changed later: B3-live-view (2026-12-14, after this spec was done): 3.1, 3.6
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-2
+- Changed later: live-start-2026-12-15 (2026-12-15, after this spec was done): AC-1
 
 ## 1. Problem and motivation
 
@@ -42,7 +43,7 @@
 
 ### Starting (B3.1, B3.2)
 
-- **AC-1** WHEN `bt live start <config> --mode live|signal [--from YYYY-MM-DD]` names a valid strategy config and every check of AC-3–AC-6 passes, `bt` shall create a run with `mode` `live` or `signal`, `status` `running` and `requester` `admin`, print its run ID and link, and exit 0. (covers `B3.1`, `B3.4`, `B3.5`)
+- **AC-1** WHEN `bt live start <config> --mode live|signal [--from YYYY-MM-DD]` names a valid strategy config and every check of AC-3–AC-6 passes, `bt` shall create a run with `mode` `live` or `signal`, `status` `running` and `requester` `admin`, print its run ID and link, and exit 0. (covers `B3.1`, `B3.4`, `B3.5`) *Changed after this spec was done, by live-start-2026-12-15 AC-5, AC-7 (D-1), 2026-12-15: `bt live start` prints the link once the run's folder exists, waiting up to 60 s; a run still starting prints its run ID and a still-starting note and exits 0, and a run that failed to start prints its error and exits 1.*
 - **AC-2** IF the config is missing, not readable JSON or fails its type's schema or a range, THEN `bt live start` shall exit 1 with a message that names the config path and what is wrong, and create no run, as `bt run` refuses it. (covers `B3.1`) *Changed after this spec was done, by B3-live-launcher AC-48, AC-49 (D-8), 2026-12-15: in `--mode live` the config's Costs are neither checked nor stored; a missing or invalid `costs` does not refuse the start.*
 - **AC-3** IF `--mode live` is given and the account's trade mode is not demo, THEN `bt live start` shall exit 1 with a message saying the account is not a demo account, create no run and send no order. (covers `B3.2`, `BTS-1.26`, `ARCH-7.2`)
 - **AC-4** IF the terminal is logged in to another account than the target's `MT5_LOGIN` and `MT5_SERVER`, THEN `bt live start` shall exit 1 with a message that names both accounts, and create no run. (covers `B3.2`, `BTS-1.26`)

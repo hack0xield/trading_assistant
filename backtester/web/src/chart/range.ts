@@ -94,6 +94,20 @@ export function runSpan(record: {
   return [first ? Math.max(isoSeconds(first), start) : start, Math.min(close, end)];
 }
 
+/** The whole period, the widest view: the period's start to the later of its end and `streamEnd`
+ * (a running run's stream reaches the chart before its record does), at least one bar of the
+ * lowest `timeframe` wide. A live run's period ends at its start until a bar after the start
+ * closes; a view of no width would ask the chart for `from` = `to`, which answers 422
+ * (live-start AC-16, as the API's own no-range answer does, AC-10). */
+export function wholeRange(
+  record: { timeframe: string; period: { start_utc: string; end_utc: string } },
+  streamEnd: number | null,
+): Range {
+  const start = isoSeconds(record.period.start_utc);
+  const end = Math.max(isoSeconds(record.period.end_utc), streamEnd ?? 0);
+  return [start, Math.max(end, start + (TIMEFRAME_SECONDS[record.timeframe] ?? 60))];
+}
+
 /** The target of an order, signal or log row: its time, padded by 10 bars of `top` (AC-1). */
 export function rowTarget(time: number, top: number): Target {
   return { from: time, to: time, pad: JUMP_BARS * top };

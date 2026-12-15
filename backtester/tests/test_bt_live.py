@@ -54,13 +54,22 @@ def rows(p: Paths) -> list[tuple]:
         db.close()
 
 
+def write_page(p: Paths, run_id: str, status: str = "running") -> None:
+    """The run folder with a record of `status`, as the live process writes it."""
+    folder = p.runs / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "record.json").write_text(json.dumps({"run_id": run_id, "status": status}))
+
+
 def service_claims(p: Paths) -> Clock:
-    """A clock whose first sleep is the `live` service claiming every starting run."""
+    """A clock whose first sleep is the `live` service claiming every starting run and
+    writing its run folder."""
 
     def claim() -> None:
         s = store(p)
         for row in s.active():
             s.claim(row.run_id, NOW)
+            write_page(p, row.run_id)
         s.close()
 
     return Clock(claim)
@@ -95,6 +104,79 @@ def test_ac_1_start_creates_a_running_run_and_prints_id_and_link(
     out = capsys.readouterr().out
     assert f"run: {run_id}\n" in out
     assert f"link: http://localhost:8000/runs/{run_id}\n" in out
+
+
+def test_start_ac_5_a_run_still_starting_prints_its_id_and_the_note_and_exits_0(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def claim() -> None:
+        s = store(paths)
+        for row in s.active():
+            s.claim(row.run_id, NOW)  # taken, but no folder yet
+        s.close()
+
+    clock = Clock(claim)
+    assert bt(clock, "start", str(paths.config), "--mode", "live") == 0
+    [(run_id, _, status, _, _)] = rows(paths)
+    out = capsys.readouterr().out
+    assert status == "running" and f"run: {run_id}\n" in out
+    assert "still starting" in out and "link:" not in out
+    assert 60 <= clock.slept < 63  # the 0.5 s polls of the take, then the 60 s wait
+
+
+def test_start_ac_5_the_link_waits_for_the_run_folder(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[int] = []
+
+    def claim() -> None:
+        s = store(paths)
+        for row in s.active():
+            s.claim(row.run_id, NOW)
+            calls.append(1)
+            if len(calls) > 3:  # the folder appears three polls after the take
+                write_page(paths, row.run_id)
+        s.close()
+
+    assert bt(Clock(claim), "start", str(paths.config), "--mode", "live") == 0
+    assert "link: http://localhost:8000/runs/" in capsys.readouterr().out
+
+
+def test_start_ac_7_a_run_that_failed_after_the_take_prints_the_error_and_exits_1(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail() -> None:
+        s = store(paths)
+        for row in s.active():
+            s.claim(row.run_id, NOW)
+            s.finish(row.run_id, "failed", "no broker profile", NOW)
+        s.close()
+
+    assert bt(Clock(fail), "start", str(paths.config), "--mode", "live") == 1
+    [(run_id, _, status, _, _)] = rows(paths)
+    err = capsys.readouterr().err
+    assert status == "failed" and run_id in err and "no broker profile" in err
+
+
+def test_start_ac_7_a_refused_run_whose_failed_folder_comes_before_its_row_exits_1(
+    paths: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # live-start AC-6: the refused run's folder and index row are written before its row ends
+    def refuse() -> None:
+        s = store(paths)
+        for row in s.active():
+            s.claim(row.run_id, NOW)
+            write_page(paths, row.run_id, "failed")
+            if clock.slept >= 2:
+                s.finish(row.run_id, "failed", "no broker profile", NOW)
+        s.close()
+
+    clock = Clock(refuse)
+    assert bt(clock, "start", str(paths.config), "--mode", "live") == 1
+    [(run_id, _, status, _, _)] = rows(paths)
+    out, err = capsys.readouterr()
+    assert status == "failed" and run_id in err and "no broker profile" in err
+    assert "link:" not in out and 2 <= clock.slept < 3
 
 
 def test_ac_1_a_signal_run_takes_from(paths: Paths) -> None:

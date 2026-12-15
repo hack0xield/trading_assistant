@@ -18,6 +18,7 @@ _None yet._
 - **2026-12-11**: `table.slice(0, 0)` kept in a list holds its whole parent batch alive: the chart endpoint's peak rose from 260 to 535 MiB; use `table.schema.empty_table()`. `ds.ParquetFragmentScanOptions(pre_buffer=False)` cut about 35 MiB of RSS from a 32 k-row scan at no time cost. Ref: `run_files.py` `_snapped`, `_scan`
 - **2026-12-12**: A page of a single-row-group Parquet (old runs' `orders.parquet`, 167 k rows) read with `ParquetFile.read_row_groups` pushed the API's 5-year table peak to about 315 MiB; `iter_batches(use_threads=False)` with slicing keeps it at 220 MiB. Ref: `run_files.py` `_page`
 - **2026-12-14**: `uv run pytest -m "not slow"` replaces `addopts`' `-m "not mt5"`, so the `mt5` tests run: they `./deploy.sh local` and recreate the `backtester_mt5-terminal` volume. Always write `-m "not slow and not mt5"` (or `"slow and not mt5"`), as `check.sh` does. Ref: `pyproject.toml` `addopts`, `check.sh:85`
+- **2026-12-15**: A live run's `period.start_utc` carries milliseconds and its `end_utc` equals the start until a bar after it closes, so a viewer period taken from the record can be zero wide; a view kept from it asks `chart?from=e&to=e`, which answers 422 `bad range` on every update. Keep the period at least one lowest-timeframe bar wide. Ref: `web/src/chart/range.ts` `wholeRange`, live-start-2026-12-15 AC-16
 
 ## Codebase Patterns
 
@@ -82,6 +83,7 @@ _None yet._
 - **2026-12-14**: `RunViewerLive.test.tsx`'s `beforeEach` calls `vi.setSystemTime`, which freezes `Date.now()`, so the harness `quiet()` (measured by `Date.now()`) never returns and the test times out at 5 s; call `vi.useRealTimers()` first in a test that needs `quiet()`. Ref: `runViewerHarness.tsx` `quiet`
 
 - **2026-12-14**: A `<span role="status">` inside a `<Link>` drops its text from the link's accessible name in Chromium, so `getByRole("link", { name: "● Live" })` finds nothing (`e2e/runs.spec.ts` failed, jsdom Vitest passed); use a bare `aria-live="polite"` span there. Ref: `web/src/features/runs/LiveNow.tsx` `LiveRow`
+- **2026-12-15**: A Playwright test comparing a shadcn `Dialog`'s box with its children's boxes fails about 1 run in 6 (a child 1 px outside) while the `zoom-in-95` open animation runs; await `el.getAnimations({ subtree: true })`'s `finished` before measuring. Ref: `web/e2e/live-launch.spec.ts` live-start AC-18
 
 ## Recurring Errors & Fixes
 

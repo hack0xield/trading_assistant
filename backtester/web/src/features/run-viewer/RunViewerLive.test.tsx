@@ -288,3 +288,107 @@ describe("live run header", () => {
     expect(await screen.findByText("⚠ Переподключение")).toBeInTheDocument();
   });
 });
+
+// Each request's status as the server answers it: a chart range that is not two whole seconds with
+// `from` before `to` answers 422 `bad range`, as `GET …/chart` does (live-start AC-16, plan 1.8 (d)).
+let statuses: { path: string; status: number; query: string }[] = [];
+beforeEach(() => {
+  statuses = [];
+  const inner = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url);
+      const range = ["from", "to"].map((k) => url.searchParams.get(k));
+      const [from, to] = range.map(Number) as [number, number];
+      const bad =
+        url.pathname.endsWith("/chart") &&
+        (range.some((v) => v === null || !/^-?\d+$/.test(v)) || from >= to);
+      const res = bad
+        ? Response.json({ detail: `bad range: ${from}–${to}` }, { status: 422 })
+        : await inner(request);
+      statuses.push({ path: url.pathname, status: res.status, query: url.search });
+      return res;
+    }),
+  );
+});
+
+const MINUTE = 60;
+/** A running M1 live run started at `start` (with milliseconds, as the runner stamps it) whose
+ * stored bars run `first`..`last` (open times); its period ends at the later of the last bar's
+ * close and the start, as `_stamp` writes it. */
+const m1Run = (start: number, first: number, last: number): Run => {
+  const run = liveRun();
+  const end = Math.max(last + MINUTE, start);
+  run.record = {
+    ...run.record,
+    timeframe: "M1",
+    timeframes: null,
+    period: { from: "2026-12-14", to: "2026-12-14", start_utc: isoMs(start), end_utc: isoMs(end) },
+    bars: {
+      count: (last - first) / MINUTE + 1,
+      first_utc: iso(first),
+      last_utc: iso(last),
+      sha256: "c".repeat(64),
+    },
+  };
+  if (run.record.live) run.record.live.started_utc = isoMs(start);
+  return run;
+};
+const isoMs = (seconds: number) => new Date(seconds * 1000).toISOString();
+/** The chart answer the server gives for `[from, to)` of M1 bars `first`..`last`. */
+const m1Chart = (first: number, last: () => number) => ({
+  status: 200,
+  body: (q: URLSearchParams) => {
+    const from = Number(q.get("from"));
+    const to = Number(q.get("to"));
+    const time: number[] = [];
+    for (
+      let t = Math.max(first, Math.ceil(from / MINUTE) * MINUTE);
+      t < to && t <= last();
+      t += MINUTE
+    )
+      time.push(t);
+    const one = time.map(() => 1.04);
+    return {
+      timeframe: "M1",
+      from,
+      to,
+      bars: { time, open: one, high: one, low: one, close: one },
+      elements: [],
+    };
+  },
+});
+
+describe("live-start AC-16: every request of an update answers 2xx", () => {
+  // Started 08:00:27.345; each update closes one more M1 bar after the start.
+  const START_S = Date.parse("2026-12-14T08:00:27.345Z") / 1000;
+  const BAR0 = Date.parse("2026-12-14T08:00:00Z") / 1000;
+
+  async function updates(first: number, lastAtOpen: number) {
+    vi.useRealTimers(); // `quiet` measures time with `Date.now()`
+    let last = lastAtOpen;
+    replies.run = [{ status: 200, body: m1Run(START_S, first, last) }];
+    replies.chart = [m1Chart(first, () => last)];
+    open();
+    await screen.findByText("● Live");
+    await quiet();
+    for (let k = 1; k <= 2; k++) {
+      last = BAR0 + k * MINUTE;
+      replies.run = [{ status: 200, body: m1Run(START_S, first, last) }];
+      act(() => source().send({ end_utc: iso(last + MINUTE) }));
+      await quiet();
+    }
+    expect(statuses.filter((s) => s.path.endsWith("/chart")).length).toBeGreaterThan(1);
+    expect(statuses.filter((s) => s.status >= 300)).toEqual([]);
+  }
+
+  it("live-start AC-16: a running run whose stored bars begin before its start", async () => {
+    // 25 hours of warm-up bars stored before the start, the last closing at the start's minute.
+    await updates(BAR0 - 25 * 3600, BAR0 - MINUTE);
+  });
+
+  it("live-start AC-16: a running run whose bars begin after its start", async () => {
+    await updates(BAR0 + MINUTE, BAR0 + MINUTE);
+  });
+});

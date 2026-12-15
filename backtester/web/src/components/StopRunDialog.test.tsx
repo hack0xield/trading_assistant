@@ -31,12 +31,41 @@ describe("StopRunDialog", () => {
     show("live");
     await pressStop();
     expect(screen.getByRole("heading", { name: "Stop the live run?" })).toBeInTheDocument();
-    expect(screen.getByText(/eurusd_h1 places no new orders/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /^Stop Open positions stay on the demo account/ }),
+      screen.getByText(/eurusd_h1 stops on the demo account and places no new orders/),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop and close all" })).toBeInTheDocument();
+  });
+
+  it("live-start AC-17: a live run's body names Stop and Stop and close all, each with its effect", async () => {
+    show("live");
+    await pressStop();
+    const d = screen.getByRole("dialog");
+    expect(d).toHaveTextContent("Open positions stay on the demo account with their stop loss");
+    expect(d).toHaveTextContent("Also closes this run's open positions at market");
+    expect(d).toHaveTextContent("Other runs' positions are not touched");
+    expect(screen.getAllByText("Stop and close all")).toHaveLength(2);
+  });
+
+  it("live-start AC-17: Cancel, Stop and Stop and close all are plain one-line buttons", async () => {
+    show("live");
+    await pressStop();
+    for (const name of ["Cancel", "Stop", "Stop and close all"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.children).toHaveLength(0);
+      expect(button.textContent).toBe(name);
+    }
+  });
+
+  it("live-start AC-17: a signal run's body shows only Stop's note", async () => {
+    show("signal");
+    await pressStop();
+    const d = screen.getByRole("dialog");
+    expect(d).toHaveTextContent("The run ends; it holds no positions on the demo account.");
+    expect(d).not.toHaveTextContent("Open positions stay");
+    expect(d).not.toHaveTextContent("Also closes");
   });
 
   it("AC-27: a signal run's dialog has Cancel and Stop only", async () => {
@@ -59,7 +88,7 @@ describe("StopRunDialog", () => {
   it("AC-28: Stop keeps positions, Stop and close all does not; each sends one request", async () => {
     const { stop } = show("live");
     await pressStop();
-    await userEvent.click(screen.getByRole("button", { name: /^Stop Open positions/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
     expect(stop).toHaveBeenLastCalledWith(true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -110,5 +139,6 @@ describe("StopRunDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Остановить…" }));
     expect(screen.getByRole("heading", { name: "Остановить live-запуск?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Остановить и закрыть всё" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Также закрывает открытые позиции");
   });
 });

@@ -476,6 +476,8 @@ function LaunchForm({ ready }: { ready: Ready }) {
   );
   const [signals, setSignals] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // The run ID of a 202 start answer: still starting, no page to open (live-start AC-4).
+  const [starting, setStarting] = useState<string | null>(null);
   const [values, setValues] = useState(ready.initial.values);
   const [period, setPeriod] = useState(ready.initial.period);
   const [datasets, setDatasets] = useState(ready.initial.datasets);
@@ -531,11 +533,14 @@ function LaunchForm({ ready }: { ready: Ready }) {
       { onSuccess: (job) => navigate(`/jobs/${encodeURIComponent(job.job_id)}`) },
     );
   };
-  const confirm = () =>
+  const confirm = () => {
+    setStarting(null);
     startLive.mutate(liveBody(origin, { mode, signals, values, period, datasets }), {
-      onSuccess: (started) => navigate(`/runs/${started.run_id}`),
+      onSuccess: (started) =>
+        started.detail ? setStarting(started.run_id) : navigate(`/runs/${started.run_id}`),
       onSettled: () => setConfirming(false),
     });
+  };
   // Back to the values the page opened with, never a job's values (fixes AC-11, D-6).
   const undoAll = () => {
     setValues(start.values);
@@ -761,6 +766,7 @@ function LaunchForm({ ready }: { ready: Ready }) {
           error={mode === "backtest" ? submit.error : startLive.error}
           pending={mode === "backtest" ? submit.isPending : startLive.isPending}
           onRun={mode === "backtest" ? run : () => setConfirming(true)}
+          starting={mode === "backtest" ? null : starting}
         />
         {mode !== "backtest" && <DemoAccountPanel />}
       </div>
