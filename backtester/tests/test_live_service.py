@@ -461,3 +461,112 @@ def test_a_live_run_failed_without_resuming_says_its_mt5_orders_were_left(
     assert (hint in row.error) == (mode == "live")
     assert rig.files.sealed[rid]["live"]["error"] == row.error
     assert [e["error"] for e in events_of(rig)] == [row.error]
+
+
+# live-start AC-6: a run refused before its folder ends failed with a folder
+
+
+def test_start_ac_6_a_run_refused_before_its_folder_gets_one_listed_and_open_as_failed(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each refusal point: the config (`state_from_row`), the broker profile (the child's check
+    before the bridge) and the history (`prepare`, a listed specs version with no EURUSD row)."""
+    import random
+    import threading
+
+    from fakes import CALENDAR_D
+    from test_live_run import START, Live
+    from test_run_backtest import LOGIN, NOW, PROFILES, SERVER, SPECS_D, specs_row
+
+    from backtester.adapters.storage.catalog import SqliteCatalog
+    from backtester.adapters.storage.run_files import LiveRunFiles
+    from backtester.app.datasets import CALENDAR, import_rows
+    from backtester.app.live import run_live
+    from backtester.app.specs import SPECS
+
+    runs = tmp_path / "runs"
+    files, index = LiveRunFiles(runs), SqliteRunIndex(rig.db)
+    bad, unprofiled, unspecified = run_id(1), run_id(2), run_id(3)
+
+    def claimed(rid: str, config: dict, login: int = 7, server: str = "S") -> None:
+        rig.store.create(
+            rid, mode="live", config=config, name="eurusd_m1", requester="agent",
+            warmup_from="2025-01-03", login=login, server=server, seed=0, now=T0,
+        )  # fmt: skip
+        rig.store.claim(rid, START)
+
+    live = Live(runs=files, index=index)  # type: ignore[arg-type]
+    rows = [specs_row(datetime(2024, 1, 1, tzinfo=UTC), "EURGBP")]
+    import_rows(SPECS_D, rows, "f.csv", "0" * 64, "metaquotes-demo", NOW, live.datasets)
+
+    def start(state: LiveRunState, stop_requested) -> LiveEnd:  # noqa: ANN001
+        return run_live(
+            state, profiles=PROFILES, catalog=live.catalog, cache=live.cache,
+            terminal_for=lambda p: live.terminal, orders=live.orders, runs=files, index=index,
+            events=live.events, strategies=live.strategies,
+            definitions={SPECS: SPECS_D, CALENDAR: CALENDAR_D}, datasets=live.datasets,
+            make_rng=random.Random, app_version="1a2b3c4", now=live.now,
+            sleep=live.clock.sleep, stop_requested=stop_requested,
+        )  # fmt: skip
+
+    def child(rid: str) -> int:
+        return run_child(
+            rid, rig.store, runs, start=start, resume=start, now=lambda: T0, web_base_url=BASE,
+            files=files, index=index, log=rig.lines.append, profiles=PROFILES,
+            catalog=live.catalog, app_version="1a2b3c4",
+        )  # fmt: skip
+
+    claimed(bad, CONFIG | {"params": {"fast": "ten"}})
+    assert child(bad) == 0
+    claimed(unprofiled, CONFIG)
+    monkeypatch.setenv("BT_RUNS_DIR", str(runs))
+    monkeypatch.setenv("WEB_BASE_URL", BASE)
+    catalog = SqliteCatalog(rig.db)
+    try:
+        brokers = tmp_path / "no-brokers"
+        assert live_mod._child(
+            unprofiled, "http://bridge.invalid", brokers, rig.store, catalog, index,
+            threading.Event(),
+        ) == 0  # fmt: skip
+    finally:
+        catalog.close()
+    claimed(unspecified, CONFIG | {"datasets": ["instrument_specs@1"]}, LOGIN, SERVER)
+    assert child(unspecified) == 0
+    assert live.orders.writes() == []  # nothing sent to MT5
+    index.close()
+
+    client = api_client(runs_dir=runs, db_path=rig.db)
+    listed = {r["run_id"]: r for r in client.get("/api/v1/runs").json()["runs"]}
+    errors = {
+        bad: "the run's config is not valid",
+        unprofiled: "no broker profile for server S",
+        unspecified: "dataset instrument_specs v1 has no row for EURUSD",
+    }
+    events = {
+        rid: (kind, json.loads(data))
+        for kind, rid, data in rig.store._db.execute("SELECT type, run_id, data_json FROM events")
+    }
+    for rid, error in errors.items():
+        row = rig.store.get(rid)
+        assert row is not None and row.status == "failed" and error in (row.error or ""), rid
+        r = client.get(f"/api/v1/runs/{rid}")
+        assert r.status_code == 200, (rid, r.text)
+        record = r.json()["record"]
+        assert (record["status"], record["mode"]) == ("failed", "live")
+        live_part = record["live"]
+        assert (live_part["ended"], live_part["error"]) == ("error", row.error)
+        assert record["bars"] == record["bars"] | {"count": 0, "first_utc": None}
+        assert r.json()["metrics"]["trades"] == 0
+        log = client.get(f"/api/v1/runs/{rid}/log").json()["log"]
+        assert [(x["level"], x["message"]) for x in log] == [("error", f"Run failed: {row.error}")]
+        for tail in ("trades", "orders", "equity", "chart"):
+            assert client.get(f"/api/v1/runs/{rid}/{tail}").status_code == 200, (rid, tail)
+        assert listed[rid]["status"] == "failed"
+        kind, data = events[rid]  # AC-48: the failed event, with its link
+        assert kind == EVENT_TYPE
+        assert (data["status"], data["error"]) == ("failed", row.error)
+        assert data["link"] == f"{BASE}/runs/{rid}"
+    broker = {rid: client.get(f"/api/v1/runs/{rid}").json()["record"]["broker_profile"]
+              for rid in errors}  # fmt: skip
+    assert broker[bad] is None and broker[unprofiled] is None
+    assert broker[unspecified]["id"] == "metaquotes-demo"

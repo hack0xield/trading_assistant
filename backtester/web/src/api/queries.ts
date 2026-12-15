@@ -36,7 +36,7 @@ export type MtAccount = {
   balance: number;
   equity: number;
 };
-const START_LIVE_MS = 40_000;
+const START_LIVE_MS = 120_000;
 const STOP_RUN_MS = 10_000;
 type StopAnswer = components["schemas"]["StopOut"];
 export type LogLevel = "info" | "warning" | "error";
@@ -649,8 +649,8 @@ export function useMt5Account(enabled: boolean) {
   });
 }
 
-/** `POST /api/v1/live-runs`: the answer, or an `ApiError` with the `detail` (AC-24). 40 s without
- * an answer counts as no answer (the API waits up to 30 s for the `live` service). */
+/** `POST /api/v1/live-runs`: the answer, or an `ApiError` with the `detail` (AC-24). 120 s without
+ * an answer counts as no answer (the API waits up to 30 s for the take and 60 s for the page). */
 export function useStartLive() {
   const client = useQueryClient();
   return useMutation({

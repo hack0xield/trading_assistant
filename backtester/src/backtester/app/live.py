@@ -44,7 +44,7 @@ from backtester.app.backtest import (
     month_bars,
     prepare,
 )
-from backtester.app.engine import Engine, EngineResult, OrderBroker, StrategyFailed
+from backtester.app.engine import ENGINE_VERSION, Engine, EngineResult, OrderBroker, StrategyFailed
 from backtester.app.live_broker import _LOOKBACK, Left, LiveBroker
 from backtester.app.ports import Catalog, DatasetStore, OrderTerminal, PriceCache, Terminal
 from backtester.app.specs import terms
@@ -83,7 +83,14 @@ from backtester.domain.runs.log import (
 )
 from backtester.domain.runs.record import record_sha256, sha256_json
 from backtester.domain.strategy.base import Rng, Strategy
-from backtester.domain.strategy.config import RunConfig, config_dict
+from backtester.domain.strategy.config import (
+    Account,
+    ConfigError,
+    RunConfig,
+    UnknownType,
+    config_dict,
+    parse_config,
+)
 from backtester.domain.strategy.elements import ElementRow
 from backtester.domain.strategy.params import StrategyParams
 from backtester.domain.strategy.signals import Signal
@@ -248,15 +255,26 @@ def _run_profile(
     login: int, server: str, catalog: Catalog, profiles: list[ProfileFile]
 ) -> BrokerProfile:
     """The account's stored profile, or the one for its server, without storing it."""
+    found = _profile_file(login, server, catalog, profiles)
+    if found is not None:
+        return found.profile
     stored = catalog.account_profile(login, server)
+    if stored is not None:
+        raise LiveRefused(f"broker profile {stored} of account {login} on {server} not found")
+    raise LiveRefused(f"no broker profile for server {server}")
+
+
+def _profile_file(
+    login: int, server: str, catalog: Catalog | None, profiles: Sequence[ProfileFile]
+) -> ProfileFile | None:
+    """The file of the profile `_run_profile` resolves, or None where it refuses."""
+    stored = None if catalog is None else catalog.account_profile(login, server)
     for p in profiles:
         if (stored is not None and p.profile.id == stored) or (
             stored is None and p.profile.mt5_server == server
         ):
-            return p.profile
-    if stored is not None:
-        raise LiveRefused(f"broker profile {stored} of account {login} on {server} not found")
-    raise LiveRefused(f"no broker profile for server {server}")
+            return p
+    return None
 
 
 def check_start(
@@ -346,6 +364,8 @@ def run_live(
         run.warm_up()
     except StrategyFailed as e:
         return run.end("failed", str(e))
+    except NotDemo as e:  # a step of the history after the start (AC-41)
+        return run.end("failed", str(e), close_out=False)
     return _drive(run, stop_requested, sleep, poll_seconds)
 
 
@@ -467,6 +487,154 @@ def fail_stored(
         runs.seal(run_id, record, [*stored.log, failed_row(now, error)])  # AC-9
         index.add(index_row(run_id, record, measured))
     return LiveEnd("failed", error, ended_utc=now)
+
+
+@dataclass(frozen=True)
+class RefusedStart:
+    """A run refused before its folder was written, as its row in the live-run state holds it:
+    `config` as the start sent it, which may no longer be valid (live-start AC-6)."""
+
+    run_id: str
+    mode: str
+    config: dict
+    name: str
+    requester: str
+    seed: int
+    login: int
+    server: str
+    warmup_from: str
+    started_utc: datetime
+    magic: int
+    signals: bool = False
+
+
+def fail_unstarted(
+    run: RefusedStart,
+    error: str,
+    *,
+    types: Mapping[str, type[Strategy]],
+    profiles: Sequence[ProfileFile],
+    catalog: Catalog | None,
+    runs: LiveRunStore,
+    index: RunIndexWriter,
+    app_version: str,
+    now: datetime,
+) -> LiveEnd:
+    """End `failed` with `error` a run refused before its folder was written: it gets a sealed
+    folder with no bars, the metrics of no trade and its log's failed row, then its index row,
+    so it is listed and its page opens (live-start AC-6, D-2; B3-live-runner D-1, AC-33). The
+    record holds what resolves from the row, the strategy types and the broker profiles; the
+    broker profile and the instrument's values are null when they did not resolve (plan 1.8 (a)).
+    Nothing is sent to MT5."""
+    record, measured = _refused_record(run, error, types, profiles, catalog, app_version, now)
+    runs.create(run.run_id, record)
+    runs.update(
+        run.run_id, record=record, metrics=measured, trades=[], bars={}, elements=[], orders=[],
+        signals=[], equity=[], log=[failed_row(now, error)],
+    )  # fmt: skip
+    runs.seal(run.run_id, record)
+    index.add(index_row(run.run_id, record, measured))
+    return LiveEnd("failed", error, ended_utc=now)
+
+
+def _refused_record(
+    run: RefusedStart,
+    error: str,
+    types: Mapping[str, type[Strategy]],
+    profiles: Sequence[ProfileFile],
+    catalog: Catalog | None,
+    app_version: str,
+    now: datetime,
+) -> tuple[dict, dict]:
+    """The record and metrics of `fail_unstarted`. An invalid config is stored as sent; its
+    symbol, timeframes and type are read from it where they can be."""
+    config: dict = run.config
+    type_id = config.get("type") if isinstance(config.get("type"), str) else ""
+    strategy = types.get(str(type_id))
+    balance = Account().balance
+    declared: list = []
+    try:
+        parsed = parse_config(config, types, live=run.mode == "live")
+    except (ConfigError, UnknownType):
+        instruments = config.get("instruments")
+        symbol = instruments[0] if isinstance(instruments, list) and instruments else ""
+        tfs = lowest_first(_timeframes(config.get("timeframes")) or [M1])
+    else:
+        strategy, valid = parsed.strategy, parsed.config
+        config = config_dict(valid, live=run.mode == "live")
+        symbol, tfs = valid.symbol, lowest_first(valid.timeframes)
+        balance = valid.account_settings().balance
+        try:
+            declared = _declared(strategy, parsed.params)
+        except StrategyFailed:
+            declared = []
+    found = _profile_file(run.login, run.server, catalog, profiles)
+    started = run.started_utc
+
+    def day(t: datetime) -> date:
+        return found.profile.server_time.to_server(t).date() if found else t.date()
+
+    empty = _bars_info([])
+    record: dict = {
+        "run_id": run.run_id,
+        "created_utc": iso_utc(now),
+        "strategy": {
+            "type": type_id,
+            "version": strategy.version if strategy is not None else "unknown",
+            "name": run.name,
+        },
+        "requester": run.requester,
+        "engine_version": ENGINE_VERSION,
+        "app_version": app_version,
+        "account": {"login": run.login, "server": run.server},
+        "broker_profile": found and {"id": found.profile.id, "sha256": found.sha256},
+        "instrument": {
+            "symbol": str(symbol),
+            "digits": None,
+            "contract_size": None,
+            "currency_profit": None,
+        },
+        "timeframe": str(tfs[0]),
+        "period": {
+            "from": day(started).isoformat(),
+            "to": day(started).isoformat(),
+            "start_utc": iso_utc(started),
+            "end_utc": iso_utc(started),
+        },
+        "config": config,
+        "config_sha256": sha256_json(config),
+        "seed": run.seed,
+        "bars": empty,
+        "timeframes": [empty | {"timeframe": str(t)} for t in tfs],
+        "chart_elements": [{"name": e.name, "kind": e.kind} for e in declared],
+        "mode": run.mode,
+        "status": "failed",
+        "live": {
+            "warmup_from": run.warmup_from,
+            "started_utc": iso_utc(started),
+            "ended_utc": iso_utc(now),
+            "ended": "error",
+            "error": error,
+            "magic": run.magic if run.mode == "live" else None,
+            "signals": run.mode == "signal" or run.signals,
+            "position": None,
+        },
+    }
+    if run.mode == "signal":
+        record["fill_model"] = dict(FILL_MODEL)
+    record["record_sha256"] = record_sha256(record)
+    return record, metrics([], balance, 1.0, day).as_dict()
+
+
+def _timeframes(value: object) -> list[Timeframe]:
+    """The valid timeframes of an invalid config's `timeframes`."""
+    found = []
+    for item in value if isinstance(value, list) else []:
+        try:
+            found.append(Timeframe(item))
+        except ValueError:
+            continue
+    return found
 
 
 def _drive(
@@ -765,13 +933,25 @@ class _LiveRun:
     # Steps.
 
     def warm_up(self) -> None:
-        """Every step of the bars up to the start, with no order kept (D-5, AC-10)."""
+        """Every step of the history up to the start, with no order kept and nothing stored (D-5,
+        AC-10); a step of the history after the start acts as a poll's step does (live-start
+        AC-15, plan 1.8 (e))."""
         self.engine.setup()
-        due = self._due(self.history, self.at)
+        due = self._warm(self._due(self.history, self.at))
         del self.history
-        for step in due:
-            self.engine.step(step, self._m1_before(step.time), trade=False)
-        self._feed_rest()
+        if due:
+            self._act(due, self.at)
+        else:
+            self._feed_rest()
+
+    def _warm(self, due: list[Step]) -> list[Step]:
+        """Run the steps at or before the start with no order and store nothing of them, wherever
+        the warm-up history ended (live-start AC-15); return the steps after it."""
+        started, k = self.state.started_utc, 0
+        while k < len(due) and due[k].time <= started:
+            self.engine.step(due[k], self._m1_before(due[k].time), trade=False)
+            k += 1
+        return due[k:]
 
     def replay(self) -> None:
         """A resume's first part: every step up to the last one stored, a signal run trading
@@ -836,7 +1016,11 @@ class _LiveRun:
         except self.retry_on as e:
             self._lost(e)
             return
-        due = self._due(bars, t)
+        self._act(self._warm(self._due(bars, t)), t)
+
+    def _act(self, due: list[Step], t: datetime) -> None:
+        """Take steps after the start: a live run checks the account when there is one, sends
+        their orders and reads MT5; their bars are stored."""
         events, trades = len(self.engine.broker.events), len(self.engine.broker.trades)
         strays = self._strays()
         trade = not self.down

@@ -31,12 +31,14 @@ from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile
+from backtester.domain.metrics.metrics import metrics
 from backtester.domain.runs.index import DEFAULT_TIER_N, tier
 from backtester.domain.runs.origin import type_defaults
 from backtester.domain.runs.summary import config_diff, run_mode, run_summary
 from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import (
     CONFIG_NAME,
+    Account,
     ConfigError,
     UnknownType,
     config_dict,
@@ -69,10 +71,12 @@ class BrokerProfileOut(_Out):
 
 
 class InstrumentOut(_Out):
+    """null values: a run refused before they resolved (live-start AC-6)."""
+
     symbol: str
-    digits: int
-    contract_size: float
-    currency_profit: str
+    digits: int | None
+    contract_size: float | None
+    currency_profit: str | None
 
 
 class PeriodOut(_Out):
@@ -84,8 +88,8 @@ class PeriodOut(_Out):
 
 class BarsInfoOut(_Out):
     count: int
-    first_utc: str
-    last_utc: str
+    first_utc: str | None = Field(description="null while the run has no bar")
+    last_utc: str | None = Field(description="null while the run has no bar")
     sha256: str
 
 
@@ -187,7 +191,9 @@ class RecordOut(_Out):
     engine_version: str
     app_version: str
     account: AccountOut
-    broker_profile: BrokerProfileOut
+    broker_profile: BrokerProfileOut | None = Field(
+        description="null for a run refused before its broker profile resolved"
+    )
     instrument: InstrumentOut
     timeframe: str
     period: PeriodOut
@@ -554,6 +560,16 @@ def _json(body: dict) -> Response:
     return Response(text.encode(), media_type="application/json")
 
 
+def no_trade_metrics(record: dict) -> dict:
+    """The metrics of no trade at the balance of the record's config: what a live or signal run
+    with an empty `metrics.json`, before its first write, answers (live-start AC-9, 1.8 (g))."""
+    account = (record.get("config") or {}).get("account")
+    balance = account.get("balance") if isinstance(account, dict) else None
+    if not isinstance(balance, int | float) or isinstance(balance, bool):
+        balance = Account().balance
+    return metrics([], float(balance), 1.0, lambda t: t.date()).as_dict()
+
+
 # Validated by FastAPI before the handler runs, so a bad value reads no run file (B2-run-panels
 # AC-7). Without `limit`, `trades` and `orders` answer every row, as the chart asks (D-3).
 Limit = Annotated[int | None, Query(ge=1, le=500)]
@@ -692,7 +708,7 @@ def runs_router(
         record = reader.record(run_id)
         body = {
             "record": record,
-            "metrics": reader.metrics(run_id),
+            "metrics": reader.metrics(run_id) or no_trade_metrics(record),
             "chart": reader.has_chart(run_id),
             "refused_orders": reader.refused_orders(run_id),  # B6-crowded-markers AC-10, AC-11
             **reader.live_state(run_id),  # B3-live-view AC-17, AC-28
@@ -733,7 +749,7 @@ def runs_router(
         run_id = stored(run_id)
         if not reader.has_chart(run_id):
             raise HTTPException(404, f"no chart data for run {run_id}")
-        wanted = reader.record(run_id)["broker_profile"]["id"]
+        wanted = (reader.record(run_id).get("broker_profile") or {}).get("id")
         profile = next((p for p in profiles if p.id == wanted), None)
         try:
             body = reader.chart_json(run_id, from_, to, profile)

@@ -10,14 +10,17 @@ from fakes import FakeCatalog, FakeOrderTerminal
 from test_run_backtest import LOGIN, PROFILES, SERVER
 
 from backtester.adapters.storage.live_runs import SqliteLiveRuns
+from backtester.adapters.storage.run_files import RunReader
 from backtester.app.live import LiveRefused, LiveRequest
 from backtester.domain.strategy import registry
 from backtester.domain.strategy.config import parse_config
 from backtester.entrypoints.live_control import (
+    PAGE_SECONDS,
     TAKE_SECONDS,
     NoLiveRun,
     NotRunning,
     NotTaken,
+    page_status,
     start_run,
     stop_run,
 )
@@ -77,6 +80,7 @@ def start(store: SqliteLiveRuns, clock: Clock, req: LiveRequest | None = None, *
         terminal=kw.get("terminal") or FakeOrderTerminal(),
         catalog=FakeCatalog(),
         profiles=PROFILES,
+        page=kw.get("page") or (lambda run_id: "running"),
         now=lambda: NOW,
         sleep=clock.sleep,
         monotonic=lambda: clock.mono,
@@ -92,7 +96,9 @@ def claiming(store: SqliteLiveRuns) -> Clock:
 
 
 def test_start_returns_the_row_once_the_service_took_it(store: SqliteLiveRuns) -> None:
-    row = start(store, claiming(store), request("signal", signals=True))
+    result = start(store, claiming(store), request("signal", signals=True))
+    row = result.row
+    assert result.outcome == "opened"
     stored = store.get(row.run_id)
     assert stored is not None and stored == row
     assert (row.status, row.mode, row.name, row.warmup_from, row.signals) == (
@@ -128,13 +134,61 @@ def test_start_returns_a_row_that_failed_after_the_take(store: SqliteLiveRuns) -
             store.claim(row.run_id, NOW)
             store.finish(row.run_id, "failed", "boom", NOW)
 
-    row = start(store, Clock(fail))
-    assert (row.status, row.error) == ("failed", "boom")
+    result = start(store, Clock(fail))
+    assert result.outcome == "failed"
+    assert (result.row.status, result.row.error) == ("failed", "boom")
+
+
+def test_start_ac_1_waits_for_the_folder_after_the_take(store: SqliteLiveRuns) -> None:
+    clock = claiming(store)
+    result = start(store, clock, page=lambda run_id: "running" if clock.slept >= 5 else None)
+    assert result.outcome == "opened" and 5 <= clock.slept < 6
+
+
+def test_start_ac_7_a_failed_page_waits_for_its_row_to_end_failed(store: SqliteLiveRuns) -> None:
+    # live-start AC-6: a run refused before its folder gets a `failed` record, then its row ends
+    def refuse() -> None:
+        for row in store.active():
+            store.claim(row.run_id, NOW)
+            if clock.slept >= 3:
+                store.finish(row.run_id, "failed", "no broker profile", NOW)
+
+    clock = Clock(refuse)
+    result = start(store, clock, page=lambda run_id: "failed")
+    assert result.outcome == "failed" and 3 <= clock.slept < 4
+    assert (result.row.status, result.row.error) == ("failed", "no broker profile")
+
+
+def test_start_ac_7_a_failed_page_whose_row_never_ends_is_failed_after_page_seconds(
+    store: SqliteLiveRuns,
+) -> None:
+    clock = claiming(store)
+    result = start(store, clock, page=lambda run_id: "failed")
+    assert result.outcome == "failed" and result.row.status == "running"
+    assert PAGE_SECONDS <= clock.slept - 0.5 < PAGE_SECONDS + 1
+
+
+def test_start_ac_3_a_run_with_no_folder_is_starting_after_page_seconds(
+    store: SqliteLiveRuns,
+) -> None:
+    clock = claiming(store)
+    result = start(store, clock, page=lambda run_id: None)
+    assert result.outcome == "starting" and result.row.status == "running"
+    assert PAGE_SECONDS <= clock.slept - 0.5 < PAGE_SECONDS + 1
+
+
+def test_start_page_status_reads_the_record_and_is_none_without_one(tmp_path: Path) -> None:
+    run_id = "01JFZ0000000000000000000MV"
+    status = page_status(RunReader(tmp_path))
+    assert status(run_id) is None  # no folder
+    (tmp_path / run_id).mkdir()
+    assert status(run_id) is None  # no record, so no page
+    (tmp_path / run_id / "record.json").write_text('{"status": "failed"}')
+    assert status(run_id) == "failed"
 
 
 def running(store: SqliteLiveRuns) -> str:
-    row = start(store, claiming(store))
-    return row.run_id
+    return start(store, claiming(store)).row.run_id
 
 
 def test_stop_stores_the_request_once(store: SqliteLiveRuns) -> None:

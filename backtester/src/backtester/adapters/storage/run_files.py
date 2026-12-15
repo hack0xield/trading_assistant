@@ -580,8 +580,9 @@ class RunReader:
         schema = pa.schema(list(TRADES_READ_SCHEMA) + extra)
         table, total = _page(path, schema.names, None, offset, limit, desc)
         table = table.cast(schema)
-        point = 10.0 ** -self.record(run_id)["instrument"]["digits"]
         rows = []
+        if table.num_rows:  # a run refused before its digits resolved has none (live-start AC-6)
+            point = 10.0 ** -self.record(run_id)["instrument"]["digits"]
         numbers = _numbers(total, offset, table.num_rows, desc)
         for number, row in zip(numbers, table.to_pylist(), strict=True):
             for key in ("entry_time", "exit_time"):
@@ -618,6 +619,9 @@ class RunReader:
         lowest = Timeframe(record["timeframe"])
         first_s = _unix(record["bars"].get("first_utc") or record["period"]["start_utc"])
         end_s = _unix(record["period"]["end_utc"])
+        if from_s is None and to_s is None and record["bars"].get("count") == 0:
+            # A run with no bar yet: its start and end are one time (live-start AC-10).
+            end_s = max(end_s, first_s + int(lowest.bar.total_seconds()))
         if from_s is None:
             from_s = first_s
         if to_s is None:
@@ -630,7 +634,8 @@ class RunReader:
         rule = None
         if tf is not lowest:
             if profile is None:
-                raise NoBrokerProfile(f"no broker profile {record['broker_profile']['id']}")
+                wanted = (record.get("broker_profile") or {}).get("id")
+                raise NoBrokerProfile(f"no broker profile {wanted}")
             rule = profile.server_time
         lo, hi = from_s * 1000, to_s * 1000
         ahead = 0 if tf is lowest else 2 * int(tf.bar.total_seconds()) * 1000

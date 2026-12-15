@@ -76,6 +76,18 @@ export function StopRunDialog({
             {t(live ? "stop_text_live" : "stop_text_signal", { strategy })}
           </DialogDescription>
         </DialogHeader>
+        <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+          <dt className="font-medium">{t("stop_what_stop")}</dt>
+          <dd className="m-0 break-words text-muted-foreground">
+            {t(live ? "stop_keep_note" : "stop_signal_note")}
+          </dd>
+          {live && (
+            <>
+              <dt className="mt-1 font-medium sm:mt-0">{t("stop_what_close_all")}</dt>
+              <dd className="m-0 break-words text-muted-foreground">{t("stop_close_note")}</dd>
+            </>
+          )}
+        </dl>
         {failed && (
           <p
             role="alert"
@@ -90,17 +102,11 @@ export function StopRunDialog({
           </Button>
           <Button
             variant="outline"
-            className="h-auto min-h-8 flex-col items-start py-1.5 max-md:min-h-11"
+            className="max-md:h-11"
             disabled={pending}
             onClick={() => void send(live)}
           >
             {t("stop_confirm")}
-            {live && " "}
-            {live && (
-              <span className="text-xs font-normal text-muted-foreground">
-                {t("stop_keep_note")}
-              </span>
-            )}
           </Button>
           {live && (
             <Button

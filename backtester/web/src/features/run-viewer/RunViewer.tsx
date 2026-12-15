@@ -30,6 +30,7 @@ import {
   type Target,
   tradeTarget,
   unmoved,
+  wholeRange,
 } from "@/chart/range";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -181,24 +182,23 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
   // The period grows with the run: the stream's end reaches the chart before the run's own reload.
   const streamEnd = running && stream.state ? isoSeconds(stream.state.end_utc) : null;
   const whole = useMemo<Range | null>(
-    () =>
-      data
-        ? [
-            isoSeconds(data.record.period.start_utc),
-            Math.max(isoSeconds(data.record.period.end_utc), streamEnd ?? 0),
-          ]
-        : null,
+    () => (data ? wholeRange(data.record, streamEnd) : null),
     [data, streamEnd],
   );
+  // A live or signal run with no bar yet shows the chart area's Empty state and asks for no chart
+  // (live-start AC-12, AC-14). After its first bar it stays until the chart and trades answered,
+  // so the page turns into the normal view in one paint (AC-13, `react-spa` rule 11).
+  const noBar = isLive && data?.record.bars.count === 0;
+  const chartOn = hasChart && !noBar;
   // The range the chart asks for; a held answer comes from the cache with no request
   // (B6-one-paint Constraint 1.3, B6-table-navigation AC-15, AC-27).
   const [request, setRequest] = useState<Range | null>(null);
   const opening = useMemo(() => (whole ? requestRange(whole) : null), [whole]);
   const asked = request ?? opening;
-  const chart = useChartRange(runId, asked?.[0] ?? null, asked?.[1] ?? null, hasChart);
+  const chart = useChartRange(runId, asked?.[0] ?? null, asked?.[1] ?? null, chartOn);
   // Observes the opening answer for the whole visit, so it is never dropped and Whole run lands
   // on it with no request (B6-one-paint AC-7, Constraint 1.3).
-  useChartRange(runId, opening?.[0] ?? null, opening?.[1] ?? null, hasChart);
+  useChartRange(runId, opening?.[0] ?? null, opening?.[1] ?? null, chartOn);
   // The range whose answer is drawn: placeholder data is the previous range's.
   const drawnAsk = useRef<Range | null>(null);
   if (chart.data && !chart.isPlaceholderData) drawnAsk.current = asked;
@@ -216,6 +216,14 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
   const trades = useTrades(runId, hasChart);
   const orders = useOrders(runId, hasChart);
   const equity = useEquity(runId, hasChart);
+  const emptyHeld = useRef(false);
+  const empty =
+    noBar ||
+    (emptyHeld.current &&
+      !chart.isError &&
+      (!chart.data || chart.isPlaceholderData || !trades.data));
+  emptyHeld.current = empty;
+  const ended = !running || (stream.state !== null && stream.state.status !== "running");
 
   const [loadedAt] = useState(() => new Date());
   const [now, setNow] = useState(() => Date.now());
@@ -228,7 +236,7 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
     running && data
       ? {
           position: data.position,
-          digits: data.record.instrument.digits,
+          digits: data.record.instrument.digits ?? 0, // null: refused before it resolved, no price
           runningMinutes: Math.max(
             0,
             Math.floor(
@@ -311,11 +319,12 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
       )}
       {data && <RefusedStrip refused={data.refused_orders} />}
       {data && <KeyStats metrics={data.metrics} trades={trades.data?.trades} live={liveStats} />}
-      {data && !hasChart && <Message>{t("no_chart")}</Message>}
-      {data && hasChart && chartRefused && (
+      {data && empty && whole && <NoBarArea run={data} whole={whole} zone={zone} ended={ended} />}
+      {data && !empty && !hasChart && <Message>{t("no_chart")}</Message>}
+      {data && !empty && hasChart && chartRefused && (
         <Message>{chartAnswer?.detail ?? chartAnswer?.message}</Message>
       )}
-      {data && hasChart && !chartRefused && whole && (
+      {data && !empty && hasChart && !chartRefused && whole && (
         <ChartArea
           runId={runId}
           run={data}
@@ -364,6 +373,61 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
       )}
       {!data && <ChartSkeleton />}
     </main>
+  );
+}
+
+/** The chart area of a live or signal run with no bar: the chart header with its controls
+ * disabled, and the Empty state of `DESIGN.md` States: waiting for the first bar while running, no
+ * bars once ended (live-start AC-12, AC-14). */
+function NoBarArea({
+  run,
+  whole,
+  zone,
+  ended,
+}: {
+  run: Run;
+  whole: Range;
+  zone: string;
+  ended: boolean;
+}) {
+  const t = useT();
+  const nothing = () => {};
+  return (
+    <div
+      data-testid="chart-empty"
+      className="flex min-h-96 flex-1 flex-col overflow-hidden rounded-md border bg-surface max-md:-mx-4 max-md:rounded-none max-md:border-x-0"
+    >
+      <fieldset disabled className="contents">
+        <ChartHeader
+          symbol={run.record.instrument.symbol}
+          timeframe={run.record.timeframe}
+          visible={whole}
+          whole={whole}
+          zone={zone}
+          trades={[]}
+          timeframes={
+            run.record.timeframes?.length
+              ? run.record.timeframes.map((x) => x.timeframe)
+              : [run.record.timeframe]
+          }
+          stepped={null}
+          onStep={nothing}
+          price={{ auto: true, factor: 1 }}
+          onView={nothing}
+          onWhole={nothing}
+          onAuto={nothing}
+        />
+      </fieldset>
+      <div
+        role="status"
+        className="flex flex-1 flex-col items-center justify-center gap-1 px-4 py-10 text-center"
+      >
+        <p className="text-sm font-medium">{t(ended ? "no_bar_ended_title" : "no_bar_title")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(ended ? "no_bar_ended_line" : "no_bar_line")}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -691,7 +755,7 @@ function ChartArea({
           orders={orders}
           equity={equity}
           zone={zone}
-          digits={run.record.instrument.digits}
+          digits={run.record.instrument.digits ?? 0}
           initialRange={whole}
           runBars={span}
           onVisibleRangeChange={onRange}

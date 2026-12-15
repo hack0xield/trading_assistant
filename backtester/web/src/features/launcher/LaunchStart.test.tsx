@@ -61,6 +61,51 @@ const ACCOUNT = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const STARTED = "01JFZ8M3QK7T2V9C4XWB6N5RDB";
+// A live run as the API answers it once its page exists: no bar, no chart (live-start AC-9, AC-10).
+const STARTED_RUN = {
+  record: {
+    run_id: STARTED,
+    created_utc: "2026-12-15T10:00:00Z",
+    strategy: { type: "demo", version: 2, name: "eurusd_c" },
+    requester: "admin",
+    mode: "live",
+    status: "running",
+    engine_version: "1",
+    app_version: "1a2b3c4",
+    account: { login: 5051234, server: "MetaQuotes-Demo" },
+    broker_profile: { id: "metaquotes-demo", sha256: "a".repeat(64) },
+    instrument: { symbol: "EURUSD", digits: 5, contract_size: 100000, currency_profit: "USD" },
+    timeframe: "M1",
+    period: {
+      from: "2026-12-15",
+      to: "2026-12-15",
+      start_utc: "2026-12-15T10:00:00Z",
+      end_utc: "2026-12-15T10:00:00Z",
+    },
+    config: { type: "demo" },
+    config_sha256: "b".repeat(64),
+    seed: 0,
+    bars: { count: 0, first_utc: null, last_utc: null, sha256: "c".repeat(64) },
+  },
+  metrics: {
+    trades: 0,
+    wins: 0,
+    win_rate: null,
+    net_points: 0,
+    net_usd: 0,
+    starting_balance: 10000,
+    final_balance: 10000,
+    max_drawdown_points: 0,
+    max_drawdown_usd: 0,
+  },
+  chart: false,
+  refused_orders: [],
+  position: null,
+  terminal_off_since: null,
+  stop_requested: null,
+};
+
 type Posted = { path: string; body: unknown };
 const RUNNING = {
   runs: [
@@ -100,6 +145,13 @@ function serve(
   schema: object = SCHEMA,
 ) {
   const urls: string[] = [];
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close() {}
+      addEventListener() {}
+    },
+  );
   const posted: Posted[] = [];
   vi.stubGlobal(
     "fetch",
@@ -141,6 +193,7 @@ function serve(
         }),
         "/api/v1/data/datasets": json({ datasets: [] }),
         "/api/v1/mt5/account": account,
+        [`/api/v1/runs/${STARTED}`]: json(STARTED_RUN),
         "/api/v1/runs": json(
           url.searchParams.get("running") === "true" ? RUNNING : { runs: [], total: 0 },
         ),
@@ -343,6 +396,51 @@ describe("answers", () => {
     expect(posted).toHaveLength(1);
   });
 
+  it("live-start AC-4 closes the dialog on 202, shows the detail with the run ID and opens no page", async () => {
+    const { posted } = serve(json(ACCOUNT), () =>
+      json(
+        {
+          run_id: "01JFZ8M3QK7T2V9C4XWB6N5RDB",
+          link: null,
+          detail:
+            "run 01JFZ8M3QK7T2V9C4XWB6N5RDB is still starting; it will appear in Runs, Live now, when it opens",
+        },
+        202,
+      ),
+    );
+    const router = open("/launch?type=demo&mode=live");
+    const depth = await screen.findByRole("textbox", { name: "params.depth" });
+    await userEvent.clear(depth);
+    await userEvent.type(depth, "30");
+    await userEvent.click(screen.getByRole("button", { name: "Start live run…" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Start live run" }));
+    expect(
+      await screen.findByText(
+        "Run 01JFZ8M3QK7T2V9C4XWB6N5RDB is still starting; it will appear in Runs, Live now, when it opens",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "params.depth" })).toHaveValue("30");
+    expect(router.state.location.pathname).toBe("/launch");
+    expect(posted).toHaveLength(1);
+  });
+
+  it("live-start AC-7 shows a 422's detail with the run ID and keeps the form", async () => {
+    serve(json(ACCOUNT), () =>
+      json({ detail: "run 01JFZ8M3QK7T2V9C4XWB6N5RDB failed to start: no broker profile" }, 422),
+    );
+    const router = open("/launch?type=demo&mode=live");
+    await userEvent.click(await screen.findByRole("button", { name: "Start live run…" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Start live run" }));
+    expect(
+      await screen.findByText(
+        "run 01JFZ8M3QK7T2V9C4XWB6N5RDB failed to start: no broker profile (HTTP 422)",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.state.location.pathname).toBe("/launch");
+  });
+
   it("AC-19 closes the dialog and opens the run on 201", async () => {
     serve();
     const router = open("/launch?type=demo&mode=live");
@@ -353,6 +451,20 @@ describe("answers", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/runs/01JFZ8M3QK7T2V9C4XWB6N5RDB"),
     );
+  });
+
+  it("live-start AC-2 opens the run of a 201 in the viewer, never the not-found page", async () => {
+    const { urls } = serve();
+    const router = open("/launch?type=demo&mode=live");
+    const start = await screen.findByRole("button", { name: "Start live run…" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.click(start);
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Start live run" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/runs/${STARTED}`));
+    await waitFor(() => expect(urls).toContain(`GET /api/v1/runs/${STARTED}`));
+    expect((await screen.findAllByText(/eurusd_c/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("No run with this ID")).toBeNull();
+    expect(screen.queryByText("No run has this ID on this server.")).toBeNull();
   });
 });
 

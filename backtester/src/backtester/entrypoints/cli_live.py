@@ -38,10 +38,12 @@ from backtester.app.live import (
 from backtester.domain.market.broker import format_time
 from backtester.domain.strategy.config import ParsedConfig
 from backtester.entrypoints.live_control import (
+    PAGE_SECONDS,
     TAKE_SECONDS,
     NoLiveRun,
     NotRunning,
     NotTaken,
+    page_status,
     start_run,
     stop_run,
     wait_until,
@@ -153,13 +155,14 @@ def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) ->
         profile = _run_profile(login, server, catalog, profiles)
         terminal = Mt5(BridgeClient(ctx.bridge_url), profile)
         try:
-            row = start_run(
+            result = start_run(
                 store,
                 request,
                 data,
                 terminal=terminal,
                 catalog=catalog,
                 profiles=profiles,
+                page=page_status(RunReader(ctx.runs_dir)),
                 now=ctx.now,
                 sleep=ctx.sleep,
                 monotonic=ctx.monotonic,
@@ -173,12 +176,19 @@ def _start(args: argparse.Namespace, ctx: LiveContext, store: SqliteLiveRuns) ->
             ) from e
     finally:
         catalog.close()
+    row = result.row
     run_id = row.run_id
-    if row.status != "running":
-        status = row.status
+    if result.outcome == "failed":
         error = f": {clean(row.error)}" if row.error else ""
-        raise LiveError(f"run {run_id} did not start, it is {status}{error}")
+        raise LiveError(f"run {run_id} did not start, it is {row.status}{error}")
     print(f"run: {run_id}", file=ctx.out)
+    if result.outcome == "starting":
+        print(
+            f"run {run_id} is still starting after {PAGE_SECONDS:.0f} s; it will appear in "
+            "Runs, Live now, when it opens",
+            file=ctx.out,
+        )
+        return 0
     link = _link(ctx, run_id)
     print(f"link: {link}" if link else "no run link, WEB_BASE_URL is not set", file=ctx.out)
     return 0

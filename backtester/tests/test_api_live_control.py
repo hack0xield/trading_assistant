@@ -26,6 +26,13 @@ GOOD = {"mode": "live", "strategy": "sample_ma_cross/eurusd_h1"}
 MISSING = "01JFZ0000000000000000000MV"
 
 
+def write_page(runs: Path, run_id: str, status: str) -> None:
+    """The run folder with a record of `status`, as the live process writes it."""
+    folder = runs / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "record.json").write_text(json.dumps({"run_id": run_id, "status": status}))
+
+
 class Rig:
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("MT5_LOGIN", "5012345")
@@ -38,6 +45,11 @@ class Rig:
         self.terminal = FakeOrderTerminal()
         self.slept = 0.0
         self.claim = True
+        self.runs = tmp_path / "runs"
+        self.write_folder = True  # the live service writes the run folder when it takes the run
+        self.folder_after = 0.0  # ... once the start has slept this long
+        self.refuse: str | None = None  # the live process refuses the run with this error:
+        self.refuse_after = 0.0  # its folder gets a `failed` record, its row this long after
         self.fail: Exception | None = None
         self.client: TestClient = api_client(
             db_path=self.db,
@@ -63,6 +75,11 @@ class Rig:
             store = SqliteLiveRuns(self.db)
             for row in store.active():
                 store.claim(row.run_id, NOW)
+                if self.write_folder and self.slept >= self.folder_after:
+                    status = "running" if self.refuse is None else "failed"
+                    write_page(self.runs, row.run_id, status)
+                if self.refuse is not None and self.slept >= self.refuse_after:
+                    store.finish(row.run_id, "failed", self.refuse, NOW)
             store.close()
 
     def rows(self):
@@ -84,7 +101,7 @@ def test_ac_17_a_valid_start_creates_the_run_and_answers_201(rig: Rig) -> None:
     )
     assert r.status_code == 201
     body = r.json()
-    assert set(body) == {"run_id", "link"}
+    assert set(body) == {"run_id", "link", "detail"} and body["detail"] is None
     assert body["link"] == f"http://ui.test/runs/{body['run_id']}"
     [row] = rig.rows()
     assert (row.run_id, row.mode, row.status, row.requester, row.signals) == (
@@ -95,26 +112,51 @@ def test_ac_17_a_valid_start_creates_the_run_and_answers_201(rig: Rig) -> None:
     assert rig.rows()[-1].requester == "admin" or rig.rows()[0].requester == "admin"
 
 
-def test_ac_17_a_run_that_failed_after_the_take_still_answers_201(rig: Rig) -> None:
-    def sleep(seconds: float) -> None:
-        store = SqliteLiveRuns(rig.db)
-        for row in store.active():
-            store.claim(row.run_id, NOW)
-            store.finish(row.run_id, "failed", "boom", NOW)
-        store.close()
+def test_start_ac_7_a_run_that_failed_after_the_take_answers_422_with_its_error(
+    rig: Rig,
+) -> None:
+    rig.write_folder = False
+    rig.refuse = "boom\x1b[31m"
+    r = rig.client.post("/api/v1/live-runs", json=GOOD)
+    [row] = rig.rows()
+    assert row.status == "failed"
+    detail = r.json()["detail"]
+    assert r.status_code == 422 and row.run_id in detail and "boom" in detail
+    assert "\x1b" not in detail
 
-    rig.sleep = sleep  # type: ignore[method-assign]
-    client = api_client(
-        db_path=rig.db,
-        strategies_dir=rig.db.parent.parent / "strategies",
-        brokers_dir=ROOT / "brokers",
-        now=lambda: NOW,
-        live_terminal=rig.make_terminal,
-        live_sleep=sleep,
-        live_monotonic=lambda: rig.slept,
-    )
-    assert client.post("/api/v1/live-runs", json=GOOD).status_code == 201
-    assert rig.rows()[0].status == "failed"
+
+def test_start_ac_7_a_refused_run_whose_failed_folder_comes_before_its_row_answers_422(
+    rig: Rig,
+) -> None:
+    # live-start AC-6: the refused run's folder and index row are written before its row ends
+    rig.refuse, rig.refuse_after = "no broker profile for 5012345 on MetaQuotes-Demo", 2.0
+    r = rig.client.post("/api/v1/live-runs", json=GOOD)
+    [row] = rig.rows()
+    assert (rig.runs / row.run_id / "record.json").is_file() and row.status == "failed"
+    detail = r.json()["detail"]
+    assert r.status_code == 422 and row.run_id in detail and "no broker profile" in detail
+    assert 2 <= rig.slept < 3
+
+
+def test_start_ac_1_the_start_waits_for_the_run_folder_and_answers_201(rig: Rig) -> None:
+    rig.folder_after = 3.0  # the folder appears after the take
+    r = rig.client.post("/api/v1/live-runs", json=GOOD)
+    assert r.status_code == 201
+    run_id = r.json()["run_id"]
+    assert (rig.runs / run_id).is_dir() and r.json()["link"].endswith(run_id)
+    assert 3 <= rig.slept < 4
+
+
+def test_start_ac_3_a_run_with_no_folder_after_60_s_answers_202_and_goes_on(rig: Rig) -> None:
+    rig.write_folder = False
+    r = rig.client.post("/api/v1/live-runs", json=GOOD)
+    [row] = rig.rows()
+    body = r.json()
+    assert r.status_code == 202
+    assert (body["run_id"], body["link"]) == (row.run_id, None)
+    assert "still starting" in body["detail"] and "Live now" in body["detail"]
+    assert row.status == "running"  # the run goes on
+    assert 60 <= rig.slept < 63
 
 
 def test_ac_18_the_record_holds_the_merged_config_and_the_config_name(rig: Rig) -> None:

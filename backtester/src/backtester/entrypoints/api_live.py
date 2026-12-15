@@ -65,7 +65,10 @@ class LiveStartIn(BaseModel):
 
 class LiveStartOut(BaseModel):
     run_id: str
-    link: str | None = Field(description="The run viewer link, or null without `WEB_BASE_URL`")
+    link: str | None = Field(
+        description="The run viewer link, or null without `WEB_BASE_URL` or while still starting"
+    )
+    detail: str | None = Field(None, description="Set when the run is still starting (202)")
 
 
 class StopIn(BaseModel):
@@ -94,8 +97,10 @@ def live_router(
     now: Callable[[], datetime],
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
+    page: Callable[[str], str | None],
 ) -> APIRouter:
-    """`terminal(profile)` gives the order terminal, `account()` the target's login and server."""
+    """`terminal(profile)` gives the order terminal, `account()` the target's login and server,
+    `page(run_id)` the status in the run's record, None while it has no page."""
     router = APIRouter()
 
     def requester_of(x_requester: str | None) -> str:
@@ -106,13 +111,19 @@ def live_router(
     @router.post(
         LIVE_PATH,
         status_code=201,
-        responses={422: {"model": Detail}, 503: {"model": Detail}},
+        responses={
+            201: {"model": LiveStartOut},
+            202: {"model": LiveStartOut},
+            422: {"model": Detail},
+            503: {"model": Detail},
+        },
     )
     def start(
         body: LiveStartIn,
         x_requester: Annotated[str | None, Header(alias="X-Requester")] = None,
-    ) -> LiveStartOut:
-        """Start a live or signal run; answers once the `live` service has taken it."""
+    ) -> JSONResponse:
+        """Start a live or signal run; answers 201 once its page exists, 202 if it is still
+        starting after the wait, 422 if it failed at once."""
         requester = requester_of(x_requester)
         given = [v for v in (body.strategy or None, body.config) if v is not None]
         if len(given) != 1:
@@ -153,13 +164,14 @@ def live_router(
         try:
             profiles = load_profile_files(brokers)
             profile = _run_profile(login, server, catalog, profiles)
-            row = start_run(
+            result = start_run(
                 store,
                 request,
                 config_dict(parsed.config, live=live),
                 terminal=terminal(profile),
                 catalog=catalog,
                 profiles=profiles,
+                page=page,
                 now=now,
                 sleep=sleep,
                 monotonic=monotonic,
@@ -181,7 +193,7 @@ def live_router(
         finally:
             catalog.close()
             store.close()
-        link = None if base_url is None else f"{base_url}/runs/{row.run_id}"
+        row = result.row
         log.info(
             json.dumps(
                 {
@@ -190,10 +202,27 @@ def live_router(
                     "mode": body.mode,
                     "requester": requester,
                     "status": row.status,
+                    "outcome": result.outcome,
                 }
             )  # fmt: skip
         )
-        return LiveStartOut(run_id=row.run_id, link=link)
+        if result.outcome == "failed":
+            error = escape_controls(clean(row.error or "no error recorded"))
+            raise HTTPException(422, f"run {row.run_id} failed to start: {error}")
+        if result.outcome == "starting":
+            out = LiveStartOut(
+                run_id=row.run_id,
+                link=None,
+                detail=(
+                    f"run {row.run_id} is still starting; it will appear in Runs, Live now, "
+                    "when it opens"
+                ),
+            )
+            return JSONResponse(out.model_dump(), status_code=202)
+        link = None if base_url is None else f"{base_url}/runs/{row.run_id}"
+        return JSONResponse(
+            LiveStartOut(run_id=row.run_id, link=link).model_dump(), status_code=201
+        )
 
     @router.post(
         "/api/v1/runs/{run_id}/stop",

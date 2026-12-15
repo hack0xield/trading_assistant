@@ -22,6 +22,19 @@ async function open(page: Page) {
   return chart;
 }
 
+// Every answer the page gets while updates arrive is a 2xx (live-start AC-16); an aborted request
+// has no answer and is not counted.
+let failed: string[] = [];
+test.beforeEach(({ page }) => {
+  failed = [];
+  page.on("response", (r) => {
+    if (r.status() >= 300) failed.push(`${r.status()} ${r.url()}`);
+  });
+});
+test.afterEach(() => {
+  expect(failed, "live-start AC-16: every request answers 2xx").toEqual([]);
+});
+
 const follow = (page: Page) => page.getByRole("button", { name: "Follow latest" });
 
 test("AC-1, AC-16: a new bar and the updated time appear with no reload", async ({ page }) => {

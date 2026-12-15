@@ -41,6 +41,7 @@ export function Summary({
   mode = "backtest",
   account,
   refusal = null,
+  starting = null,
 }: {
   type: string;
   version: number;
@@ -59,6 +60,8 @@ export function Summary({
   account?: MtAccount;
   /** Why live mode refuses the account; the button stays disabled (AC-8). */
   refusal?: string | null;
+  /** The run ID of a start the API answered 202: the run is still starting (live-start AC-4). */
+  starting?: string | null;
 }) {
   const t = useT();
   const instruments = getPath(values, "instruments");
@@ -105,6 +108,11 @@ export function Summary({
           {refused.status === null
             ? t(mode === "backtest" ? "job_no_answer" : "start_no_answer")
             : t("job_refused", { detail: refused.detail ?? "", status: refused.status })}
+        </p>
+      )}
+      {starting && (
+        <p role="status" className="rounded-sm bg-surface-2 px-3 py-2 text-sm break-words">
+          {t("start_still", { run: starting })}
         </p>
       )}
       {mode === "live" && refusal && <p className="text-xs break-words text-error">{refusal}</p>}

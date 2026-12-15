@@ -2169,7 +2169,7 @@
     "/api/v1/live-runs": {
       "post": {
         "summary": "Start",
-        "description": "Start a live or signal run; answers once the `live` service has taken it.",
+        "description": "Start a live or signal run; answers 201 once its page exists, 202 if it is still\nstarting after the wait, 422 if it failed at once.",
         "operationId": "start_api_v1_live_runs_post",
         "parameters": [
           {
@@ -2209,6 +2209,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStartOut"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "422": {
             "content": {
@@ -2648,12 +2658,28 @@
             "title": "Count"
           },
           "first_utc": {
-            "type": "string",
-            "title": "First Utc"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Utc",
+            "description": "null while the run has no bar"
           },
           "last_utc": {
-            "type": "string",
-            "title": "Last Utc"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Utc",
+            "description": "null while the run has no bar"
           },
           "sha256": {
             "type": "string",
@@ -4201,15 +4227,36 @@
             "title": "Symbol"
           },
           "digits": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Digits"
           },
           "contract_size": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Contract Size"
           },
           "currency_profit": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Currency Profit"
           }
         },
@@ -4220,7 +4267,8 @@
           "contract_size",
           "currency_profit"
         ],
-        "title": "InstrumentOut"
+        "title": "InstrumentOut",
+        "description": "null values: a run refused before they resolved (live-start AC-6)."
       },
       "JobFinishedDataOut": {
         "properties": {
@@ -5002,7 +5050,19 @@
               }
             ],
             "title": "Link",
-            "description": "The run viewer link, or null without `WEB_BASE_URL`"
+            "description": "The run viewer link, or null without `WEB_BASE_URL` or while still starting"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail",
+            "description": "Set when the run is still starting (202)"
           }
         },
         "type": "object",
@@ -6117,7 +6177,15 @@
             "$ref": "#/components/schemas/AccountOut"
           },
           "broker_profile": {
-            "$ref": "#/components/schemas/BrokerProfileOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrokerProfileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for a run refused before its broker profile resolved"
           },
           "instrument": {
             "$ref": "#/components/schemas/InstrumentOut"

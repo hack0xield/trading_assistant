@@ -350,6 +350,35 @@ def test_ac_41_an_account_no_longer_demo_ends_the_run_failed_with_no_further_ord
     assert live.runs.sealed[RUN_ID]["live"]["error"] == end.error
 
 
+def test_start_ac_15_history_steps_after_the_start_on_an_account_no_longer_demo_end_failed(
+    live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-41 in the warm-up: the history read at 09:03:30 holds steps after the start (1.8 (e)),
+    and the account is no longer demo by the first of them: the run ends `failed`, sends no
+    order and does no close-out."""
+    live.clock.t = utc(2025, 1, 6, 9, 3, 30)
+    live.orders.place_by_hand("buy", 1.0, magic=7)  # a pending order of the run
+    answer = live.orders.account
+    calls: list[int] = []
+
+    def account() -> dict:
+        calls.append(1)
+        if len(calls) > 1:  # demo at the start check only
+            live.orders.info["trade_mode"] = 2
+        return answer()
+
+    monkeypatch.setattr(live.orders, "account", account)
+    strategy = scripted({utc(2025, 1, 6, 9, 2): ["buy"]})
+    end = live.run(strategy=strategy)
+    assert end.status == "failed" and end.error is not None
+    assert "not a demo account" in end.error
+    assert live.orders.writes() == [] and len(live.orders.pending_orders) == 1
+    assert len(calls) == 2
+    sealed = live.runs.sealed[RUN_ID]
+    assert sealed["status"] == "failed" and sealed["live"]["error"] == end.error
+    assert live.runs.last(RUN_ID).orders == []
+
+
 # The record and the events (AC-46, AC-48)
 
 
@@ -444,3 +473,83 @@ def test_ac_12_an_h1_step_trades_on_the_forming_bar_and_stores_only_final_bars(
     builder = BarBuilder(Timeframe.H1, PROFILES[0].profile.server_time)
     builder.add(final)
     assert stored[Timeframe.H1] == [c.bar for c in builder.closed()]
+
+
+# No trading before the start (live-start AC-15)
+
+
+class EarlyHistory(LiveTerminal):
+    """`LiveTerminal` whose month read, the warm-up history, ends at `history_end`, hours before
+    the start (live-start 1.6); the polls read every bar."""
+
+    history_end = utc(2025, 1, 6, 6)
+
+    def bars(self, symbol: str, tf: Timeframe, start: datetime, end: datetime) -> list[Bar]:
+        found = super().bars(symbol, tf, start, end)
+        if start == utc(2025, 1, 1):
+            return [b for b in found if b.time_utc < self.history_end]
+        return found
+
+
+def early_rig() -> Live:
+    terminal = EarlyHistory(
+        specs_by_symbol={"EURUSD": spec_values(), "EURGBP": spec_values()},
+        series={("EURUSD", M1): minutes(utc(2025, 1, 6, 5), utc(2025, 1, 6, 10))},
+    )
+    return Live(terminal=terminal)
+
+
+EVERY_MINUTE = minutes(utc(2025, 1, 6, 5), utc(2025, 1, 6, 10))
+
+
+@pytest.mark.parametrize("mode", ["live", "signal"])
+def test_start_ac_15_no_step_at_or_before_the_start_trades_or_is_stored_whatever_the_history(
+    mode: str,
+) -> None:
+    live = early_rig()
+    strategy = scripted({b.time_utc: ["buy"] for b in EVERY_MINUTE})  # an order every step
+    live.run(mode, strategy=strategy)
+    reads = [c for c in live.terminal.calls if c[0] == "bars" and c[3] == utc(2025, 1, 1)]
+    assert len(reads) == 1  # the history ended at 06:00, three hours before the start
+    seen = [s[0] for s in strategy.made[0].seen]
+    assert seen == [utc(2025, 1, 6, 5, 1) + k * MINUTE for k in range(len(seen))]  # in order
+    assert seen[-1] == utc(2025, 1, 6, 9, 5)
+    final = live.runs.last(RUN_ID)
+    placed = sorted({e.time for e in final.orders})
+    assert placed[0] == utc(2025, 1, 6, 9, 1)  # the first step after the start
+    assert all(d["time_utc"] > START for d in live.orders.history)
+    assert final.bars[M1][0].time_utc == utc(2025, 1, 6, 9)  # its step at 09:01 is the first
+    assert [b.time_utc for b in final.bars[M1]] == [b.time_utc for b in SERIES[60:65]]
+    assert "untraded" not in live.runs.sealed[RUN_ID]["live"]
+    if mode == "live":  # the account is checked only for steps after the start
+        assert live.orders.ops().count("account") == 1 + 5  # the start check, then each step
+
+
+def test_start_ac_15_a_step_after_the_start_in_the_history_trades_and_is_stored() -> None:
+    """1.8 (e): the history read at 09:03:30 holds the steps 09:01 to 09:03, after the start."""
+    live = Live()
+    live.clock.t = utc(2025, 1, 6, 9, 3, 30)
+    strategy = scripted({utc(2025, 1, 6, 9, 2): ["buy"]})
+    live.run(strategy=strategy)
+    opens = [d for d in live.orders.history if d["entry"] == "in"]
+    assert len(opens) == 1
+    final = live.runs.last(RUN_ID)
+    assert [(e.event, e.time) for e in final.orders][0] == ("placed", utc(2025, 1, 6, 9, 2))
+    assert final.bars[M1][0].time_utc == utc(2025, 1, 6, 9)
+    seen = [s[0] for s in strategy.made[0].seen]
+    assert seen == sorted(set(seen)) and utc(2025, 1, 6, 9, 1) in seen
+
+
+def test_start_ac_15_a_run_started_on_a_bar_close_keeps_that_step_as_warm_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec 6.4: the step at 09:00 of a run started at 09:00:00 is warm-up."""
+    import sys
+
+    monkeypatch.setattr(sys.modules[__name__], "START", utc(2025, 1, 6, 9))
+    live = Live()
+    strategy = scripted({utc(2025, 1, 6, 9): ["buy"], utc(2025, 1, 6, 9, 1): ["buy"]})
+    live.run(strategy=strategy)
+    placed = [e.time for e in live.runs.last(RUN_ID).orders if e.event == "placed"]
+    assert placed == [utc(2025, 1, 6, 9, 1)]
+    assert live.runs.last(RUN_ID).bars[M1][0].time_utc == utc(2025, 1, 6, 9)
