@@ -52,6 +52,7 @@ from backtester.domain.runs.chart import (
     merge_bars,
     snap,
 )
+from backtester.domain.runs.drift import ENTRY_TYPES, DriftSide
 from backtester.domain.runs.log import LEVELS, LogRow, is_lost, terminal_off_since
 from backtester.domain.runs.summary import run_status
 from backtester.domain.strategy.elements import ElementRow
@@ -106,6 +107,14 @@ ORDERS_SCHEMA = pa.schema(
         ("reason", pa.string()),
     ]
 )
+# The columns a drift comparison reads (B3-drift-check plan 1.2).
+DRIFT_TRADE_COLUMNS = (
+    "direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume", "usd",
+    "exit_reason", "commission", "swap",
+)  # fmt: skip
+DRIFT_ORDER_COLUMNS = [
+    "order_id", "time", "event", "type", "side", "volume", "price", "fill_price",
+]  # fmt: skip
 SIGNALS_SCHEMA = pa.schema(
     [("time", TIME), ("name", pa.string()), ("price", pa.float64()), ("text", pa.string())]
 )
@@ -735,6 +744,26 @@ class RunReader:
                     counts["outages"] += is_lost(row)
         counts["net_usd"] = round(counts["net_usd"], 2) + 0.0
         return counts
+
+    def drift_side(self, run_id: str) -> DriftSide:
+        """The run's side of a drift comparison (B3-drift-check AC-23–AC-28, plan 1.2): its
+        trades, and only the order events the comparison reads, those of entry orders and every
+        fill, with only the columns it reads; a missing file or column reads empty."""
+        folder = self._folder(run_id)
+        trades: list[dict] = []
+        path = folder / "trades.parquet"
+        if path.is_file():
+            names = set(pq.read_schema(path).names)
+            columns = [c for c in DRIFT_TRADE_COLUMNS if c in names]
+            for batch in _scan(path, columns, None):
+                trades.extend(batch.to_pylist())
+        orders: list[dict] = []
+        path = folder / "orders.parquet"
+        if path.is_file():
+            where = pc.field("type").isin(list(ENTRY_TYPES)) | (pc.field("event") == "filled")
+            for batch in _scan(path, DRIFT_ORDER_COLUMNS, where):
+                orders.extend(batch.to_pylist())
+        return DriftSide(trades, orders)
 
     def live_state(self, run_id: str) -> dict:
         """`{"position": dict | None, "terminal_off_since": str | None}` of a `running` run,

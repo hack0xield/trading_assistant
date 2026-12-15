@@ -165,7 +165,7 @@ def test_the_table_has_the_planned_indexes(tmp_path: Path) -> None:
     index = SqliteRunIndex(tmp_path / "x.sqlite3")
     names = {r[0] for r in index._db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"runs_type_name", "runs_symbol", "runs_requester", "runs_created"} <= names
-    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert index._db.execute("PRAGMA user_version").fetchone()[0] == 11
     index.close()
 
 
@@ -287,4 +287,35 @@ def test_ac_45_counts_and_reuse_leave_out_live_and_signal_runs(tmp_path: Path) -
     assert index.counts() == {("sample_ma_cross", "eurusd_m1"): 1}
     assert index.with_records([sha]) == [RUN_ID]
     assert index.with_records(["f" * 64]) == []
+    index.close()
+
+
+# B3-drift-check AC-19, AC-20, AC-21, AC-17: a replay is in no tier and no reuse
+
+
+def test_ac_19_a_replay_row_keeps_its_run_and_stays_out_of_tiers_and_reuse(tmp_path: Path) -> None:
+    index = SqliteRunIndex(tmp_path / "x.sqlite3")
+    backtest = index_row(RUN_ID, RECORD, METRICS)
+    replay_id, other_id = (ulid(1_800_000_000_000 + n, bytes(10)) for n in (1, 2))
+    record = RECORD | {"run_id": replay_id, "replay": {"run_id": "SRC", "cutoff_utc": "x"}}
+    replay = replace(index_row(replay_id, record, METRICS), record_sha256=backtest.record_sha256)
+    other = replace(index_row(other_id, record, METRICS), record_sha256="e" * 64)
+    assert replay.replay_of == "SRC" and backtest.replay_of is None
+    for r in (backtest, replay, other):
+        index.add(r)
+    sha = backtest.record_sha256
+    assert index.counts() == {("sample_ma_cross", "eurusd_m1"): 1}
+    assert index.newest_backtest("sample_ma_cross", "eurusd_m1") == RUN_ID
+    assert index.with_records([sha, "e" * 64]) == [RUN_ID]
+    assert index.with_replays("SRC", [sha, "e" * 64]) == [other_id, replay_id]
+    assert index.with_replays("SRC", [sha]) == [replay_id]
+    assert index.with_replays("OTHER", [sha]) == []
+    assert index.with_replays("SRC", []) == []
+    ro = ReadOnlyRunIndex(tmp_path / "x.sqlite3")
+    assert ro.counts() == {("sample_ma_cross", "eurusd_m1"): 1}
+    assert ro.newest_backtest("sample_ma_cross", "eurusd_m1") == RUN_ID
+    # 6.2: the API finds a run's replays by the run's ID alone, newest first
+    assert ro.replays("SRC") == [other_id, replay_id]
+    assert ro.replays(RUN_ID) == []
+    ro.close()
     index.close()

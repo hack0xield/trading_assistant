@@ -512,3 +512,34 @@ def test_origin_round_trips_and_stays_out_of_the_request_hash(jobs: SqliteJobs) 
     assert twin == first
     plain, _ = jobs.submit(new("J3", seed=1), None, T0)
     assert plain is not None and plain.origin is None
+
+
+# B3-drift-check AC-16, AC-21
+
+
+REPLAY = {"run_id": "R1", "start_utc": "2026-12-12T08:00:00Z", "cutoff_utc": "2026-12-12T09:00:00Z"}
+
+
+def test_ac_16_a_replay_job_stores_its_replay_and_answers_the_active_one(jobs: SqliteJobs) -> None:
+    first, decision = jobs.submit(replace(new("J1"), replay=REPLAY), None, T0)
+    assert decision == Create()
+    assert first is not None and first.replay == REPLAY
+    assert jobs.get("J1") == first
+    # Another cut-off (a later request) for the same run still answers the active job.
+    later = REPLAY | {"cutoff_utc": "2026-12-12T09:30:00Z"}
+    job, decision = jobs.submit(replace(new("J2", seed=1), replay=later), None, T0)
+    assert decision == Existing("J1")
+    assert job is not None and job.job_id == "J1" and jobs.get("J2") is None
+    _, decision = jobs.submit(replace(new("J3"), replay=REPLAY | {"run_id": "R2"}), None, T0)
+    assert decision == Create()
+    jobs.cancel("J1", T0)
+    _, decision = jobs.submit(replace(new("J4"), replay=REPLAY), None, T0)
+    assert decision == Create()
+
+
+def test_ac_21_a_plain_job_never_joins_a_replay_job(jobs: SqliteJobs) -> None:
+    replay = replace(new("J1"), replay=REPLAY)
+    assert replay.request_sha256 != new("J1").request_sha256
+    jobs.submit(replay, None, T0)
+    job, decision = jobs.submit(new("J2"), None, T0)
+    assert decision == Create() and job is not None and job.replay is None

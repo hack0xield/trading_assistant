@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { RunStream } from "@/api/live";
 import {
+  type DriftRow,
   type Order,
   type Run,
   refreshTables,
@@ -14,6 +15,7 @@ import {
 } from "@/api/queries";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n";
+import { DriftTab } from "./DriftTab";
 import { type LogRow, LogTab } from "./LogTab";
 import { type OrderRow, OrdersTable } from "./OrdersTable";
 import { pageOffset } from "./Pager";
@@ -21,7 +23,7 @@ import { RunDetails } from "./RunDetails";
 import { SignalsTable } from "./SignalsTable";
 import { TradesTable } from "./TradesTable";
 
-export type TabId = "trades" | "orders" | "signals" | "log" | "details";
+export type TabId = "trades" | "orders" | "signals" | "log" | "drift" | "details";
 
 /** True below 768 px, where tables become two-line rows (AC-37). */
 export function useNarrow(): boolean {
@@ -49,7 +51,7 @@ export type LiveTables = { version: number; counts: RunStream["counts"] };
 
 const muted = "font-normal text-muted-foreground tabular-nums";
 
-/** Trades · Orders · Signals · Log · Run details under the chart (AC-20). Trades open first; the
+/** Trades · Orders · Signals · Log · Drift (live and signal runs) · Run details under the chart (AC-20). Trades open first; the
  * selected row's key highlights its row in the tab that has it (AC-26, AC-27). */
 export function RunTabs({
   runId,
@@ -63,6 +65,8 @@ export function RunTabs({
   onSelectOrder,
   onSelectSignal,
   onSelectLog,
+  onSelectDrift,
+  onCheckDrift,
   newest = false,
   live = null,
 }: {
@@ -77,6 +81,9 @@ export function RunTabs({
   onSelectOrder?: (row: OrderRow) => void;
   onSelectSignal?: (row: Signal) => void;
   onSelectLog?: (row: LogRow) => void;
+  onSelectDrift?: (row: DriftRow) => void;
+  /** The Check drift button was pressed (B3-drift-check AC-3). */
+  onCheckDrift?: () => void;
   /** A live or signal run's tables open newest first (B3-live-view AC-4, D-5). */
   newest?: boolean;
   /** Set while a stream reports the run: its counts replace the tables' totals (AC-3). */
@@ -149,11 +156,14 @@ export function RunTabs({
   const logPage = useLogPage(runId, "info", 0, first);
   const counts = live?.counts.log ?? logPage.data?.counts;
   const logTotal = counts ? counts.info + counts.warning + counts.error : undefined;
+  // Live and signal runs only (B3-drift-check AC-1).
+  const drifts = run.record.mode === "live" || run.record.mode === "signal";
   const tabs: [TabId, string, number | undefined][] = [
     ["trades", t("tab_trades"), total("trades")],
     ["orders", t("tab_orders"), total("orders")],
     ["signals", t("tab_signals"), total("signals")],
     ["log", t("tab_log"), logPage.data?.recorded === false ? undefined : logTotal],
+    ...(drifts ? [["drift", t("tab_drift"), undefined] as [TabId, string, undefined]] : []),
     ["details", t("tab_details"), undefined],
   ];
   return (
@@ -240,6 +250,19 @@ export function RunTabs({
           counts={live?.counts.log}
         />
       </TabsContent>
+      {drifts && (
+        <TabsContent value="drift">
+          <DriftTab
+            runId={runId}
+            zone={zone}
+            digits={digits}
+            narrow={narrow}
+            selected={selected}
+            onSelect={(r) => onSelectDrift?.(r)}
+            onCheck={() => onCheckDrift?.()}
+          />
+        </TabsContent>
+      )}
       <TabsContent value="details">
         <RunDetails run={run} zone={zone} narrow={narrow} />
       </TabsContent>

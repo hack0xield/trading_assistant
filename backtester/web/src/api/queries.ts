@@ -23,6 +23,8 @@ export type Prices = components["schemas"]["PricesOut"];
 export type PriceSymbol = components["schemas"]["SymbolOut"];
 export type StrategyType = components["schemas"]["StrategyTypeOut"];
 export type Job = components["schemas"]["JobOut"];
+export type Drift = components["schemas"]["DriftOut"];
+export type DriftRow = components["schemas"]["DriftRowOut"];
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 export type MtAccount = {
   login: number;
@@ -516,6 +518,34 @@ export function useStrategyConfig(type: string, name: string, enabled = true) {
 }
 
 const LIVE_JOB: readonly string[] = ["queued", "running"];
+
+/** The run's drift check: its newest replay job and comparison, asked again every 2 s while that
+ * job is queued or running (B3-drift-check AC-10). */
+export function useDrift(runId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["drift", runId],
+    queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/drift", path(runId))),
+    enabled,
+    refetchInterval: (q) => (LIVE_JOB.includes(q.state.data?.job?.status ?? "") ? 2000 : false),
+  });
+}
+
+/** `POST /api/v1/runs/{run_id}/replay`: the replay job, new (201) or the one already active
+ * (200); a refusal throws an `ApiError` with the `detail` (B3-drift-check AC-10, AC-15, AC-16).
+ * `costs` is null for a signal run (AC-9, D-4). */
+export function useStartReplay(runId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (costs: Record<string, unknown> | null) =>
+      (await sent(() =>
+        api.POST("/api/v1/runs/{run_id}/replay", { ...path(runId), body: { costs } }),
+      )) as Job,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["drift", runId] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
 
 /** One job, asked again every second while it is queued or running (B4-launcher AC-39). */
 export function useJob(jobId: string, enabled = true) {

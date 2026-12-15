@@ -144,8 +144,11 @@ class RunOriginPeriodOut(_Out):
 class RunOriginOut(_Out):
     """What the run was edited from (run-origin-2026-12-13 AC-1–AC-3)."""
 
-    kind: Literal["config", "defaults"]
-    name: str = Field(description="the config's name; the type ID for `defaults`")
+    kind: Literal["config", "defaults", "replay"]
+    name: str = Field(
+        description="the config's name; the type ID for `defaults`; the replayed run's ID for "
+        "`replay`"
+    )
     found: bool = Field(description="false: the base config was not found at launch")
     config: dict | None = Field(description="the base's resolved values; null when not found")
     set: list[str] = Field(description="sorted dotted paths of the keys the base file sets")
@@ -164,6 +167,13 @@ class LiveOut(_Out):
     signals: bool | None = Field(
         None, description="true when the run sends signal events; absent before B3-live-events"
     )
+
+
+class RecordReplayOut(_Out):
+    """What a replay replayed (B3-drift-check AC-12, AC-22)."""
+
+    run_id: str = Field(description="the live or signal run it replayed")
+    cutoff_utc: str = Field(description="the end of that run's last stored bar it replayed to")
 
 
 class RecordOut(_Out):
@@ -203,6 +213,7 @@ class RecordOut(_Out):
         None, description="absent for a backtest stored before B3-live-runner"
     )
     live: LiveOut | None = Field(None, description="present for a live or signal run only")
+    replay: RecordReplayOut | None = Field(None, description="present for a replay only")
 
 
 class WorstDayOut(_Open):
@@ -651,6 +662,8 @@ def runs_router(
         if not isinstance(origin, dict) or not origin.get("found") or types is None:
             return None
         kind, name = origin.get("kind"), origin.get("name")
+        if kind == "replay":  # its base is a run's record, which never changes (B3-drift-check)
+            return None
         if kind == "defaults":
             strategy = types.get(name) if isinstance(name, str) else None
             if strategy is None:

@@ -39,12 +39,13 @@ class NewJob:
     overrides: dict | None = None
     rerun_of: str | None = None
     origin: dict | None = None
+    replay: dict | None = None  # {"run_id", "start_utc", "cutoff_utc"} (B3-drift-check AC-16)
 
     @property
     def request_sha256(self) -> str:
         return request_sha256(
             self.type, self.name, self.config, self.from_day, self.to_day, self.seed,
-            self.accept_short_history,
+            self.accept_short_history, self.replay,
         )  # fmt: skip
 
 
@@ -79,6 +80,7 @@ class Job:
     rerun_of: str | None = None
     origin: dict | None = None
     save_as: str | None = None
+    replay: dict | None = None
 
 
 def request_sha256(
@@ -89,8 +91,10 @@ def request_sha256(
     to_day: str,
     seed: int,
     accept_short_history: bool,
+    replay: dict | None = None,
 ) -> str:
-    """The request hash, without `requester` (AC-27, D-4)."""
+    """The request hash, without `requester` (AC-27, D-4); a replay job's carries its `replay`,
+    so a plain job never joins it (B3-drift-check AC-21)."""
     return sha256_json(
         {
             "type": type_id,
@@ -101,6 +105,7 @@ def request_sha256(
             "seed": seed,
             "accept_short_history": accept_short_history,
         }
+        | ({} if replay is None else {"replay": replay})
     )
 
 

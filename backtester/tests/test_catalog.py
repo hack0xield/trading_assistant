@@ -79,7 +79,7 @@ def test_wal_mode_and_schema_version(db: Path) -> None:
     SqliteCatalog(db)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-    assert conn.execute("PRAGMA user_version").fetchone() == (10,)  # B3-live-runner 2.3
+    assert conn.execute("PRAGMA user_version").fetchone() == (11,)  # B3-live-runner 2.3
 
 
 def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
@@ -101,7 +101,7 @@ def test_schema_6_jobs_table_gains_origin_and_save_as(db: Path) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
     assert {"origin_json", "save_as"} <= columns
     assert conn.execute("SELECT origin_json, save_as FROM jobs").fetchone() == (None, None)
-    assert conn.execute("PRAGMA user_version").fetchone() == (10,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (11,)
 
 
 def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path) -> None:
@@ -109,7 +109,7 @@ def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path
     conn = sqlite3.connect(db)
     added = ",\n    run_mode TEXT NOT NULL DEFAULT 'backtest'"
     added += ",\n    run_status TEXT NOT NULL DEFAULT 'done'"
-    schema_7 = SCHEMA.replace(added, "")
+    schema_7 = SCHEMA.replace(added, "").replace(",\n    replay_of TEXT\n);", "\n);", 1)
     assert schema_7 != SCHEMA
     conn.executescript(schema_7)
     conn.execute(
@@ -121,4 +121,27 @@ def test_schema_7_runs_table_gains_mode_and_status_as_backtest_and_done(db: Path
     SqliteCatalog(db).close()
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT run_mode, run_status FROM runs").fetchone() == ("backtest", "done")
-    assert conn.execute("PRAGMA user_version").fetchone() == (10,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (11,)
+
+
+def test_schema_10_gains_replay_columns(db: Path) -> None:
+    """B3-drift-check AC-19: `runs.replay_of`, and the jobs' `replay_of` and `replay_json`."""
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    schema_10 = SCHEMA.replace(",\n    replay_of TEXT\n);", "\n);", 1)
+    schema_10 = schema_10.replace(",\n    replay_of TEXT,\n    replay_json TEXT", "")
+    assert schema_10.count("replay") == 0
+    conn.executescript(schema_10)
+    conn.execute(
+        "INSERT INTO runs VALUES ('R1', 'c', 't', 'n', 'S', 'M1', 'a', 'b', 'admin', 'h', 1, 2.0, "
+        "'backtest', 'done')"
+    )
+    conn.execute("PRAGMA user_version = 10")
+    conn.commit()
+    conn.close()
+    SqliteCatalog(db).close()
+    conn = sqlite3.connect(db)
+    jobs = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    assert {"replay_of", "replay_json"} <= jobs
+    assert conn.execute("SELECT replay_of FROM runs").fetchone() == (None,)
+    assert conn.execute("PRAGMA user_version").fetchone() == (11,)

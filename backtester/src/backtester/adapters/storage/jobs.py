@@ -31,7 +31,7 @@ COLUMNS = (
     "job_id, status, type, name, config_json, from_day, to_day, seed, accept_short_history, "
     "requester, request_sha256, created_utc, started_utc, finished_utc, progress, run_id, link, "
     "reused, error_code, error, available_from, attempt_run_id, requeued, cancel_requested, "
-    "loaded_utc, overrides_json, rerun_of, origin_json, save_as"
+    "loaded_utc, overrides_json, rerun_of, origin_json, save_as, replay_json, replay_of"
 )
 FINISH_FIELDS = ("run_id", "link", "reused", "error_code", "error", "available_from")
 # A stored time may or may not carry milliseconds; without the `Z` the shorter one sorts first.
@@ -49,6 +49,7 @@ def _job(row: tuple) -> Job:
         cancel_requested=bool(row[23]), loaded_utc=row[24],
         overrides=None if row[25] is None else json.loads(row[25]), rerun_of=row[26],
         origin=None if row[27] is None else json.loads(row[27]), save_as=row[28],
+        replay=None if row[29] is None else json.loads(row[29]),
     )  # fmt: skip
 
 
@@ -107,10 +108,15 @@ class SqliteJobs:
                     (key,),
                 ).fetchone()
             )
+            twin, twin_arg = (
+                ("request_sha256", request_hash)
+                if new.replay is None
+                else ("replay_of", new.replay["run_id"])  # one live replay job per run (AC-16)
+            )
             active = self._db.execute(
-                "SELECT job_id FROM jobs WHERE request_sha256 = ? "
+                f"SELECT job_id FROM jobs WHERE {twin} = ? "
                 "AND status IN ('queued', 'running') ORDER BY " + ORDER + " LIMIT 1",
-                (request_hash,),
+                (twin_arg,),
             ).fetchone()
             queued = self._db.execute("SELECT count(*) FROM jobs WHERE status = 'queued'")
             facts = SubmitFacts(
@@ -142,7 +148,7 @@ class SqliteJobs:
         self._db.execute(
             f"INSERT INTO jobs ({COLUMNS}) VALUES "
             "(?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, 0, "
-            "NULL, NULL, NULL, NULL, 0, 0, NULL, ?, ?, ?, NULL)",
+            "NULL, NULL, NULL, NULL, 0, 0, NULL, ?, ?, ?, NULL, ?, ?)",
             (
                 new.job_id, new.type, new.name,
                 json.dumps(new.config, sort_keys=True, separators=(",", ":")),
@@ -153,6 +159,9 @@ class SqliteJobs:
                 new.rerun_of,
                 None if new.origin is None
                 else json.dumps(new.origin, sort_keys=True, separators=(",", ":")),
+                None if new.replay is None
+                else json.dumps(new.replay, sort_keys=True, separators=(",", ":")),
+                None if new.replay is None else new.replay["run_id"],
             ),
         )  # fmt: skip
 
