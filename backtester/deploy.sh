@@ -15,6 +15,31 @@ fi
 unset APP_TAG MT5_TAG # set only for `build`, so `up` never changes an unchanged service
 
 d() { run docker --context "$DOCKER_CONTEXT" "$@"; }
+# restarts: the name and restart count of each project container, to tell whether one restarted.
+restarts() {
+    local out ids
+    out=$(dc ps -a -q) || return 0
+    [[ -n $out ]] || return 0
+    mapfile -t ids <<<"$out"
+    d inspect --format '{{.Name}} {{.RestartCount}}' "${ids[@]}" || true
+}
+# restarted: prints the containers listed in `healthy_restarts` that have restarted since, and
+# fails when there are none; one removed meanwhile, such as `backup` of a profile the target turns
+# off, is no restart.
+restarted() {
+    local -A before=()
+    local name count found=()
+    while read -r name count; do
+        [[ -n $name ]] && before[$name]=$count
+    done <<<"$healthy_restarts"
+    while read -r name count; do
+        if [[ -n $name && -n ${before[$name]:-} ]] && ((count > before[$name])); then
+            found+=("${name#/}")
+        fi
+    done < <(restarts)
+    ((${#found[@]})) || return 1
+    echo "${found[*]}"
+}
 # quiet <cmd…>: like `run`, with the command's own output and errors dropped.
 quiet() {
     echo "+ $*" >&2
@@ -95,8 +120,10 @@ if ! quiet docker --context "$DOCKER_CONTEXT" network inspect trading; then
     d network create trading
 fi
 
-# Start and wait (AC-1, AC-12).
-if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
+# not_healthy: what a deploy whose services are not healthy within WAIT_TIMEOUT prints, then exit 1
+# (AC-12).
+not_healthy() {
+    local service cid health
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
     dc ps -a
     for service in mt5 api refdata worker live ${BACKUP_DIR:+backup} ${PUBLIC_HOST:+proxy}; do
@@ -111,7 +138,11 @@ if ! dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"; then
         [[ ${health%% *} == healthy ]] || dc logs --no-color --tail 100 "$service"
     done
     exit 1
-fi
+}
+
+# Start and wait (AC-1, AC-12).
+dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT" || not_healthy
+healthy_restarts=$(restarts)
 
 # Containers of a profile the target file turns off, such as `backup` once BACKUP_DIR is emptied:
 # `up --remove-orphans` leaves them running on an old image. Their data stays.
@@ -147,4 +178,13 @@ d image prune -f --filter label=backtester.image >/dev/null
 # the current Dockerfiles stays. Needs Docker 28 or newer.
 d builder prune -f --max-used-space 10g >/dev/null
 
+# A service that restarts after `up --wait` saw it healthy fails the status though it comes back
+# on its own: the MT5 terminal installs a new build when it starts, then restarts `mt5` once. Wait
+# for health once more then; a service that stays unhealthy still fails the deploy.
+if ./status.sh "$TARGET"; then
+    exit 0
+fi
+again=$(restarted) || exit 1
+echo "restarted after it was healthy: $again; waiting for it again"
+dc up -d --wait --wait-timeout "$WAIT_TIMEOUT" || not_healthy
 exec ./status.sh "$TARGET"

@@ -607,6 +607,38 @@ def test_orders_and_positions_of_the_run_it_has_no_record_of_are_adopted() -> No
     assert [t.volume for t in b.trades] == [0.2]
 
 
+NOISY = 1.0737700000000001  # a double MT5 sent for 1.07377 (server, 2026-12-15)
+
+
+def test_mt5_fill_prices_off_the_symbol_digits_are_recorded_at_its_digits() -> None:
+    fake, b = make()
+    fake.ask = fake.bid = NOISY
+    oid = b.place("market", "buy", T0)
+    b.sync(T0)
+    b.close(at(fake, 1))
+    b.sync(at(fake, 1))
+
+    fills = [e.fill_price for e in b.events if e.event == "filled"]
+    assert [repr(p) for p in fills] == ["1.07377", "1.07377"]
+    assert (oid, "filled") in [(e.order_id, e.event) for e in b.events]
+    [t] = b.trades
+    assert (repr(t.entry_price), repr(t.exit_price)) == ("1.07377", "1.07377")
+
+
+def test_an_adopted_position_off_the_symbol_digits_is_recorded_at_its_digits() -> None:
+    fake = FakeOrderTerminal()
+    fake.ask = NOISY
+    fake.time = T0 - timedelta(hours=2)  # its deal is older than the broker's first deal window
+    fake.open("EURUSD", "buy", 0.2, 7, RUN_ID, None, None)  # sent, answer lost
+    _, b = make(fake)
+    b.sync(at(fake, 1))
+
+    assert b.position is not None
+    assert repr(b.position.avg_price) == "1.07377"
+    [filled] = [e for e in b.events if e.event == "filled"]
+    assert repr(filled.fill_price) == "1.07377"
+
+
 # close_out, for stopping a run (AC-28, AC-29, AC-32 in 2.6)
 
 

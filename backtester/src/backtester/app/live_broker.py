@@ -879,6 +879,8 @@ class LiveBroker:
         self._fresh = set()
         for d in deals:
             self._seen.add(d["ticket"])
+            # MT5 sends a price as a double that can miss the symbol's digits (1.0737700000000001)
+            d = {**d, "price": round(d["price"], self.instrument.digits)}
             if d["entry"] == "in":
                 self._deal_in(d, positions_now, now)
             else:
@@ -1018,7 +1020,8 @@ class LiveBroker:
             first_sl, first_tp = self._entry_stops(time, p["side"], order)
             net = self._net = _Net(direction, time, first_sl, first_tp)
             self._sl, self._tp = self._held_stops = sl, tp
-        leg = _Leg(p["ticket"], time, p["price_open"], p["volume"], p["volume"], sl, tp)
+        price = round(p["price_open"], self.instrument.digits)
+        leg = _Leg(p["ticket"], time, price, p["volume"], p["volume"], sl, tp)
         net.legs[leg.ticket] = leg
         net.entries.append((leg.price, leg.volume))
         self._fresh.add(leg.ticket)

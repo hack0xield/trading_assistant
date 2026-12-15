@@ -4,7 +4,8 @@
 Appends its argv, program name first, as a JSON line to `$FAKE_DOCKER_DIR/calls.jsonl` and answers
 from `$FAKE_DOCKER_DIR/scenario.json`: a list of `{"match": [words…], "stdout": str, "stderr": str,
 "exit": int}`. An entry matches when its words appear in argv in that order, not always next to
-each other; the first match wins. Without a match: exit 0 and no output.
+each other; the first match wins. An entry with `"times": n` matches only its first n calls.
+Without a match: exit 0 and no output.
 """
 
 import json
@@ -25,8 +26,15 @@ def main() -> int:
         f.write(json.dumps(argv) + "\n")
     scenario_file = base / "scenario.json"
     scenario = json.loads(scenario_file.read_text()) if scenario_file.exists() else []
-    for entry in scenario:
+    used_file = base / "used.json"
+    used = json.loads(used_file.read_text()) if used_file.exists() else {}
+    for i, entry in enumerate(scenario):
         if matches(entry["match"], argv[1:]):
+            if "times" in entry:
+                if used.get(str(i), 0) >= entry["times"]:
+                    continue
+                used[str(i)] = used.get(str(i), 0) + 1
+                used_file.write_text(json.dumps(used))
             sys.stdout.write(entry.get("stdout", ""))
             sys.stderr.write(entry.get("stderr", ""))
             return int(entry.get("exit", 0))
