@@ -42,7 +42,20 @@ FINDING = re.compile(r"^\[[ x!-]\] R\d+\.\d+ (spec|requirement|correctness|rule|
 CHECK = re.compile(r"^- Check: `([^`]+)`")
 VERIFICATION = re.compile(r"^- (AC-\d+) [—–-] (.*)$")
 LEADING_COMMAND = re.compile(r"^`([^`]+)`")
+PROJECT = re.compile(r"Project: `?([A-Za-z][\w-]*)")
 BACKTICK = "holds a backtick; write it without one (docs/README.md 8.3)"
+
+
+def enters_project(command: str, project: str | None) -> bool:
+    """True when command starts by entering the project dir verify-plan.py already runs it in."""
+    if not project:
+        return False
+    first = command.split("&&", 1)[0].split()
+    return len(first) == 2 and first[0] == "cd" and first[1].removeprefix("./").split("/")[0] == project
+
+
+def entering(project: str) -> str:
+    return f"starts with 'cd {project}'; it runs from the project dir, so drop it (docs/specs/_template/plan.md)"
 
 
 def cut_off(text: str, match: re.Match | None) -> bool:
@@ -216,6 +229,8 @@ def check_spec(folder: Path) -> list[str]:
         for name in sections(PLAN_TEMPLATE.read_text(encoding="utf-8")):
             if name not in plan_parts:
                 found.append(f"plan.md: section '{name}' is missing")
+        project_match = PROJECT.search(plan.split("\n## ", 1)[0])
+        project = project_match.group(1) if project_match else None
         steps = len(re.findall(r"^### ", plan_parts.get("Steps", ""), re.MULTILINE))
         if steps > MAX_STEPS:
             found.append(f"plan.md: {steps} steps; the limit is {MAX_STEPS}")
@@ -226,12 +241,17 @@ def check_spec(folder: Path) -> list[str]:
             for line in re.findall(r"^- Check:.*$", block, re.MULTILINE):
                 if cut_off(line.removeprefix("- Check:").strip(), CHECK.match(line)):
                     found.append(f"plan.md: step {number}: Check command {BACKTICK}")
+                elif (check := CHECK.match(line)) and enters_project(check.group(1), project):
+                    found.append(f"plan.md: step {number}: Check command {entering(project)}")
         for line in plan_parts.get("Verification", "").splitlines():
             if not (match := VERIFICATION.match(line)):
                 continue
             label, command = match.groups()
-            if cut_off(command, LEADING_COMMAND.match(command)):
+            leading = LEADING_COMMAND.match(command)
+            if cut_off(command, leading):
                 found.append(f"plan.md: {label} Verification command {BACKTICK}")
+            elif leading and enters_project(leading.group(1), project):
+                found.append(f"plan.md: {label} Verification command {entering(project)}")
         verified = set(re.findall(r"\bAC-\d+\b", plan_parts.get("Verification", "")))
         covers = set()
         for line in re.findall(r"^- Covers:(.*)$", plan_parts.get("Steps", ""), re.MULTILINE):

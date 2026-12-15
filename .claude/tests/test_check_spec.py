@@ -69,7 +69,7 @@ def backtick_findings(tmp_path: Path, check: str, verification: str) -> list[str
 
 
 def test_the_regexes_match_verify_plan() -> None:
-    for name in ("CHECK", "VERIFICATION", "LEADING_COMMAND"):
+    for name in ("CHECK", "VERIFICATION", "LEADING_COMMAND", "PROJECT"):
         assert getattr(cs, name).pattern == getattr(vp, name).pattern
 
 
@@ -111,6 +111,42 @@ def test_verification_lines_leave_the_stage_line_readable(tmp_path: Path) -> Non
     (folder / "plan.md").write_text(PLAN.format(check=PYTEST, verification=PYTEST), encoding="utf-8")
 
     assert "the 'Stage:' line names no stage item" not in cs.check_spec(folder)
+
+
+def cd_findings(tmp_path: Path, plan: str) -> list[str]:
+    folder = tmp_path / "specs" / "backtester" / "sample"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC, encoding="utf-8")
+    (folder / "plan.md").write_text(plan, encoding="utf-8")
+    return [line for line in cs.check_spec(folder) if "project dir" in line]
+
+
+def test_a_command_that_enters_its_own_project_is_refused(tmp_path: Path) -> None:
+    # live-start-2026-12-15: verify-plan.py runs commands in backtester/, so all 26 failed on `cd`.
+    plan = PLAN.format(
+        check="`cd backtester && uv run pytest -q tests/test_a.py`",
+        verification="`cd backtester/web && npm run test -- src/a.test.ts`",
+    )
+
+    assert cd_findings(tmp_path, plan) == [
+        "plan.md: step 2.1: Check command starts with 'cd backtester'; it runs from the project dir, so drop it (docs/specs/_template/plan.md)",
+        "plan.md: AC-1 Verification command starts with 'cd backtester'; it runs from the project dir, so drop it (docs/specs/_template/plan.md)",
+    ]
+
+
+def test_commands_run_from_the_project_dir_pass(tmp_path: Path) -> None:
+    plan = PLAN.format(check=PYTEST, verification="`cd web && npm run test -- src/a.test.ts`")
+
+    assert cd_findings(tmp_path, plan) == []
+
+
+def test_a_plan_with_no_project_may_enter_one(tmp_path: Path) -> None:
+    # Tooling plans name no project; their commands run from the repo root.
+    plan = PLAN.format(
+        check="`cd backtester && uv run pytest -q ../.claude/tests`", verification=PYTEST
+    ).replace(" · Project: backtester", "")
+
+    assert cd_findings(tmp_path, plan) == []
 
 
 def test_a_manual_verification_line_passes(tmp_path: Path) -> None:
