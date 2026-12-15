@@ -1,6 +1,6 @@
 # B3: Drift check: replay a live or signal run through the backtester and compare trade by trade
 
-- Status: draft
+- Status: done
 - Stage: `B3.10` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: —
 
