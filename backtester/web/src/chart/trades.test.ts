@@ -46,6 +46,8 @@ function trade(over: Partial<Trade>): Trade {
     initial_tp: null,
     number: 1,
     ambiguous: false,
+    position_id: null,
+    tag: null,
     r: null,
     ...over,
   };

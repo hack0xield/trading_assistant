@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { orDash, signedPoints, signedR, signedUsd, signOf } from "@/lib/format";
+import { DASH, orDash, signedPoints, signedR, signedUsd, signOf } from "@/lib/format";
 import { type Key, useT } from "@/lib/i18n";
 import { isoSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -74,9 +74,12 @@ export function TradesTable({
   const t = useT();
   const trades = page.data?.trades;
   // A flipped page still loading: the bars stay and placeholders hold the rows' place (AC-18).
+  // Position and Tag show only where a trade of the page has a value (B1-independent-positions
+  // AC-33); the tag is plain text, never markup (spec 9.1).
+  const ids = (trades ?? []).some((x) => x.position_id != null || x.tag != null);
   const waiting =
     page.data === undefined && total ? (
-      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={11} />
+      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={11 + (ids ? 2 : 0)} />
     ) : null;
   const table = useRef<HTMLTableElement | null>(null);
   // Waits for the page holding the row: a load, or an error and Retry, come first (6.7).
@@ -143,6 +146,8 @@ export function TradesTable({
               <TableHead className="text-right">{t("col_pnl")}</TableHead>
               <TableHead className="text-right">{t("col_r")}</TableHead>
               <TableHead>{t("col_exit_reason")}</TableHead>
+              {ids && <TableHead className="text-right">{t("col_position")}</TableHead>}
+              {ids && <TableHead>{t("col_tag")}</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
@@ -169,6 +174,8 @@ export function TradesTable({
                   {reason(x)}
                   {x.ambiguous && <span className="text-warning"> {t("ambiguous")}</span>}
                 </TableCell>
+                {ids && <TableCell className="text-right">{x.position_id ?? DASH}</TableCell>}
+                {ids && <TableCell>{x.tag ?? DASH}</TableCell>}
               </ClickRow>
             ))}
           </TableBody>

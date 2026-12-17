@@ -239,6 +239,8 @@ def test_trades_columns(tmp_path: Path) -> None:
         "ambiguous",
         "commission",  # B1-costs-margin AC-19
         "swap",
+        "position_id",  # B1-independent-positions AC-25
+        "tag",
     ]
     assert table.schema.field("entry_time").type == pa.timestamp("ms", tz="UTC")
     assert table.schema.field("initial_sl").type == pa.float64()
@@ -270,8 +272,8 @@ def test_the_reader_gives_trades_their_first_columns_and_initial_stops(
     assert total == 2
     assert [list(r) for r in rows] == [
         ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
-         "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous", "r",
-         "number"],
+         "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous",
+         "position_id", "tag", "r", "number"],
     ] * 2  # fmt: skip
     assert rows[1]["exit_time"] == T + 9 * H
 
@@ -286,12 +288,12 @@ def test_the_reader_gives_trades_their_first_columns_and_initial_stops(
             "trades.parquet",
             ["direction", "entry_time", "entry_price", "exit_time", "exit_price", "volume",
              "points", "usd", "exit_reason", "initial_sl", "initial_tp", "ambiguous",
-             "commission", "swap"],
+             "commission", "swap", "position_id", "tag"],
         ),
         (
             "orders.parquet",
             ["order_id", "time", "event", "type", "side", "volume", "price", "sl", "tp",
-             "expires", "oco", "fill_price", "reason"],
+             "expires", "oco", "fill_price", "reason", "position_id", "tag"],
         ),
         ("signals.parquet", ["time", "name", "price", "text"]),
     ],
@@ -326,6 +328,8 @@ def test_orders_columns_types_and_order(tmp_path: Path) -> None:
             ("oco", pa.string()),
             ("fill_price", pa.float64()),
             ("reason", pa.string()),
+            ("position_id", pa.int64()),  # B1-independent-positions AC-24
+            ("tag", pa.string()),
         ]
     )
 
@@ -334,7 +338,7 @@ def test_orders_columns_types_and_order(tmp_path: Path) -> None:
         return {
             "order_id": oid, "time": T + hours * H, "event": event, "type": type_, "side": side,
             "volume": volume, "price": price, "sl": sl, "tp": tp, "expires": expires, "oco": oco,
-            "fill_price": fill_price, "reason": reason,
+            "fill_price": fill_price, "reason": reason, "position_id": None, "tag": None,
         }  # fmt: skip
 
     assert table.to_pylist() == [
@@ -658,3 +662,67 @@ def test_a_live_folder_appears_only_once_create_wrote_it_all(
     files.create(RUN_ID, RECORD | {"status": "running"})
     assert files.load(RUN_ID).record == RECORD | {"status": "running"}
     assert not left.exists()
+
+
+# B1-independent-positions AC-24, AC-25, 1.7, 1.8
+
+HEDGED = [
+    Trade(1, T, 1.08, T + H, 1.09, 1.0, 100.0, 100.0, "signal", position_id=1, tag="a"),
+    Trade(-1, T, 1.08, T + 2 * H, 1.07, 1.0, 100.0, 100.0, "signal", position_id=2),
+]
+HEDGED_ORDERS = [
+    OrderEvent(1, T, "filled", "market", "buy", 1.0, fill_price=1.08, position_id=1, tag="a"),
+    OrderEvent(None, T + H, "filled", "position", "sell", 1.0, fill_price=1.09, position_id=1,
+               tag="a"),
+]  # fmt: skip
+
+
+def test_ip_ac24_ip_ac25_the_new_columns_are_written_and_read_back(tmp_path: Path) -> None:
+    record = RECORD | {"instrument": {"digits": 5}}
+    RunFiles(tmp_path).write(
+        RUN_ID, record, METRICS, HEDGED, BARS, ELEMENTS, QUALITY, HEDGED_ORDERS, SIGNALS
+    )
+    trades = pq.read_table(tmp_path / RUN_ID / "trades.parquet")
+    assert trades.schema.field("position_id").type == pa.int64()
+    assert trades.schema.field("tag").type == pa.string()
+    assert [(r["position_id"], r["tag"]) for r in trades.to_pylist()] == [(1, "a"), (2, None)]
+    orders = pq.read_table(tmp_path / RUN_ID / "orders.parquet")
+    assert [(r["position_id"], r["tag"]) for r in orders.to_pylist()] == [(1, "a"), (1, "a")]
+    rows, _ = RunReader(tmp_path).trades(RUN_ID)
+    assert [(r["position_id"], r["tag"]) for r in rows] == [(1, "a"), (2, None)]
+    cols = json.loads(RunReader(tmp_path).orders_json(RUN_ID))["orders"]
+    assert (cols["position_id"], cols["tag"]) == ([1, 1], ["a", "a"])
+
+
+def _strip(folder: Path, name: str) -> None:
+    table = pq.read_table(folder / name)
+    drop = [n for n in ("position_id", "tag") if n in table.schema.names]
+    pq.write_table(table.drop_columns(drop), folder / name)
+
+
+def test_ip_ac24_ip_ac25_runs_stored_before_the_columns_read_them_as_null(tmp_path: Path) -> None:
+    record = RECORD | {"instrument": {"digits": 5}, "status": "running"}
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, record)
+    live_update(files, TRADES, record)
+    for name in ("trades.parquet", "orders.parquet"):
+        _strip(tmp_path / RUN_ID, name)
+    rows, total = RunReader(tmp_path).trades(RUN_ID)
+    assert total == 2 and {(r["position_id"], r["tag"]) for r in rows} == {(None, None)}
+    cols = json.loads(RunReader(tmp_path).orders_json(RUN_ID))["orders"]
+    assert cols["position_id"] == [None] * 7 and cols["tag"] == [None] * 7
+    desc = json.loads(RunReader(tmp_path).orders_json(RUN_ID, offset=5, limit=5, desc=True))
+    assert desc["orders"]["tag"] == [None, None]
+    stored = files.load(RUN_ID)
+    assert stored.trades == TRADES and stored.orders == sorted(ORDERS, key=lambda e: e.time)
+
+
+def test_ip_ac24_ip_ac25_a_live_folder_loads_the_new_fields_back(tmp_path: Path) -> None:
+    files = LiveRunFiles(tmp_path)
+    files.create(RUN_ID, RECORD | {"status": "running"})
+    files.update(
+        RUN_ID, record=RECORD | {"status": "running"}, metrics=METRICS, trades=HEDGED,
+        bars=BARS, elements=ELEMENTS, orders=HEDGED_ORDERS, signals=SIGNALS, equity=[], log=LOG,
+    )  # fmt: skip
+    stored = files.load(RUN_ID)
+    assert stored.trades == HEDGED and stored.orders == HEDGED_ORDERS

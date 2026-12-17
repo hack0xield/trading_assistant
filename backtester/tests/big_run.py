@@ -146,6 +146,7 @@ def _orders(n: int, rejected: int = 0) -> pa.Table:
             _column(None, n, TIME), _column(None, n, pa.string()),
             pa.array([1.1 if e == "filled" else None for e in events], pa.float64()),
             pa.array(reasons, pa.string()),
+            _column(None, n, pa.int64()), _column(None, n, pa.string()),
         ],
         schema=ORDERS_SCHEMA,
     )  # fmt: skip
@@ -163,6 +164,7 @@ def _trades(n: int) -> pa.Table:
             _column(1.0998, n, pa.float64()), _column(1.1002, n, pa.float64()),
             _column(False, n, pa.bool_()), _column(0.0, n, pa.float64()),
             _column(0.0, n, pa.float64()),
+            _column(None, n, pa.int64()), _column(None, n, pa.string()),
         ],
         schema=TRADES_SCHEMA,
     )  # fmt: skip

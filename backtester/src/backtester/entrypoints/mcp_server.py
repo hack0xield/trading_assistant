@@ -344,8 +344,8 @@ def build_mcp(
         ),
         (
             list_live_runs,
-            "The live and signal runs running now, each with its link, position, terminal state "
-            "and stop request.",
+            "The live and signal runs running now, each with its link, position, open positions "
+            "(a hedging run's count and floating profit), terminal state and stop request.",
         ),
         (get_run_summary, "One run's numbers and what they came from, with its link."),
         (compare_runs, "Summaries of 2 to 10 runs side by side and the config values that differ."),

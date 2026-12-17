@@ -57,7 +57,7 @@ def test_ac_14_a_market_order_opens_an_mt5_position_through_the_bridge(
         1.09,
         1.12,
     )
-    assert broker.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, 1.12)
+    assert broker.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, 1.12, 1)
     filled = broker.events[-1]
     assert (filled.order_id, filled.event, filled.fill_price, filled.time) == (
         oid,

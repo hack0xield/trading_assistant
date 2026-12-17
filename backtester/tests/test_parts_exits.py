@@ -14,7 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from test_engine import run_full
 
-from backtester.domain.execution.costs import CostSettings
+from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.bars import ClosedBar
 from backtester.domain.market.broker import Bar
 from backtester.domain.market.timeframe import Timeframe
@@ -356,6 +356,78 @@ def test_a_probe_type_runs_the_exits_first() -> None:
 def test_the_exits_all_off_do_nothing() -> None:
     result = run([flat(i) for i in range(5)])
     assert stops(result) == [] and closes(result) == []
+
+
+# B1-independent-positions AC-23: in hedging mode, each position on its own
+
+
+def hedged(bars: list[Bar], script: dict[datetime, tuple], **params: int) -> tuple:
+    strategy = Exiting(ExitParams(**params), script)
+    result = run_full(
+        strategy,
+        bars,
+        tf=M1,
+        rules_at=lambda _: RULES,
+        costs=CostSettings(10),
+        volume=0.01,
+        account=AccountSettings(mode="hedging"),
+    )
+    return strategy, result
+
+
+def named(result, kind: str) -> list[tuple[int, float | None, int | None]]:
+    """Events placing a `close` or changing stops: (minute, volume or sl, position ID)."""
+    if kind == "close":
+        rows = [e for e in result.orders if e.type == "close" and e.event == "placed"]
+        return [(int((e.time - T0) / MINUTE), e.volume, e.position_id) for e in rows]
+    rows = [e for e in result.orders if e.type == "position" and e.event == "changed"]
+    return [(int((e.time - T0) / MINUTE), e.sl, e.position_id) for e in rows]
+
+
+def test_ip_ac23_the_time_stop_counts_each_position_from_its_own_fill() -> None:
+    script = {minute(1): ("buy", 0.04, None, None), minute(3): ("buy", 0.04, None, None)}
+    strategy, result = hedged([flat(i) for i in range(9)], script, max_bars=3)
+    # ID 1 counts bars 1-3 (steps 2-4), ID 2 bars 3-5 (steps 4-6)
+    assert named(result, "close") == [(4, 0.04, 1), (6, 0.04, 2)]
+    assert [s[:2] for s in signals(result)] == [(4, "time stop"), (6, "time stop")]
+    # True only when no position is left: at step 4 ID 2 is still open
+    assert strategy.closed_by_exits == [(minute(6), True)]
+    assert [(t.position_id, t.exit_time) for t in result.trades] == [(1, minute(4)), (2, minute(6))]
+
+
+def test_ip_ac23_break_even_moves_each_position_from_its_own_entry() -> None:
+    # ID 1 buys at 1.1001 (bar 1); ID 2 at bar 2's open 1.1003 + 0.0001 = 1.1004
+    bars = [flat(0), flat(1), bar(2, 1.1005, 1.1001, 1.1003, 1.1003)]
+    bars += [bar(3, 1.1008, 1.1004, 1.1006), bar(4, 1.1010, 1.1006, 1.1008)]
+    bars += [bar(5, 1.1010, 1.1006, 1.1008)]
+    script = {minute(1): ("buy", 0.04, None, None), minute(2): ("buy", 0.04, None, None)}
+    _, result = hedged(bars, script, breakeven_at_points=50)
+    # bar 3's high 1.1008 is 70 points from ID 1's entry, 40 from ID 2's; bar 4's 1.1010 is 60
+    # from ID 2's: each stop goes to its own entry, once
+    assert named(result, "stops") == [(4, 1.1001, 1), (5, 1.1004, 2)]
+    assert [s[:2] for s in signals(result)] == [(4, "break-even"), (5, "break-even")]
+
+
+def test_ip_ac23_the_partial_close_acts_once_per_position() -> None:
+    # ID 1 buys at 1.1001, ID 2 at 1.1004 (as above)
+    bars = [flat(0), flat(1), bar(2, 1.1005, 1.1001, 1.1003, 1.1003)]
+    bars += [bar(3, 1.1012, 1.1004, 1.1008), bar(4, 1.1016, 1.1008, 1.1012)]
+    bars += [bar(i, 1.1020, 1.1012, 1.1016) for i in (5, 6)]
+    script = {minute(1): ("buy", 0.04, None, None), minute(2): ("buy", 0.04, None, None)}
+    _, result = hedged(bars, script, partial_at_points=100, partial_percent=50)
+    # ID 1 moves 110 points by bar 3, ID 2 120 by bar 4: half of each position, never again
+    assert named(result, "close") == [(4, 0.02, 1), (5, 0.02, 2)]
+    assert [(t.position_id, t.volume) for t in result.trades] == [(1, 0.04), (2, 0.04)]
+
+
+def test_ip_ac23_trailing_follows_each_position_from_its_own_fill() -> None:
+    # ID 1 fills at bar 1, ID 2 at bar 3: ID 2's best counts only bars from bar 3
+    bars = [flat(0), bar(1, 1.1070, 1.1000, 1.1065), bar(2, 1.1066, 1.1061, 1.1063)]
+    bars += [bar(i, 1.1064, 1.1061, 1.1063) for i in (3, 4)]
+    script = {minute(1): ("buy", 0.04, None, None), minute(3): ("buy", 0.04, None, None)}
+    _, result = hedged(bars, script, trail_points=100)
+    # ID 1 at step 2: best 1.1070 - 0.0010; ID 2 at step 4: best 1.1064 - 0.0010, not ID 1's
+    assert named(result, "stops") == [(2, 1.1060, 1), (4, 1.1054, 2)]
 
 
 # AC-26, AC-28: a stop only ever tightens and stays behind the close

@@ -7,6 +7,7 @@ import pytest
 
 from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.strategy.base import Strategy
 from backtester.domain.strategy.config import (
     ConfigError,
     UnknownType,
@@ -708,3 +709,61 @@ def test_ac_49_a_live_config_is_stored_without_costs() -> None:
     assert "costs" not in config_dict(config, live=True)
     assert config_dict(config, live=True)["params"]["fast"] == 5
     assert config_dict(parse(VALID).config)["costs"]["spread_points"] == 10
+
+
+# B1-independent-positions AC-1, AC-3, D-4, D-6, plan 1.3
+
+
+class Hedger(SampleMaCross):
+    """`sample_ma_cross` that declares hedging support."""
+
+    type_id = "hedger"
+    supports_hedging = True
+
+
+def test_ip_ac1_the_account_mode_defaults_to_netting_and_takes_two_values() -> None:
+    assert parse(VALID).config.account.mode == "netting"
+    assert parse(VALID).config.account_settings().mode == "netting"
+    data = VALID | {"type": "hedger", "account": {"mode": "hedging"}}
+    parsed = parse_config(data, {"hedger": Hedger})
+    assert parsed.config.account_settings() == AccountSettings(100_000.0, 100, "hedging")
+    assert field_of(VALID | {"account": {"mode": "net"}})[0] == "account.mode"
+
+
+def test_ip_ac1_the_schema_describes_the_mode_default_and_values() -> None:
+    from backtester.domain.strategy.config import config_schema
+
+    for type_id in ("sample_ma_cross", "needs_frames"):
+        schema = config_schema(TYPES[type_id])
+        mode = schema["$defs"]["Account"]["properties"]["mode"]
+        assert mode["default"] == "netting"
+        assert mode["enum"] == ["netting", "hedging"]
+        assert "hedging" in mode["description"] and "netting" in mode["description"]
+
+
+class Netter(SampleMaCross):
+    """`sample_ma_cross` that keeps the default: no hedging support."""
+
+    type_id = "netter"
+    supports_hedging = False
+
+
+def test_ip_ac3_hedging_for_a_type_that_does_not_declare_it_is_refused() -> None:
+    with pytest.raises(ConfigError) as e:
+        parse_config(VALID | {"type": "netter", "account": {"mode": "hedging"}}, {"netter": Netter})
+    assert (e.value.field, e.value.message) == ("account.mode", "netter does not support hedging")
+    assert Strategy.supports_hedging is False  # the default a type keeps unless it declares hedging
+
+
+def test_ip_ac1_the_stored_config_leaves_out_a_netting_mode_only() -> None:
+    netting = config_dict(parse(VALID | {"account": {"mode": "netting"}}).config)
+    assert netting["account"] == {"balance": 100_000.0, "leverage": 100}
+    assert netting == config_dict(parse(VALID).config)
+    hedging = parse_config(
+        VALID | {"type": "hedger", "account": {"mode": "hedging"}}, {"hedger": Hedger}
+    )
+    assert config_dict(hedging.config)["account"] == {
+        "balance": 100_000.0,
+        "leverage": 100,
+        "mode": "hedging",
+    }

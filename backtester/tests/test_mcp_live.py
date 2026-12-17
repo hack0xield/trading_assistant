@@ -41,7 +41,7 @@ def test_ac_39_it_asks_for_the_running_runs_with_mode_and_limit_100() -> None:
     assert text(refused)
 
 
-def test_ac_40_it_is_read_only_not_destructive_and_described() -> None:
+def test_ac_40_ip_ac56_it_is_read_only_not_destructive_and_described() -> None:
     async def main() -> list:
         async with Client(build_mcp("http://api", transport=serve([]))) as client:
             return (await client.list_tools()).tools
@@ -51,6 +51,7 @@ def test_ac_40_it_is_read_only_not_destructive_and_described() -> None:
     assert tool.annotations.read_only_hint is True
     assert tool.annotations.destructive_hint is False
     assert tool.description and "running" in tool.description
+    assert "open positions" in tool.description  # B1-independent-positions AC-56
     mode = tool.input_schema["properties"]["mode"]
     assert mode["description"]
 

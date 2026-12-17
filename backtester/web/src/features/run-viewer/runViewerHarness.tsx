@@ -58,6 +58,7 @@ export const RUN: Run = {
   chart: true,
   refused_orders: [],
   position: null,
+  open_positions: null,
   terminal_off_since: null,
   stop_requested: null,
 };
@@ -133,6 +134,8 @@ export const LONG_THEN_SHORT: Trade[] = [
     initial_tp: null,
     number: 1,
     ambiguous: false,
+    position_id: null,
+    tag: null,
     r: null,
   },
   {
@@ -149,6 +152,8 @@ export const LONG_THEN_SHORT: Trade[] = [
     initial_tp: null,
     number: 2,
     ambiguous: false,
+    position_id: null,
+    tag: null,
     r: null,
   },
 ];

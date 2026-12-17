@@ -359,3 +359,32 @@ def test_events_ac_24_the_signal_and_problem_events_are_in_the_contract() -> Non
         "backtest",
         "order",
     } <= set(data["required"])
+
+
+PRE_HEDGING = Path(__file__).parent / "data" / "pre_hedging" / "contract-v1.json"
+
+
+def test_ip_ac57_open_positions_are_additions_to_the_v1_contract() -> None:
+    # B1-independent-positions AC-57, D-10: `pre_hedging/contract-v1.json` is the file as it
+    # was before the spec
+    before = json.loads(PRE_HEDGING.read_text(encoding="utf-8"))
+    stored = json.loads(FILE.read_text(encoding="utf-8"))
+
+    def body(contract: dict, path: str) -> dict:
+        get = contract["paths"][path]["get"]
+        return get["responses"]["200"]["content"]["application/json"]["schema"]
+
+    def open_positions(contract: dict) -> list[dict | None]:
+        row = body(contract, "/api/v1/runs")["properties"]["runs"]["items"]["properties"]
+        since_field = body(contract, "/api/v1/runs/{run_id}/summary")["properties"]["since"]
+        [since] = [s for s in since_field["anyOf"] if s.get("type") != "null"]
+        return [row.get("open_positions"), since["properties"].get("open_positions")]
+
+    assert open_positions(before) == [None, None]
+    for field in open_positions(stored):
+        assert field is not None
+        [shape] = [s for s in field["anyOf"] if s.get("type") != "null"]
+        assert set(shape["properties"]) == {"count", "floating_usd", "as_of"}
+        assert {"type": "null"} in field["anyOf"]
+    assert breaks(before, stored) == []
+    assert problem(before, stored) == STALE  # additions only

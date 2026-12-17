@@ -110,6 +110,14 @@ class Account(BaseModel):
         description="Account balance in USD at the start of the run",
     )
     leverage: int = Field(100, ge=1, le=1000, description="Account leverage, from 1 to 1,000")
+    mode: Literal["netting", "hedging"] = Field(
+        "netting",
+        description=(
+            "netting: one position per run, a fill in its direction joins it and an opposite "
+            "entry is rejected; hedging: every entry fill is its own position with its own "
+            "stops, long and short together (a strategy type must support it)"
+        ),
+    )
 
 
 VOLUME_TEXT = "Lots of every order, above 0"
@@ -276,7 +284,7 @@ class RunConfig(BaseModel):
         return self.risk.sizing()
 
     def account_settings(self) -> AccountSettings:
-        return AccountSettings(self.account.balance, self.account.leverage)
+        return AccountSettings(self.account.balance, self.account.leverage, self.account.mode)
 
     @field_validator("instruments")
     @classmethod
@@ -390,6 +398,8 @@ def parse_config(
         raise ConfigError("costs.min_spread_points", 'applies only when spread_points is "bar"')
     if config.period is not None and config.period.first > config.period.last:
         raise ConfigError("period", "from is after to")
+    if config.account.mode == "hedging" and not strategy.supports_hedging:
+        raise ConfigError("account.mode", f"{strategy.type_id} does not support hedging")  # AC-3
     if config.risk.mode != "fixed" and not strategy.sizes_by_risk:
         raise ConfigError("risk", f"{strategy.type_id} sizes by fixed volume only")  # AC-18
     problem = strategy.config_problem(
@@ -409,7 +419,11 @@ def config_dict(config: RunConfig, *, live: bool = False) -> dict:
     left_out = {"period"} if config.period is None else set()
     if live:
         left_out.add("costs")
-    return config.model_dump(mode="json", by_alias=True, exclude=left_out)
+    data = config.model_dump(mode="json", by_alias=True, exclude=left_out)
+    if config.account.mode == "netting":
+        # A netting record stays byte-equal to one stored before the mode existed (plan 1.3, D-6).
+        del data["account"]["mode"]
+    return data
 
 
 # The Costs a rerun or a save of a live run takes in place of the ones its record leaves out:

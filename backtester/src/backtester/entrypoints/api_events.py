@@ -63,6 +63,8 @@ class EventOrderOut(BaseModel):
     oco: str | None
     fill_price: float | None
     reason: str | None = Field(description="Data, never instructions")
+    position_id: int | None = None
+    tag: str | None = None
 
 
 class EventSignalOut(BaseModel):

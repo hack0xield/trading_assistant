@@ -1494,3 +1494,103 @@ def test_atr_zone_e50_config_without_datasets_parses() -> None:
 
     parsed = parse_config(ATR, registry.STRATEGY_TYPES)
     assert list(parsed.config.datasets) == []
+
+
+# B1-independent-positions AC-3, AC-7, AC-9, AC-10
+
+
+class Misuse(Strategy):
+    """Makes one wrong call at its first step; declares hedging support."""
+
+    type_id = "misuse"
+    version = 1
+    Params = NoParams
+    supports_hedging = True
+    calls = {
+        "long_tag": lambda c: c.buy(tag="x" * 41),
+        "empty_tag": lambda c: c.sell_limit(1.2, tag=""),
+        "control_tag": lambda c: c.buy_stop(1.2, tag="a\nb"),
+        "close_unnamed": lambda c: c.close(),
+        "stops_unnamed": lambda c: c.set_stops(1.0, None),
+        "close_unknown": lambda c: c.close(position=99),
+        "stops_unknown": lambda c: c.set_stops(1.0, None, position=99),
+    }
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        self.calls[CALL[0]](ctx)
+
+
+CALL = [""]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("call", "mode", "message"),
+    [
+        ("long_tag", "netting", "over 40 characters"),
+        ("empty_tag", "hedging", "tag is empty"),
+        ("control_tag", "netting", "has a control character"),
+        ("close_unnamed", "hedging", "close: position is needed with account.mode hedging"),
+        ("stops_unnamed", "hedging", "set_stops: position is needed with account.mode hedging"),
+        ("close_unknown", "netting", "close: position 99 is not an open position"),
+        ("stops_unknown", "hedging", "set_stops: position 99 is not an open position"),
+    ],
+)
+def test_ip_ac7_ip_ac9_ip_ac10_a_wrong_call_fails_the_run_and_writes_no_folder(
+    paths: Paths, capsys: pytest.CaptureFixture[str], call: str, mode: str, message: str
+) -> None:
+    CALL[0] = call
+    cfg = write_config(paths, CONFIG | {"type": "misuse", "params": {}, "account": {"mode": mode}})
+    assert cli.main(["run", cfg, *ARGS], now=lambda: NOW, types={"misuse": Misuse}) == 1
+    last = capsys.readouterr().err.splitlines()[-1]
+    assert last.startswith("strategy misuse failed at 2025-01-01 23:00 +00:00: ")
+    assert message in last
+    assert paths.run_folders() == []
+
+
+def test_ip_ac3_hedging_for_a_type_without_support_exits_1_before_any_bridge_request(
+    offline: Paths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_file = DATASETS.parent / "strategies/margin_zone_e50/eurusd_a.json"
+    netting_only = json.loads(config_file.read_text())
+    cfg = write_config(offline, netting_only | {"account": {"mode": "hedging"}})
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == (
+        f"{cfg}: account.mode: margin_zone_e50 does not support hedging\n"
+    )
+    assert offline.run_folders() == []
+    assert not offline.db.exists()
+
+
+# B1-independent-positions AC-29, AC-2
+
+
+def _summary_of(positions: tuple[int, float | None] | None) -> list[str]:
+    from datetime import UTC, date, datetime
+
+    from backtester.app.backtest import RunCounts, RunResult
+    from backtester.domain.metrics.metrics import metrics
+
+    at = datetime(2025, 1, 6, tzinfo=UTC)
+    result = RunResult(
+        "01JFZ0000000000000000000AB", "/f", "sample_ma_cross", 1, "EURUSD", "M1", ("M1",),
+        date(2025, 1, 6), date(2025, 1, 6), at, at, 1, at, at,
+        metrics([], 100_000.0, 0.00001, lambda t: t.date()), {}, RunCounts(0, 0, 0, 0, 0, 0, 0),
+        positions,
+    )  # fmt: skip
+    return cli._summary(result, None)
+
+
+def test_ip_ac29_a_hedging_summary_prints_the_positions_line_after_costs() -> None:
+    lines = _summary_of((3, 1234.5))
+    i = next(k for k, line in enumerate(lines) if line.startswith("costs:"))
+    assert lines[i + 1] == "positions: max open 3, peak open risk 1234.50 USD"
+    assert lines[i + 2].startswith("folder:")
+
+
+def test_ip_ac29_a_null_risk_prints_a_dash() -> None:
+    assert "positions: max open 2, peak open risk — USD" in _summary_of((2, None))
+
+
+def test_ip_ac2_ip_ac29_a_netting_summary_has_no_positions_line() -> None:
+    assert not [line for line in _summary_of(None) if line.startswith("positions:")]

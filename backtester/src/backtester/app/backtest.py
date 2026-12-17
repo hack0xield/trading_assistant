@@ -14,6 +14,7 @@ engine fills orders on their M1 bars, kept as columns, so a run needs no other b
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
@@ -41,15 +42,17 @@ from backtester.domain.market.broker import (
     Bar,
     BrokerProfile,
     bars_sha256,
+    from_ms,
     iso_utc,
     run_range,
+    to_ms,
 )
 from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.quality import QualityCheck
 from backtester.domain.market.steps import lowest_first, steps
 from backtester.domain.market.timeframe import Timeframe, period_bounds, touched_periods
-from backtester.domain.metrics.metrics import Metrics, equity_curve, metrics
+from backtester.domain.metrics.metrics import Metrics, equity_curve, metrics, position_metrics
 from backtester.domain.refdata.calendar import calendar_last_day, history_start
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.refdata.rows import Row
@@ -176,6 +179,7 @@ class RunResult:
     metrics: Metrics
     quality: dict  # B1-market-data AC-30
     counts: RunCounts
+    positions: tuple[int, float | None] | None = None  # hedging runs only (AC-26, AC-27)
 
 
 def _profile(
@@ -617,6 +621,14 @@ def run_backtest(
         rules_at=lambda t: specs_volume_rules(specs.data.row((symbol,), t)),
         trade_from=None if replay is None else replay.start_utc,
     )
+    positions = None
+    if config.account_settings().mode == "hedging":  # D-6: netting files stay as they were
+        last = kept[tf][-1]
+        k = bisect_left(m1.times, to_ms(last.close_utc)) - 1
+        last_m1 = from_ms(m1.times[max(k, 0)]) if len(m1) else last.bar.time_utc
+        positions = position_metrics(
+            engine.trades, engine.orders, last_m1, instrument.contract_size
+        )
     del m1
     balance = config.account_settings().balance
     result = metrics(
@@ -640,7 +652,7 @@ def run_backtest(
     folder = runs.write(
         run_id,
         record,
-        result.as_dict(),
+        result.as_dict() | _position_keys(positions),
         engine.trades,
         by_tf,
         engine.elements,
@@ -668,7 +680,15 @@ def run_backtest(
         metrics=result,
         quality=checked_quality,
         counts=run_counts(engine.orders, engine.signals, engine.trades),
+        positions=positions,
     )
+
+
+def _position_keys(positions: tuple[int, float | None] | None) -> dict:
+    """The two `metrics.json` keys a hedging run adds outside `Metrics` (D-6)."""
+    if positions is None:
+        return {}
+    return {"max_open_positions": positions[0], "peak_open_risk_usd": positions[1]}
 
 
 def _declared(strategy_type: type[Strategy], params: StrategyParams) -> list[ChartElement]:

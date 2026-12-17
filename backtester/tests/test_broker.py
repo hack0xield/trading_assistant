@@ -81,13 +81,13 @@ def test_an_order_with_volume_keeps_it() -> None:
 def test_market_buy_fills_at_the_ask_open() -> None:
     b = broker()
     long_at_1_10010(b)
-    assert b.position == PositionInfo("long", 1.0, 1.10010, m(0), None, None)
+    assert b.position == PositionInfo("long", 1.0, 1.10010, m(0), None, None, 1)
 
 
 def test_market_sell_fills_at_the_bid_open() -> None:
     b = broker()
     short_at_1_10000(b)
-    assert b.position == PositionInfo("short", 1.0, 1.10000, m(0), None, None)
+    assert b.position == PositionInfo("short", 1.0, 1.10000, m(0), None, None, 1)
 
 
 def test_an_order_waits_for_a_bar_opening_at_or_after_its_time() -> None:
@@ -96,7 +96,9 @@ def test_an_order_waits_for_a_bar_opening_at_or_after_its_time() -> None:
     bar(b, 0, FLAT)
     assert b.position is None
     bar(b, 1, (1.10100, 1.10110, 1.10090, 1.10100))
-    assert b.position == PositionInfo("long", 1.0, 1.10110, m(1), None, None)  # 1.10100 + 0.00010
+    assert b.position == PositionInfo(
+        "long", 1.0, 1.10110, m(1), None, None, 1
+    )  # 1.10100 + 0.00010
 
 
 def test_an_order_of_fridays_last_step_fills_at_mondays_first_bar() -> None:
@@ -105,7 +107,7 @@ def test_an_order_of_fridays_last_step_fills_at_mondays_first_bar() -> None:
     b = broker()
     b.place("market", "sell", friday)
     b.on_bar(monday, 1.10300, 1.10310, 1.10290, 1.10300)
-    assert b.position == PositionInfo("short", 1.0, 1.10300, monday, None, None)
+    assert b.position == PositionInfo("short", 1.0, 1.10300, monday, None, None, 1)
 
 
 # AC-11, AC-12, 6.2: (kind, side, price, bid bar, fill price or None)
@@ -146,7 +148,7 @@ def test_pending_order_fills_by_the_bid_or_ask_of_the_bar(
         assert [o.id for o in b.pending] == [oid]
     else:
         assert b.position == PositionInfo(
-            "long" if side == "buy" else "short", 1.0, fill, m(0), None, None
+            "long" if side == "buy" else "short", 1.0, fill, m(0), None, None, oid
         )
         assert b.pending == []
         assert b.events[-1].fill_price == fill
@@ -418,7 +420,7 @@ def test_a_scale_in_beyond_the_position_take_profit_is_rejected() -> None:
     # bid open 1.10195 < TP (no take profit), ask open 1.10205 ≥ TP → rejected
     bar(b, 1, (1.10195, 1.10198, 1.10190, 1.10195))
     assert b.events[-1].reason == "invalid_stops"
-    assert b.position == PositionInfo("long", 1.0, 1.10010, m(0), None, 1.10200)
+    assert b.position == PositionInfo("long", 1.0, 1.10010, m(0), None, 1.10200, 1)
 
 
 # AC-28: against the bid (long) or ask (short) of the last processed M1 close
@@ -619,7 +621,7 @@ def test_a_change_applies_before_the_next_bar() -> None:
         oid, m(1), "changed", "limit", "buy", 1.0, 1.09950, None, 1.11000
     )
     bar(b, 1, (1.10000, 1.10020, 1.09900, 1.09950))  # ask low 1.09910 ≤ 1.09950
-    assert b.position == PositionInfo("long", 1.0, 1.09950, m(1), None, 1.11000)
+    assert b.position == PositionInfo("long", 1.0, 1.09950, m(1), None, 1.11000, oid)
 
 
 def test_a_change_keeps_what_it_does_not_name() -> None:
@@ -691,7 +693,7 @@ def test_close_then_buy_with_a_short_open_fill_at_one_open() -> None:
     b.place("market", "buy", m(1))
     bar(b, 1, FLAT)  # ask open 1.10010; (1.10010 − 1.10000) × −1 = −10
     assert b.trades == [Trade(-1, m(0), 1.10000, m(1), 1.10010, 1.0, -10.0, -10.0, "signal")]
-    assert b.position == PositionInfo("long", 1.0, 1.10010, m(1), None, None)
+    assert b.position == PositionInfo("long", 1.0, 1.10010, m(1), None, None, 3)
 
 
 def test_two_closes_above_the_position_the_second_is_rejected() -> None:
@@ -721,7 +723,7 @@ def test_pending_orders_at_the_open_go_in_the_order_placed() -> None:
     sell = b.place("limit", "sell", m(0), price=1.09950)  # bid open 1.10000 ≥ 1.09950
     buy = b.place("limit", "buy", m(0), price=1.10100)  # ask open 1.10010 ≤ 1.10100
     bar(b, 0, FLAT)
-    assert b.position == PositionInfo("short", 1.0, 1.10000, m(0), None, None)
+    assert b.position == PositionInfo("short", 1.0, 1.10000, m(0), None, None, sell)
     assert kinds(b)[2:] == [(sell, "filled", None), (buy, "rejected", "opposite_position")]
 
 
@@ -730,7 +732,7 @@ def test_pending_orders_inside_the_bar_go_nearest_the_open_first() -> None:
     buy = b.place("limit", "buy", m(0), price=1.09900)  # 0.00110 below the ask open 1.10010
     sell = b.place("limit", "sell", m(0), price=1.10050)  # 0.00050 above the bid open 1.10000
     bar(b, 0, (1.10000, 1.10060, 1.09790, 1.10000))  # both reached inside
-    assert b.position == PositionInfo("short", 1.0, 1.10050, m(0), None, None)
+    assert b.position == PositionInfo("short", 1.0, 1.10050, m(0), None, None, sell)
     assert kinds(b)[2:] == [(sell, "filled", None), (buy, "rejected", "opposite_position")]
 
 
@@ -889,3 +891,60 @@ def test_finish_with_nothing_open_records_nothing() -> None:
     b = broker()
     b.finish(m(5), LAST, END)
     assert b.events == [] and b.trades == []
+
+
+# B1-independent-positions AC-5, AC-6, D-3: a position's ID and tag in netting
+
+
+def test_ip_ac5_a_position_has_the_id_of_the_entry_order_whose_fill_opened_it() -> None:
+    b = broker()
+    assert b.positions == []
+    b.place("limit", "buy", m(0), price=1.00000)  # order 1: never reached
+    oid = b.place("market", "buy", m(0))
+    bar(b, 0, FLAT)
+    assert oid == 2
+    assert b.positions == [PositionInfo("long", 1.0, 1.10010, m(0), None, None, 2)]
+    assert b.positions == [b.position] and b.account_mode == "netting"
+
+
+def test_ip_ac5_a_scale_in_keeps_the_id_and_tag_of_the_first_fill() -> None:
+    b = broker()
+    first = b.place("market", "buy", m(0), tag="a")
+    bar(b, 0, FLAT)
+    b.place("market", "buy", m(1), tag="b")
+    bar(b, 1, FLAT)
+    [pos] = b.positions
+    assert (pos.id, pos.tag, pos.volume) == (first, "a", 2.0)
+    bar(b, 2, FLAT)
+    b.close(m(3))
+    bar(b, 3, FLAT)
+    assert [(t.tag, t.position_id) for t in b.trades] == [("a", None)]
+
+
+def test_ip_ac6_an_orders_tag_is_the_tag_of_the_position_its_fill_opens() -> None:
+    b = broker()
+    oid = b.place("limit", "buy", m(0), price=1.09000, sl=1.08000, tag="zone 3")
+    assert b.pending[0].tag == "zone 3"
+    b.change(oid, m(0), price=1.10000)
+    bar(b, 0, FLAT)
+    assert b.position is not None and b.position.tag == "zone 3"
+    b.set_stops(m(1), 1.08500, None)
+    b.close(m(1))
+    bar(b, 1, FLAT)
+    assert [(e.event, e.type, e.tag, e.position_id) for e in b.events] == [
+        ("placed", "limit", "zone 3", None),
+        ("changed", "limit", "zone 3", None),
+        ("filled", "limit", "zone 3", None),
+        ("changed", "position", "zone 3", None),
+        ("placed", "close", None, None),
+        ("filled", "close", None, None),
+    ]
+    assert [(t.tag, t.position_id) for t in b.trades] == [("zone 3", None)]
+
+
+@pytest.mark.parametrize("tag", ["", "x" * 41, "a\tb", 3])
+def test_ip_ac7_a_bad_tag_raises_and_places_nothing(tag: object) -> None:
+    b = broker()
+    with pytest.raises(ValueError, match="tag"):
+        b.place("market", "buy", m(0), tag=tag)  # type: ignore[arg-type]
+    assert b.pending == [] and b.events == []

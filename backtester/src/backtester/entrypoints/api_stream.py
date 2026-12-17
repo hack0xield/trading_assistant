@@ -29,9 +29,11 @@ from backtester.adapters.storage.ulid import is_run_id
 from backtester.entrypoints.api_jobs import Detail
 from backtester.entrypoints.api_runs import (
     OFF_NOTE,
+    OPEN_NOTE,
     POSITION_NOTE,
     STOP_NOTE,
     LogCountsOut,
+    OpenPositionsOut,
     PositionOut,
 )
 
@@ -54,6 +56,7 @@ class RunStreamOut(BaseModel):
     status: Literal["running", "stopped", "failed", "done"]
     error: str | None = Field(description="the error of a failed run, as logged")
     position: PositionOut | None = Field(description=POSITION_NOTE)
+    open_positions: OpenPositionsOut | None = Field(description=OPEN_NOTE)
     terminal_off_since: str | None = Field(description=OFF_NOTE)
     stop_requested: str | None = Field(description=STOP_NOTE)
     end_utc: str = Field(description="the record's `period.end_utc`: the end of the last bar")

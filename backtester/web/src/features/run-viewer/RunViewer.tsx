@@ -236,6 +236,7 @@ function Loaded({ runId, run }: { runId: string; run: ReturnType<typeof useRun> 
     running && data
       ? {
           position: data.position,
+          openPositions: data.open_positions,
           digits: data.record.instrument.digits ?? 0, // null: refused before it resolved, no price
           runningMinutes: Math.max(
             0,

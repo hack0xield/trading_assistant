@@ -327,3 +327,59 @@ def test_ac_26_rows_come_newest_entry_first():
     )
     rows = run_compare(run, replay).rows
     assert [(r.run or r.replay).entry_time for r in rows] == [at(50), at(20), at(5)]
+
+
+# B1-independent-positions AC-45
+
+
+def hedged_fill(oid: int, step: float, filled: float, price: float, pid: int) -> list[dict]:
+    """A hedging entry: placed at `step`, filled at `filled`, opening position `pid`."""
+    rows = [
+        OrderEvent(oid, at(step), "placed", "market", "buy", 0.1, None),
+        OrderEvent(oid, at(filled), "filled", "market", "buy", 0.1, None, fill_price=price,
+                   position_id=pid),
+    ]  # fmt: skip
+    return [asdict(r) for r in rows]
+
+
+def test_ip_ac45_every_position_open_at_the_cut_off_is_open_and_out_of_the_sums():
+    # The run holds positions 1 and 3 at the cut-off; position 2 closed by a `close` of order 9
+    # (no volume: the whole position) with its trade row. The replay closed 1 and 3 at its end.
+    run = side(
+        [trade("long", 402, 1.2, 410, 1.3, 5.0)],
+        hedged_fill(1, 400, 401, 1.10002, 1),
+        hedged_fill(2, 400, 402, 1.2, 2),
+        hedged_fill(3, 420, 421, 1.3, 3),
+        [asdict(OrderEvent(9, at(410), "filled", "close", "sell", None, position_id=2))],
+    )
+    replay = side(
+        [
+            trade("long", 400, 1.1, 599, 1.15, 30.0, reason="end_of_run"),
+            trade("long", 400, 1.2, 410, 1.3, 7.0),
+            trade("long", 420, 1.3, 599, 1.35, 20.0, reason="end_of_run"),
+        ],
+        hedged_fill(1, 400, 400, 1.1, 1),
+        hedged_fill(2, 400, 400, 1.2, 2),
+        hedged_fill(3, 420, 420, 1.3, 3),
+    )
+    drift = run_compare(run, replay)
+    held = [r for r in drift.rows if r.run is not None and r.run.trade is None]
+    assert sorted((r.run.entry_time, r.run.entry_price) for r in held) == [
+        (at(401), 1.10002),
+        (at(421), 1.3),
+    ]
+    assert all(r.run.exit_reason == "open" and r.run.net_usd is None for r in held)
+    assert all(r.result == "paired" and r.replay.exit_reason == "open" for r in held)
+    s = drift.summary
+    assert (s.paired, s.missed, s.extra) == (3, 0, 0)
+    assert (s.run_net_usd, s.replay_net_usd) == (5.0, 7.0)
+
+
+def test_ip_ac45_a_netting_run_holds_at_most_one_position_as_before():
+    run = side(
+        [],
+        order(1, 400, "buy", "market", ("filled", 401, 1.1)),
+        order(2, 410, "buy", "market", ("filled", 411, 1.1)),
+    )
+    drift = run_compare(run, side([]))
+    assert len([r for r in drift.rows if r.run.exit_reason == "open"]) == 1

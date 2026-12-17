@@ -1,0 +1,86 @@
+[
+ {
+  "time": "2025-10-03T12:00:00Z",
+  "name": "cross up",
+  "price": 1.17336,
+  "text": null
+ },
+ {
+  "time": "2025-10-06T03:00:00Z",
+  "name": "cross down",
+  "price": 1.17267,
+  "text": null
+ },
+ {
+  "time": "2025-10-06T23:00:00Z",
+  "name": "cross up",
+  "price": 1.17087,
+  "text": null
+ },
+ {
+  "time": "2025-10-07T08:00:00Z",
+  "name": "cross down",
+  "price": 1.1676199999999999,
+  "text": null
+ },
+ {
+  "time": "2025-10-09T03:00:00Z",
+  "name": "cross up",
+  "price": 1.16442,
+  "text": null
+ },
+ {
+  "time": "2025-10-09T13:00:00Z",
+  "name": "cross down",
+  "price": 1.16151,
+  "text": null
+ },
+ {
+  "time": "2025-10-10T16:00:00Z",
+  "name": "cross up",
+  "price": 1.16123,
+  "text": null
+ },
+ {
+  "time": "2025-10-13T14:00:00Z",
+  "name": "cross down",
+  "price": 1.1575,
+  "text": null
+ },
+ {
+  "time": "2025-10-14T18:00:00Z",
+  "name": "cross up",
+  "price": 1.16093,
+  "text": null
+ },
+ {
+  "time": "2025-10-17T17:00:00Z",
+  "name": "cross down",
+  "price": 1.16706,
+  "text": null
+ },
+ {
+  "time": "2025-10-22T21:00:00Z",
+  "name": "cross up",
+  "price": 1.16089,
+  "text": null
+ },
+ {
+  "time": "2025-10-23T06:00:00Z",
+  "name": "cross down",
+  "price": 1.16015,
+  "text": null
+ },
+ {
+  "time": "2025-10-23T21:00:00Z",
+  "name": "cross up",
+  "price": 1.16175,
+  "text": null
+ },
+ {
+  "time": "2025-10-29T03:00:00Z",
+  "name": "cross down",
+  "price": 1.16466,
+  "text": null
+ }
+]

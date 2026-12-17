@@ -29,11 +29,15 @@ def at(minutes: int) -> datetime:
     return T + timedelta(minutes=minutes)
 
 
-def make(files: LiveRunFiles, run_id: str, status: str, position: dict | None, rows: list) -> dict:
+def make(
+    files: LiveRunFiles, run_id: str, status: str, position: dict | None, rows: list,
+    open_positions: dict | None = None,
+) -> dict:  # fmt: skip
     body = record(run_id) | {"mode": "live", "status": status}
     body["live"] = {
         "warmup_from": "2025-02-01", "started_utc": "2025-03-03T09:00:00Z", "ended_utc": None,
         "ended": None, "error": None, "magic": 7, "position": position,
+        "open_positions": open_positions,
     }  # fmt: skip
     files.create(run_id, body)
     (files.root / run_id / "metrics.json").write_text(json.dumps(METRICS), encoding="utf-8")
@@ -122,3 +126,33 @@ def test_ac_13_the_status_rule_over_the_run_rows() -> None:
     assert terminal_off_since([lost, back_row(at(5), 2), lost_row(at(8), "y")]) == at(8)
     assert terminal_off_since([lost, row(4, "execution", "MT5 answers again after 1 m.")]) == at(3)
     assert terminal_off_since([]) is None
+
+
+OPEN = {"count": 3, "floating_usd": -7.25, "as_of": "2025-03-03T09:05:00Z"}
+
+
+def test_ip_ac53_ip_ac54_ip_ac55_open_positions_of_a_running_hedging_run(tmp_path: Path) -> None:
+    runs, db = tmp_path / "runs", tmp_path / "db" / "i.sqlite3"
+    runs.mkdir()
+    files, index = LiveRunFiles(runs), SqliteRunIndex(db)
+    held, flat, ended = ID.format(11), ID.format(12), ID.format(13)
+    made = {}
+    for run_id, status, open_positions in ((held, "running", OPEN), (flat, "running", None),
+                                           (ended, "stopped", OPEN)):  # fmt: skip
+        body = make(files, run_id, status, None, [run_row(at(0), "started")], open_positions)
+        made[run_id] = body
+        index.add(index_row(run_id, body))
+    index.close()
+    client = api_client(runs_dir=runs, db_path=db)
+
+    got = {r: client.get(f"/api/v1/runs/{r}").json() for r in made}
+    assert got[held]["open_positions"] == OPEN and got[held]["position"] is None
+    assert got[flat]["open_positions"] is None
+    assert got[ended]["open_positions"] is None
+    rows = {r["run_id"]: r for r in client.get("/api/v1/runs").json()["runs"]}
+    assert rows[held]["open_positions"] == OPEN
+    assert rows[flat]["open_positions"] is None and rows[ended]["open_positions"] is None
+    since = client.get(f"/api/v1/runs/{held}/summary", params={"since": "2025-03-03T00:00:00Z"})
+    assert since.json()["since"]["open_positions"] == OPEN
+    quiet = client.get(f"/api/v1/runs/{flat}/summary", params={"since": "2025-03-03T00:00:00Z"})
+    assert quiet.json()["since"]["open_positions"] is None

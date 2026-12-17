@@ -24,6 +24,8 @@ const trade = (n: number): Trade => ({
   initial_sl: null,
   initial_tp: null,
   ambiguous: false,
+  position_id: null,
+  tag: null,
   r: 1.52,
 });
 

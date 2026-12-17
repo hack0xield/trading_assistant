@@ -94,6 +94,10 @@ class RunRowOut(BaseModel):
     position: RunPositionOut | None = Field(
         description="A `running` run's open position; null while flat and for every other run."
     )
+    open_positions: RunOpenPositionsOut | None = Field(
+        description="A `running` hedging run's open positions; null while it holds none and for "
+        "every other run."
+    )
     terminal_off_since: str | None = Field(
         description="UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not "
         "answer; null when it does and for every other run."
@@ -106,6 +110,12 @@ class RunPositionOut(BaseModel):
     volume: float = Field(description="lots")
     price: float = Field(description="the average entry price")
     floating_usd: float = Field(description="the account's equity minus its balance")
+    as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
+
+
+class RunOpenPositionsOut(BaseModel):
+    count: int = Field(description="the run's open positions")
+    floating_usd: float = Field(description="their floating P&L together, USD")
     as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
 
 
@@ -245,11 +255,11 @@ def lists_router(
 
         def live(run_id: str, status: str) -> dict:
             if status != "running" or reader is None:
-                return {"position": None, "terminal_off_since": None}
+                return {"position": None, "open_positions": None, "terminal_off_since": None}
             try:
                 return reader.live_state(run_id)
             except (OSError, ValueError):  # the folder is gone or half-written
-                return {"position": None, "terminal_off_since": None}
+                return {"position": None, "open_positions": None, "terminal_off_since": None}
 
         asked = stop_requests(db_path, [r.run_id for r in rows if r.run_status == "running"])
         return RunsOut(

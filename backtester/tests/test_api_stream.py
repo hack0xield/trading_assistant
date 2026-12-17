@@ -69,6 +69,7 @@ def test_stream_404_and_one_message_for_a_run_that_is_not_running(tmp_path: Path
     assert messages(r.text) == [
         {
             "status": "failed", "error": "MT5 refused the login", "position": None,
+            "open_positions": None,
             "terminal_off_since": None, "stop_requested": None,
             "end_utc": "2025-03-03T22:00:00Z",
             "counts": COUNTS | {"log": {"info": 1, "warning": 1, "error": 0}},
@@ -133,7 +134,8 @@ def test_stream_sends_each_folder_change_pings_and_ends_after_the_run_ends(
     events = messages(stream(tmp_path, script))
 
     first = {
-        "status": "running", "error": None, "position": None, "terminal_off_since": None,
+        "status": "running", "error": None, "position": None, 
+            "open_positions": None, "terminal_off_since": None,
         "stop_requested": None, "end_utc": "2025-03-03T22:00:00Z", "counts": COUNTS,
     }  # fmt: skip
     moved = first | {"position": POSITION, "end_utc": "2025-03-03T23:00:00Z"}

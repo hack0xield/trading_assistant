@@ -240,6 +240,11 @@ def _summary(result: RunResult, zone: ZoneInfo | None, rerun_of: str | None = No
     worst = "-" if m.worst_day is None else f"{m.worst_day['day']} {m.worst_day['usd']:.2f} USD"
     after = result.to_day + timedelta(days=1)
     again = [] if rerun_of is None else [f"rerun of: {rerun_of}"]
+    held = []
+    if result.positions is not None:  # hedging runs only (B1-independent-positions AC-29)
+        count, risk = result.positions
+        peak = "—" if risk is None else f"{risk:.2f}"
+        held = [f"positions: max open {count}, peak open risk {peak} USD"]
     return [
         f"times: {zone.key if zone else 'UTC'}",
         f"run: {result.run_id}",
@@ -265,6 +270,7 @@ def _summary(result: RunResult, zone: ZoneInfo | None, rerun_of: str | None = No
         f"{c.expired} expired, {c.rejected} rejected; signals: {c.signals}; "
         f"ambiguous trades: {c.ambiguous}",  # B1-execution AC-57
         f"costs: commission {m.commission_usd:.2f} USD, swap {m.swap_usd:.2f} USD",
+        *held,
         f"folder: {result.folder}",
     ]
 

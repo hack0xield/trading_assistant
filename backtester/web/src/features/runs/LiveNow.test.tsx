@@ -271,4 +271,25 @@ describe("Live now Stop…", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByRole("button", { name: "Stop…" })).toBeNull();
   });
+
+  it("ip_ac60_ a hedging row shows closed + <n> open and the summed open P&L", async () => {
+    serve({
+      running: [
+        live(A, {
+          open_positions: { count: 3, floating_usd: -45.2, as_of: "2026-12-14T09:00:00Z" },
+        }),
+        live(B, { open_positions: null }),
+      ],
+    });
+    open();
+    await screen.findByRole("heading", { name: /Live now/ });
+    const text = screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.textContent ?? "");
+    expect(text[0]).toContain("3 + 3 open");
+    expect(text[0]).toContain("−45.20");
+    expect(text[1]).not.toContain("open");
+    expect(text[1]).toContain("—");
+  });
 });

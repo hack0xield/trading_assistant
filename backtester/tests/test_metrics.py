@@ -7,12 +7,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from backtester.domain.execution.broker import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 from backtester.domain.metrics.metrics import (
     EquityPoint,
     Metrics,
     equity_curve,
     metrics,
+    position_metrics,
     trade_r,
 )
 
@@ -234,3 +235,96 @@ def test_commission_and_swap_are_summed_in_dollars() -> None:
     r = m(trades)
     assert (r.commission_usd, r.swap_usd) == (-7.0, -2.8)
     assert r.net_usd == 11.0
+
+
+# B1-independent-positions AC-26–AC-28, 6.9, 6.13: contract size 100,000, long positions at 1.1000
+
+
+def at(i: int) -> datetime:
+    """The open of M1 bar i."""
+    return T + timedelta(minutes=i)
+
+
+def hedged(pid: int, first: int, last: int, sl: float | None, reason: str = "signal",
+           volume: float = 1.0, exit_at: int | None = None) -> Trade:  # fmt: skip
+    return Trade(
+        1, at(first), 1.1, at(last if exit_at is None else exit_at), 1.1, volume, 0.0, 0.0,
+        reason, sl, None, False, 0.0, 0.0, pid, None,
+    )  # fmt: skip
+
+
+def entry(pid: int, i: int, sl: float | None, volume: float = 1.0) -> OrderEvent:
+    return OrderEvent(pid, at(i), "filled", "market", "buy", volume, None, sl, None, None, None,
+                      1.1, None, pid, None)  # fmt: skip
+
+
+def stop_change(pid: int, i: int, sl: float | None) -> OrderEvent:
+    return OrderEvent(None, at(i), "changed", "position", "sell", 1.0, None, sl, None, None, None,
+                      None, None, pid, None)  # fmt: skip
+
+
+def leave(pid: int, i: int, volume: float = 1.0, reason: str = "signal") -> OrderEvent:
+    return OrderEvent(None, at(i), "filled", "position", "sell", volume, None, None, None, None,
+                      None, 1.1, reason, pid, None)  # fmt: skip
+
+
+def test_ip_ac26_ip_ac27_two_overlapping_positions_count_and_add_their_risk() -> None:
+    # position 1 on bars 0..4 (stop 1.0900: 100 pips x 100,000 = 1,000 USD per lot);
+    # position 2 on bars 3..6, 0.5 lot (stop 1.0800: 2,000 USD x 0.5 = 1,000 USD)
+    trades = [hedged(1, 0, 4, 1.09), hedged(2, 3, 6, 1.08, volume=0.5)]
+    events = [entry(1, 0, 1.09), leave(1, 4), entry(2, 3, 1.08, 0.5), leave(2, 6, 0.5)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (2, 2000.0)
+
+
+def test_ip_ac26_a_position_that_opens_and_closes_on_one_bar_counts_on_that_bar() -> None:
+    trades = [hedged(1, 5, 5, 1.09)]
+    events = [entry(1, 5, 1.09), leave(1, 5, reason="stop_loss")]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 1000.0)
+
+
+def test_ip_ac27_the_stop_it_holds_on_the_bar_counts_and_break_even_counts_zero() -> None:
+    # stop 1.0900 on bars 0..1, moved to 1.1000 (risk 0) from bar 2; the peak is bar 0's 1,000
+    trades = [hedged(1, 0, 3, 1.09)]
+    events = [entry(1, 0, 1.09), stop_change(1, 2, 1.1), leave(1, 3)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 1000.0)
+    # moved above the entry (risk is at least 0), the first bar still 1,000
+    events = [entry(1, 0, 1.09), stop_change(1, 1, 1.105), leave(1, 3)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 1000.0)
+    events = [entry(1, 0, 1.105), leave(1, 3)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 0.0)
+
+
+def test_ip_ac27_the_volume_and_stop_just_before_the_last_exit_count_on_the_exit_bar() -> None:
+    # 1 lot, stop 1.0900: 1,000 on bar 0; half closed on bar 1: 500; on bar 2 the stop moves to
+    # 1.0700 and the last 0.5 lot leaves: that bar counts the state just before the exit,
+    # 0.03 x 100,000 x 0.5 = 1,500
+    trades = [hedged(1, 0, 2, 1.09)]
+    events = [entry(1, 0, 1.09), leave(1, 1, 0.5), stop_change(1, 2, 1.07), leave(1, 2, 0.5)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 1500.0)
+    # the half closed on bar 0 already: bars 0 and 1 hold 0.5 lot, 500
+    events = [entry(1, 0, 1.09), leave(1, 0, 0.5), leave(1, 2, 0.5)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (1, 500.0)
+
+
+def test_ip_ac28_a_counted_position_without_a_stop_makes_the_peak_null() -> None:
+    trades = [hedged(1, 0, 4, 1.09), hedged(2, 2, 3, None)]
+    events = [entry(1, 0, 1.09), leave(1, 4), entry(2, 2, None), leave(2, 3)]
+    assert position_metrics(trades, events, at(9), 100_000.0) == (2, None)
+
+
+def test_ip_ac27_no_trade_gives_zero() -> None:
+    assert position_metrics([], [], at(9), 100_000.0) == (0, 0.0)
+
+
+def test_ip_ac26_ip_ac27_an_end_of_run_exit_counts_through_the_last_m1_bar() -> None:
+    # 6.13: on a config above M1 the exit's stamp (bar 1) precedes the entry (bar 3); the
+    # position counts on bars 3..8, with the stop and volume it holds there
+    trades = [hedged(1, 3, 3, 1.09, "end_of_run", exit_at=1), hedged(2, 5, 6, 1.09)]
+    events = [entry(1, 3, 1.09), leave(1, 1, reason="end_of_run"), entry(2, 5, 1.09), leave(2, 6)]
+    assert position_metrics(trades, events, at(8), 100_000.0) == (2, 2000.0)
+    # without the second position, bar 8 alone is 1 position
+    assert position_metrics(trades[:1], events[:2], at(8), 100_000.0) == (1, 1000.0)
+
+
+def test_ip_ac26_netting_trades_without_ids_count_nothing() -> None:
+    assert position_metrics([trade(0.0, 0.0)], [], at(9), 100_000.0) == (0, 0.0)

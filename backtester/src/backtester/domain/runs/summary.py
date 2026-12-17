@@ -20,6 +20,8 @@ METRIC_KEYS = (
     "max_drawdown_usd",
     "max_drawdown_pct",
     "max_consecutive_losses",
+    "max_open_positions",
+    "peak_open_risk_usd",
 )
 NO_NAME = "-"  # the shown name of an empty one, as the run list shows it (B1-run-store AC-55)
 

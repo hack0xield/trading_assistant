@@ -88,7 +88,7 @@ def test_ac_14_market_order_opens_an_mt5_position_of_its_side_volume_and_stops()
 
     [p] = fake.open_positions
     assert (p["side"], p["volume"], p["sl"], p["tp"]) == ("buy", 0.2, 1.09, 1.12)
-    assert b.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, 1.12)
+    assert b.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, 1.12, oid)
     assert b.pending == []
     assert events(b) == [
         (oid, "placed", "market", None, None),
@@ -102,7 +102,7 @@ def test_ac_14_market_sell_opens_a_short_at_the_bid_with_the_default_volume() ->
     b.sync(T0)
     [p] = fake.open_positions
     assert (p["side"], p["volume"], p["sl"], p["tp"]) == ("sell", 0.1, 0.0, 0.0)
-    assert b.position == PositionInfo("short", 0.1, 1.1, T0, None, None)
+    assert b.position == PositionInfo("short", 0.1, 1.1, T0, None, None, 1)
 
 
 # AC-15
@@ -132,7 +132,7 @@ def test_ac_15_limit_and_stop_orders_become_mt5_pending_orders() -> None:
     t5 = at(fake, 5)
     fake.fill(fake.pending_orders[0]["ticket"])
     b.sync(t5)
-    assert b.position == PositionInfo("long", 0.2, 1.095, t5, 1.09, 1.11)
+    assert b.position == PositionInfo("long", 0.2, 1.095, t5, 1.09, 1.11, lim)
     assert [o.id for o in b.pending] == [stp]
     assert events(b)[-1] == (lim, "filled", "limit", 1.095, None)
 
@@ -597,7 +597,7 @@ def test_orders_and_positions_of_the_run_it_has_no_record_of_are_adopted() -> No
     _, b = make(fake)
     b.sync(at(fake, 1))
 
-    assert b.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, None)
+    assert b.position == PositionInfo("long", 0.2, 1.1002, T0, 1.09, None, 1)
     [order] = b.pending
     assert (order.type, order.side, order.price, order.volume) == ("limit", "buy", 1.095, 0.1)
     assert all(e.reason == "adopted" for e in b.events if e.event == "placed")
@@ -1404,3 +1404,33 @@ def test_events_ac_4_a_retry_whose_answer_is_lost_is_not_sent_again() -> None:
     b.sync(at(fake, 1))
     assert b.close_out(keep_positions=False) == []
     assert [t.exit_reason for t in b.trades] == ["end_of_run"]
+
+
+# B1-independent-positions AC-5, AC-6, D-3: a position's ID and tag in netting
+
+
+def test_ip_ac5_ip_ac6_the_position_has_the_id_and_tag_of_the_entry_that_opened_it() -> None:
+    fake, b = make(FakeOrderTerminal(position_offset=500))
+    b.place("limit", "buy", T0, price=1.0, tag="far")
+    first = b.place("market", "buy", T0, tag="a")
+    b.sync(T0)
+    second = b.place("market", "buy", T0 + MINUTE, tag="b")
+    b.sync(at(fake, 1))
+    assert b.positions == [b.position] and b.position is not None
+    assert (b.position.id, b.position.tag, b.position.volume) == (first, "a", 0.2)
+    assert second != first and b.account_mode == "netting"
+    filled = [e for e in b.events if e.event == "filled"]
+    assert [(e.order_id, e.tag, e.position_id) for e in filled] == [
+        (first, "a", None),
+        (second, "b", None),
+    ]
+    b.close(at(fake, 2))
+    b.sync(at(fake, 2))
+    assert [(t.tag, t.position_id) for t in b.trades] == [("a", None)]
+
+
+def test_ip_ac7_a_bad_tag_raises_and_sends_nothing() -> None:
+    fake, b = make()
+    with pytest.raises(ValueError, match="tag"):
+        b.place("market", "buy", T0, tag="x" * 41)
+    assert fake.calls == [] and b.events == [] and b.pending == []

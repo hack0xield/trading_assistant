@@ -24,6 +24,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Run memory estimate, `RUN_MEMORY_MIB` | [B1-run-memory-warning](../docs/specs/backtester/B1-run-memory-warning/spec.md) |
 | `margin_zone_e50` type | [B1-mz-e50-core](../docs/specs/backtester/B1-mz-e50-core/spec.md) |
 | `margin_zone_e50` parameter `chain` | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
+| Hedging account mode: independent positions with their own stops and tags | [B1-independent-positions](../docs/specs/backtester/B1-independent-positions/spec.md) |
 | `atr_zone_e50` type, Wilder ATR, ATR ZigZag | [B1-atr-zone-e50](../docs/specs/backtester/B1-atr-zone-e50/spec.md) |
 | Shared indicators, filters, sizing, exits; `bt new-type` | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
 | Runs page and run viewer, public `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |

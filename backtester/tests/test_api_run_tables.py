@@ -179,6 +179,7 @@ def test_ac51_a_run_without_quality_answers_without_it(api: TestClient) -> None:
         "chart",
         "refused_orders",
         "position",
+        "open_positions",
         "terminal_off_since",
         "stop_requested",
     }

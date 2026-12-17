@@ -253,6 +253,12 @@ class MetricsOut(_Open):
     worst_day: WorstDayOut | None = None
     commission_usd: float | None = None
     swap_usd: float | None = None
+    max_open_positions: int | None = Field(
+        None, description="a hedging run's most positions open at once (B1-independent-positions)"
+    )
+    peak_open_risk_usd: float | None = Field(
+        None, description="a hedging run's highest summed stop risk, USD; null without a stop"
+    )
 
 
 class QualityRangeOut(_Open):
@@ -314,9 +320,19 @@ class PositionOut(_Out):
     as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
 
 
+class OpenPositionsOut(_Out):
+    count: int = Field(description="the run's open positions")
+    floating_usd: float = Field(description="their floating P&L together, USD")
+    as_of: str = Field(description="UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar")
+
+
 POSITION_NOTE = (
     "While the run is `running` and holds a position; null while it is flat and for every "
     "other run (B3-live-view AC-17)."
+)
+OPEN_NOTE = (
+    "A running hedging run's open positions; null while it holds none and for every other run "
+    "(B1-independent-positions AC-53, AC-54)."
 )
 OFF_NOTE = (
     "UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it "
@@ -327,6 +343,7 @@ OFF_NOTE = (
 class RunOut(_Out):
     stop_requested: str | None = Field(description=STOP_NOTE)
     position: PositionOut | None = Field(description=POSITION_NOTE)
+    open_positions: OpenPositionsOut | None = Field(description=OPEN_NOTE)
     terminal_off_since: str | None = Field(description=OFF_NOTE)
     record: RecordOut
     metrics: MetricsOut
@@ -359,6 +376,8 @@ class TradeOut(_Out):
     r: float | None = Field(
         description="points over the initial stop distance, 2 decimals; null without a stop"
     )
+    position_id: int | None = Field(description="null for a run stored before positions had IDs")
+    tag: str | None = Field(description="the entry order's tag; null without one")
 
 
 class TradesOut(_Out):
@@ -430,6 +449,8 @@ class OrdersColumnsOut(_Out):
     oco: list[str | None]
     fill_price: list[float | None]
     reason: list[str | None]
+    position_id: list[int | None]
+    tag: list[str | None]
 
 
 class OrdersOut(_Out):
@@ -491,6 +512,8 @@ class SummaryMetricsOut(_Out):
     max_drawdown_usd: float | None
     max_drawdown_pct: float | None
     max_consecutive_losses: int | None
+    max_open_positions: int | None
+    peak_open_risk_usd: float | None
 
 
 class CompareRunOut(_Out):
@@ -529,6 +552,7 @@ class SinceOut(_Out):
     trades: int = Field(description="the run's trades whose exit time is after `from`")
     net_usd: float = Field(description="those trades' profit plus commission and swap, in USD")
     position: PositionOut | None = Field(description=POSITION_NOTE)
+    open_positions: OpenPositionsOut | None = Field(description=OPEN_NOTE)
     signals: int = Field(description="the strategy signals after `from`")
     orders_rejected: int = Field(description="the `rejected` order events after `from`")
     outages: int = Field(description="the terminal outages that began after `from`")
@@ -844,10 +868,15 @@ def runs_router(
                 cut = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
                 try:
                     counts = reader.since_counts(run_id, cut)
-                    position = reader.live_state(run_id)["position"]
+                    live = reader.live_state(run_id)
                 except FileNotFoundError:
                     raise missing(run_id) from None
-                body["since"] = {"from": since, "position": position, **counts}
+                body["since"] = {
+                    "from": since,
+                    "position": live["position"],
+                    "open_positions": live["open_positions"],
+                    **counts,
+                }
             return body
 
     # Registered last, so a 405 on a run path names GET in its Allow header, as before.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from backtester.domain.market.broker import ServerTimeRule
 from backtester.domain.refdata.rows import Row
@@ -30,6 +31,7 @@ class AccountSettings:
 
     balance: float = 100_000.0
     leverage: int = 100
+    mode: Literal["netting", "hedging"] = "netting"
 
 
 @dataclass(frozen=True)
