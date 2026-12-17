@@ -351,6 +351,16 @@ Bugs found in use are listed in `specs/backtester/bugs/bugs_<date>.md`. A fix sp
 | `run-origin-2026-12-13` | `bugs_2026-12-13.md` 3.1, 3.2 | `fixes-2026-12-13`, 20, 26 | the record keeps the base a run was compared with, as it was at launch; Run details opens with what the run changed from its config ("Edited from …", type defaults named as in Launch) and lists every parameter on its own line; Save as config… renames the run to the new config (listed, counted and reused under it); canvas and `DESIGN.md` first |
 | `live-start-2026-12-15` | `bugs_2026-12-15.md` 1.1, 1.2, 1.3, 1.4 | 28, 31a, 31b | a start's link always opens (201 once the run's page exists, 202 "still starting" after 60 s); a run refused while starting shows in History as failed; a running run with no bar opens in the API and the viewer, waiting for its first bar; no step at or before the start trades or is stored; the Stop… dialog fits its box |
 
+### 8.10 Strategy types
+
+More of the founder's strategies as reference types (B1.32), each from its `docs/strategies/<type>/` folder, after the B1 blocks they build on. A type's spec may add shared parts (B1.14) it needs first.
+
+| # | Block (spec folder) | Owns | Needs | Delivers |
+|---|---|---|---|---|
+| 38 | `B1-atr-zone-e50` | B1.32 (`atr_zone_e50`) | 18 | shared Wilder ATR and ATR ZigZag; type `atr_zone_e50` v1: ATR zones on H4, two-close E50 signal on H1, E50 limit entry with stops, MZ0 and new-zone cancels, short and long, v1/v2 as parameters; three XAUUSD configs, golden case, replay of the founder's CSVs (163 signals exact); server run and rerun |
+
+- 8.10.1 `B1-mz-e50-chain` stays B1.32's owner for `check-spec.py --stage`; a type block lists B1.32 for its own type only.
+
 ### 8.6 Stage B5: later
 
 Not specified now. What the design keeps open for each:
