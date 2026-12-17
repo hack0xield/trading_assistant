@@ -1,6 +1,6 @@
 # B1: ATR Zone E50: Wilder ATR, ATR ZigZag, H1 signal, E50 limit entry, replay of the founder's tester
 
-- Status: draft
+- Status: done
 - Stage: `B1.32` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: —
 
