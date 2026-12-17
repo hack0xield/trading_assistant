@@ -1,0 +1,539 @@
+{
+  "profile": "metaquotes-demo",
+  "datasets": {
+    "instrument_specs": {
+      "version": 1,
+      "source": "mt5 symbols",
+      "source_sha256": "c4afd1a83a17c2bb0ddfcb2e39cc6b12ecfb213e81423635c47b6fd1cbf2a81a",
+      "imported_utc": "2026-12-08T00:32:47.037Z",
+      "rows": [
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-12-08T00:32:47.037758Z",
+          "digits": 2,
+          "contract_size": 100.0,
+          "currency_base": "XAU",
+          "currency_profit": "USD",
+          "currency_margin": "USD",
+          "calc_mode": 4,
+          "margin_initial": 0.0,
+          "margin_maintenance": 0.0,
+          "margin_hedged": 100.0,
+          "tick_size": 0.01,
+          "tick_value": 1.0,
+          "swap_mode": 1,
+          "swap_long": -12.6,
+          "swap_short": -4.6,
+          "swap_rollover3days": 3,
+          "volume_min": 0.01,
+          "volume_step": 0.01
+        }
+      ]
+    },
+    "trading_calendar": {
+      "version": 1,
+      "source": "price cache M1",
+      "source_sha256": "900f6846a81de11b1cb322c4b5f0e7f39faf9c7c697f8d912a1fe68501388515",
+      "imported_utc": "2026-12-08T01:13:39.167Z",
+      "rows": [
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-24T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-25T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-26T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-27T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-28T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2025-12-29T22:00:00.000000Z",
+          "break_end": "2025-12-29T23:04:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-29T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2025-12-30T22:00:00.000000Z",
+          "break_end": "2025-12-30T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-30T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2025-12-31T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-02T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-03T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-04T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-05T22:00:00.000000Z",
+          "break_end": "2026-01-05T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-05T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-06T22:00:00.000000Z",
+          "break_end": "2026-01-06T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-06T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-07T22:00:00.000000Z",
+          "break_end": "2026-01-07T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-07T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-08T22:00:00.000000Z",
+          "break_end": "2026-01-08T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-08T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-09T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-10T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-11T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-12T22:00:00.000000Z",
+          "break_end": "2026-01-12T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-12T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-13T22:00:00.000000Z",
+          "break_end": "2026-01-13T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-13T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-14T22:00:00.000000Z",
+          "break_end": "2026-01-14T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-14T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-15T22:00:00.000000Z",
+          "break_end": "2026-01-15T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-15T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-16T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-17T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-18T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-19T19:30:00.000000Z",
+          "break_end": "2026-01-19T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-19T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-20T22:00:00.000000Z",
+          "break_end": "2026-01-20T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-20T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-21T22:00:00.000000Z",
+          "break_end": "2026-01-21T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-21T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-22T22:00:00.000000Z",
+          "break_end": "2026-01-22T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-22T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-23T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-24T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-25T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-26T22:00:00.000000Z",
+          "break_end": "2026-01-26T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-26T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-27T22:00:00.000000Z",
+          "break_end": "2026-01-27T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-27T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-28T22:00:00.000000Z",
+          "break_end": "2026-01-28T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-28T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-01-29T22:00:00.000000Z",
+          "break_end": "2026-01-29T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-29T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-30T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-01-31T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-02T22:00:00.000000Z",
+          "break_end": "2026-02-02T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-02T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-03T22:00:00.000000Z",
+          "break_end": "2026-02-03T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-03T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-04T22:00:00.000000Z",
+          "break_end": "2026-02-04T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-04T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-05T22:00:00.000000Z",
+          "break_end": "2026-02-05T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-05T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-06T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-07T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-08T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-09T22:00:00.000000Z",
+          "break_end": "2026-02-09T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-09T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-10T22:00:00.000000Z",
+          "break_end": "2026-02-10T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-10T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-11T22:00:00.000000Z",
+          "break_end": "2026-02-11T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-11T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-12T22:00:00.000000Z",
+          "break_end": "2026-02-12T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-12T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-13T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-14T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-15T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-16T19:30:00.000000Z",
+          "break_end": "2026-02-16T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-16T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-17T22:00:00.000000Z",
+          "break_end": "2026-02-17T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-17T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-18T22:00:00.000000Z",
+          "break_end": "2026-02-18T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-18T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-19T22:00:00.000000Z",
+          "break_end": "2026-02-19T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-19T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-20T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-21T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-22T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-23T22:00:00.000000Z",
+          "break_end": "2026-02-23T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-23T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-24T22:00:00.000000Z",
+          "break_end": "2026-02-24T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-24T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-25T22:00:00.000000Z",
+          "break_end": "2026-02-25T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-25T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-02-26T19:48:00.000000Z",
+          "break_end": "2026-02-27T01:17:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-26T22:00:00.000000Z",
+          "status": "open",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-27T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-02-28T22:00:00.000000Z",
+          "status": "closed",
+          "break_start": null,
+          "break_end": null
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-03-01T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-03-02T22:00:00.000000Z",
+          "break_end": "2026-03-02T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-03-02T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-03-03T22:00:00.000000Z",
+          "break_end": "2026-03-03T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-03-03T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-03-04T22:00:00.000000Z",
+          "break_end": "2026-03-04T23:00:00.000000Z"
+        },
+        {
+          "symbol": "XAUUSD",
+          "valid_from": "2026-03-04T22:00:00.000000Z",
+          "status": "open",
+          "break_start": "2026-03-05T22:00:00.000000Z",
+          "break_end": "2026-03-05T23:00:00.000000Z"
+        }
+      ]
+    }
+  }
+}

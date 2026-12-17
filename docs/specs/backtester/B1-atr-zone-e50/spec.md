@@ -1,6 +1,6 @@
 # B1: ATR Zone E50: Wilder ATR, ATR ZigZag, H1 signal, E50 limit entry, replay of the founder's tester
 
-- Status: draft
+- Status: done
 - Stage: `B1.32` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: —
 
@@ -75,8 +75,8 @@
 
 - **AC-22** The type shall declare the lines `E50`, `MZ0`, `MZ50`, `MZ100` and `ZigZag`, the zone `ATR zone` and the marker `Anchor`. (covers `B1.34`, `BTS-1.32`)
 - **AC-23** WHEN an H4 bar closes while a zone version is active, the strategy shall record the lines `E50`, `MZ0`, `MZ50` and `MZ100`, and the zone `ATR zone` from MZ100 to MZ0, of the active zone. (covers `B1.34`, `BTS-1.32`)
-- **AC-24** WHEN a candidate version becomes known, the strategy shall record the marker `Anchor` at `A`, with a text naming the version's number and side, and the used value of the line `ZigZag` at `A`. (covers `B1.34`, `B1.35`, `BTS-1.33`)
-- **AC-25** WHEN a later candidate of the same swing replaces a candidate, the strategy shall remove the final `ZigZag` value at the earlier candidate's step, so the final view shows one point per swing, at its last candidate. (covers `B1.35`, `BTS-1.33`)
+- **AC-24** WHEN an H4 bar close makes one or two candidate versions known (AC-4), the strategy shall record one marker `Anchor` and one used value of the line `ZigZag`, both at the `A` of the later (active) version, with a marker text naming each version made, with its number and side (e.g. `v12 short, v13 long` for two) **[P]**. (covers `B1.34`, `B1.35`, `BTS-1.33`)
+- **AC-25** WHEN a later candidate of the same swing replaces a candidate, the strategy shall remove the final `ZigZag` value at the earlier candidate's step, so the final view shows one point per swing, at its last candidate, and at a step where one H4 bar made two versions only the later version's point (AC-24, 6.13) **[P]**. (covers `B1.35`, `BTS-1.33`)
 
 ### Parameters and configs
 
@@ -112,6 +112,7 @@
 - 6.10 A bar that reaches both the stop loss and the take profit → the engine's same-bar rule (`B1-execution` AC-29–AC-31).
 - 6.11 `take_profit` `mz0` with a fill below MZ0 is impossible: the order is cancelled once a bar reaches MZ0 (AC-17), and a bar reaching both keeps the fill (AC-19), with its take profit already passed, so it closes at the next bar's open.
 - 6.12 Floating-point noise on levels → E50 and MZ0 comparisons use the unrounded levels, as the source does; only order prices are rounded (AC-15).
+- 6.13 One H4 bar makes two versions, a new extreme and then a reversal (README 3.6; 3 of 1,475 H4 bars and 540 versions in the founder's 2026 data) → one `Anchor` at the later version's `A`, its text naming both versions with their sides, and one `ZigZag` value there, since a step holds one value per element (`B1-strategy-sdk` AC-35); the earlier version's point is not in the final `ZigZag` view (AC-24, AC-25).
 
 ## 7. Non-functional requirements
 

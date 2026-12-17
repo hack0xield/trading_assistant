@@ -1448,3 +1448,49 @@ def test_a_wrong_risk_refuses_before_any_bridge_request(
     assert capsys.readouterr().err == f"{cfg}: {expected}\n"
     assert bridge_ops(bridge) == []
     assert paths.run_folders() == []
+
+
+# B1-atr-zone-e50 AC-27, AC-28, AC-29
+
+ATR = {
+    "type": "atr_zone_e50",
+    "instruments": ["EURUSD"],
+    "timeframes": ["M1", "H1", "H4"],
+    "costs": {"spread_points": 10},
+    "params": {},
+}
+ATR_REFUSED = [
+    ("far_atr not above near_atr", ATR | {"params": {"near_atr": 2.5, "far_atr": 2.5}},
+     "{cfg}: params: far_atr must be above near_atr"),
+    ("far_atr below near_atr", ATR | {"params": {"near_atr": 3.0, "far_atr": 2.0}},
+     "{cfg}: params: far_atr must be above near_atr"),
+    ("no H1", ATR | {"timeframes": ["M1", "H4"]},
+     "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
+    ("an extra timeframe", ATR | {"timeframes": ["M1", "M5", "H1", "H4"]},
+     "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
+]  # fmt: skip
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("data", "expected"), [c[1:] for c in ATR_REFUSED], ids=[c[0] for c in ATR_REFUSED]
+)
+def test_atr_zone_e50_config_rules_refuse_before_any_bridge_request(
+    paths: Paths,
+    bridge: RunningBridge,
+    capsys: pytest.CaptureFixture[str],
+    data: object,
+    expected: str,
+) -> None:
+    cfg = write_config(paths, data)
+    assert bt_run(cfg, *ARGS) == 1
+    assert capsys.readouterr().err == expected.format(cfg=cfg) + "\n"
+    assert bridge_ops(bridge) == []
+    assert paths.run_folders() == []
+
+
+def test_atr_zone_e50_config_without_datasets_parses() -> None:
+    from backtester.domain.strategy.config import parse_config
+
+    parsed = parse_config(ATR, registry.STRATEGY_TYPES)
+    assert list(parsed.config.datasets) == []
