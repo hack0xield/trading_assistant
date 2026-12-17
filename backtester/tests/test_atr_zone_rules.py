@@ -12,6 +12,7 @@ import pytest
 from backtester.domain.indicators.atr_zigzag import Candidate
 from backtester.domain.market.broker import Bar
 from backtester.domain.strategy.atr_zone_e50.rules import (
+    AnchorUpdates,
     Baseline,
     allows,
     order_prices,
@@ -23,15 +24,15 @@ KNOWN = datetime(2026, 1, 13, 4, tzinfo=UTC)
 
 
 def short_zone():
-    return zone(Candidate(1, "short", 100.0, 2.0, 1), 2.0, 2.5, KNOWN)
+    return zone(Candidate(1, "short", 100.0, 2.0, 1), 2.0, 2.5, KNOWN, 1)
 
 
 def long_zone():
-    return zone(Candidate(2, "long", 100.0, 2.0, 2), 2.0, 2.5, KNOWN)
+    return zone(Candidate(2, "long", 100.0, 2.0, 2), 2.0, 2.5, KNOWN, 1)
 
 
 def test_ac_7_the_first_row_of_the_sources_signals_csv() -> None:
-    z = zone(Candidate(4, "short", 4630.19, 35.14874446510083, 2), 2.0, 2.5, KNOWN)
+    z = zone(Candidate(4, "short", 4630.19, 35.14874446510083, 2), 2.0, 2.5, KNOWN, 1)
     assert (z.version, z.side, z.known) == (4, "short", KNOWN)
     assert z.anchor == 4630.19 and z.atr == 35.14874446510083
     assert z.e50 == pytest.approx(4590.647662476762, abs=1e-6)
@@ -44,7 +45,7 @@ def test_ac_7_short_and_long_zones_mirror_each_other_and_are_not_rounded() -> No
     s, lo = short_zone(), long_zone()
     assert (s.mz0, s.mz50, s.mz100, s.e50) == (96.0, 95.5, 95.0, 97.75)
     assert (lo.mz0, lo.mz50, lo.mz100, lo.e50) == (104.0, 104.5, 105.0, 102.25)
-    noisy = zone(Candidate(3, "short", 1.1, 0.1234567, 1), 2.0, 2.5, KNOWN)
+    noisy = zone(Candidate(3, "short", 1.1, 0.1234567, 1), 2.0, 2.5, KNOWN, 1)
     assert noisy.mz0 == 1.1 - 2.0 * 0.1234567
 
 
@@ -122,7 +123,7 @@ def test_ac_15_sl_fraction_one_gives_twice_e50_minus_mz100() -> None:
 
 
 def test_ac_15_digits_round_the_noise_of_real_levels() -> None:
-    z = zone(Candidate(4, "short", 4630.19, 35.14874446510083, 2), 2.0, 2.5, KNOWN)
+    z = zone(Candidate(4, "short", 4630.19, 35.14874446510083, 2), 2.0, 2.5, KNOWN, 1)
     assert order_prices(z, 0.7, "mz50", 2) == (4590.65, 4624.48, 4551.11)
 
 
@@ -141,3 +142,21 @@ def test_ac_17_a_long_zone_reaches_mz0_with_a_bid_high_at_or_above_it() -> None:
     z = long_zone()
     assert reached_mz0(bar(104.0, 100.0), z)
     assert not reached_mz0(bar(103.99, 90.0), z)
+
+
+def test_vd_ac5_a_version_counts_its_own_side_and_zeroes_the_other() -> None:
+    u = AnchorUpdates()
+    assert [u.next("short") for _ in range(3)] == [1, 2, 3]
+    assert u.next("long") == 1  # the short count was reset
+    assert u.next("long") == 2
+    assert u.next("short") == 1  # the long count was reset
+    assert u.next("short") == 2
+
+
+def test_vd_ac5_the_first_version_of_either_side_is_update_1() -> None:
+    assert AnchorUpdates().next("long") == 1
+    assert AnchorUpdates().next("short") == 1
+
+
+def test_vd_ac5_a_zone_version_carries_its_update_number() -> None:
+    assert zone(Candidate(1, "short", 100.0, 2.0, 1), 2.0, 2.5, KNOWN, 3).update == 3

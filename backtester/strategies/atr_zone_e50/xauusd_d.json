@@ -1,0 +1,32 @@
+{
+  "type": "atr_zone_e50",
+  "instruments": [
+    "XAUUSD"
+  ],
+  "timeframes": [
+    "M1",
+    "H1",
+    "H4"
+  ],
+  "risk": {
+    "volume": 1.0
+  },
+  "costs": {
+    "spread_points": "bar",
+    "slippage_points": 5
+  },
+  "account": {
+    "mode": "hedging"
+  },
+  "params": {
+    "take_profit": "mz50",
+    "sl_fraction": 0.7,
+    "direction": "short",
+    "max_positions": 0,
+    "skip_anchor_updates": 0
+  },
+  "period": {
+    "from": "2026-01-02",
+    "to": "2026-12-15"
+  }
+}
