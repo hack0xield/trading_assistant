@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.39` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-execution` D-3, in part (D-1: in `hedging` mode each entry fill is its own position)
+- Changed later: B1-atr-zone-e50-variant-d (2026-12-18, after this spec was done): AC-2
 
 ## 1. Problem and motivation
 
@@ -42,7 +43,7 @@
 ### Account mode
 
 - **AC-1** The `bt run` config's `account` object shall accept `mode`, `netting` or `hedging`, default `netting`, and each type's config JSON Schema shall give it a description, its default and its allowed values (D-1, D-2). (covers `B1.39`)
-- **AC-2** WHEN a config without `account.mode`, or with `netting`, runs on the same cached bars, period and seed as the code before this spec, its `trades.parquet` and `orders.parquet` columns from before this spec, `signals.parquet` and `metrics.json` shall equal that code's, every golden test shall pass against its existing expected result, and the engine version shall be unchanged (D-6). (covers `B1.39`)
+- **AC-2** WHEN a config without `account.mode`, or with `netting`, runs on the same cached bars, period and seed as the code before this spec, its `trades.parquet` and `orders.parquet` columns from before this spec, `signals.parquet` and `metrics.json` shall equal that code's, every golden test shall pass against its existing expected result, and the engine version shall be unchanged (D-6). (covers `B1.39`) *Changed after this spec was done, by B1-atr-zone-e50-variant-d AC-4 (D-5), 2026-12-18: the `signals.parquet` texts of `atr_zone_e50` differ from that code's by the anchor update number: `v<version> u<update>: <outcome>`; its trades and `metrics.json` are unchanged.*
 - **AC-3** IF a config sets `account.mode` `hedging` for a type that does not declare hedging support, THEN `bt run` shall exit 1 with `<config file>: account.mode: <type> does not support hedging`, make no bridge request and write no run folder (D-4). (covers `B1.39`)
 
 ### Strategy context
