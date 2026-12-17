@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Run, Trade } from "@/api/queries";
+import { I18nProvider } from "@/lib/i18n";
 import { KeyStats, StatsGrid } from "./KeyStats";
 
 const METRICS: Run["metrics"] = {
@@ -170,5 +171,90 @@ describe("live stats", () => {
     expect(
       within(screen.getByTestId("stats-row")).getByText("42 closed · 1 open"),
     ).toBeInTheDocument();
+  });
+});
+
+// B1-independent-positions AC-32, AC-58, AC-59
+describe("hedging stats", () => {
+  afterEach(() => localStorage.clear());
+  const both: Run["metrics"] = { ...METRICS, max_open_positions: 3, peak_open_risk_usd: 412.5 };
+  const open = { count: 2, floating_usd: 0, as_of: "2026-12-14T10:00:00Z" };
+  const labels = (id: string) =>
+    [...screen.getByTestId(id).querySelectorAll("[data-label]")].map((x) => x.textContent);
+
+  it("ip_ac32_ shows Max open positions and Peak open risk after Worst day, on row and grid", () => {
+    render(<KeyStats metrics={both} trades={undefined} />);
+    expect(labels("stats-row").slice(-3)).toEqual([
+      "Worst day",
+      "Max open positions",
+      "Peak open risk",
+    ]);
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("3")).toBeInTheDocument();
+    expect(row.getByText("412.50")).toBeInTheDocument();
+  });
+
+  it("ip_ac32_ the phone grid holds both, and a null peak is a dash", () => {
+    render(<StatsGrid metrics={{ ...both, peak_open_risk_usd: null }} trades={undefined} />);
+    const grid = screen.getByTestId("stats-grid");
+    expect(labels("stats-grid")).toContain("Max open positions");
+    const peak = [...grid.querySelectorAll("[data-label]")].find(
+      (x) => x.textContent === "Peak open risk",
+    );
+    expect(peak?.nextElementSibling?.textContent).toBe("—");
+  });
+
+  it("ip_ac32_ a run without the metrics shows neither", () => {
+    render(<KeyStats metrics={METRICS} trades={undefined} />);
+    expect(labels("stats-row")).not.toContain("Max open positions");
+    expect(labels("stats-row")).not.toContain("Peak open risk");
+  });
+
+  it("ip_ac58_ip_ac59_ Open P&L is the summed result with <n> open, even at 0.00", () => {
+    render(
+      <KeyStats
+        metrics={METRICS}
+        trades={undefined}
+        live={{ position: null, openPositions: open, digits: 5, runningMinutes: 5 }}
+      />,
+    );
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("0.00")).toBeInTheDocument();
+    expect(row.getByText("2 open")).toBeInTheDocument();
+    expect(row.queryByText("Flat")).toBeNull();
+    expect(row.getByText("42 closed · 2 open")).toBeInTheDocument();
+  });
+
+  it("ip_ac35_ the new labels come in Russian and the values stay as they come", () => {
+    localStorage.setItem("bt.lang", "ru");
+    render(
+      <I18nProvider>
+        <KeyStats
+          metrics={both}
+          trades={undefined}
+          live={{ position: null, openPositions: open, digits: 5, runningMinutes: 5 }}
+        />
+      </I18nProvider>,
+    );
+    expect(labels("stats-row")).toEqual(
+      expect.arrayContaining(["Макс. открытых позиций", "Пиковый риск открытых"]),
+    );
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("412.50")).toBeInTheDocument();
+    expect(row.getByText("2 открыто")).toBeInTheDocument();
+    expect(row.getByText("42 закрыто · 2 открыто")).toBeInTheDocument();
+  });
+
+  it("ip_ac58_ip_ac59_ a null open_positions shows a dash, Flat and closed only", () => {
+    render(
+      <KeyStats
+        metrics={METRICS}
+        trades={undefined}
+        live={{ position: null, openPositions: null, digits: 5, runningMinutes: 5 }}
+      />,
+    );
+    const row = within(screen.getByTestId("stats-row"));
+    expect(row.getByText("Flat")).toBeInTheDocument();
+    expect(row.getByText("42 closed")).toBeInTheDocument();
   });
 });

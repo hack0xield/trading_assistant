@@ -73,7 +73,11 @@ def _defaults(model: type[BaseModel]) -> dict:
 
 def type_defaults(strategy: type[Strategy]) -> dict:
     """`type` plus every value the type's schema gives a default, nested as in a config."""
-    return {"type": strategy.type_id} | _defaults(config_model(strategy))
+    defaults = _defaults(config_model(strategy))
+    # A netting config is stored without `account.mode`, so the defaults leave it out too
+    # (B1-independent-positions plan 1.3).
+    defaults["account"].pop("mode", None)
+    return {"type": strategy.type_id} | defaults
 
 
 def defaults_origin(strategy: type[Strategy]) -> dict:

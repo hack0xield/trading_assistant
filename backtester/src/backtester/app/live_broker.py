@@ -9,7 +9,9 @@ MT5 positions, all on one side, are the strategy's one net position (AC-17). MT5
 pending orders, stop losses and take profits; when `sync` sees a fill it applies the rules MT5
 has none for: it cancels the rest of a one-cancels-other group, and closes at once an entry
 against the position, which a backtest rejects (AC-19). Only orders and positions with the run's
-magic number are read or changed (AC-26).
+magic number are read or changed (AC-26). In `hedging` mode each MT5 position of the run is a
+position of its own, with its entry order's ID and tag and its own stops, and a close or a stop
+change touches only it (B1-independent-positions D-8); no fill is against a position there.
 
 Every MT5 write goes through `_write`, and what the run holds changes only once MT5 did it. Each
 read that answers is reconciled with MT5: what MT5 holds of a pending order is taken, and what the
@@ -45,6 +47,7 @@ from backtester.domain.execution.broker import (
     _Keep,
     _positive,
     _vwap,
+    check_tag,
 )
 from backtester.domain.execution.costs import AccountInfo, AccountSettings
 from backtester.domain.market.broker import Bar
@@ -127,6 +130,10 @@ class _Net:
     commission: float = 0.0
     swap: float = 0.0
     profit: float = 0.0
+    id: int = 0  # the order ID of the entry whose fill opened it (B1-independent-positions D-3)
+    tag: str | None = None
+    sl: float | None = None  # in `hedging` mode the run's stops of the position, its one leg's
+    tp: float | None = None  # once MT5 holds them
 
 
 @dataclass
@@ -230,19 +237,47 @@ class LiveBroker:
         self._cut: datetime | None = None
         self._stored_fills: list[OrderEvent] = []
         self._seen_until: datetime | None = None
+        # `hedging` mode (B1-independent-positions D-8): each position is one MT5 position, a
+        # `_Net` with one leg; `_net`, the strays and the run's stops above stay unused.
+        self._hedged: dict[int, _Net] = {}  # position ID -> position, until its trade
+        self._ticket_ids: dict[int, int] = {}  # MT5 position -> position ID, kept once closed
+        self._targets: dict[int, int] = {}  # close order ID -> the position it names
+        self._known: dict[int, tuple[int, str | None]] = {}  # a resume's ticket -> (ID, tag)
 
     # What the strategy sees.
 
     @property
     def position(self) -> PositionInfo | None:
+        """The netting position; always None in `hedging` mode, which has `positions`."""
         net = self._net
-        if net is None:
+        if net is None or self._hedging:
             return None
         volume = round(sum(leg.volume for leg in net.legs.values()), _VOLUME_DIGITS)
         if volume <= 0:
             return None
         side = "long" if net.direction == 1 else "short"
-        return PositionInfo(side, volume, _vwap(net.entries), net.opened, self._sl, self._tp)
+        return PositionInfo(
+            side, volume, _vwap(net.entries), net.opened, self._sl, self._tp, net.id, net.tag
+        )
+
+    @property
+    def positions(self) -> list[PositionInfo]:
+        """The open positions, oldest first: the one net position or none, or in `hedging` mode
+        one per MT5 position of the run (B1-independent-positions AC-37)."""
+        if self._hedging:
+            return [self._info(p) for p in self._open_positions()]
+        pos = self.position
+        return [] if pos is None else [pos]
+
+    @property
+    def account_mode(self) -> Literal["netting", "hedging"]:
+        return self._settings.mode
+
+    @property
+    def tickets(self) -> list[list]:
+        """`[MT5 ticket, position ID, tag]` of each position of a `hedging` run not yet closed,
+        by ticket, for a resume (`resume_from`, B1-independent-positions AC-41)."""
+        return sorted([ticket, p.id, p.tag] for p in self._hedged.values() for ticket in p.legs)
 
     @property
     def account(self) -> AccountInfo:
@@ -255,10 +290,12 @@ class LiveBroker:
         own = sum(t.usd for t in self.trades if cut is None or t.exit_time > cut)
         strays = sum(self._stray_deals.values())
         balance = self._settings.balance + prior + own + strays
-        net = self._net
+        nets = list(self._hedged.values()) if self._hedging else [self._net]
         floating = 0.0
-        if net is not None:
-            floating = net.profit + net.commission + net.swap
+        for net in nets:
+            if net is None:
+                continue
+            floating += net.profit + net.commission + net.swap
             floating += sum(leg.profit + leg.swap for leg in net.legs.values() if leg.volume > 0)
         equity = balance + floating
         return AccountInfo(balance, equity, 0.0, equity)
@@ -286,12 +323,15 @@ class LiveBroker:
         cut: datetime,
         strays: Mapping[int, float] | None = None,
         open_strays: Iterable[int] = (),
+        tickets: Mapping[int, tuple[int, str | None]] | None = None,
     ) -> None:
-        """A resumed run's broker, before its first `sync`: `trades`, `orders`, `strays` and
-        `open_strays` are what its folder stores, `cut` the newest time in it. The stored trades
-        and strays count in the balance (AC-22), the strays' deals are not read again, the open
-        strays are never taken as the run's position, and a position it adopts keeps the
-        initial stops of its stored entry."""
+        """A resumed run's broker, before its first `sync`: `trades`, `orders`, `strays`,
+        `open_strays` and `tickets` are what its folder stores, `cut` the newest time in it. The
+        stored trades and strays count in the balance (AC-22), the strays' deals are not read
+        again, the open strays are never taken as the run's position, and a position it adopts
+        keeps the initial stops of its stored entry. In `hedging` mode `tickets` maps each MT5
+        position the folder names to its position ID and tag, which it keeps, and new order IDs
+        continue past the highest stored one (B1-independent-positions AC-41, 1.6)."""
         self._prior, self._cut = list(trades), cut
         self._stray_deals = dict(strays or {})
         self._seen |= set(self._stray_deals)
@@ -299,6 +339,12 @@ class LiveBroker:
         self._stored_fills = [
             e for e in orders if e.event == "filled" and e.type in ("market", "limit", "stop")
         ]
+        if self._hedging:
+            self._known = dict(tickets or {})
+            ids = [i for e in orders for i in (e.order_id, e.position_id) if i is not None]
+            ids += [t.position_id for t in trades if t.position_id is not None]
+            ids += [i for i, _ in self._known.values()]
+            self._next_id = max(ids, default=0) + 1
 
     # Order calls of a step, checked as the simulated broker checks them (spec 6.5).
 
@@ -314,6 +360,7 @@ class LiveBroker:
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         if kind not in ("market", "limit", "stop"):
             raise ValueError(f"unknown order kind {kind!r}")
@@ -330,7 +377,9 @@ class LiveBroker:
             if expires is not None and expires <= time:
                 raise ValueError(f"expires {expires} is not after the step time {time}")
         vol = self.volume if volume is None else volume
-        order = OrderInfo(self._new_id(), time, kind, side, vol, price, sl, tp, expires, oco)
+        order = OrderInfo(
+            self._new_id(), time, kind, side, vol, price, sl, tp, expires, oco, check_tag(tag)
+        )
         self._record(order, time, "placed")
         if price is not None and _beyond(_direction(side), price, sl, tp):
             self._record(order, time, "rejected", reason="invalid_stops")
@@ -339,9 +388,22 @@ class LiveBroker:
             self._queue.append(("send", order.id))
         return order.id
 
-    def close(self, time: datetime, volume: float | None = None) -> int:
-        """Close `volume` lots, or the whole position, from the oldest MT5 positions (AC-18)."""
+    def close(
+        self, time: datetime, volume: float | None = None, position: int | None = None
+    ) -> int:
+        """Close `volume` lots, or the whole position, from the oldest MT5 positions (AC-18); in
+        `hedging` mode of the MT5 position of the position `position` names, and a missing or
+        closed one raises ValueError (B1-independent-positions AC-38)."""
         _positive("volume", volume)
+        if self._hedging:
+            pos = self._named("close", position)
+            order = OrderInfo(self._new_id(), time, "close", _closing_side(pos.direction), volume)
+            self._targets[order.id] = pos.id
+            shown = self._leg(pos).volume if volume is None else volume
+            self._record(replace(order, volume=shown), time, "placed")
+            self._orders[order.id] = order
+            self._queue.append(("send", order.id))
+            return order.id
         order = OrderInfo(self._new_id(), time, "close", self._expected_closing_side(), volume)
         pos = self.position
         shown = volume if volume is not None or pos is None else pos.volume
@@ -350,9 +412,15 @@ class LiveBroker:
         self._queue.append(("send", order.id))
         return order.id
 
-    def set_stops(self, time: datetime, sl: float | None, tp: float | None) -> None:
+    def set_stops(
+        self, time: datetime, sl: float | None, tp: float | None, position: int | None = None
+    ) -> None:
         """New stops for every MT5 position of the run (AC-16), checked against the last M1
-        close as a backtest checks them."""
+        close as a backtest checks them; in `hedging` mode for the MT5 position of the position
+        `position` names only (B1-independent-positions AC-39)."""
+        if self._hedging:
+            self._set_position_stops(time, sl, tp, self._named("set_stops", position))
+            return
         pos, net = self.position, self._net
         if pos is None or net is None:
             raise ValueError("set_stops needs an open position")
@@ -473,6 +541,8 @@ class LiveBroker:
                 self._orders[command[1]] = self._held(command[1], command[2])
             elif kind == "stops":
                 self._sl, self._tp = self._held_stops
+            elif kind == "position_stops":
+                self._unwant(command[2])
 
     def close_out(
         self, keep_positions: bool, expired: Callable[[], bool] | None = None
@@ -504,12 +574,10 @@ class LiveBroker:
             del self._orders[oid]
             self._forget(oid)
             self._record(order, when or order.time, "cancelled", reason="end_of_run")
-        net, closed = self._net, False
-        for leg in self._open_legs():
-            assert net is not None
+        closed = False
+        for side, leg in self._end_legs():
             if leg.ticket in self._end_closed:  # closed; its deal is read at the next read
                 continue
-            side: Side = "buy" if net.direction == 1 else "sell"
             if keep_positions:
                 lefts.append(
                     Left("position", leg.ticket, side, leg.volume, leg.price, leg.sl, leg.tp)
@@ -661,11 +729,17 @@ class LiveBroker:
             if reason is not None:
                 self._record(order, time, "cancelled", reason=reason)
             return False
+        if kind == "position_stops":
+            _, time, pid, sl, tp = command
+            self._send_position_stops(time, pid, sl, tp)
+            return False
         _, time, sl, tp = command
         self._send_stops(time, sl, tp)
         return False
 
     def _send_market(self, order: OrderInfo) -> bool:
+        """In `hedging` mode the fill opens its own MT5 position with the order's stops only
+        (B1-independent-positions AC-37)."""
         net = self._net if self.position is not None else None
         d = _direction(order.side)
         if net is not None and net.direction != d:
@@ -711,6 +785,8 @@ class LiveBroker:
         self._awaiting[answer["order"]] = order
 
     def _send_close(self, order: OrderInfo) -> bool:
+        if self._hedging:
+            return self._send_position_close(order)
         legs, net = self._open_legs(), self._net
         if not legs or net is None:
             return self._reject(order, "no_position")
@@ -771,6 +847,295 @@ class LiveBroker:
         self._held_stops = (sl, tp)
         self._position_event(time, "changed", volume, sl, tp)
 
+    # `hedging` mode: each position is one MT5 position (B1-independent-positions D-8).
+
+    def _set_position_stops(
+        self, time: datetime, sl: float | None, tp: float | None, pos: _Net
+    ) -> None:
+        _positive("sl", sl)
+        _positive("tp", tp)
+        leg = self._leg(pos)
+        if self._last_close is not None:
+            last = self._last_close if pos.direction == 1 else self._last_ask
+            if _beyond(pos.direction, last, sl, tp):
+                self._hedge_event(pos, time, "rejected", leg.volume, sl, tp, reason="invalid_stops")
+                return
+        self._queue.append(("position_stops", time, pos.id, sl, tp))
+        pos.sl, pos.tp = sl, tp
+
+    def _send_position_close(self, order: OrderInfo) -> bool:
+        """Close the order's volume of the one MT5 position of the position it names (AC-38)."""
+        pos = self._hedged.get(self._targets[order.id])
+        leg = None if pos is None else self._leg(pos)
+        if pos is None or leg is None or leg.volume <= 0:
+            return self._reject(order, "no_position")
+        volume = leg.volume if order.volume is None else order.volume
+        if volume > leg.volume + _EPS:
+            return self._reject(order, "volume_exceeds_position")
+        part = None if volume >= leg.volume - _EPS else volume
+        call = partial(self.terminal.close, leg.ticket, part)
+        answer, refused = self._write(call, queued=True, retry=True, order_id=order.id)
+        if answer is None or refused is not None:
+            return self._reject(order, refused or "")
+        self._orders.pop(order.id, None)
+        self._closing[answer["order"]] = _Closing(replace(order, volume=volume), {answer["order"]})
+        return True
+
+    def _send_position_stops(
+        self, time: datetime, pid: int, sl: float | None, tp: float | None
+    ) -> None:
+        """New stops on the position's one MT5 position (AC-39); when MT5 refuses them, the
+        position keeps those MT5 holds. A position closed meanwhile gets none."""
+        pos = self._hedged.get(pid)
+        if pos is None or self._leg(pos).volume <= 0:
+            return
+        leg = self._leg(pos)
+        if not self._same_stops(leg, sl, tp):
+            call = partial(self.terminal.stops, leg.ticket, sl, tp)
+            _, refused = self._write(call, queued=True)
+            if refused is not None:
+                self._unwant(pid)
+                self._hedge_event(pos, time, "rejected", leg.volume, sl, tp, reason=refused)
+                return
+            leg.sl, leg.tp = sl, tp
+        pos.sl, pos.tp = sl, tp
+        self._hedge_event(pos, time, "changed", leg.volume, sl, tp)
+
+    def _unwant(self, pid: int) -> None:
+        """The position's stops go back to those MT5 holds."""
+        pos = self._hedged.get(pid)
+        if pos is not None:
+            leg = self._leg(pos)
+            pos.sl, pos.tp = leg.sl, leg.tp
+
+    def _restop_positions(self, now: datetime) -> None:
+        """Set each open position's stops on its MT5 position where MT5 holds others: a change
+        MT5 did not answer, or one made by hand, as `_restop` does for the net position. MT5's
+        refusal is recorded once for those stops."""
+        for pos in self._open_positions():
+            leg = self._leg(pos)
+            if self._same_stops(leg, pos.sl, pos.tp):
+                self._stops_refused.pop(leg.ticket, None)
+                continue
+            _, error = self._write(partial(self.terminal.stops, leg.ticket, pos.sl, pos.tp))
+            if error is None:
+                leg.sl, leg.tp = pos.sl, pos.tp
+                self._stops_refused.pop(leg.ticket, None)
+            elif self._stops_refused.get(leg.ticket) != (pos.sl, pos.tp):
+                self._stops_refused[leg.ticket] = (pos.sl, pos.tp)
+                self._hedge_event(pos, now, "rejected", leg.volume, pos.sl, pos.tp, reason=error)
+
+    def _read_positions(
+        self, deals: list[dict], positions_now: dict[int, dict], now: datetime
+    ) -> None:
+        """What MT5 did to the run's positions since the last read: each entry deal opens its own
+        position, each exit deal closes part or all of its position (AC-37, AC-40), and an MT5
+        position of the run with no record is adopted (AC-42). A position already gone from MT5
+        at the last read whose closing deals still have not shown ends with no trade, as
+        netting's legs do (`_deal_in`): none is coming, and no deal gives its exit."""
+        gone = [p for p in self._hedged.values() if self._leg(p).volume <= 0]
+        for d in deals:
+            self._seen.add(d["ticket"])
+            d = {**d, "price": round(d["price"], self.instrument.digits)}
+            if d["entry"] == "in":
+                self._position_in(d, positions_now, now)
+            else:
+                self._position_out(d)
+        for ticket, p in positions_now.items():
+            pid = self._ticket_ids.get(ticket)
+            if pid is None:
+                pos = self._adopt_ticket(p, now)
+            else:
+                pos = self._hedged.get(pid)
+            if pos is None:  # closed by a deal read after the positions
+                continue
+            leg = pos.legs[ticket]
+            leg.volume, leg.sl, leg.tp = p["volume"], _level(p["sl"]), _level(p["tp"])
+            leg.profit, leg.swap = p["profit"], p["swap"]
+        for pos in list(self._hedged.values()):
+            for leg in pos.legs.values():
+                if leg.ticket not in positions_now:
+                    leg.volume = 0.0
+            self._position_flat(pos)
+        for pos in gone:
+            if self._hedged.get(pos.id) is pos and self._leg(pos).volume <= 0:
+                del self._hedged[pos.id]
+                self._stops_refused.pop(self._leg(pos).ticket, None)
+
+    def _identity(self, ticket: int, order: OrderInfo) -> tuple[int, str | None]:
+        """A position's ID and tag: those a resume's folder holds for its MT5 position, else its
+        entry order's (D-3); an adopted order has no tag (AC-41, AC-42)."""
+        return self._known.get(ticket) or (order.id, order.tag)
+
+    def _first_stops(self, pid: int, order: OrderInfo) -> tuple[float | None, float | None]:
+        """The initial stops of position `pid`: those of its stored entry fill, else `order`'s."""
+        for e in self._stored_fills:
+            if e.position_id == pid:
+                return e.sl, e.tp
+        return order.sl, order.tp
+
+    def _open_position(
+        self, ticket: int, order: OrderInfo, time: datetime, price: float, volume: float
+    ) -> _Net:
+        pid, tag = self._identity(ticket, order)
+        first_sl, first_tp = self._first_stops(pid, order)
+        pos = _Net(_direction(order.side), time, first_sl, first_tp, id=pid, tag=tag)
+        pos.sl, pos.tp = order.sl, order.tp
+        pos.legs[ticket] = _Leg(ticket, time, price, volume, volume, order.sl, order.tp)
+        pos.entries.append((price, volume))
+        self._hedged[pid] = pos
+        self._ticket_ids[ticket] = pid
+        self._record(order, time, "filled", fill_price=price, position_id=pid)
+        return pos
+
+    def _position_in(self, d: dict, positions_now: dict[int, dict], now: datetime) -> None:
+        if d["position"] in self._ticket_ids:  # read again: a resume reads back from its entry
+            return
+        order = self._awaiting.pop(d["order"], None)
+        if order is not None:
+            self._tickets.pop(order.id, None)
+            self._orders.pop(order.id, None)
+            self._owed.pop(order.id, None)
+        else:
+            p = positions_now.get(d["position"], {})
+            sl, tp = _level(p.get("sl", 0.0)), _level(p.get("tp", 0.0))
+            order = self._adopt(OrderInfo(0, now, "market", d["side"], d["volume"], sl=sl, tp=tp))
+        pos = self._open_position(d["position"], order, d["time_utc"], d["price"], d["volume"])
+        self._add_charges(pos, d)
+        if order.oco is not None:
+            self._cancel_group(order, d["time_utc"])
+
+    def _adopt_ticket(self, p: dict, now: datetime) -> _Net:
+        """An MT5 position of the run whose entry deal was not read (AC-41, AC-42)."""
+        sl, tp = _level(p["sl"]), _level(p["tp"])
+        order = self._adopt(OrderInfo(0, now, "market", p["side"], p["volume"], sl=sl, tp=tp))
+        price = round(p["price_open"], self.instrument.digits)
+        return self._open_position(p["ticket"], order, p["time_utc"] or now, price, p["volume"])
+
+    def _position_out(self, d: dict) -> None:
+        """An exit deal of a position's MT5 position: its close, its stop loss or take profit,
+        or a close by hand (AC-40)."""
+        pid = self._ticket_ids.get(d["position"])
+        pos = self._hedged.get(pid) if pid is not None else None
+        if pos is None:  # a position the run has no record of
+            return
+        leg = pos.legs[d["position"]]
+        leg.exited = round(leg.exited + d["volume"], _VOLUME_DIGITS)
+        pos.exits.append((d["price"], d["volume"]))
+        pos.exit_time = d["time_utc"]
+        self._add_charges(pos, d)
+        closing = self._closing.pop(d["order"], None)
+        reason: ExitReason
+        stop = d["reason"] in _STOP_REASONS
+        tried = closing is None and leg.ticket in self._end_tried and not stop
+        if d["order"] in self._end_closes or tried:
+            reason = "end_of_run"
+            self._hedge_event(pos, d["time_utc"], "filled", d["volume"], leg.sl, leg.tp,
+                              fill_price=d["price"], reason=reason)  # fmt: skip
+        elif closing is not None:
+            reason = "signal"
+            self._record(closing.order, d["time_utc"], "filled", fill_price=d["price"])
+        else:
+            reason = _STOP_REASONS.get(d["reason"], "signal")
+            why = reason if d["reason"] in _STOP_REASONS else "external"
+            self._hedge_event(pos, d["time_utc"], "filled", d["volume"], leg.sl, leg.tp,
+                              fill_price=d["price"], reason=why)  # fmt: skip
+        pos.exit_reason = reason
+        self._position_flat(pos)
+
+    def _position_flat(self, pos: _Net) -> None:
+        """Record the position's trade once its MT5 position's deals close it (AC-40)."""
+        if any(leg.exited < leg.entered - _EPS for leg in pos.legs.values()):
+            return
+        self.trades.append(self._trade(pos, pos.id))
+        del self._hedged[pos.id]
+        for ticket in pos.legs:
+            self._stops_refused.pop(ticket, None)
+
+    def rename(self, ids: Mapping[int, tuple[int, str | None]]) -> None:
+        """Give the positions opened by the orders `ids` names, by their IDs here, the ID and
+        tag of the stored order each is (a resume's `_Rejoin`): a stored pending order MT5
+        filled while the run was down opens the position of that order (D-3). A stored pending
+        order still on MT5 becomes that order here, so its later fill opens that position."""
+        for old, (new, tag) in ids.items():
+            order = self._orders.pop(old, None)
+            if order is not None:
+                order = replace(order, id=new, tag=tag)
+                self._orders[new] = order
+                ticket = self._tickets.pop(old)
+                self._tickets[new] = ticket
+                self._awaiting[ticket] = order
+                if old in self._owed:
+                    self._owed[new] = self._owed.pop(old)
+            pos = self._hedged.pop(old, None)
+            if pos is not None:
+                pos.id, pos.tag = new, tag
+                self._hedged[new] = pos
+            for ticket, pid in list(self._ticket_ids.items()):
+                if pid == old:
+                    self._ticket_ids[ticket] = new
+        self.trades = [
+            replace(t, position_id=ids[t.position_id][0], tag=ids[t.position_id][1])
+            if t.position_id in ids
+            else t
+            for t in self.trades
+        ]
+
+    def _open_positions(self) -> list[_Net]:
+        """The `hedging` positions MT5 holds open, oldest first."""
+        held = [p for p in self._hedged.values() if self._leg(p).volume > 0]
+        return sorted(held, key=lambda p: (p.opened, p.id))
+
+    @staticmethod
+    def _leg(pos: _Net) -> _Leg:
+        return next(iter(pos.legs.values()))
+
+    def _info(self, pos: _Net) -> PositionInfo:
+        side = "long" if pos.direction == 1 else "short"
+        leg = self._leg(pos)
+        return PositionInfo(
+            side, leg.volume, _vwap(pos.entries), pos.opened, pos.sl, pos.tp, pos.id, pos.tag
+        )
+
+    def _named(self, what: str, position: int | None) -> _Net:
+        """The open `hedging` position `position` names, else ValueError."""
+        if position is None:
+            raise ValueError(f"{what}: position is needed with account.mode hedging")
+        found = None if isinstance(position, bool) else self._hedged.get(position)
+        if found is None or self._leg(found).volume <= 0:
+            raise ValueError(f"{what}: position {position!r} is not an open position")
+        return found
+
+    def _end_legs(self) -> list[tuple[Side, _Leg]]:
+        """The MT5 positions a stop closes or keeps, each with its side, oldest first."""
+        if self._hedging:
+            return [
+                ("buy" if p.direction == 1 else "sell", self._leg(p))
+                for p in self._open_positions()
+            ]
+        net = self._net
+        if net is None:
+            return []
+        side: Side = "buy" if net.direction == 1 else "sell"
+        return [(side, leg) for leg in self._open_legs()]
+
+    def _hedge_event(
+        self,
+        pos: _Net,
+        time: datetime,
+        event: EventName,
+        volume: float,
+        sl: float | None,
+        tp: float | None,
+        *,
+        fill_price: float | None = None,
+        reason: str | None = None,
+    ) -> None:
+        self.events.append(
+            OrderEvent(None, time, event, "position", _closing_side(pos.direction), volume, None,
+                       sl, tp, None, None, fill_price, reason, pos.id, pos.tag)
+        )  # fmt: skip
+
     def _reject(self, order: OrderInfo, reason: str) -> bool:
         self._orders.pop(order.id, None)
         self._record(order, order.time, "rejected", reason=reason)
@@ -796,6 +1161,13 @@ class LiveBroker:
             _, oid, order, time, _why = command
             self._orders[oid] = self._held(oid, order)  # still pending on MT5
             self._record(order, time, "rejected", reason=reason)
+        elif kind == "position_stops":
+            _, time, pid, sl, tp = command
+            self._unwant(pid)
+            pos = self._hedged.get(pid)
+            if pos is not None and self._leg(pos).volume > 0:
+                volume = self._leg(pos).volume
+                self._hedge_event(pos, time, "rejected", volume, sl, tp, reason=reason)
         else:
             _, time, sl, tp = command
             self._sl, self._tp = self._held_stops
@@ -828,6 +1200,9 @@ class LiveBroker:
         if self._ending:
             return
         self._cancel_owed(orders_now, now)
+        if self._hedging:  # no net position, so no stray (B1-independent-positions AC-43)
+            self._restop_positions(now)
+            return
         self._restop(now)
         self._close_strays()
 
@@ -876,6 +1251,12 @@ class LiveBroker:
             (d for d in deals if d["ticket"] not in self._seen),
             key=lambda d: (d["time_utc"], d["ticket"]),
         )
+        if self._hedging:
+            self._read_positions(deals, positions_now, now)
+            self._resolve_orders(orders_now, now)
+            opened = [p.opened for p in self._hedged.values()]
+            self.deals_from = min(opened, default=now) - _LOOKBACK
+            return orders_now
         self._fresh = set()
         for d in deals:
             self._seen.add(d["ticket"])
@@ -931,6 +1312,7 @@ class LiveBroker:
         if net is None:
             first_sl, first_tp = self._entry_stops(d["time_utc"], d["side"], order)
             net = self._net = _Net(direction, d["time_utc"], first_sl, first_tp)
+            net.id, net.tag = self._entry_identity(d["time_utc"], d["side"], order)
             self._sl, self._tp = self._held_stops = order.sl, order.tp
         else:
             sl = self._sl if order.sl is None else order.sl
@@ -986,7 +1368,7 @@ class LiveBroker:
         side = _closing_side(net.direction)
         self.events.append(
             OrderEvent(None, d["time_utc"], "filled", "position", side, d["volume"],
-                       None, leg.sl, leg.tp, None, None, d["price"], reason)
+                       None, leg.sl, leg.tp, None, None, d["price"], reason, None, net.tag)
         )  # fmt: skip
 
     @staticmethod
@@ -1019,6 +1401,7 @@ class LiveBroker:
         if net is None:
             first_sl, first_tp = self._entry_stops(time, p["side"], order)
             net = self._net = _Net(direction, time, first_sl, first_tp)
+            net.id, net.tag = self._entry_identity(time, p["side"], order)
             self._sl, self._tp = self._held_stops = sl, tp
         price = round(p["price_open"], self.instrument.digits)
         leg = _Leg(p["ticket"], time, price, p["volume"], p["volume"], sl, tp)
@@ -1066,6 +1449,14 @@ class LiveBroker:
             return
         if any(leg.exited < leg.entered - _EPS for leg in net.legs.values()):
             return
+        self.trades.append(self._trade(net, None))
+        self._net = None
+        self._sl = self._tp = None
+        self._held_stops = (None, None)
+        self._stops_refused.clear()
+
+    def _trade(self, net: _Net, position_id: int | None) -> Trade:
+        """The trade of a closed position from MT5's deals (AC-20)."""
         d, avg = net.direction, _vwap(net.entries)
         total = round(sum(v for _, v in net.entries), _VOLUME_DIGITS)
         point = self.instrument.point
@@ -1073,14 +1464,11 @@ class LiveBroker:
         fees, swaps = round(net.commission, 2) + 0.0, round(net.swap, 2) + 0.0
         usd = round(net.profit + fees + swaps, 2) + 0.0
         assert net.exit_time is not None
-        self.trades.append(
-            Trade(d, net.opened, avg, net.exit_time, _vwap(net.exits), total, points + 0.0, usd,
-                  net.exit_reason, net.initial_sl, net.initial_tp, False, fees, swaps)
+        return Trade(
+            d, net.opened, avg, net.exit_time, _vwap(net.exits), total, points + 0.0, usd,
+            net.exit_reason, net.initial_sl, net.initial_tp, False, fees, swaps, position_id,
+            net.tag,
         )  # fmt: skip
-        self._net = None
-        self._sl = self._tp = None
-        self._held_stops = (None, None)
-        self._stops_refused.clear()
 
     def _resolve_orders(self, orders_now: dict[int, dict], now: datetime) -> None:
         """Pending orders gone from MT5 with no fill expired or were cancelled by hand (spec
@@ -1120,6 +1508,10 @@ class LiveBroker:
 
     # Helpers.
 
+    @property
+    def _hedging(self) -> bool:
+        return self._settings.mode == "hedging"
+
     def _see(self, t: datetime) -> None:
         if self._seen_until is None or t > self._seen_until:
             self._seen_until = t
@@ -1133,6 +1525,16 @@ class LiveBroker:
             if e.time == time and e.side == side:
                 return e.sl, e.tp
         return order.sl, order.tp
+
+    def _entry_identity(
+        self, time: datetime, side: str, order: OrderInfo
+    ) -> tuple[int, str | None]:
+        """The position's ID and tag: those of its stored entry fill when a resumed run adopts
+        it, else `order`'s (B1-independent-positions AC-5, AC-6)."""
+        for e in self._stored_fills:
+            if e.time == time and e.side == side and e.order_id is not None:
+                return e.order_id, e.tag
+        return order.id, order.tag
 
     def _same(self, a: float | None, b: float | None) -> bool:
         """Two prices or stops MT5 holds as one: both none, or within half a point."""
@@ -1189,11 +1591,16 @@ class LiveBroker:
         *,
         fill_price: float | None = None,
         reason: str | None = None,
+        position_id: int | None = None,
     ) -> None:
+        """`position_id` is the position a `hedging` entry fill opened; a `hedging` close
+        order's events carry the position it names (B1-independent-positions AC-24)."""
         o = order
+        if position_id is None:
+            position_id = self._targets.get(o.id)
         self.events.append(
             OrderEvent(o.id, time, event, o.type, o.side, o.volume, o.price, o.sl, o.tp,
-                       o.expires, o.oco, fill_price, reason)
+                       o.expires, o.oco, fill_price, reason, position_id, o.tag)
         )  # fmt: skip
 
     def _position_event(
@@ -1209,5 +1616,5 @@ class LiveBroker:
         side = _closing_side(self._net.direction) if self._net is not None else "sell"
         self.events.append(
             OrderEvent(None, time, event, "position", side, volume, None, sl, tp, None, None,
-                       None, reason)
+                       None, reason, None, self._net.tag if self._net is not None else None)
         )  # fmt: skip

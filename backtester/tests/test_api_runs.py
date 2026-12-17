@@ -245,7 +245,7 @@ def test_ac12_run_gives_record_metrics_and_chart_flag(api: TestClient) -> None:
     assert r.status_code == 200
     assert r.json() == {
         "record": record(FULL), "metrics": METRICS, "chart": True, "quality": QUALITY,
-        "refused_orders": [], "position": None, "terminal_off_since": None,
+        "refused_orders": [], "position": None, "open_positions": None, "terminal_off_since": None,
         "stop_requested": None,
     }  # fmt: skip
 
@@ -266,7 +266,7 @@ def test_ac12_null_win_rate_stays_null(runs: Path, api: TestClient) -> None:
 # AC-13
 
 
-def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
+def test_ac13_ip_ac30_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
     r = api.get(f"/api/v1/runs/{FULL}/trades")
     assert r.status_code == 200
     assert r.json() == {
@@ -285,6 +285,8 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "initial_tp": None,
                 "number": 1,
                 "ambiguous": False,
+                "position_id": None,  # B1-independent-positions AC-25: null in netting
+                "tag": None,
                 "r": None,
             },
             {
@@ -301,6 +303,8 @@ def test_ac13_trades_in_file_order_with_iso_utc_times(api: TestClient) -> None:
                 "initial_tp": None,
                 "number": 2,
                 "ambiguous": False,
+                "position_id": None,  # B1-independent-positions AC-25: null in netting
+                "tag": None,
                 "r": None,
             },
         ],
@@ -530,7 +534,7 @@ def test_a_two_timeframe_run_gives_its_timeframes_and_elements(api: TestClient) 
     assert r.status_code == 200
     assert r.json() == {
         "record": two_frames_record(), "metrics": METRICS, "chart": True, "quality": QUALITY,
-        "refused_orders": [], "position": None, "terminal_off_since": None,
+        "refused_orders": [], "position": None, "open_positions": None, "terminal_off_since": None,
         "stop_requested": None,
     }  # fmt: skip
 
@@ -593,7 +597,7 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
     body = api.get(f"/api/v1/runs/{new}").json()
     assert body == {
         "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": [],
-        "position": None, "terminal_off_since": None,
+        "position": None, "open_positions": None, "terminal_off_since": None,
         "stop_requested": None,
     }  # fmt: skip
 
@@ -601,7 +605,7 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
 # B2-run-viewer AC-5–AC-8, AC-59, AC-60: trades with four reasons, orders and equity columns
 
 ORDER_COLUMNS = ["order_id", "time", "event", "type", "side", "volume", "price", "sl", "tp",
-                 "expires", "oco", "fill_price", "reason"]  # fmt: skip
+                 "expires", "oco", "fill_price", "reason", "position_id", "tag"]  # fmt: skip
 ORDERS_RUN = "01JFZ0000000000000000000QR"
 REASONS = ("signal", "stop_loss", "take_profit", "end_of_run")
 
@@ -651,7 +655,9 @@ def test_requester_and_name_reach_the_record(runs: Path, api: TestClient) -> Non
     assert "name" not in old["strategy"] and "requester" not in old
 
 
-def test_orders_as_columns_in_file_order_with_unix_seconds(runs: Path, api: TestClient) -> None:
+def test_ip_ac30_orders_as_columns_in_file_order_with_unix_seconds(
+    runs: Path, api: TestClient
+) -> None:
     placed = order(
         1, "limit", price=1.08, sl=1.07, tp=1.09, oco="g1", expires=T + timedelta(hours=2)
     )

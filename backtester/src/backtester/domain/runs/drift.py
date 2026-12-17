@@ -311,6 +311,7 @@ def _trades(side: DriftSide, orders: _Orders, cutoff: datetime, *, replay: bool)
     the position the run's fills leave at the cut-off with no trade row yet."""
     used: set[int] = set()
     out: list[_Trade] = []
+    hedging = any(e.get("position_id") is not None for e in side.orders)
     for i, r in enumerate(side.trades):
         if r["entry_time"] > cutoff:
             continue
@@ -333,9 +334,9 @@ def _trades(side: DriftSide, orders: _Orders, cutoff: datetime, *, replay: bool)
             )
         )
     if not replay:
-        held = _held(side.orders, cutoff)
-        if held is not None and held[0] not in used and not any(t.is_open for t in out):
-            _, direction, at, price, volume = held
+        for oid, direction, at, price, volume in _held(side.orders, cutoff):
+            if oid in used or (not hedging and any(t.is_open for t in out)):
+                continue
             key = _entry_key(orders, at, _buy_or_sell(direction), used)
             out.append(_Trade(None, direction, at, price, None, None, OPEN, volume, None, 0, key))
     return out
@@ -354,12 +355,48 @@ def _entry_key(
 
 def _held(
     events: Sequence[Mapping[str, Any]], cutoff: datetime
-) -> tuple[int | None, int, datetime, float, float] | None:
-    """The position the run's fills up to the cut-off leave open: its first fill's order ID,
-    direction, first fill time, average entry price and volume entered; None when flat. A
-    `close` fill with no volume closes the whole position."""
+) -> list[tuple[int | None, int, datetime, float, float]]:
+    """The positions the run's fills up to the cut-off leave open: each one's first fill's order
+    ID, direction, first fill time, average entry price and volume entered. Netting leaves at
+    most one; in `hedging` mode, where fills carry a `position_id`, every position still open,
+    by that ID, oldest first (B1-independent-positions AC-45). A `close` fill with no volume
+    closes the whole position."""
     fills = [e for e in events if e["event"] == "filled" and e["time"] <= cutoff]
     fills.sort(key=lambda e: e["time"])  # stable: file order within a time
+    if any(e.get("position_id") is not None for e in fills):
+        return _held_hedging(fills)
+    held = _held_netting(fills)
+    return [] if held is None else [held]
+
+
+def _held_hedging(
+    fills: Sequence[Mapping[str, Any]],
+) -> list[tuple[int | None, int, datetime, float, float]]:
+    entered: dict[int, tuple[int | None, int, datetime, float]] = {}
+    left: dict[int, float] = {}
+    for e in fills:
+        pid = e.get("position_id")
+        if pid is None:
+            continue
+        if e["type"] in ENTRY_TYPES:
+            price = e["fill_price"] if e["fill_price"] is not None else e["price"]
+            sign = 1 if e["side"] == "buy" else -1
+            entered[pid] = (e["order_id"], sign, e["time"], price)
+            left[pid] = round(left.get(pid, 0.0) + e["volume"], _VOLUME_DIGITS)
+        elif pid in left:
+            left[pid] = (
+                0.0 if e["volume"] is None else round(left[pid] - e["volume"], _VOLUME_DIGITS)
+            )
+    return [
+        (*entered[pid][:3], entered[pid][3], volume)
+        for pid, volume in sorted(left.items())
+        if volume > 0
+    ]
+
+
+def _held_netting(
+    fills: Sequence[Mapping[str, Any]],
+) -> tuple[int | None, int, datetime, float, float] | None:
     net = 0.0
     opened: tuple[int | None, int, datetime] | None = None
     entered: list[tuple[float, float]] = []

@@ -55,7 +55,7 @@ from backtester.domain.market.live_steps import LiveSteps
 from backtester.domain.market.steps import Step, lowest_first
 from backtester.domain.market.terminal import DEMO, MARGIN_MODES, TRADE_MODES, mode_name
 from backtester.domain.market.timeframe import Timeframe
-from backtester.domain.metrics.metrics import EquityPoint, equity_curve, metrics
+from backtester.domain.metrics.metrics import EquityPoint, equity_curve, metrics, position_metrics
 from backtester.domain.refdata.definition import DatasetDefinition
 from backtester.domain.runs.index import IndexRow, index_row
 from backtester.domain.runs.live_events import (
@@ -482,6 +482,8 @@ def fail_stored(
         record["status"] = "failed"
         live = record.setdefault("live", {})
         live.update(ended_utc=iso_utc(now), ended="error", error=error, position=None)
+        if "open_positions" in live:  # a hedging run's (B1-independent-positions D-10)
+            live["open_positions"] = None
         record.pop("record_sha256", None)
         record["record_sha256"] = record_sha256(record)
         runs.seal(run_id, record, [*stored.log, failed_row(now, error)])  # AC-9
@@ -733,6 +735,8 @@ class _LiveRun:
         instrument = p.instrument(first)
         self.instrument = instrument
         self.balance = config.account_settings().balance
+        # B1-independent-positions: positions of their own, on MT5 too (D-8)
+        self.hedging = config.account_settings().mode == "hedging"
         declared = _declared(request.strategy, request.params)
         sizing, costs = config.sizing(), config.cost_settings()
         specs = p.specs.data
@@ -822,11 +826,17 @@ class _LiveRun:
                 + [t.exit_time for t in stored.trades]
                 + ([self.traded[1]] if self.traded else [])
             )
-            self.rejoin = _Rejoin(stored.orders, cut, _open_entry(stored))
+            hedging = self.hedging
+            self.rejoin = _Rejoin(
+                stored.orders, cut, _open_entry(stored, hedging), renumbered=hedging
+            )
             live = self.record["live"]
             strays = {int(t): usd for t, usd in live.get("strays", [])}
             open_strays = [int(t) for t in live.get("open_strays", [])]
-            self.live.resume_from(stored.trades, stored.orders, cut, strays, open_strays)
+            tickets = {int(t): (int(i), tag) for t, i, tag in live.get("tickets", [])}
+            self.live.resume_from(
+                stored.trades, stored.orders, cut, strays, open_strays, tickets=tickets
+            )
         self._event("restarted", None)
         log(self._entry("live_run_resumed"))
 
@@ -906,6 +916,8 @@ class _LiveRun:
         record["datasets"] = [used[name].record() for name in sorted(used)]
         if "live" in record:
             record["live"]["position"] = self._position(record)
+            if self.hedging:
+                record["live"]["open_positions"] = self._open_positions(record)
         record.pop("record_sha256", None)
         record["record_sha256"] = record_sha256(record)
 
@@ -923,6 +935,22 @@ class _LiveRun:
             "side": position.side,
             "volume": position.volume,
             "price": position.avg_price,
+            "floating_usd": account.equity - account.balance,
+            "as_of": record["period"]["end_utc"],
+        }
+
+    def _open_positions(self, record: dict) -> dict | None:
+        """A hedging run's open positions as its account reads them at the record's period end:
+        how many and their floating P&L together; null while it holds none and once the run has
+        ended (B1-independent-positions AC-53, D-10). Its `position` is null."""
+        if record["status"] != "running":
+            return None
+        broker = self.engine.broker
+        if not broker.positions:
+            return None
+        account = broker.account
+        return {
+            "count": len(broker.positions),
             "floating_usd": account.equity - account.balance,
             "as_of": record["period"]["end_utc"],
         }
@@ -1122,6 +1150,8 @@ class _LiveRun:
             self._take()
             self.new_orders.extend(rejoin.vanished(t))
             rejoin.joined = True
+            if self.hedging:
+                live.rename(rejoin.renamed)
 
     def _lost(self, error: Exception) -> None:
         """A read or write that got no answer. Once none answered for `OUTAGE`, the outage gets
@@ -1235,8 +1265,16 @@ class _LiveRun:
 
     # Writing.
 
-    def _metrics(self, trades: list[Trade]) -> dict:
-        return metrics(trades, self.balance, self.instrument.point, self._day).as_dict()
+    def _metrics(self, trades: list[Trade], orders: Sequence[OrderEvent] = ()) -> dict:
+        """The run's metrics; a hedging run's also hold `max_open_positions` and
+        `peak_open_risk_usd` of its trades and order events, through its last M1 bar
+        (B1-independent-positions AC-26–AC-28, D-6, plan 1.5)."""
+        measured = metrics(trades, self.balance, self.instrument.point, self._day).as_dict()
+        if not self.hedging:
+            return measured
+        last = self.last_m1 or self.state.started_utc
+        most, peak = position_metrics(trades, list(orders), last, self.instrument.contract_size)
+        return measured | {"max_open_positions": most, "peak_open_risk_usd": peak}
 
     def _write(self, *, seal: bool = False) -> None:
         """Write the folder and the index row, and seal the folder with `seal` (AC-33). The
@@ -1281,8 +1319,10 @@ class _LiveRun:
         if self.live is not None and self.live.strays:  # their P&L, for a resume (AC-22)
             self.record["live"]["strays"] = sorted([t, u] for t, u in self.live.strays.items())
             self.record["live"]["open_strays"] = self.live.open_strays  # never adopted (AC-19)
+        if self.live is not None and self.hedging:  # B1-independent-positions AC-41, 1.6
+            self.record["live"]["tickets"] = self.live.tickets
         self._stamp(self.record)
-        measured = self._metrics(trades)
+        measured = self._metrics(trades, kept.orders + orders)
         log = run_log(
             self.warnings,
             None,
@@ -1566,10 +1606,24 @@ def _left_text(x: Left) -> str:
     return text if x.error is None else f"{text}; not closed: {x.error}"
 
 
-def _open_entry(stored: StoredLive) -> datetime | None:
-    """The first entry fill of the position the folder holds open, or None: the run holds one
-    position at a time, so it is the first entry at or after the last stored trade's exit (a
-    trade's own entry at that time only reads its deals once more)."""
+def _open_entry(stored: StoredLive, hedging: bool = False) -> datetime | None:
+    """The first entry fill of the positions the folder holds open, or None: a netting run holds
+    one position at a time, so it is the first entry at or after the last stored trade's exit (a
+    trade's own entry at that time only reads its deals once more); a hedging run's are the
+    entries of the positions with no stored trade (B1-independent-positions AC-41)."""
+    if hedging:
+        traded = {t.position_id for t in stored.trades}
+        return min(
+            (
+                e.time
+                for e in stored.orders
+                if e.event == "filled"
+                and e.type in ("market", "limit", "stop")
+                and e.position_id is not None
+                and e.position_id not in traded
+            ),
+            default=None,
+        )
     closed = max((t.exit_time for t in stored.trades), default=None)
     return min(
         (
@@ -1603,10 +1657,20 @@ class _Rejoin:
     as is any other event at or before `cut`. An adopted order that is a stored pending order,
     still on MT5 or filled by MT5 while the run was down, takes that order's ID, and its
     `placed` is not repeated; a stored pending order gone from MT5 with no fill is recorded
-    expired or cancelled (`vanished`). The broker's other order IDs move past the stored ones.
-    `opened` is the first entry of the position the folder holds open, or None."""
+    expired or cancelled (`vanished`). The broker's other order IDs move past the stored ones,
+    or with `renumbered` the broker numbers them past the stored ones itself, as a hedging run's
+    broker does, whose positions keep their stored IDs (B1-independent-positions 1.6); an event's
+    position ID follows its order's. `opened` is the first entry of the positions the folder
+    holds open, or None."""
 
-    def __init__(self, stored: list[OrderEvent], cut: datetime, opened: datetime | None) -> None:
+    def __init__(
+        self,
+        stored: list[OrderEvent],
+        cut: datetime,
+        opened: datetime | None,
+        *,
+        renumbered: bool = False,
+    ) -> None:
         self.cut, self.opened = cut, opened
         last: dict[int, OrderEvent] = {}
         held: dict[int, OrderEvent] = {}  # the last `placed` or `changed`: what MT5 holds
@@ -1619,7 +1683,7 @@ class _Rejoin:
                 held[e.order_id] = e
             if e.event == "placed":
                 placed.setdefault(e.order_id, e.time)
-        self.offset = max(last, default=0)
+        self.offset = 0 if renumbered else max(last, default=0)
         self.open = {
             i: held[i]
             for i, e in last.items()
@@ -1629,6 +1693,8 @@ class _Rejoin:
         }
         self.ids: dict[int, int | None] = {}  # broker ID -> stored ID; None: a replay, dropped
         self.matched: set[int] = set()  # broker IDs that took a stored order's ID
+        # broker ID -> the stored order's ID and tag, of those that took a stored order's ID
+        self.renamed: dict[int, tuple[int, str | None]] = {}
         self.taken = 0  # broker events taken
         self.joined = False  # the first read of MT5 after the resume is taken
 
@@ -1637,6 +1703,9 @@ class _Rejoin:
         new, self.taken = events[self.taken :], len(events)
         out = []
         for k, e in enumerate(new):
+            if e.position_id in self.renamed:
+                pid, tag = self.renamed[e.position_id]
+                e = replace(e, position_id=pid, tag=tag)
             if e.order_id is None:  # a position's event
                 if e.time > self.cut:
                     out.append(e)
@@ -1649,6 +1718,8 @@ class _Rejoin:
                 continue
             if first and e.order_id in self.matched:  # the stored `placed` stands
                 continue
+            if e.order_id in self.renamed:
+                e = replace(e, tag=self.renamed[e.order_id][1])
             out.append(replace(e, order_id=oid))
         return out
 
@@ -1682,7 +1753,7 @@ class _Rejoin:
             found = None
         if found is None:
             return oid + self.offset
-        del self.open[found]
+        self.renamed[oid] = (found, self.open.pop(found).tag)
         self.matched.add(oid)
         return found
 

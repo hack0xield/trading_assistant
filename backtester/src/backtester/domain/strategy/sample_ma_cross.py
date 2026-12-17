@@ -6,7 +6,9 @@ Declares both averages as `line` elements `SMA <fast>` and `SMA <slow>` and reco
 first bar each is defined on (B1-minimal-chart AC-5; B1-strategy-sdk AC-39).
 It is built from the shared parts (B1-shared-parts AC-29): the session and volatility filters, the
 volume by `risk.mode`, and the four exits. A refused cross still closes an opposite position
-(AC-30); a refusal by `size` records `entry blocked` with its reason (AC-17)."""
+(AC-30); a refusal by `size` records `entry blocked` with its reason (AC-17).
+In `hedging` mode each allowed cross opens a position of its own and closes none, so positions
+end by their stops, the exits or the end of the run (B1-independent-positions AC-47, D-9)."""
 
 from __future__ import annotations
 
@@ -77,6 +79,7 @@ class SampleMaCross(Strategy):
     Params = SampleMaCrossParams
     timeframe_count = (1, 1)
     sizes_by_risk = True
+    supports_hedging = True  # B1-independent-positions AC-46; netting results unchanged: version 1
 
     @classmethod
     def config_problem(
@@ -134,7 +137,10 @@ class SampleMaCross(Strategy):
             self._go(ctx, "short", close, gone)
 
     def _go(self, ctx: Context, side: str, close: float, gone: bool) -> None:
-        held = None if gone or ctx.position is None else ctx.position.side
+        if ctx.account_mode == "hedging":
+            held = None  # D-9: a cross closes no position
+        else:
+            held = None if gone or ctx.position is None else ctx.position.side
         if held == side:
             return
         if held is not None:

@@ -57,7 +57,8 @@ def _seconds(t: datetime | None) -> int | None:
 
 
 def order_data(e: OrderEvent) -> dict:
-    """A trade signal's `order`: the order event as the run's orders table holds it (AC-17)."""
+    """A trade signal's `order`: the order event as the run's orders table holds it (AC-17),
+    with its position ID and tag (B1-independent-positions AC-36)."""
     return {
         "order_id": e.order_id,
         "time": _seconds(e.time),
@@ -72,6 +73,8 @@ def order_data(e: OrderEvent) -> dict:
         "oco": e.oco,
         "fill_price": e.fill_price,
         "reason": e.reason,
+        "position_id": e.position_id,
+        "tag": e.tag,
     }
 
 

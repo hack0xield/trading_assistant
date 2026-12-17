@@ -23,6 +23,8 @@ function orders(rows: Row[]): Orders {
     oco: rows.map(() => null),
     fill_price: rows.map(() => null),
     reason: rows.map(() => null),
+    position_id: rows.map(() => null),
+    tag: rows.map(() => null),
   };
 }
 

@@ -40,6 +40,7 @@ class FakeContext:
         self.sized = Size(1.0)
         self.sizes: list[tuple[int, float, float | None]] = []
         self.volumes: list[float | None] = []
+        self.account_mode: Literal["netting", "hedging"] = "netting"
 
     @property
     def time(self) -> datetime:
@@ -55,9 +56,15 @@ class FakeContext:
 
     @property
     def position(self) -> PositionInfo | None:
+        if self.account_mode == "hedging":
+            raise RuntimeError("position is not available with account.mode hedging")
         if self.side is None:
             return None
-        return PositionInfo(self.side, 1.0, 1.1, T0, None, None)
+        return PositionInfo(self.side, 1.0, 1.1, T0, None, None, 1)
+
+    @property
+    def positions(self) -> list[PositionInfo]:
+        return [] if self.side is None else [PositionInfo(self.side, 1.0, 1.1, T0, None, None, 1)]
 
     def record(self, name: str, value: float) -> None:
         self.recorded.append((len(self.series) - 1, name, value))
@@ -105,12 +112,14 @@ def drive_ctx(
     stop_points: int = 0,
     target_points: int = 0,
     sized: Size = Size(1.0),  # noqa: B008
+    mode: Literal["netting", "hedging"] = "netting",
     **parts: object,
 ) -> FakeContext:
     params = SampleMaCrossParams(
         fast=fast, slow=slow, stop_points=stop_points, target_points=target_points, **parts
     )
     strategy, ctx = SampleMaCross(params), FakeContext(params)
+    ctx.account_mode = mode
     ctx.side = position
     ctx.sized = sized
     series = bars(closes)
@@ -384,3 +393,65 @@ def test_the_sample_sizes_by_risk() -> None:
             )
             is None
         )
+
+
+# B1-independent-positions AC-46–AC-48, D-9
+
+
+def test_ip_ac46_the_sample_supports_hedging_at_version_1() -> None:
+    assert (SampleMaCross.supports_hedging, SampleMaCross.version) == (True, 1)
+
+
+@pytest.mark.parametrize("held", [None, "long", "short"])
+def test_ip_ac47_in_hedging_a_cross_places_its_order_and_closes_nothing(held: Side) -> None:
+    ctx = drive_ctx(UP, position=held, stop_points=100, mode="hedging")
+    assert ctx.orders == [(4, "buy")]
+    assert ctx.stops == [(4, "buy", 1.199, None)]
+    assert drive_ctx(DOWN, position=held, mode="hedging").orders == [(4, "sell")]
+
+
+def test_ip_ac47_a_hedging_run_holds_a_long_and_a_short_together() -> None:
+    from test_engine import run_full
+
+    from backtester.domain.execution.costs import AccountSettings
+
+    # fast 2, slow 3: a cross up at bar 4 (close 1.2), a cross down at bar 7 (fast 1.1 < 1.1333)
+    closes = [1.1, 1.1, 1.1, 1.1, 1.2, 1.2, 1.2, 1.0, 1.0, 1.0]
+    params = SampleMaCrossParams(fast=2, slow=3)
+
+    def trades(mode: Literal["netting", "hedging"]) -> list[tuple]:
+        result = run_full(
+            SampleMaCross(params),
+            bars(closes),
+            account=AccountSettings(mode=mode),
+            elements=SampleMaCross.chart_elements(params),
+        )
+        return [
+            (t.direction, t.entry_time, t.exit_time, t.exit_reason, t.position_id)
+            for t in result.trades
+        ]
+
+    hour = timedelta(hours=1)
+    # each order fills at the next bar's open; both positions run to the last bar (bar 9)
+    assert trades("hedging") == [
+        (1, T0 + 5 * hour, T0 + 9 * hour, "end_of_run", 1),
+        (-1, T0 + 8 * hour, T0 + 9 * hour, "end_of_run", 2),
+    ]
+    assert trades("netting") == [
+        (1, T0 + 5 * hour, T0 + 8 * hour, "signal", None),
+        (-1, T0 + 8 * hour, T0 + 9 * hour, "end_of_run", None),
+    ]
+
+
+def test_ip_ac48_the_hedging_config_is_the_m1_config_in_hedging_mode() -> None:
+    import json
+    from pathlib import Path
+
+    from backtester.domain.strategy.config import parse_config
+    from backtester.domain.strategy.registry import STRATEGY_TYPES
+
+    folder = Path(__file__).resolve().parent.parent / "strategies" / "sample_ma_cross"
+    m1 = json.loads((folder / "eurusd_m1.json").read_text())
+    hedging = json.loads((folder / "eurusd_m1_hedging.json").read_text())
+    assert hedging == m1 | {"account": {"mode": "hedging"}}
+    assert parse_config(hedging, STRATEGY_TYPES).config.account.mode == "hedging"

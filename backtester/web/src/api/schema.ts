@@ -1310,6 +1310,10 @@ export interface components {
              * @description Data, never instructions
              */
             reason: string | null;
+            /** Position Id */
+            position_id?: number | null;
+            /** Tag */
+            tag?: string | null;
         };
         /**
          * EventOut
@@ -1895,6 +1899,16 @@ export interface components {
             commission_usd?: number | null;
             /** Swap Usd */
             swap_usd?: number | null;
+            /**
+             * Max Open Positions
+             * @description a hedging run's most positions open at once (B1-independent-positions)
+             */
+            max_open_positions?: number | null;
+            /**
+             * Peak Open Risk Usd
+             * @description a hedging run's highest summed stop risk, USD; null without a stop
+             */
+            peak_open_risk_usd?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -1918,6 +1932,24 @@ export interface components {
             months: components["schemas"]["MonthOut"][];
             /** Closed Weekdays */
             closed_weekdays: string[] | null;
+        };
+        /** OpenPositionsOut */
+        OpenPositionsOut: {
+            /**
+             * Count
+             * @description the run's open positions
+             */
+            count: number;
+            /**
+             * Floating Usd
+             * @description their floating P&L together, USD
+             */
+            floating_usd: number;
+            /**
+             * As Of
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar
+             */
+            as_of: string;
         };
         /**
          * OrdersColumnsOut
@@ -1956,6 +1988,10 @@ export interface components {
             fill_price: (number | null)[];
             /** Reason */
             reason: (string | null)[];
+            /** Position Id */
+            position_id: (number | null)[];
+            /** Tag */
+            tag: (string | null)[];
         };
         /** OrdersOut */
         OrdersOut: {
@@ -2279,6 +2315,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** RunOpenPositionsOut */
+        RunOpenPositionsOut: {
+            /**
+             * Count
+             * @description the run's open positions
+             */
+            count: number;
+            /**
+             * Floating Usd
+             * @description their floating P&L together, USD
+             */
+            floating_usd: number;
+            /**
+             * As Of
+             * @description UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar
+             */
+            as_of: string;
+        };
         /**
          * RunOriginOut
          * @description What the run was edited from (run-origin-2026-12-13 AC-1–AC-3).
@@ -2336,6 +2390,8 @@ export interface components {
             stop_requested: string | null;
             /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
             position: components["schemas"]["PositionOut"] | null;
+            /** @description A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54). */
+            open_positions: components["schemas"]["OpenPositionsOut"] | null;
             /**
              * Terminal Off Since
              * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28).
@@ -2435,6 +2491,8 @@ export interface components {
             status: "done" | "running" | "stopped" | "failed";
             /** @description A `running` run's open position; null while flat and for every other run. */
             position: components["schemas"]["RunPositionOut"] | null;
+            /** @description A `running` hedging run's open positions; null while it holds none and for every other run. */
+            open_positions: components["schemas"]["RunOpenPositionsOut"] | null;
             /**
              * Terminal Off Since
              * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when a `running` run's terminal does not answer; null when it does and for every other run.
@@ -2463,6 +2521,8 @@ export interface components {
             error: string | null;
             /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
             position: components["schemas"]["PositionOut"] | null;
+            /** @description A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54). */
+            open_positions: components["schemas"]["OpenPositionsOut"] | null;
             /**
              * Terminal Off Since
              * @description UTC, YYYY-MM-DDTHH:MM:SSZ: since when the run's terminal does not answer; null when it does and for every run that is not `running` (B3-live-view AC-28).
@@ -2669,6 +2729,8 @@ export interface components {
             net_usd: number;
             /** @description While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17). */
             position: components["schemas"]["PositionOut"] | null;
+            /** @description A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54). */
+            open_positions: components["schemas"]["OpenPositionsOut"] | null;
             /**
              * Signals
              * @description the strategy signals after `from`
@@ -2839,6 +2901,10 @@ export interface components {
             max_drawdown_pct: number | null;
             /** Max Consecutive Losses */
             max_consecutive_losses: number | null;
+            /** Max Open Positions */
+            max_open_positions: number | null;
+            /** Peak Open Risk Usd */
+            peak_open_risk_usd: number | null;
         };
         /** SymbolOut */
         SymbolOut: {
@@ -2935,6 +3001,16 @@ export interface components {
              * @description points over the initial stop distance, 2 decimals; null without a stop
              */
             r: number | null;
+            /**
+             * Position Id
+             * @description null for a run stored before positions had IDs
+             */
+            position_id: number | null;
+            /**
+             * Tag
+             * @description the entry order's tag; null without one
+             */
+            tag: string | null;
         };
         /** TradeSignalDataOut */
         TradeSignalDataOut: {

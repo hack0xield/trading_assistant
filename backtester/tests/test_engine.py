@@ -812,6 +812,8 @@ def test_the_context_offers_exactly_its_members() -> None:
         "daily_close",
         "bars",
         "position",
+        "positions",  # B1-independent-positions AC-4
+        "account_mode",  # B1-independent-positions 1.4: the account's, not the run kind
         "account",
         "volume_rules",  # B1-shared-parts AC-44
         "size",  # AC-15
@@ -835,7 +837,7 @@ def test_the_context_offers_exactly_its_members() -> None:
     }
     # Nothing public tells the run kind (D-2).
     words = ("kind", "mode", "live", "backtest")
-    assert not any(w in n for n in names for w in words)
+    assert not any(w in n for n in names - {"account_mode"} for w in words)
 
 
 # AC-12
@@ -1076,7 +1078,7 @@ class Calls(Strategy):
     def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
         now = ctx.time
         assert now is not None
-        self.positions[now] = ctx.position
+        self.positions[now] = ctx.position if ctx.account_mode == "netting" else None
         self.orders[now] = ctx.orders
         self.trades[now] = ctx.trades
         if now in self.script:
@@ -1103,7 +1105,7 @@ def test_a_limit_is_first_considered_on_the_m1_bar_at_its_step_time() -> None:
     dip = (1.10000, 1.10000, 1.09900, 1.10000)
     strategy, result = run_calls({S1: lambda c: c.buy_limit(1.09950)}, hours({59: dip, 75: dip}))
     assert strategy.returned[S1] == 1
-    assert strategy.positions[S2] == PositionInfo("long", 1.0, 1.09950, minute(75), None, None)
+    assert strategy.positions[S2] == PositionInfo("long", 1.0, 1.09950, minute(75), None, None, 1)
     assert result.orders[:2] == [
         OrderEvent(1, S1, "placed", "limit", "buy", 1.0, price=1.09950),
         OrderEvent(1, minute(75), "filled", "limit", "buy", 1.0, price=1.09950, fill_price=1.09950),
@@ -1548,3 +1550,132 @@ def test_ac_24_stepped_engine_equals_the_engine_trading_from_the_start_for_rando
     price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int
 ) -> None:
     check_stepped_equals_warm_run(price_seed, parts, seed, cut)
+
+
+# B1-independent-positions: the account mode and the position surface of the context
+
+HEDGING = AccountSettings(mode="hedging")
+
+
+def test_ip_ac4_ip_ac5_the_context_lists_the_open_position_with_the_id_of_its_entry() -> None:
+    # Minute 60 (11:00) opens the long at the ask open 1.10010; S2 sees it.
+    def enter(c: Context) -> object:
+        return [c.positions, c.buy(sl=1.0, tp=1.2, tag="z1")]
+
+    strategy, _ = run_calls({S1: enter, S2: lambda c: c.positions})
+    before, oid = strategy.returned[S1]  # type: ignore[misc]
+    assert before == [] and oid == 1
+    assert strategy.returned[S2] == [
+        PositionInfo("long", 1.0, 1.10010, minute(60), 1.0, 1.2, 1, "z1")
+    ]
+
+
+def test_ip_ac4_ip_ac5_the_id_of_a_scaled_in_position_is_its_first_entrys() -> None:
+    def second(c: Context) -> object:
+        c.buy(tag="second")
+        return None
+
+    strategy, _ = run_calls(
+        {S1: lambda c: c.buy(tag="first"), S2: second, S3: lambda c: c.positions}
+    )
+    [pos] = strategy.returned[S3]  # type: ignore[misc]
+    assert (pos.id, pos.tag, pos.volume) == (1, "first", 2.0)
+
+
+def test_ip_ac6_the_tag_goes_to_the_events_and_the_trade_of_the_position() -> None:
+    _, result = run_calls({S1: lambda c: c.buy(tag="z1"), S2: lambda c: c.buy_limit(1.0, tag="z2")})
+    assert [(e.order_id, e.event, e.tag) for e in result.orders if e.order_id is not None] == [
+        (1, "placed", "z1"),
+        (1, "filled", "z1"),
+        (2, "placed", "z2"),
+        (2, "cancelled", "z2"),
+    ]
+    [exit_event] = [e for e in result.orders if e.type == "position"]
+    assert (exit_event.tag, exit_event.position_id) == ("z1", None)
+    assert [(t.tag, t.position_id) for t in result.trades] == [("z1", None)]
+
+
+def test_ip_ac6_an_untagged_order_gives_none() -> None:
+    _, result = run_calls({S1: lambda c: c.buy()})
+    assert {e.tag for e in result.orders} == {None}
+    assert [t.tag for t in result.trades] == [None]
+
+
+@pytest.mark.parametrize("tag", ["", "x" * 41, "a\nb", "a\x00", 5])
+@pytest.mark.parametrize(
+    "call", ["buy", "sell", "buy_limit", "sell_limit", "buy_stop", "sell_stop"]
+)
+def test_ip_ac7_a_bad_tag_fails_the_run_on_each_entry_call(call: str, tag: object) -> None:
+    def place(c: Context) -> object:
+        args = () if call in ("buy", "sell") else (1.1,)
+        return getattr(c, call)(*args, tag=tag)
+
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: place})
+    assert e.value.time_utc == S1 and "tag" in e.value.error
+
+
+def test_ip_ac7_a_tag_of_40_characters_is_taken() -> None:
+    strategy, _ = run_calls({S1: lambda c: c.buy(tag="x" * 40)})
+    assert strategy.returned[S1] == 1
+
+
+def test_ip_ac8_reading_position_in_hedging_fails_the_run_naming_positions() -> None:
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: lambda c: c.position}, account=HEDGING)
+    assert e.value.time_utc == S1 and "positions" in e.value.error
+
+
+def test_ip_ac8_account_mode_and_positions_are_readable_in_both_modes() -> None:
+    modes = {}
+    for mode, account in (("netting", AccountSettings()), ("hedging", HEDGING)):
+        strategy, _ = run_calls({S1: lambda c: (c.account_mode, c.positions)}, account=account)
+        modes[mode] = strategy.returned[S1]
+    assert modes == {"netting": ("netting", []), "hedging": ("hedging", [])}
+
+
+def test_ip_ac9_close_and_set_stops_name_the_position_in_netting_too() -> None:
+    def close_it(c: Context) -> object:
+        [pos] = c.positions
+        c.set_stops(1.0, None, position=pos.id)
+        return c.close(0.5, position=pos.id)
+
+    strategy, result = run_calls({S1: lambda c: c.buy(), S2: close_it})
+    assert strategy.returned[S2] == 2
+    assert [(t.volume, t.exit_reason) for t in result.trades] == [(1.0, "end_of_run")]
+    assert any(e.order_id == 2 and e.event == "filled" and e.volume == 0.5 for e in result.orders)
+
+
+@pytest.mark.parametrize("call", ["close", "set_stops"])
+def test_ip_ac9_in_hedging_close_and_set_stops_need_a_position(call: str) -> None:
+    def act(c: Context) -> object:
+        return c.close() if call == "close" else c.set_stops(1.0, None)
+
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: lambda c: c.buy(), S2: act}, account=HEDGING)
+    assert e.value.time_utc == S2 and "position is needed" in e.value.error
+
+
+@pytest.mark.parametrize("account", [AccountSettings(), HEDGING])
+@pytest.mark.parametrize("call", ["close", "set_stops"])
+def test_ip_ac10_a_position_that_is_not_open_fails_the_run(
+    call: str, account: AccountSettings
+) -> None:
+    def act(c: Context) -> object:
+        if call == "close":
+            return c.close(position=99)
+        return c.set_stops(1.0, None, position=99)
+
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: lambda c: c.buy(), S2: act}, account=account)
+    assert e.value.time_utc == S2 and "99 is not an open position" in e.value.error
+
+
+def test_ip_ac10_the_id_of_an_entry_still_waiting_is_not_an_open_position() -> None:
+    def both(c: Context) -> object:
+        oid = c.buy()
+        return c.close(position=oid)
+
+    with pytest.raises(StrategyFailed) as e:
+        run_calls({S1: both})
+    assert "not an open position" in e.value.error

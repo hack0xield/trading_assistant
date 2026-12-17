@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import ClassVar, Protocol
+from typing import ClassVar, Literal, Protocol
 
 from backtester.domain.execution.broker import OrderInfo, PositionInfo, Trade
 from backtester.domain.execution.costs import AccountInfo
@@ -99,7 +99,19 @@ class Context(Protocol):
 
     @property
     def position(self) -> PositionInfo | None:
-        """The open position, at most one, long or short (B1-execution AC-2, D-3)."""
+        """The open position, at most one, long or short (B1-execution AC-2, D-3); with
+        `account_mode` `hedging` it raises, naming `positions` (B1-independent-positions AC-8)."""
+        ...
+
+    @property
+    def positions(self) -> list[PositionInfo]:
+        """The open positions, oldest first, each with its `id`; in `netting` mode the one
+        position or none (B1-independent-positions AC-4)."""
+        ...
+
+    @property
+    def account_mode(self) -> Literal["netting", "hedging"]:
+        """The config's `account.mode`; also in `setup` (B1-independent-positions D-4)."""
         ...
 
     @property
@@ -109,13 +121,25 @@ class Context(Protocol):
         ...
 
     def buy(
-        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+        self,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        tag: str | None = None,
     ) -> int:
-        """A market buy at the ask open of the next M1 bar (B1-execution AC-10)."""
+        """A market buy at the ask open of the next M1 bar (B1-execution AC-10). Every entry call
+        takes an optional `tag` of 1 to 40 characters, which the position its fill opens carries
+        (B1-independent-positions AC-6, AC-7)."""
         ...
 
     def sell(
-        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+        self,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        tag: str | None = None,
     ) -> int:
         """A market sell at the bid open of the next M1 bar (B1-execution AC-10)."""
         ...
@@ -129,6 +153,7 @@ class Context(Protocol):
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         """A buy at `price` or lower (B1-execution AC-11); `oco` names a one-cancels-other group
         (AC-16)."""
@@ -143,6 +168,7 @@ class Context(Protocol):
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         """A sell at `price` or higher (B1-execution AC-11)."""
         ...
@@ -156,6 +182,7 @@ class Context(Protocol):
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         """A buy once the ask reaches `price` (B1-execution AC-12)."""
         ...
@@ -169,13 +196,15 @@ class Context(Protocol):
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         """A sell once the bid reaches `price` (B1-execution AC-12)."""
         ...
 
-    def close(self, volume: float | None = None) -> int:
+    def close(self, volume: float | None = None, position: int | None = None) -> int:
         """Close `volume` lots, or the whole position, at the next M1 open (B1-execution AC-19,
-        AC-20)."""
+        AC-20). `position` is the ID of an open position, needed with `account_mode` `hedging`
+        (B1-independent-positions AC-9, AC-10)."""
         ...
 
     def cancel(self, order_id: int) -> None:
@@ -187,9 +216,10 @@ class Context(Protocol):
         stop or the expiry (B1-execution AC-17)."""
         ...
 
-    def set_stops(self, sl: float | None, tp: float | None) -> None:
+    def set_stops(self, sl: float | None, tp: float | None, position: int | None = None) -> None:
         """Replace the open position's stop loss and take profit, None removing one; with no
-        position open it raises ValueError (B1-execution AC-22, 6.12)."""
+        position open it raises ValueError (B1-execution AC-22, 6.12). `position` as for
+        `close`."""
         ...
 
     @property
@@ -249,6 +279,8 @@ class Strategy:
     needs_daily_close: ClassVar[bool] = False
     # Whether a config may set `risk.mode` to `percent` or `money` (B1-shared-parts AC-18).
     sizes_by_risk: ClassVar[bool] = False
+    # Whether a config may set `account.mode` to `hedging` (B1-independent-positions AC-3, D-4).
+    supports_hedging: ClassVar[bool] = False
 
     def __init__(self, params: StrategyParams) -> None:
         self.params = params

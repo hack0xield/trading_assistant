@@ -1,5 +1,5 @@
 """Property tests of the simulated broker through the engine (B1-execution AC-51–AC-55, D-10;
-B1-costs-margin AC-6, AC-7, AC-14, AC-19, AC-26).
+B1-costs-margin AC-6, AC-7, AC-14, AC-19, AC-26; B1-independent-positions AC-49, AC-50).
 
 Hypothesis draws M1 bars with gaps of minutes, hours and a weekend, and a seed; a strategy on M5
 uses `random.Random(seed)` to make, at every step, random valid calls of every AC-1 kind. Each
@@ -7,7 +7,8 @@ case runs `run_engine` on all the bars with `period_end` the end of their last s
 again on the bars up to the end of a drawn server day with `period_end` that day's end (plan 1.15).
 
 Each case also draws cost settings (a fixed spread or the bars' own with a floor, commission,
-slippage, balance, leverage) and swap and margin terms. The oracles recompute commissions, slipped
+slippage, balance, leverage, account mode) and swap and margin terms. In `hedging` mode `close`
+and `set_stops` name a random open position. The oracles recompute commissions, slipped
 fill prices, free margin at each entry and the net result from the bars, events and trades.
 
 Instrument: 5 digits (point 0.00001), contract size 100,000.
@@ -17,11 +18,11 @@ import random
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from backtester.app.engine import EngineResult, run_engine
@@ -61,6 +62,7 @@ CALLS = (
     "signal",
 )
 TERMINAL = {"filled", "cancelled", "expired", "rejected"}
+LOTS = 8  # decimals of an open volume: volumes are lot counts, not float sums
 
 Gap = tuple[str, int]  # ("minutes" | "hours" | "weekend", size)
 
@@ -110,6 +112,7 @@ class Config:
     balance: float
     leverage: int
     terms: Terms
+    mode: str = "netting"
 
     @property
     def costs(self) -> CostSettings:
@@ -134,8 +137,15 @@ def terms_of(draw: st.DrawFn) -> Terms:
 
 
 configs = st.builds(
-    lambda spread, floor, comm, slip, balance, lev, terms: Config(
-        spread, 0 if spread is not None else floor, comm / 100, slip, float(balance), lev, terms
+    lambda spread, floor, comm, slip, balance, lev, terms, mode: Config(
+        spread,
+        0 if spread is not None else floor,
+        comm / 100,
+        slip,
+        float(balance),
+        lev,
+        terms,
+        mode,
     ),
     spread=st.one_of(st.none(), st.integers(0, 30)),
     floor=st.integers(0, 5),
@@ -144,6 +154,7 @@ configs = st.builds(
     balance=st.integers(100, 1_000_000),
     lev=st.integers(1, 1000),
     terms=terms_of(),
+    mode=st.sampled_from(("netting", "hedging")),
 )
 # Both entry rejections and fills are common at this account size.
 MIXED = Config(None, 2, 3.5, 5, 2_000.0, 100, Terms(1, -7.5, 2.1, 3, 0, 100_000.0, False))
@@ -154,13 +165,17 @@ gaps = st.one_of(
     st.tuples(st.just("weekend"), st.integers(0, 90)),
 )
 segments = st.lists(st.tuples(st.integers(1, 200), gaps), min_size=1, max_size=6)
+M1_GAP: Gap = ("minutes", 1)
+# Thursday 22:30 to Friday 00:40 server, then one bar at Monday 00:00 server
+FRIDAY_TO_MONDAY: list[tuple[int, Gap]] = [(131, ("weekend", 0)), (1, M1_GAP)]
 
 
 class RandomCalls(Strategy):
     """At each step, zero to four calls, each of a random AC-1 kind, with valid arguments: prices,
     stops and volumes above 0, `expires` after the step, `oco` only on pending orders, `cancel`
-    and `change` only of pending orders, `set_stops` only with a position open. Stops may be on
-    the wrong side, which the broker records as a rejection (AC-26–AC-28)."""
+    and `change` only of pending orders, `set_stops` only with a position open, which `close` and
+    `set_stops` name in `hedging` mode. Stops may be on the wrong side, which the broker records
+    as a rejection (AC-26–AC-28)."""
 
     type_id = "random_calls"
     version = 1
@@ -230,7 +245,11 @@ class RandomCalls(Strategy):
         self._pending(ctx, "sell_stop")
 
     def _close(self, ctx: Context) -> None:
-        ctx.close(self.r.choice((None, None, 0.1, 0.5, 1.0, 3.0)))
+        volume = self.r.choice((None, None, 0.1, 0.5, 1.0, 3.0))
+        if ctx.account_mode == "netting":
+            ctx.close(volume)
+        elif ctx.positions:
+            ctx.close(volume, position=self.r.choice(ctx.positions).id)
 
     def _cancel(self, ctx: Context) -> None:
         if ctx.orders:
@@ -256,9 +275,13 @@ class RandomCalls(Strategy):
         ctx.change(o.id, **changes)
 
     def _set_stops(self, ctx: Context) -> None:
-        pos = ctx.position
-        if pos is not None:
-            ctx.set_stops(*self._stops("buy" if pos.side == "long" else "sell", self._last(ctx)))
+        if ctx.account_mode == "netting":
+            pos = ctx.position
+            if pos is not None:
+                ctx.set_stops(*self._stops(_side(pos.side), self._last(ctx)))
+        elif ctx.positions:
+            pos = self.r.choice(ctx.positions)
+            ctx.set_stops(*self._stops(_side(pos.side), self._last(ctx)), position=pos.id)
 
     def _orders(self, ctx: Context) -> None:
         ctx.orders  # noqa: B018
@@ -267,7 +290,10 @@ class RandomCalls(Strategy):
         ctx.trades  # noqa: B018
 
     def _position(self, ctx: Context) -> None:
-        ctx.position  # noqa: B018
+        if ctx.account_mode == "netting":
+            ctx.position  # noqa: B018
+        else:
+            ctx.positions  # noqa: B018
 
     def _account(self, ctx: Context) -> None:
         ctx.account  # noqa: B018
@@ -275,6 +301,10 @@ class RandomCalls(Strategy):
     def _signal(self, ctx: Context) -> None:
         price = self.r.choice((None, self._last(ctx)))
         ctx.signal(self.r.choice(("level", "reset")), price, self.r.choice((None, "note")))
+
+
+def _side(position_side: str) -> str:
+    return "buy" if position_side == "long" else "sell"
 
 
 @dataclass(frozen=True)
@@ -307,7 +337,7 @@ def run(m1: list[Bar], seed: int, period_end: datetime, cfg: Config) -> Run:
         period_end=period_end,
         terms_at=lambda t: cfg.terms,
         rule=RULE,
-        account=AccountSettings(cfg.balance, cfg.leverage),
+        account=AccountSettings(cfg.balance, cfg.leverage, cfg.mode),  # type: ignore[arg-type]
     )
     return Run(cfg, m1, kept[M5], result, strategy.made)
 
@@ -471,9 +501,13 @@ def check_costs_and_margin(r: Run) -> None:
     exits: list[tuple[float, float]] = []
     direction, fees, swaps, done, charged = 0, 0.0, 0.0, 0, None
     for e in events:
-        if e.reason != "end_of_run" and e.time != charged:
+        # an end_of_run fill also charges the day ends since the last event (AC-9: a position
+        # held from Friday to a Monday 00:00 last bar pays Friday's swap); only forward in time
+        if charged is None or e.time > charged:
             if entries and charged is not None:
-                volume = sum(v for _, v in entries) - sum(v for _, v in exits)
+                # the open lots, not 0.25 - 0.1 - 0.1 = 0.04999999999999999, whose swap of
+                # 0.195 USD would round down
+                volume = round(sum(v for _, v in entries) - sum(v for _, v in exits), LOTS)
                 for _, weekday in day_ends(RULE, charged, e.time):
                     swaps += swap(cfg.terms, direction, volume, EURUSD.point, weekday)
             charged = e.time
@@ -528,6 +562,105 @@ def check_costs_and_margin(r: Run) -> None:
     assert done == len(trades)
 
 
+@dataclass
+class _Held:
+    """A `hedging` position as the oracle replays it."""
+
+    direction: int
+    entry: float
+    volume: float
+    fees: float
+    exits: list[tuple[float, float]]
+    swaps: float = 0.0
+
+
+def check_hedging_costs_and_margin(r: Run) -> None:
+    """`check_costs_and_margin` per position in `hedging` mode (B1-independent-positions AC-21,
+    AC-22): each position pays its own commissions and swaps on its own volume, and an entry's
+    margin is checked against the free margin of every open position, each counted in full."""
+    cfg, point = r.cfg, EURUSD.point
+    trades = {t.position_id: t for t in r.result.trades}
+    assert len(trades) == len(r.result.trades) and None not in trades, "a position ID per trade"
+    events = [e for e in r.result.orders if e.event in ("filled", "rejected")]
+    events = [e for e in events if e.reason != "end_of_run"] + [
+        e for e in events if e.reason == "end_of_run"
+    ]
+    opens = [b.time_utc for b in r.m1]
+    held: dict[int, _Held] = {}
+    closed_usd, done, charged = 0.0, 0, None
+    for e in events:
+        if charged is None or e.time > charged:  # as `check_costs_and_margin`
+            if charged is not None:
+                for _, weekday in day_ends(RULE, charged, e.time):
+                    for p in held.values():
+                        p.swaps += swap(cfg.terms, p.direction, p.volume, point, weekday)
+            charged = e.time
+        if e.event == "rejected" and e.reason != "insufficient_margin":
+            continue
+        is_entry = e.type in ENTRY_TYPES
+        if is_entry:
+            price = expected_price(r, e)
+            assert price is not None
+            k = bisect_left(opens, e.time) - 1
+            used, floating = 0.0, 0.0
+            for p in held.values():
+                used += margin_of(cfg, p.volume, p.entry)
+                floating += sum((x - p.entry) * p.direction * 100_000 * v for x, v in p.exits)
+                if k >= 0:
+                    prev = r.m1[k]
+                    last = prev.close if p.direction == 1 else cfg.ask(prev, prev.close)
+                    floating += (last - p.entry) * p.direction * 100_000 * p.volume
+                floating += p.fees + p.swaps
+            free = cfg.balance + closed_usd + floating - used
+            needed = margin_of(cfg, e.volume, price)  # type: ignore[arg-type]
+            if abs(needed - free) >= 0.01:
+                assert (needed <= free) == (e.event == "filled"), (
+                    f"{e}: needs {needed}, free {free}"
+                )
+        if e.event == "rejected":
+            continue
+        fill, pid = e.fill_price, e.position_id
+        assert fill is not None and e.volume is not None and pid is not None, e
+        fee = -round(cfg.commission * e.volume, 2)
+        if is_entry:
+            assert pid == e.order_id and pid not in held, e
+            held[pid] = _Held(1 if e.side == "buy" else -1, fill, e.volume, fee, [])
+            continue
+        p = held[pid]
+        p.exits.append((fill, e.volume))
+        p.fees += fee
+        p.volume = round(p.volume - e.volume, LOTS)  # as in `check_costs_and_margin`
+        if abs(p.volume) < 1e-9:
+            t = trades[pid]
+            assert abs(t.commission - round(p.fees, 2)) < 1e-9, f"position {pid}: {t}, {p}"
+            assert abs(t.swap - round(p.swaps, 2)) < 1e-9, f"position {pid}: {t}, {p}"
+            raw = (t.exit_price - t.entry_price) * t.direction * 100_000 * t.volume
+            assert abs(t.usd - (raw + t.commission + t.swap)) <= 0.005 + 1e-6, t
+            assert t.usd == round(t.usd, 2)
+            closed_usd += t.usd
+            done += 1
+            del held[pid]
+    assert not held and done == len(trades)
+
+
+def check_trade_volumes(r: Run) -> None:
+    """B1-independent-positions AC-50: in `hedging` mode the trades' volumes sum to the entry
+    fills' volumes, one trade per entry fill."""
+    entries = [e for e in r.result.orders if e.event == "filled" and e.type in ENTRY_TYPES]
+    trades = r.result.trades
+    assert len(trades) == len(entries)
+    total = sum(e.volume for e in entries)  # type: ignore[misc]
+    assert abs(sum(t.volume for t in trades) - total) < 1e-9
+
+
+def check_costs(r: Run) -> None:
+    if r.cfg.mode == "hedging":
+        check_hedging_costs_and_margin(r)
+        check_trade_volumes(r)
+    else:
+        check_costs_and_margin(r)
+
+
 def day_end(day: datetime) -> datetime:
     """The UTC time the server day `day` (a naive server date) ends."""
     return RULE.to_utc(day + timedelta(days=1))
@@ -567,7 +700,17 @@ def check_cut_run(full: Run, seed: int, day: datetime) -> None:
     cut=st.integers(0, 1000),
     cfg=configs,
 )
-def test_broker_invariants_hold_for_random_bars_orders_and_costs(
+# a position held from Friday to a last bar at Monday 00:00 pays Friday's swap at its end_of_run
+# close; the drawn cases reach this only with some sets of imported modules (Hypothesis mines
+# their constants), so it is pinned
+@example(0, FRIDAY_TO_MONDAY, 35, 0, MIXED)
+@example(0, FRIDAY_TO_MONDAY, 35, 0, replace(MIXED, balance=100_000.0, mode="hedging"))
+# position 59 holds 0.25 - 0.1 - 0.1 lots over Friday: a swap of 0.195 USD, rounded to 0.2
+@example(424, [(180, M1_GAP), (9, M1_GAP), (168, M1_GAP), (1, M1_GAP), (89, ("weekend", 0)),
+              (1, M1_GAP)], 34, 0,
+         Config(None, 0, 0.0, 0, 81269.0, 4, Terms(1, 3.9, 0.0, 0, 4, 100_000.0, False),
+                "hedging"))  # fmt: skip
+def test_ip_ac49_ip_ac50_broker_invariants_hold_for_random_bars_orders_costs_and_modes(
     price_seed: int, parts: list[tuple[int, Gap]], seed: int, cut: int, cfg: Config
 ) -> None:
     m1 = make_bars(price_seed, parts)
@@ -577,7 +720,7 @@ def test_broker_invariants_hold_for_random_bars_orders_and_costs(
     check_orders_end_once_inside_the_bar(full)
     check_balance(full)
     check_fill_prices(full)
-    check_costs_and_margin(full)
+    check_costs(full)
     if len(days) > 1:
         check_cut_run(full, seed, days[:-1][cut % (len(days) - 1)])
 
@@ -611,3 +754,49 @@ def test_the_cases_exercise_every_call_and_outcome() -> None:
     assert {"stop_loss", "take_profit"} <= exits
     assert "insufficient_margin" in reasons
     assert True in swaps
+
+
+def opposite_entries(r: Run) -> int:
+    """Entry fills made while a position of the other direction was open."""
+    held: dict[int, tuple[str, float]] = {}  # position ID: entry side, open volume
+    count = 0
+    for e in r.result.orders:
+        if e.event != "filled" or e.position_id is None or e.reason == "end_of_run":
+            continue
+        assert e.volume is not None
+        if e.type in ENTRY_TYPES:
+            count += any(side != e.side for side, _ in held.values())
+            held[e.position_id] = (e.side, e.volume)
+        else:
+            side, volume = held.pop(e.position_id)
+            if volume - e.volume > 1e-9:
+                held[e.position_id] = (side, volume - e.volume)
+    return count
+
+
+def test_ip_ac49_ip_ac50_the_hedging_cases_exercise_opposite_entries_and_named_closes() -> None:
+    """In `hedging` mode the same fixed cases make every call, fill entries against an open
+    position of the other direction, and close and change single positions by ID."""
+    made: Counter[str] = Counter()
+    opposite = 0
+    filled: set[tuple[str, str | None]] = set()
+    reasons: set[str | None] = set()
+    weekend = [
+        (120, ("minutes", 3)),
+        (90, ("hours", 2)),
+        (150, ("weekend", 5)),
+        (200, ("minutes", 1)),
+    ]
+    for seed in range(5):
+        m1 = make_bars(seed, weekend)
+        r = run(m1, seed, day_end(server_days(m1)[-1]), replace(MIXED, mode="hedging"))
+        check_fill_prices(r)
+        check_costs(r)
+        made += r.made
+        opposite += opposite_entries(r)
+        filled |= {(e.type, e.reason) for e in r.result.orders if e.event == "filled"}
+        reasons |= {e.reason for e in r.result.orders if e.position_id is not None}
+    assert set(made) == set(CALLS)
+    assert opposite > 0
+    assert {("close", None), ("position", "stop_loss"), ("position", "take_profit")} <= filled
+    assert {"volume_exceeds_position", "invalid_stops"} <= reasons

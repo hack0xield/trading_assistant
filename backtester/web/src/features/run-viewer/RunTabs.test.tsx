@@ -87,6 +87,8 @@ const trade = (n: number, over: Partial<Trade> = {}): Trade => ({
   initial_sl: null,
   initial_tp: null,
   ambiguous: false,
+  position_id: null,
+  tag: null,
   r: 1.52,
   ...over,
 });
@@ -487,5 +489,66 @@ describe("RunTabs top bar and sort", () => {
     await userEvent.click(button);
     expect(await screen.findByRole("button", { name: "↓ Сначала новые" })).toBeTruthy();
     window.history.pushState({}, "", "/");
+  });
+});
+
+// B1-independent-positions AC-33
+describe("RunTabs Position and Tag columns", () => {
+  const heads = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+
+  it("ip_ac33_ trades show Position and Tag after the reason, tags as plain text", async () => {
+    serve({
+      trades: {
+        trades: [
+          trade(1, { position_id: 4, tag: "<b>scale-in</b>" }),
+          trade(2, { position_id: 5, tag: null }),
+        ],
+        total: 2,
+      },
+    });
+    show();
+    await screen.findByText("<b>scale-in</b>");
+    expect(heads().slice(-3)).toEqual(["Exit reason", "Position", "Tag"]);
+    expect(document.querySelector("b")).toBeNull();
+    const rows = screen.getAllByRole("row");
+    expect(rows[2]?.textContent).toMatch(/5—$/);
+  });
+
+  it("ip_ac33_ trades without a position ID or tag show no such columns", async () => {
+    serve({ trades: { trades: [trade(1)], total: 1 } });
+    show();
+    await screen.findByText("Take profit");
+    expect(heads()).not.toContain("Position");
+    expect(heads()).not.toContain("Tag");
+  });
+
+  it("ip_ac33_ orders show Position and Tag after the reason where a row has one", async () => {
+    const col = (v: unknown) => [v];
+    serve({
+      orders: {
+        orders: {
+          order_id: col(7),
+          time: col(1678676400),
+          event: col("filled"),
+          type: col("buy"),
+          side: col("buy"),
+          volume: col(1),
+          price: col(1.06644),
+          sl: col(null),
+          tp: col(null),
+          expires: col(null),
+          oco: col(null),
+          fill_price: col(1.06644),
+          reason: col(null),
+          position_id: col(3),
+          tag: col("grid-2"),
+        },
+        total: 1,
+      },
+    });
+    show();
+    await userEvent.click(await screen.findByRole("tab", { name: /Orders/ }));
+    await screen.findByText("grid-2");
+    expect(heads().slice(-3)).toEqual(["Reason", "Position", "Tag"]);
   });
 });

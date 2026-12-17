@@ -1,0 +1,182 @@
+[
+ {
+  "time": "2026-01-13T01:00:00Z",
+  "name": "E50 cross",
+  "price": 4587.38,
+  "text": "v4: limit placed"
+ },
+ {
+  "time": "2026-01-13T07:00:00Z",
+  "name": "E50 cross",
+  "price": 4581.67,
+  "text": "v4: blocked: position open"
+ },
+ {
+  "time": "2026-01-13T10:00:00Z",
+  "name": "E50 cross",
+  "price": 4586.15,
+  "text": "v4: blocked: position open"
+ },
+ {
+  "time": "2026-01-13T21:00:00Z",
+  "name": "E50 cross",
+  "price": 4586.06,
+  "text": "v5: limit placed"
+ },
+ {
+  "time": "2026-01-15T02:00:00Z",
+  "name": "E50 cross",
+  "price": 4599.99,
+  "text": "v8: limit placed"
+ },
+ {
+  "time": "2026-01-15T08:00:00Z",
+  "name": "E50 cross",
+  "price": 4601.8,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-15T14:00:00Z",
+  "name": "E50 cross",
+  "price": 4588.3,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-15T17:00:00Z",
+  "name": "E50 cross",
+  "price": 4605.61,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-15T21:00:00Z",
+  "name": "E50 cross",
+  "price": 4605.81,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-16T01:00:00Z",
+  "name": "E50 cross",
+  "price": 4599.96,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-16T07:00:00Z",
+  "name": "E50 cross",
+  "price": 4598.02,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-16T09:00:00Z",
+  "name": "E50 cross",
+  "price": 4603.19,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-16T13:00:00Z",
+  "name": "E50 cross",
+  "price": 4601.87,
+  "text": "v8: blocked: position open"
+ },
+ {
+  "time": "2026-01-16T16:00:00Z",
+  "name": "E50 cross",
+  "price": 4571.27,
+  "text": "v8: limit placed"
+ },
+ {
+  "time": "2026-01-16T16:01:00Z",
+  "name": "cancelled at MZ0",
+  "price": 4577.76,
+  "text": null
+ },
+ {
+  "time": "2026-01-21T17:00:00Z",
+  "name": "E50 cross",
+  "price": 4833.31,
+  "text": "v17: limit placed"
+ },
+ {
+  "time": "2026-01-21T17:32:00Z",
+  "name": "cancelled at MZ0",
+  "price": 4812.28,
+  "text": null
+ },
+ {
+  "time": "2026-01-21T20:00:00Z",
+  "name": "E50 cross",
+  "price": 4781.31,
+  "text": "v17: limit placed"
+ },
+ {
+  "time": "2026-01-21T20:01:00Z",
+  "name": "cancelled at MZ0",
+  "price": 4812.28,
+  "text": null
+ },
+ {
+  "time": "2026-01-23T09:00:00Z",
+  "name": "E50 cross",
+  "price": 4913.82,
+  "text": "v21: limit placed"
+ },
+ {
+  "time": "2026-01-26T20:00:00Z",
+  "name": "E50 cross",
+  "price": 5028.74,
+  "text": "v26: limit placed"
+ },
+ {
+  "time": "2026-01-29T09:00:00Z",
+  "name": "E50 cross",
+  "price": 5509.83,
+  "text": "v35: limit placed"
+ },
+ {
+  "time": "2026-01-29T14:00:00Z",
+  "name": "E50 cross",
+  "price": 5510.43,
+  "text": "v35: blocked: position open"
+ },
+ {
+  "time": "2026-02-04T16:00:00Z",
+  "name": "E50 cross",
+  "price": 4920.56,
+  "text": "v52: limit placed"
+ },
+ {
+  "time": "2026-02-05T03:00:00Z",
+  "name": "E50 cross",
+  "price": 4811.91,
+  "text": "v52: blocked: position open"
+ },
+ {
+  "time": "2026-02-12T17:00:00Z",
+  "name": "E50 cross",
+  "price": 4954.61,
+  "text": "v61: limit placed"
+ },
+ {
+  "time": "2026-02-12T17:01:00Z",
+  "name": "cancelled at MZ0",
+  "price": 4975.72,
+  "text": null
+ },
+ {
+  "time": "2026-02-17T01:00:00Z",
+  "name": "E50 cross",
+  "price": 4935.74,
+  "text": "v64: limit placed"
+ },
+ {
+  "time": "2026-02-17T05:16:00Z",
+  "name": "cancelled at MZ0",
+  "price": 4915.71,
+  "text": null
+ },
+ {
+  "time": "2026-02-25T21:00:00Z",
+  "name": "E50 cross",
+  "price": 5152.15,
+  "text": "v82: limit placed"
+ }
+]

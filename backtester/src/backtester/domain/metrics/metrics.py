@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
-from backtester.domain.execution.broker import Trade
+from backtester.domain.execution.broker import OrderEvent, Trade
 
 STARTING_BALANCE = 100_000.0
 
@@ -167,3 +167,97 @@ def metrics(
         commission_usd=round(sum(t.commission for t in trades), 2) + 0.0,
         swap_usd=round(sum(t.swap for t in trades), 2) + 0.0,
     )
+
+
+_MICRO = 1_000_000  # the risk sums are exact integers of millionths of a USD
+_ENTRY_TYPES = ("market", "limit", "stop")
+
+
+def _bar(t: datetime) -> int:
+    """The M1 bar of a time: whole minutes since the epoch."""
+    return int(t.timestamp()) // 60
+
+
+def _segments(
+    trade: Trade, events: list[OrderEvent], last_bar: int, size: float
+) -> tuple[int, int, list[tuple[int, int, int]]]:
+    """A hedging position's first and last counted bar, and its risk from each bar on as
+    `(bar, millionths of a USD, 1 if it holds no stop loss else 0)`, valid until the next one
+    starts (B1-independent-positions AC-26–AC-28, D-7). The last bar's entry is the state just
+    before the final exit; a position with no entry fill among its events starts from its trade."""
+    start = _bar(trade.entry_time)
+    end = max(start, last_bar if trade.exit_reason == "end_of_run" else _bar(trade.exit_time))
+    exits = [i for i, e in enumerate(events) if e.event == "filled" and e.type not in _ENTRY_TYPES]
+    kept = events[: exits[-1]] if exits else events
+    entered = any(e.event == "filled" and e.type in _ENTRY_TYPES for e in kept)
+    volume, sl = (0.0, None) if entered else (trade.volume, trade.initial_sl)
+
+    def state() -> tuple[int, int]:
+        if sl is None:
+            return 0, 1
+        loss = max(0.0, (trade.entry_price - sl) * trade.direction) * size * volume
+        return round(loss * _MICRO), 0
+
+    steps: list[tuple[int, int, int]] = []
+    for e in kept:
+        if e.event == "filled" and e.type in _ENTRY_TYPES:
+            volume, sl = round(volume + (e.volume or 0.0), 8), e.sl
+        elif e.event == "filled":
+            volume = round(volume - (e.volume or 0.0), 8)
+        elif e.event == "changed" and e.type == "position":
+            sl = e.sl
+        else:
+            continue
+        at = min(max(_bar(e.time), start), end)
+        if steps and steps[-1][0] == at:
+            steps.pop()
+        steps.append((at, *state()))
+    last = (end, *state())
+    steps = [x for x in steps if x[0] < end]
+    if end > start and (not steps or steps[0][0] > start):
+        steps.insert(0, (start, *state()))
+    return start, end, [*steps, last]
+
+
+def position_metrics(
+    trades: list[Trade], events: list[OrderEvent], last_m1: datetime, contract_size: float
+) -> tuple[int, float | None]:
+    """`max_open_positions` and `peak_open_risk_usd` of a hedging run (B1-independent-positions
+    AC-26–AC-28, D-7), from its trades and order events, after the run. A position counts on
+    each M1 bar from its first fill through its last exit, an `end_of_run` exit on `last_m1`; its
+    risk is its loss to the stop loss it holds at the bar's end, or just before its last exit,
+    at least 0. The peak is None when any counted position holds no stop loss, 0.0 with no
+    trade."""
+    by_position: dict[int, list[OrderEvent]] = {}
+    for e in events:
+        if e.position_id is not None:
+            by_position.setdefault(e.position_id, []).append(e)
+    last_bar = _bar(last_m1)
+    deltas: dict[int, list[int]] = {}  # bar -> change of [count, risk, positions without a stop]
+
+    def add(bar: int, count: int, risk: int, bare: int) -> None:
+        d = deltas.setdefault(bar, [0, 0, 0])
+        d[0] += count
+        d[1] += risk
+        d[2] += bare
+
+    for t in trades:
+        if t.position_id is None:
+            continue
+        found = by_position.get(t.position_id, [])
+        start, end, steps = _segments(t, found, last_bar, contract_size)
+        add(start, 1, 0, 0)
+        add(end + 1, -1, 0, 0)
+        for i, (bar, risk, bare) in enumerate(steps):
+            nxt = steps[i + 1][0] if i + 1 < len(steps) else end + 1
+            add(bar, 0, risk, bare)
+            add(nxt, 0, -risk, -bare)
+    count = risk = bare = most = peak = 0
+    unbounded = False
+    for bar in sorted(deltas):
+        d = deltas[bar]
+        count, risk, bare = count + d[0], risk + d[1], bare + d[2]
+        most = max(most, count)
+        peak = max(peak, risk)
+        unbounded = unbounded or bare > 0
+    return most, None if unbounded else round(peak / _MICRO, 2) + 0.0

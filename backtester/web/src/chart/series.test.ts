@@ -66,6 +66,8 @@ function trade(over: Partial<Trade>): Trade {
     initial_tp: null,
     number: 1,
     ambiguous: false,
+    position_id: null,
+    tag: null,
     r: null,
     ...over,
   };
@@ -382,6 +384,36 @@ describe("tradeSegments", () => {
     expect(got.slice(1)).toEqual([
       { t1: T + H, p1: 1.1, t2: T + 2 * H, p2: 1.1, color: "#loss", dashed: true },
       { t1: T + H, p1: 1.4, t2: T + 2 * H, p2: 1.4, color: "#profit", dashed: true },
+    ]);
+  });
+
+  it("ip_ac34_ overlapping long and short trades each draw from their own values", () => {
+    const long = trade({
+      number: 1,
+      position_id: 1,
+      entry_price: 1.2,
+      exit_price: 1.3,
+      initial_sl: 1.1,
+      initial_tp: 1.4,
+    });
+    const short = trade({
+      number: 2,
+      position_id: 2,
+      direction: "short",
+      entry_price: 1.25,
+      exit_price: 1.15,
+      initial_sl: 1.35,
+      initial_tp: 1.05,
+    });
+    const got = tradeSegments([long, short], CHART, COLORS);
+    expect(got).toHaveLength(6);
+    expect(got.map((s) => [s.p1, s.p2])).toEqual([
+      [1.2, 1.3],
+      [1.1, 1.1],
+      [1.4, 1.4],
+      [1.25, 1.15],
+      [1.35, 1.35],
+      [1.05, 1.05],
     ]);
   });
 

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
+from typing import ClassVar
 
 import pyarrow.parquet as pq
 import pytest
@@ -2057,3 +2058,191 @@ def test_a_run_of_the_saved_config_reuses_the_renamed_run_and_a_rerun_carries_it
     record = env.runs.runs[rerun.run_id].record
     assert record["strategy"]["name"] == "test1"
     assert record["record_sha256"] == renamed["record_sha256"]  # it would reuse the run too
+
+
+# B1-independent-positions AC-26, AC-27, AC-28, D-6
+
+
+class TwoEntries(Strategy):
+    """At its first step two market buys at once, with the stops `STOPS` gives; they stay open to
+    the end of the run."""
+
+    type_id = "broken"
+    version = 1
+    Params = NoParams
+    supports_hedging = True
+    STOPS: ClassVar[list[float | None]] = [1.0, 1.05]
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        if len(ctx.bars(ctx.timeframes[0])) == 1:
+            for sl in self.STOPS:
+                ctx.buy(sl=sl)
+
+
+def hedging_run(env: Env, mode: str) -> tuple[RunResult, dict]:
+    data = {
+        "type": "broken",
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "costs": {"spread_points": 0},
+        "account": {"mode": mode},
+        "params": {},
+    }
+    parsed = parse_config(data, {"broken": TwoEntries})
+    request = RunRequest(
+        parsed.config,
+        parsed.params,
+        TwoEntries,
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        0,
+        LOGIN,
+        SERVER,
+    )
+    result = run_backtest(
+        request,
+        profiles=PROFILES,
+        catalog=env.catalog,
+        cache=env.cache,
+        terminal_for=env.terminal_for,
+        runs=env.runs,
+        now=NOW,
+        run_id=RUN_ID,
+        make_rng=env.make_rng,
+        app_version="dev",
+        progress=env.progress.append,
+        definitions=env.definitions,
+        datasets=env.datasets,
+    )
+    assert isinstance(result, RunResult)
+    return result, env.runs.runs[RUN_ID].metrics
+
+
+def test_ip_ac26_ip_ac27_a_hedging_run_writes_the_two_position_metrics(env: Env) -> None:
+    result, metrics = hedging_run(env, "hedging")
+    stored = env.runs.runs[RUN_ID]
+    entry = stored.trades[0].entry_price
+    assert [t.position_id for t in stored.trades] == [1, 2]
+    # both stay open from the first fill through the last M1 bar; each risks entry - stop
+    risk = round(((entry - 1.0) + (entry - 1.05)) * 100_000, 2)
+    assert (metrics["max_open_positions"], metrics["peak_open_risk_usd"]) == (2, risk)
+    assert result.positions == (2, risk)
+
+
+def test_ip_ac28_a_position_without_a_stop_makes_the_peak_risk_null(env: Env) -> None:
+    TwoEntries.STOPS = [1.0, None]
+    try:
+        result, metrics = hedging_run(env, "hedging")
+    finally:
+        TwoEntries.STOPS = [1.0, 1.05]
+    assert (metrics["max_open_positions"], metrics["peak_open_risk_usd"]) == (2, None)
+    assert result.positions == (2, None)
+
+
+def test_ip_ac2_a_netting_run_writes_neither_metric(env: Env) -> None:
+    result, metrics = hedging_run(env, "netting")
+    assert "max_open_positions" not in metrics and "peak_open_risk_usd" not in metrics
+    assert result.positions is None
+
+
+class Tagged(Strategy):
+    """B1-independent-positions AC-24, AC-25: at the third step a buy tagged `long`; at the
+    fourth a sell tagged `short` in `hedging` mode, else a buy tagged `more`, and a far buy limit
+    tagged `far`, cancelled at the end; at the fifth a stop loss on the `long` position; at the
+    sixth a close of the `short` position in `hedging` mode, else of 0.1 lots. The rest closes at
+    the end of the run."""
+
+    type_id = "broken"
+    version = 1
+    Params = NoParams
+    supports_hedging = True
+
+    def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
+        n, hedging = len(ctx.bars(ctx.timeframes[0])), ctx.account_mode == "hedging"
+        if n == 3:
+            ctx.buy(volume=0.1, tag="long")
+        elif n == 4:
+            if hedging:
+                ctx.sell(volume=0.1, tag="short")
+            else:
+                ctx.buy(volume=0.1, tag="more")
+            ctx.buy_limit(0.5, volume=0.1, tag="far")
+        elif n == 5:
+            first = ctx.positions[0]
+            ctx.set_stops(round(first.avg_price - 0.05, 5), None, first.id if hedging else None)
+        elif n == 6:
+            if hedging:
+                ctx.close(position=ctx.positions[1].id)
+            else:
+                ctx.close(0.1)
+
+
+def tagged_files(env: Env, mode: str, folder: Path) -> tuple[list[dict], list[dict]]:
+    """The rows of `orders.parquet` and `trades.parquet` of a `Tagged` run in `mode`."""
+    data = {
+        "type": "broken",
+        "instruments": ["EURUSD"],
+        "timeframes": ["H1"],
+        "costs": {"spread_points": 0},
+        "account": {"mode": mode},
+        "params": {},
+    }
+    parsed = parse_config(data, {"broken": Tagged})
+    request = RunRequest(
+        parsed.config, parsed.params, Tagged, date(2025, 1, 1), date(2025, 1, 2), 0, LOGIN, SERVER
+    )
+    result = run_request(env, request, runs=RunFiles(folder))
+    out = Path(result.folder)
+    return (
+        pq.read_table(out / "orders.parquet").to_pylist(),
+        pq.read_table(out / "trades.parquet").to_pylist(),
+    )
+
+
+ID_TAG = ("order_id", "event", "type", "reason", "position_id", "tag")
+
+
+def test_ip_ac24_ip_ac25_a_hedging_run_writes_position_ids_and_tags(
+    env: Env, tmp_path: Path
+) -> None:
+    orders, trades = tagged_files(env, "hedging", tmp_path)
+    assert [tuple(row[c] for c in ID_TAG) for row in orders] == [
+        (1, "placed", "market", None, None, "long"),
+        (1, "filled", "market", None, 1, "long"),  # the fill opens position 1
+        (2, "placed", "market", None, None, "short"),
+        (3, "placed", "limit", None, None, "far"),
+        (2, "filled", "market", None, 2, "short"),
+        (None, "changed", "position", None, 1, "long"),  # the stop change of position 1
+        (4, "placed", "close", None, 2, None),  # the close of position 2: no tag
+        (4, "filled", "close", None, 2, None),
+        # the end-of-run close is stamped at the last bar's open, before the last step
+        (None, "filled", "position", "end_of_run", 1, "long"),
+        (3, "cancelled", "limit", "end_of_run", None, "far"),
+    ]
+    # one row per position, in the order they closed
+    assert [(t["position_id"], t["tag"], t["exit_reason"]) for t in trades] == [
+        (2, "short", "signal"),
+        (1, "long", "end_of_run"),
+    ]
+
+
+def test_ip_ac24_ip_ac25_a_netting_run_writes_tags_and_no_position_ids(
+    env: Env, tmp_path: Path
+) -> None:
+    orders, trades = tagged_files(env, "netting", tmp_path)
+    assert [tuple(row[c] for c in ID_TAG) for row in orders] == [
+        (1, "placed", "market", None, None, "long"),
+        (1, "filled", "market", None, None, "long"),
+        (2, "placed", "market", None, None, "more"),
+        (3, "placed", "limit", None, None, "far"),
+        (2, "filled", "market", None, None, "more"),  # adds to the `long` position
+        (None, "changed", "position", None, None, "long"),
+        (4, "placed", "close", None, None, None),
+        (4, "filled", "close", None, None, None),
+        # the end-of-run close is stamped at the last bar's open, before the last step
+        (None, "filled", "position", "end_of_run", None, "long"),
+        (3, "cancelled", "limit", "end_of_run", None, "far"),
+    ]
+    assert [(t["position_id"], t["tag"], t["exit_reason"]) for t in trades] == [
+        (None, "long", "end_of_run")
+    ]

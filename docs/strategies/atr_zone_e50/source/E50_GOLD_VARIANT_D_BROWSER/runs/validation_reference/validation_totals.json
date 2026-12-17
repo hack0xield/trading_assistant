@@ -1,0 +1,49 @@
+{
+  "D_baseline": {
+    "signals": 163,
+    "blocked_first4": 0,
+    "orders_placed": 163,
+    "filled": 121,
+    "unfilled_orders": 42,
+    "TP": 78,
+    "SL": 43,
+    "EOD": 0,
+    "wins": 78,
+    "losses": 43,
+    "win_rate": 0.6446280991735537,
+    "gross_wins_usd": 385256.9121364564,
+    "gross_losses_usd": 194773.51968062387,
+    "net_usd": 190483.39245583242,
+    "profit_factor": 1.9779737654696286,
+    "max_closed_trade_equity_dd_usd": -35771.73200100087,
+    "max_concurrent_positions": 9,
+    "peak_open_risk_model_usd": 31570.69932843442
+  },
+  "D_no_first4": {
+    "signals": 163,
+    "blocked_first4": 96,
+    "orders_placed": 67,
+    "filled": 49,
+    "unfilled_orders": 18,
+    "TP": 42,
+    "SL": 7,
+    "EOD": 0,
+    "wins": 42,
+    "losses": 7,
+    "win_rate": 0.8571428571428571,
+    "gross_wins_usd": 213659.33219613126,
+    "gross_losses_usd": 27087.70463064584,
+    "net_usd": 186571.62756548543,
+    "profit_factor": 7.887686871570745,
+    "max_closed_trade_equity_dd_usd": -18858.586432417476,
+    "max_concurrent_positions": 9,
+    "peak_open_risk_model_usd": 27923.33680958409
+  },
+  "blocked_counterfactual": {
+    "signals": 96,
+    "filled": 72,
+    "TP": 36,
+    "SL": 36,
+    "net_usd": 3911.764890347011
+  }
+}

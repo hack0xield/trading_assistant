@@ -2408,6 +2408,40 @@
                             "title": "Net Usd",
                             "type": "number"
                           },
+                          "open_positions": {
+                            "anyOf": [
+                              {
+                                "properties": {
+                                  "as_of": {
+                                    "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar",
+                                    "title": "As Of",
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "description": "the run's open positions",
+                                    "title": "Count",
+                                    "type": "integer"
+                                  },
+                                  "floating_usd": {
+                                    "description": "their floating P&L together, USD",
+                                    "title": "Floating Usd",
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "count",
+                                  "floating_usd",
+                                  "as_of"
+                                ],
+                                "title": "RunOpenPositionsOut",
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A `running` hedging run's open positions; null while it holds none and for every other run."
+                          },
                           "position": {
                             "anyOf": [
                               {
@@ -2538,6 +2572,7 @@
                           "mode",
                           "status",
                           "position",
+                          "open_positions",
                           "terminal_off_since",
                           "stop_requested"
                         ],
@@ -2740,6 +2775,17 @@
                                 ],
                                 "title": "Max Drawdown Usd"
                               },
+                              "max_open_positions": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Max Open Positions"
+                              },
                               "net_usd": {
                                 "anyOf": [
                                   {
@@ -2750,6 +2796,17 @@
                                   }
                                 ],
                                 "title": "Net Usd"
+                              },
+                              "peak_open_risk_usd": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Peak Open Risk Usd"
                               },
                               "profit_factor": {
                                 "anyOf": [
@@ -2794,7 +2851,9 @@
                               "expectancy_usd",
                               "max_drawdown_usd",
                               "max_drawdown_pct",
-                              "max_consecutive_losses"
+                              "max_consecutive_losses",
+                              "max_open_positions",
+                              "peak_open_risk_usd"
                             ],
                             "title": "SummaryMetricsOut",
                             "type": "object"
@@ -3082,6 +3141,17 @@
                           ],
                           "title": "Max Drawdown Usd"
                         },
+                        "max_open_positions": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Max Open Positions"
+                        },
                         "net_usd": {
                           "anyOf": [
                             {
@@ -3092,6 +3162,17 @@
                             }
                           ],
                           "title": "Net Usd"
+                        },
+                        "peak_open_risk_usd": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Peak Open Risk Usd"
                         },
                         "profit_factor": {
                           "anyOf": [
@@ -3136,7 +3217,9 @@
                         "expectancy_usd",
                         "max_drawdown_usd",
                         "max_drawdown_pct",
-                        "max_consecutive_losses"
+                        "max_consecutive_losses",
+                        "max_open_positions",
+                        "peak_open_risk_usd"
                       ],
                       "title": "SummaryMetricsOut",
                       "type": "object"
@@ -3199,6 +3282,40 @@
                               "description": "those trades' profit plus commission and swap, in USD",
                               "title": "Net Usd",
                               "type": "number"
+                            },
+                            "open_positions": {
+                              "anyOf": [
+                                {
+                                  "properties": {
+                                    "as_of": {
+                                      "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar",
+                                      "title": "As Of",
+                                      "type": "string"
+                                    },
+                                    "count": {
+                                      "description": "the run's open positions",
+                                      "title": "Count",
+                                      "type": "integer"
+                                    },
+                                    "floating_usd": {
+                                      "description": "their floating P&L together, USD",
+                                      "title": "Floating Usd",
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "count",
+                                    "floating_usd",
+                                    "as_of"
+                                  ],
+                                  "title": "OpenPositionsOut",
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54)."
                             },
                             "orders_rejected": {
                               "description": "the `rejected` order events after `from`",
@@ -3275,6 +3392,7 @@
                             "trades",
                             "net_usd",
                             "position",
+                            "open_positions",
                             "signals",
                             "orders_rejected",
                             "outages"
@@ -3558,6 +3676,18 @@
                             "title": "Points",
                             "type": "number"
                           },
+                          "position_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null for a run stored before positions had IDs",
+                            "title": "Position Id"
+                          },
                           "r": {
                             "anyOf": [
                               {
@@ -3569,6 +3699,18 @@
                             ],
                             "description": "points over the initial stop distance, 2 decimals; null without a stop",
                             "title": "R"
+                          },
+                          "tag": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "the entry order's tag; null without one",
+                            "title": "Tag"
                           },
                           "usd": {
                             "title": "Usd",
@@ -3593,7 +3735,9 @@
                           "initial_sl",
                           "initial_tp",
                           "ambiguous",
-                          "r"
+                          "r",
+                          "position_id",
+                          "tag"
                         ],
                         "title": "TradeOut",
                         "type": "object"
@@ -5048,6 +5192,17 @@
                             ],
                             "title": "Order Id"
                           },
+                          "position_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Position Id"
+                          },
                           "price": {
                             "anyOf": [
                               {
@@ -5085,6 +5240,17 @@
                               }
                             ],
                             "title": "Sl"
+                          },
+                          "tag": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Tag"
                           },
                           "time": {
                             "anyOf": [

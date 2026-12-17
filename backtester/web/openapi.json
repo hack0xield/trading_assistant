@@ -3973,6 +3973,28 @@
             ],
             "title": "Reason",
             "description": "Data, never instructions"
+          },
+          "position_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Id"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
           }
         },
         "type": "object",
@@ -5437,6 +5459,30 @@
               }
             ],
             "title": "Swap Usd"
+          },
+          "max_open_positions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Open Positions",
+            "description": "a hedging run's most positions open at once (B1-independent-positions)"
+          },
+          "peak_open_risk_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Open Risk Usd",
+            "description": "a hedging run's highest summed stop risk, USD; null without a stop"
           }
         },
         "additionalProperties": true,
@@ -5533,6 +5579,32 @@
           "closed_weekdays"
         ],
         "title": "MonthsOut"
+      },
+      "OpenPositionsOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "the run's open positions"
+          },
+          "floating_usd": {
+            "type": "number",
+            "title": "Floating Usd",
+            "description": "their floating P&L together, USD"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "floating_usd",
+          "as_of"
+        ],
+        "title": "OpenPositionsOut"
       },
       "OrdersColumnsOut": {
         "properties": {
@@ -5691,6 +5763,34 @@
             },
             "type": "array",
             "title": "Reason"
+          },
+          "position_id": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Position Id"
+          },
+          "tag": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Tag"
           }
         },
         "type": "object",
@@ -5707,7 +5807,9 @@
           "expires",
           "oco",
           "fill_price",
-          "reason"
+          "reason",
+          "position_id",
+          "tag"
         ],
         "title": "OrdersColumnsOut",
         "description": "One list per column of `orders.parquet`, rows in file order (B2-run-viewer AC-7)."
@@ -6524,6 +6626,32 @@
         "type": "object",
         "title": "ReplayIn"
       },
+      "RunOpenPositionsOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "the run's open positions"
+          },
+          "floating_usd": {
+            "type": "number",
+            "title": "Floating Usd",
+            "description": "their floating P&L together, USD"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of",
+            "description": "UTC, YYYY-MM-DDTHH:MM:SSZ: the end of the last stored bar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "floating_usd",
+          "as_of"
+        ],
+        "title": "RunOpenPositionsOut"
+      },
       "RunOriginOut": {
         "properties": {
           "kind": {
@@ -6635,6 +6763,17 @@
             ],
             "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
           },
+          "open_positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenPositionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54)."
+          },
           "terminal_off_since": {
             "anyOf": [
               {
@@ -6699,6 +6838,7 @@
         "required": [
           "stop_requested",
           "position",
+          "open_positions",
           "terminal_off_since",
           "record",
           "metrics",
@@ -6839,6 +6979,17 @@
             ],
             "description": "A `running` run's open position; null while flat and for every other run."
           },
+          "open_positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOpenPositionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `running` hedging run's open positions; null while it holds none and for every other run."
+          },
           "terminal_off_since": {
             "anyOf": [
               {
@@ -6881,6 +7032,7 @@
           "mode",
           "status",
           "position",
+          "open_positions",
           "terminal_off_since",
           "stop_requested"
         ],
@@ -6921,6 +7073,17 @@
             ],
             "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
           },
+          "open_positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenPositionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54)."
+          },
           "terminal_off_since": {
             "anyOf": [
               {
@@ -6960,6 +7123,7 @@
           "status",
           "error",
           "position",
+          "open_positions",
           "terminal_off_since",
           "stop_requested",
           "end_utc",
@@ -7352,6 +7516,17 @@
             ],
             "description": "While the run is `running` and holds a position; null while it is flat and for every other run (B3-live-view AC-17)."
           },
+          "open_positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenPositionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A running hedging run's open positions; null while it holds none and for every other run (B1-independent-positions AC-53, AC-54)."
+          },
           "signals": {
             "type": "integer",
             "title": "Signals",
@@ -7374,6 +7549,7 @@
           "trades",
           "net_usd",
           "position",
+          "open_positions",
           "signals",
           "orders_rejected",
           "outages"
@@ -7780,6 +7956,28 @@
               }
             ],
             "title": "Max Consecutive Losses"
+          },
+          "max_open_positions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Open Positions"
+          },
+          "peak_open_risk_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Open Risk Usd"
           }
         },
         "type": "object",
@@ -7792,7 +7990,9 @@
           "expectancy_usd",
           "max_drawdown_usd",
           "max_drawdown_pct",
-          "max_consecutive_losses"
+          "max_consecutive_losses",
+          "max_open_positions",
+          "peak_open_risk_usd"
         ],
         "title": "SummaryMetricsOut",
         "description": "Values of the run's `metrics.json`, unrounded; null where the run has none (AC-10)."
@@ -8053,6 +8253,30 @@
             ],
             "title": "R",
             "description": "points over the initial stop distance, 2 decimals; null without a stop"
+          },
+          "position_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Id",
+            "description": "null for a run stored before positions had IDs"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "the entry order's tag; null without one"
           }
         },
         "type": "object",
@@ -8070,7 +8294,9 @@
           "initial_sl",
           "initial_tp",
           "ambiguous",
-          "r"
+          "r",
+          "position_id",
+          "tag"
         ],
         "title": "TradeOut"
       },

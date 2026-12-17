@@ -88,6 +88,8 @@ TRADES_SCHEMA = pa.schema(
         ("ambiguous", pa.bool_()),
         ("commission", pa.float64()),
         ("swap", pa.float64()),
+        ("position_id", pa.int64()),
+        ("tag", pa.string()),
     ]
 )
 ORDERS_SCHEMA = pa.schema(
@@ -105,6 +107,8 @@ ORDERS_SCHEMA = pa.schema(
         ("oco", pa.string()),
         ("fill_price", pa.float64()),
         ("reason", pa.string()),
+        ("position_id", pa.int64()),
+        ("tag", pa.string()),
     ]
 )
 # The columns a drift comparison reads (B3-drift-check plan 1.2).
@@ -113,7 +117,7 @@ DRIFT_TRADE_COLUMNS = (
     "exit_reason", "commission", "swap",
 )  # fmt: skip
 DRIFT_ORDER_COLUMNS = [
-    "order_id", "time", "event", "type", "side", "volume", "price", "fill_price",
+    "order_id", "time", "event", "type", "side", "volume", "price", "fill_price", "position_id",
 ]  # fmt: skip
 SIGNALS_SCHEMA = pa.schema(
     [("time", TIME), ("name", pa.string()), ("price", pa.float64()), ("text", pa.string())]
@@ -193,6 +197,8 @@ def trades_table(trades: list[Trade]) -> pa.Table:
             pa.array([t.ambiguous for t in trades], pa.bool_()),
             pa.array([t.commission for t in trades], pa.float64()),
             pa.array([t.swap for t in trades], pa.float64()),
+            pa.array([t.position_id for t in trades], pa.int64()),
+            pa.array([t.tag for t in trades], pa.string()),
         ],
         schema=TRADES_SCHEMA,
     )
@@ -233,6 +239,8 @@ def orders_table(orders: list[OrderEvent]) -> pa.Table:
             pa.array([e.oco for e in rows], pa.string()),
             pa.array([e.fill_price for e in rows], pa.float64()),
             pa.array([e.reason for e in rows], pa.string()),
+            pa.array([e.position_id for e in rows], pa.int64()),
+            pa.array([e.tag for e in rows], pa.string()),
         ],
         schema=ORDERS_SCHEMA,
     )
@@ -497,12 +505,17 @@ class LiveRunFiles:
                     r["ambiguous"],
                     r["commission"],
                     r["swap"],
+                    r.get("position_id"),
+                    r.get("tag"),
                 )
                 for r in rows("trades.parquet")
             ],  # fmt: skip
             bars=bars,
             elements=[ElementRow(**r) for r in rows("elements.parquet")],
-            orders=[OrderEvent(**r) for r in rows("orders.parquet")],
+            orders=[
+                OrderEvent(**{k: v for k, v in r.items() if k in ORDERS_SCHEMA.names})
+                for r in rows("orders.parquet")
+            ],
             signals=[Signal(**r) for r in rows("signals.parquet")],
             metrics=json.loads((folder / "metrics.json").read_text(encoding="utf-8")),
             log=[
@@ -575,7 +588,7 @@ class RunReader:
         from the last row, each keeping its `number` (B6-table-navigation AC-3, D-1)."""
         path = self._folder(run_id) / "trades.parquet"
         names = pq.ParquetFile(path).schema_arrow.names
-        optional = ("initial_sl", "initial_tp", "ambiguous")
+        optional = ("initial_sl", "initial_tp", "ambiguous", "position_id", "tag")
         extra = [TRADES_SCHEMA.field(n) for n in optional if n in names]
         schema = pa.schema(list(TRADES_READ_SCHEMA) + extra)
         table, total = _page(path, schema.names, None, offset, limit, desc)
@@ -590,6 +603,8 @@ class RunReader:
             row.setdefault("initial_sl", None)
             row.setdefault("initial_tp", None)
             row["ambiguous"] = bool(row.get("ambiguous"))
+            row.setdefault("position_id", None)
+            row.setdefault("tag", None)
             r = trade_r(row["points"], row["entry_price"], row["initial_sl"], point)
             row["r"] = None if r is None else round(r, 2) + 0.0
             row["number"] = number
@@ -666,7 +681,13 @@ class RunReader:
         path = self._folder(run_id) / "orders.parquet"
         if path.is_file():
             where = pc.field("type").isin(types) if types else None
-            table, total = _page(path, ORDERS_SCHEMA.names, where, offset, limit, desc)
+            names = pq.read_schema(path).names
+            have = [n for n in ORDERS_SCHEMA.names if n in names]
+            table, total = _page(path, have, where, offset, limit, desc)
+            for field in ORDERS_SCHEMA:  # a run stored before B1-independent-positions
+                if field.name not in names:
+                    table = table.append_column(field, pa.nulls(table.num_rows, field.type))
+            table = table.select(ORDERS_SCHEMA.names)
         else:
             table, total = ORDERS_SCHEMA.empty_table(), 0
         body = _columns_json("orders", table, ("time", "expires"))
@@ -766,20 +787,23 @@ class RunReader:
         path = folder / "orders.parquet"
         if path.is_file():
             where = pc.field("type").isin(list(ENTRY_TYPES)) | (pc.field("event") == "filled")
-            for batch in _scan(path, DRIFT_ORDER_COLUMNS, where):
+            names = set(pq.read_schema(path).names)
+            columns = [c for c in DRIFT_ORDER_COLUMNS if c in names]
+            for batch in _scan(path, columns, where):
                 orders.extend(batch.to_pylist())
         return DriftSide(trades, orders)
 
     def live_state(self, run_id: str) -> dict:
-        """`{"position": dict | None, "terminal_off_since": str | None}` of a `running` run,
-        from its record and the `run` rows of its log; both None for any other run
-        (B3-live-view AC-17, AC-28)."""
+        """`{"position": dict | None, "open_positions": dict | None, "terminal_off_since": str |
+        None}` of a `running` run, from its record and the `run` rows of its log; all None for
+        any other run (B3-live-view AC-17, AC-28). `open_positions` is a hedging run's, None for
+        a netting run and a run stored before it (B1-independent-positions AC-53, D-10)."""
         return self._live_state(run_id, self.record(run_id))
 
     def _live_state(self, run_id: str, record: dict) -> dict:
         off = None
         if record.get("status") != "running":
-            return {"position": None, "terminal_off_since": None}
+            return {"position": None, "open_positions": None, "terminal_off_since": None}
         path = self._folder(run_id) / "log.parquet"
         if path.is_file():
             names = LOG_SCHEMA.names
@@ -791,8 +815,12 @@ class RunReader:
                     )
             since = terminal_off_since(rows)
             off = _iso(since) if since is not None else None
-        position = (record.get("live") or {}).get("position")
-        return {"position": position, "terminal_off_since": off}
+        live = record.get("live") or {}
+        return {
+            "position": live.get("position"),
+            "open_positions": live.get("open_positions"),
+            "terminal_off_since": off,
+        }
 
     def stream_stamp(self, run_id: str) -> tuple:
         """What changes when `record.json` or `log.parquet` is rewritten: each file's inode, size

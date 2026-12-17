@@ -14,7 +14,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, overload
+from typing import Literal, Protocol, overload
 
 from backtester.domain.execution.broker import (
     KEEP,
@@ -26,6 +26,7 @@ from backtester.domain.execution.broker import (
     Side,
     Trade,
     _Keep,
+    check_tag,
 )
 from backtester.domain.execution.costs import AccountInfo, AccountSettings, CostSettings, Terms
 from backtester.domain.market.bars import ClosedBar
@@ -50,7 +51,7 @@ from backtester.domain.strategy.signals import Signal, check_signal
 ENGINE_VERSION = "4"
 _M1_MS = 60_000
 _CHANGEABLE = frozenset({"price", "sl", "tp", "expires"})
-_OrderArg = float | datetime | str | None  # `volume`, `sl`, `tp`, `expires` or `oco`
+_OrderArg = float | datetime | str | None  # `volume`, `sl`, `tp`, `expires`, `oco` or `tag`
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,14 @@ class OrderBroker(Protocol):
     def position(self) -> PositionInfo | None: ...
 
     @property
+    def positions(self) -> list[PositionInfo]:
+        """The open positions, oldest first."""
+        ...
+
+    @property
+    def account_mode(self) -> Literal["netting", "hedging"]: ...
+
+    @property
     def account(self) -> AccountInfo: ...
 
     @property
@@ -110,11 +119,16 @@ class OrderBroker(Protocol):
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int: ...
 
-    def close(self, time: datetime, volume: float | None = None) -> int: ...
+    def close(
+        self, time: datetime, volume: float | None = None, position: int | None = None
+    ) -> int: ...
 
-    def set_stops(self, time: datetime, sl: float | None, tp: float | None) -> None: ...
+    def set_stops(
+        self, time: datetime, sl: float | None, tp: float | None, position: int | None = None
+    ) -> None: ...
 
     def cancel(self, order_id: int, time: datetime) -> None: ...
 
@@ -296,7 +310,30 @@ class _Context:
     @property
     def position(self) -> PositionInfo | None:
         self._now("position")
+        if self._broker.account_mode == "hedging":
+            raise RuntimeError("position is not available with account.mode hedging: use positions")
         return self._broker.position
+
+    @property
+    def positions(self) -> list[PositionInfo]:
+        self._now("positions")
+        return self._broker.positions
+
+    @property
+    def account_mode(self) -> Literal["netting", "hedging"]:
+        return self._broker.account_mode
+
+    def _named(self, what: str, position: int | None) -> None:
+        """A `close` or `set_stops` names an open position, and in `hedging` mode must (AC-9,
+        AC-10)."""
+        if position is None:
+            if self._broker.account_mode == "hedging":
+                raise ValueError(f"{what}: position is needed with account.mode hedging")
+            return
+        if isinstance(position, bool) or not isinstance(position, int):
+            raise ValueError(f"{what}: position must be a position ID, got {position!r}")
+        if position not in {p.id for p in self._broker.positions}:
+            raise ValueError(f"{what}: position {position} is not an open position")
 
     @property
     def account(self) -> AccountInfo:
@@ -315,6 +352,7 @@ class _Context:
         tp: float | None = None,
         expires: datetime | None = None,
         oco: str | None = None,
+        tag: str | None = None,
     ) -> int:
         dropped = self._drop(what)
         if dropped is not None:
@@ -326,19 +364,39 @@ class _Context:
             raise ValueError(f"expires must be a UTC time, got {expires!r}")
         if oco is not None and not (isinstance(oco, str) and oco):
             raise ValueError(f"oco must be a text, got {oco!r}")
+        check_tag(tag)  # AC-7
         return self._broker.place(
-            kind, side, time, volume=volume, price=price, sl=sl, tp=tp, expires=expires, oco=oco
+            kind,
+            side,
+            time,
+            volume=volume,
+            price=price,
+            sl=sl,
+            tp=tp,
+            expires=expires,
+            oco=oco,
+            tag=tag,
         )
 
     def buy(
-        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+        self,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        tag: str | None = None,
     ) -> int:
-        return self._place("buy", "market", "buy", volume=volume, sl=sl, tp=tp)
+        return self._place("buy", "market", "buy", volume=volume, sl=sl, tp=tp, tag=tag)
 
     def sell(
-        self, *, volume: float | None = None, sl: float | None = None, tp: float | None = None
+        self,
+        *,
+        volume: float | None = None,
+        sl: float | None = None,
+        tp: float | None = None,
+        tag: str | None = None,
     ) -> int:
-        return self._place("sell", "market", "sell", volume=volume, sl=sl, tp=tp)
+        return self._place("sell", "market", "sell", volume=volume, sl=sl, tp=tp, tag=tag)
 
     def buy_limit(self, price: float, **kw: _OrderArg) -> int:
         return self._place("buy_limit", "limit", "buy", price, **kw)  # type: ignore[arg-type]
@@ -352,11 +410,12 @@ class _Context:
     def sell_stop(self, price: float, **kw: _OrderArg) -> int:
         return self._place("sell_stop", "stop", "sell", price, **kw)  # type: ignore[arg-type]
 
-    def close(self, volume: float | None = None) -> int:
+    def close(self, volume: float | None = None, position: int | None = None) -> int:
         dropped = self._drop("close")
         if dropped is not None:
             return dropped
-        return self._broker.close(self._now("close"), volume)
+        self._named("close", position)
+        return self._broker.close(self._now("close"), volume, position)
 
     def cancel(self, order_id: int) -> None:
         if self._drop("cancel") is None:
@@ -374,9 +433,10 @@ class _Context:
             raise ValueError(f"expires must be a UTC time, got {expires!r}")
         self._broker.change(order_id, time, **changes)  # type: ignore[arg-type]
 
-    def set_stops(self, sl: float | None, tp: float | None) -> None:
+    def set_stops(self, sl: float | None, tp: float | None, position: int | None = None) -> None:
         if self._drop("set_stops") is None:
-            self._broker.set_stops(self._now("set_stops"), sl, tp)
+            self._named("set_stops", position)
+            self._broker.set_stops(self._now("set_stops"), sl, tp, position)
 
     @property
     def orders(self) -> list[OrderInfo]:
@@ -454,8 +514,7 @@ def _idle(broker: OrderBroker) -> bool:
     """No pending order and no stop loss or take profit: an M1 bar can change nothing."""
     if broker.pending:
         return False
-    pos = broker.position
-    return pos is None or (pos.sl is None and pos.tp is None)
+    return all(p.sl is None and p.tp is None for p in broker.positions)
 
 
 def _feed(broker: OrderBroker, m1: M1Columns, start: int, until: datetime) -> int:
@@ -561,7 +620,7 @@ class Engine:
 
     def finish(self, last_bar: Bar, period_end: datetime, last_spread: int = 0) -> None:
         """End a backtest after its last step: pending orders expire or are cancelled and the
-        position closes at `last_bar`, the lowest timeframe's last bar (`Broker.finish`)."""
+        open positions close at `last_bar`, the lowest timeframe's last bar (`Broker.finish`)."""
         if self._last_step is None:
             raise ValueError("finish needs a step first")
         self.broker.finish(self._last_step, last_bar, period_end, last_spread)

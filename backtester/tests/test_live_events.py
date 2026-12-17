@@ -79,9 +79,23 @@ def test_events_ac_17_order_data_holds_every_column_with_times_in_unix_seconds()
         "oco": "a",
         "fill_price": None,
         "reason": None,
+        "position_id": None,
+        "tag": None,
     }
     closed = OrderEvent(None, T, "filled", "position", "sell", 0.5, fill_price=1.1, reason="sl")
     assert order_data(closed)["order_id"] is None and order_data(closed)["expires"] is None
+
+
+def test_ip_ac36_order_data_holds_the_position_id_and_tag() -> None:
+    filled = OrderEvent(
+        7, T, "filled", "limit", "buy", 0.5, 1.0995, 1.09, 1.11, None, None, 1.0995, None,
+        7, "pullback",
+    )  # fmt: skip
+    data = order_data(filled)
+    assert (data["position_id"], data["tag"]) == (7, "pullback")
+    closed = OrderEvent(None, T, "filled", "position", "sell", 0.5, fill_price=1.09,
+                        reason="stop_loss", position_id=7, tag="pullback")  # fmt: skip
+    assert (order_data(closed)["position_id"], order_data(closed)["tag"]) == (7, "pullback")
 
 
 def test_events_ac_18_signal_data_is_as_the_signals_api_answers() -> None:

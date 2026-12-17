@@ -77,6 +77,7 @@ function LiveRow({ run, zone }: { run: RunRow; zone: string }) {
     : run.terminal_off_since
       ? t("status_terminal_off_short")
       : t(run.mode === "signal" ? "status_signal" : "status_live");
+  const floating = run.open_positions?.floating_usd ?? run.position?.floating_usd ?? null;
   return (
     <OpenRow runId={run.run_id}>
       <TableCell
@@ -101,15 +102,17 @@ function LiveRow({ run, zone }: { run: RunRow; zone: string }) {
       </TableCell>
       <TableCell>{run.requester}</TableCell>
       <TableCell className="text-right tabular-nums">
-        {run.position ? t("trades_open", { closed: run.trades }) : run.trades}
+        {run.open_positions
+          ? t("trades_open_n", { closed: run.trades, n: run.open_positions.count })
+          : run.position
+            ? t("trades_open", { closed: run.trades })
+            : run.trades}
       </TableCell>
       <TableCell className={`text-right tabular-nums ${tone(run.net_usd)}`}>
         {usd(run.net_usd)}
       </TableCell>
-      <TableCell
-        className={`text-right tabular-nums ${run.position ? tone(run.position.floating_usd) : ""}`}
-      >
-        {run.position ? usd(run.position.floating_usd) : DASH}
+      <TableCell className={`text-right tabular-nums ${tone(floating ?? 0)}`}>
+        {floating == null ? DASH : usd(floating)}
       </TableCell>
       <StopCell run={run} />
     </OpenRow>

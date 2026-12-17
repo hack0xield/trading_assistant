@@ -36,6 +36,8 @@ export type OrderRow = {
   expires: number | null;
   fillPrice: number | null;
   reason: string | null;
+  positionId: number | null;
+  tag: string | null;
 };
 
 function rows(page: ReturnType<typeof useOrdersPage>["data"]): OrderRow[] {
@@ -54,6 +56,8 @@ function rows(page: ReturnType<typeof useOrdersPage>["data"]): OrderRow[] {
     expires: o.expires[i] ?? null,
     fillPrice: o.fill_price[i] ?? null,
     reason: o.reason[i] ?? null,
+    positionId: o.position_id?.[i] ?? null,
+    tag: o.tag?.[i] ?? null,
   }));
 }
 
@@ -89,9 +93,11 @@ export function OrdersTable({
   const t = useT();
   const list = rows(page.data);
   // A flipped page still loading: the bars stay and placeholders hold the rows' place (AC-18).
+  // Position and Tag show only where a row of the page has a value (B1-independent-positions AC-33).
+  const ids = list.some((x) => x.positionId != null || x.tag != null);
   const waiting =
     page.data === undefined && total ? (
-      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={12} />
+      <PlaceholderRows n={pageRows(offset, total)} narrow={narrow} columns={12 + (ids ? 2 : 0)} />
     ) : null;
   const side = (x: OrderRow) => {
     const k = sideKey(x.side);
@@ -141,6 +147,8 @@ export function OrdersTable({
               <TableHead>{t("col_expires")}</TableHead>
               <TableHead className="text-right">{t("col_fill")}</TableHead>
               <TableHead>{t("col_reason")}</TableHead>
+              {ids && <TableHead className="text-right">{t("col_position")}</TableHead>}
+              {ids && <TableHead>{t("col_tag")}</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
@@ -162,6 +170,8 @@ export function OrdersTable({
                 <TableCell>{clock(x.expires, zone)}</TableCell>
                 <TableCell className="text-right">{priceText(x.fillPrice, digits)}</TableCell>
                 <TableCell>{x.reason ?? DASH}</TableCell>
+                {ids && <TableCell className="text-right">{x.positionId ?? DASH}</TableCell>}
+                {ids && <TableCell>{x.tag ?? DASH}</TableCell>}
               </ClickRow>
             ))}
           </TableBody>

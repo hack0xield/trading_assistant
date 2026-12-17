@@ -150,9 +150,18 @@ def case_outputs(tmp: Path) -> dict[str, list[dict]]:
     folder `run_case` wrote under `tmp`."""
     (folder,) = {p.parent for p in tmp.rglob("metrics.json")}
     return {
-        name: [_row(r) for r in pq.read_table(folder / f"{name}.parquet").to_pylist()]
+        name: [
+            _row(_without_null_new(r))
+            for r in pq.read_table(folder / f"{name}.parquet").to_pylist()
+        ]
         for name in ("orders", "signals", "elements")
     }
+
+
+def _without_null_new(row: dict) -> dict:
+    """A row without the `position_id` and `tag` columns of B1-independent-positions while they
+    are null, as a file stored before them reads (D-6: a missing and a null column are alike)."""
+    return {k: v for k, v in row.items() if k not in ("position_id", "tag") or v is not None}
 
 
 # Expected results per type version and engine version (B1-execution AC-45–AC-48, D-10;

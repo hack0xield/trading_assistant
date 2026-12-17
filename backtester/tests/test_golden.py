@@ -385,3 +385,27 @@ def test_version_2_is_registered_and_the_case_makes_a_chain_zone(tmp_path: Path)
     assert any(t["exit_reason"] == "take_profit" for t in chain)
     assert any(t["exit_reason"] == "stop_loss" for t in chain)
     assert any(s["name"] == "chain zone" and s["text"].startswith("depth 2, ") for s in signals)
+
+
+# B1-independent-positions AC-2, D-6: a netting run gives the files it gave before the spec.
+# `tests/data/pre_hedging/<type>/` holds each case's `orders` and `signals` rows as the code
+# before the spec wrote them; its trades and metrics are the golden results above.
+
+PRE_HEDGING = Path(__file__).parent / "data" / "pre_hedging"
+# the types that existed before the spec; a type added later (`bt new-type`) has no snapshot
+PRE_SPEC_TYPES = ("atr_zone_e50", "margin_zone_e50", "sample_ma_cross")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("type_id", PRE_SPEC_TYPES)
+def test_ip_ac2_the_pre_spec_columns_of_orders_and_signals_are_unchanged(
+    type_id: str, tmp_path: Path
+) -> None:
+    golden.run_case(golden.ROOT / type_id / "case", tmp_path)
+    fresh = golden.case_outputs(tmp_path)
+    for name in ("orders", "signals"):
+        want = json.loads((PRE_HEDGING / type_id / f"{name}.json").read_text(encoding="utf-8"))
+        assert want, f"{type_id} {name}: no rows to compare"
+        got = [{c: row.get(c) for c in want[0]} for row in fresh[name]]
+        assert got == want, f"{type_id} {name}"
+    assert ENGINE_VERSION == "4"

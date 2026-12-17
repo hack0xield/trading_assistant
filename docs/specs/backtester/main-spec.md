@@ -288,6 +288,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | 16 | `B1-mz-e50-core` | B1.32 (runs A–C), B1.37 | 4, 15 | ZigZag spike and shared indicator, margin zones, E50 entry, TP/SL, two-close exit, CME margins dataset, golden test; the contract rule and the XAUUSD formula (6.3) |
 | 17 | `B1-mz-e50-chain` | B1.32 (run D) | 16 | chain after TP with limit retest, run D vs C comparison |
 | 18 | `B1-shared-parts` | B1.14, B1.19 | 17 | shared filters, sizing and exits the first type did not need; `bt new-type` scaffold and the project skill for adding a type |
+| 39 | `B1-independent-positions` | B1.39 | 18, 28, 32 | `account.mode` `hedging`: each entry fill its own position with its own stops, tag, costs and trade, longs and shorts together; `positions` in the context, exits per position; max open positions and peak open risk; one MT5 position per position in live runs; netting unchanged; `sample_ma_cross` hedging config, server and live demo checks |
 
 - 8.2.1 After block 6, blocks 9+13 and 11 can run at the same time; 8+10 follows 9+13, which gives it the trading calendar; 7 can run beside any of them.
 - 8.2.2 Blocks 16 and 17 split B1.32 as the strategy README 6.1 already plans. Both list B1.32; `B1-mz-e50-chain` is its owner for `--stage`.

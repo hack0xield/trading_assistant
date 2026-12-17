@@ -1,6 +1,6 @@
 # ATR Zone E50 (`atr_zone_e50`)
 
-The founder's second strategy, a second B1.32 reference type. It keeps the E50 idea of `margin_zone_e50`, but builds zones from the H4 ATR instead of CME margins, signals on H1 closes and enters with a limit order. Source: the founder's files in `source/`, received 2026-12-16; the founder calls it "E50 H1 SHORT-only v2 — MZ50 / SL70".
+The founder's second strategy, a second B1.32 reference type. It keeps the E50 idea of `margin_zone_e50`, but builds zones from the H4 ATR instead of CME margins, signals on H1 closes and enters with a limit order. Source: the founder's files in `source/`, received 2026-12-16; the founder calls it "E50 H1 SHORT-only v2 — MZ50 / SL70". Revision 2, "E50 Gold — Variant D", received 2026-12-17: the same method with no position limit and an optional filter of early anchor updates (1.7).
 
 ## 1. Method in brief
 
@@ -10,6 +10,7 @@ The founder's second strategy, a second B1.32 reference type. It keeps the E50 i
 - **1.4** Entry: a limit order at E50 (a pullback). It is cancelled if price reaches `MZ0` first or a new zone version appears.
 - **1.5** Exit: take profit at `MZ50` (v2) or `MZ0` (v1); stop loss at a fraction of the entry-to-`MZ100` distance beyond the entry (70 % in v2, 100 % in v1). No early exit.
 - **1.6** The source trades SHORT only, on XAUUSD; long trades mirror it (7.6).
+- **1.7** Revision 2, Variant D: every signal places its own limit, and each fill is its own position with its own stops, so several positions can be open at once (up to 9 in the reference). An optional filter skips signals on the first four anchor updates of a rising H4 swing. The zones, the signal, the entry and the exits of revision 1 are unchanged (3.27–3.34).
 
 ## 2. Source files
 
@@ -32,6 +33,23 @@ All in `source/E50_H1_MZ50_SL70_v2/` unless named otherwise. The Python files ar
 - **2.1** v1 (`E50_H1_SHORT_ONLY_EXPERIMENTAL_v1`) is not in the package. It is known only from RULES §3: v2 with TP `MZ0` and SL `2 × Entry − MZ100`.
 - **2.2** Where the RULES text and the Python code differ in detail, the code wins: it produced the reference figures.
 - **2.3** Prices are XAUUSD prices; a "price unit" is 1.00 USD of price, 100 points at 2 digits.
+
+Revision 2, all in `source/E50_GOLD_VARIANT_D_BROWSER/`:
+
+| File | What | Language |
+|---|---|---|
+| `docs/RULES_E50_GOLD_VARIANT_D.md` | Rules of Variant D: geometry, order lifecycle, no position limit, the anchor-update filter, what is left out, metrics | Russian; [English](source/eng/E50_GOLD_VARIANT_D_BROWSER/docs/RULES_E50_GOLD_VARIANT_D.md) |
+| `docs/RESEARCH_DECISIONS_RU.md` | The founder's results and conclusions: D, D with the filter, a holdout check, other experiments | Russian; [English](source/eng/E50_GOLD_VARIANT_D_BROWSER/docs/RESEARCH_DECISIONS_RU.md) |
+| `docs/SOURCE_PROVENANCE_RU.md`, `MANIFEST.sha256` | Where the files come from; SHA-256 of every file | Russian; [English](source/eng/E50_GOLD_VARIANT_D_BROWSER/docs/SOURCE_PROVENANCE_RU.md) |
+| `e50_gold_variant_d.py` | The strategy: Variant D's replay, the anchor-update numbers, the new metrics | Python |
+| `e50_atr_backtest.py`, `E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70.py`, `XAUUSDb_*.csv` | Revision 1's code and data, imported by `e50_gold_variant_d.py` | Python, CSV |
+| `app.py`, `requirements.txt`, `ЗАПУСК_ТЕСТЕРА.bat`, `README_RU.md` | A Streamlit tester that runs D with and without the filter and writes the counterfactual of 3.33; not part of the method | Python, Russian; [English README](source/eng/E50_GOLD_VARIANT_D_BROWSER/README_RU.md) |
+| `runs/D_baseline_*.csv`, `runs/D_no_first4_*.csv` | Reference outputs: trades, signals, orders, summary | CSV |
+| `runs/validation_reference/` | The same outputs again, plus `first4_blocked_signal_counterfactual.csv` and `validation_totals.json` | CSV, JSON |
+
+- **2.4** Revision 2 does not change revision 1: its copies of revision 1's code and data are byte-identical to `source/E50_H1_MZ50_SL70_v2/` (checked, and every file matches `MANIFEST.sha256`). `runs/` and `runs/validation_reference/` hold equal CSVs.
+- **2.5** Where the RULES text and `e50_gold_variant_d.py` differ in detail, the code wins, as in 2.2.
+- **2.6** The figures of `RESEARCH_DECISIONS_RU.md` on the holdout, partial close with break-even, a limit of 2 positions ("variant B") and the loss pattern come from the founder's experiments EXP_001–EXP_005, whose code is not in the package. Only D and D without updates 1–4 can be reproduced (3.32).
 
 ## 3. Method in detail
 
@@ -87,15 +105,34 @@ Times are the founder's broker server time, as in the CSVs. Item numbers are ref
 - **3.25** Reference, v2 on the included data (2026-01-02 – 2026-12-15, 5,661 H1 bars): 163 signals (83 `limit_placed`, 80 `blocked_open_position`); 83 orders (62 filled, 20 cancelled at MZ0, 1 by a new zone, none ambiguous); 62 trades, 40 TP and 22 SL; win rate 64.52 %; profit factor 2.0372; net 1,021.81 price units; max closed-trade drawdown −139.90. Two fills were at a better open than E50.
 - **3.26** Geometry at an exact E50 entry: v2 reward 1.125 ATR, risk 0.9625 ATR, R/R ≈ 1.17; v1 reward 0.875 ATR, risk 1.375 ATR, R/R ≈ 0.64.
 
+### Revision 2: Variant D
+
+- **3.27** No position limit (replaces 3.18 and the blocked outcomes of 3.15): every signal places a SHORT limit at E50. Each order lives and is cancelled on its own by 3.16–3.17; each fill is its own position with its own entry, `TP` and `SL` (3.19), exited on its own by 3.20–3.21. The parameters are v2's (TP `MZ50`, SL fraction 0.70).
+- **3.28** A new zone version cancels every pending order (3.10), so the pending orders always belong to the active zone and share its E50 and MZ0; open positions of earlier zones keep their stops. In effect D stacks entries within a zone.
+- **3.29** The signals are revision 1's: D gives the same 163 signals at the same times with the same zone values (checked against revision 1's signals CSV). An order placed after the last M1 bar stays pending and is dropped; there is no `no_execution_data` outcome.
+- **3.30** Anchor update number of a zone version: over the versions in order, a LONG version sets a counter to 0 and is numbered 0; a SHORT version adds 1 to the counter and takes its value. So the first high after the start or after a down swing is update 1, and each new high of the same up swing adds 1.
+- **3.31** Filter, off by default: when on, a signal of a SHORT zone with update 1–4 places no order and is recorded as `blocked_first4_anchor`. The baseline clears as after any signal (3.14), so the filter changes no later signal. 96 of the 163 signals are on updates 1–4.
+- **3.32** Reference, D on the included data, USD at 100 oz:
+
+| Run | Orders | Trades | TP / SL | Win rate | PF | Net USD | Max closed DD | Max open positions | Peak open risk |
+|---|---|---|---|---|---|---|---|---|---|
+| D | 163 (121 filled, 41 cancelled at MZ0, 1 by a new zone) | 121 | 78 / 43 | 64.46 % | 1.9780 | 190,483.39 | −35,771.73 | 9 | 31,570.70 |
+| D, no updates 1–4 | 67 (49 filled, 18 not) | 49 | 42 / 7 | 85.71 % | 7.8877 | 186,571.63 | −18,858.59 | 9 | 27,923.34 |
+
+- **3.33** New measures: max open positions, the most positions open at once, counted on M1 bars from the entry bar to the exit bar; peak open risk, the largest sum over the positions open on one M1 bar of `(SL − entry) × 100` USD. The tester also writes a counterfactual: each blocked signal joined by signal time with D's trade, if any (72 of 96 would have filled: 36 TP, 36 SL, +3,911.76 USD).
+- **3.34** Left out on purpose (RULES §7): partial close 30 % with break-even at 50 %, other break-even rules, blocking a zone's later signals after its first stop loss, any classifier of mixed market structure.
+
 ## 4. Variants
 
 v1 and v2 are configs of this one type (1.4 of the strategies README), with the parameters of 7.7.
 
-| Variant | TP | SL fraction | Direction |
-|---|---|---|---|
-| v1 | `MZ0` | 1.0 | short |
-| v2 (baseline) | `MZ50` | 0.70 | short |
-| v2 both **[P]** | `MZ50` | 0.70 | short and long |
+| Variant | TP | SL fraction | Direction | Positions | Filter |
+|---|---|---|---|---|---|
+| v1 | `MZ0` | 1.0 | short | 1 | off |
+| v2 (baseline) | `MZ50` | 0.70 | short | 1 | off |
+| v2 both **[P]** | `MZ50` | 0.70 | short and long | 1 | off |
+| D (revision 2) | `MZ50` | 0.70 | short | no limit | off |
+| D, no updates 1–4 (revision 2) | `MZ50` | 0.70 | short | no limit | updates 1–4 |
 
 ## 5. Inputs
 
@@ -104,6 +141,8 @@ v1 and v2 are configs of this one type (1.4 of the strategies README), with the 
 - **5.3** Contract size, volume and swaps come from `instrument_specs` (`B1-reference-data`), replacing `CONTRACT_OZ`.
 - **5.4** No reference dataset is needed (no CME margins, no daily rollover), unlike `margin_zone_e50`.
 - **5.5** The replay check of 7.5 reads the founder's CSVs in `source/`.
+- **5.6** Revision 2 needs no new input: its data is revision 1's (2.4). Its replay reads `runs/validation_reference/`.
+- **5.7** Account: the source has no balance or margin, so its positions are never refused. On the engine (`B1-costs-margin`) 9 one-lot XAUUSD positions at about 4,000 need about 36,000 USD margin at 1:100, within the default 100,000 USD balance; a refused fill would be recorded as `insufficient_margin`.
 
 ## 6. Questions answered
 
@@ -133,4 +172,17 @@ The founder, 2026-12-17, while this README was written. Where an item here diffe
 ## 8. Spec
 
 - **8.1** One spec for B1.32 **[P]**: `docs/specs/backtester/B1-atr-zone-e50/`, covering the Wilder ATR, the ATR ZigZag, the type, its configs and the replay test.
-- **8.2** Not started. Next: the `spec-creator` interview, which starts from sections 6 and 7.
+- **8.2** Done: `B1-atr-zone-e50` covers v1, v2 and v2 both.
+- **8.3** Revision 2 is not specified. **[P]** Two specs, in order: an engine spec for several positions in one direction (9.1), a new stage item; then a change to `B1-atr-zone-e50` for the filter, the D configs and D's replay (9.2–9.6). Next: the founder answers section 9, then the `spec-creator` interview.
+
+## 9. Revision 2: open questions
+
+- **9.1** [NEEDS CLARIFICATION] Positions. The engine holds one net position per run (`B1-execution` D-3, 3.7): a second fill in its direction joins it at the average price, and its stops replace the position's. D needs each fill to keep its own stops. **[P]** A new engine setting `max_positions` (1 by default, as today; a number; or none for no limit): each entry fill opens its own position with its own stops and its own trade record; an entry against an open position stays rejected; an entry beyond the limit is rejected and recorded. This changes `B1-execution` D-3.
+- **9.2** [NEEDS CLARIFICATION] Configs. **[P]** `xauusd_d.json` (D) and `xauusd_d_no_first4.json`; variant B (2 positions, 2.6) is then only a parameter value, so `xauusd_b.json` too.
+- **9.3** [NEEDS CLARIFICATION] Filter parameter. **[P]** `skip_anchor_updates`, an integer of at least 0, 0 (off) by default and 4 in `xauusd_d_no_first4.json`; long zones mirror it, counting LONG updates within a falling swing.
+- **9.4** [NEEDS CLARIFICATION] Sizing with several positions. **[P]** Each order is sized alone by 6.4, from its own stop distance and the balance when it is placed; no cap on the total open risk, which 9.5 shows.
+- **9.5** [NEEDS CLARIFICATION] Measures. **[P]** Max open positions and peak open risk (3.33) join the run summary, in the engine spec; the counterfactual of 3.33 is left for later, since two runs and their trade lists answer it.
+- **9.6** [NEEDS CLARIFICATION] Replay. **[P]** As 7.5: D's 163 signals with their anchor update numbers, and the 96 blocked by the filter, exactly; trades loosely.
+- **9.7** [NEEDS CLARIFICATION] Live runs. The MT5 demo account keeps each order as its own position, but the live runner treats the run's MT5 positions as one net position (`B3-live-runner` AC-17). **[P]** The engine spec covers live runs too: each simulated position maps to one MT5 position.
+- **9.8** An M1 bar that reaches both E50 and MZ0 stays as 6.2: 0 of D's 163 orders were ambiguous.
+- **9.9** Later: the holdout check, partial close with break-even, blocking a zone after its first stop loss (3.34), and the counterfactual report (9.5).

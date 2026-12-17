@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B3.10` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: —
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-26
 
 ## 1. Problem and motivation
 
@@ -75,7 +76,7 @@
 - **AC-23** The comparison shall pair a trade of the run with a trade of the replay when both have the same direction and the orders of their first entry fills were placed at the same step with the same side and order type; each trade shall be in at most one pair, and where several could pair, the earliest entry fills pair first. (covers `B3.10`, `BTS-1.3`)
 - **AC-24** The comparison shall call a replay trade with no pair `missed` and a run trade with no pair `extra`, each with one reason, looking at the other side's orders placed at the step of the trade's entry order with the same side and type: `rejected` when one was rejected, `not filled` when one was cancelled, expired or still pending at the cut-off, `run down` when there is none and the step lies in a span the run caught up with no order (`B3-live-events` AC-8), and `no order` otherwise. (covers `B3.10`, `BTS-1.3`)
 - **AC-25** The comparison shall give for each pair entry slippage and exit slippage in points, positive when the run's price was worse for its direction than the replay's (for a long, a higher entry or a lower exit); extra costs in USD, the run's commission plus swap paid minus the replay's, positive when the run paid more; and net difference in USD, the run's net P&L (profit plus commission and swap) minus the replay's. (covers `B3.10`, `BTS-1.3`)
-- **AC-26** IF the run holds an open position at the cut-off, or the replay's trade closes at its end of run, THEN the comparison shall pair or leave it unpaired by its entry as AC-23 and AC-24 say, show its exit as `open`, and leave it out of every P&L sum and exit slippage average of AC-27. (covers `B3.10`)
+- **AC-26** IF the run holds an open position at the cut-off, or the replay's trade closes at its end of run, THEN the comparison shall pair or leave it unpaired by its entry as AC-23 and AC-24 say, show its exit as `open`, and leave it out of every P&L sum and exit slippage average of AC-27. (covers `B3.10`) *Changed after this spec was done, by B1-independent-positions AC-45, 2026-12-17: in `hedging` mode each position open at the cut-off is treated so.*
 
 ### The comparison (B3.10, BTS-1.3)
 

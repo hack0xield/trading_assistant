@@ -19,6 +19,8 @@ type Metrics = Run["metrics"];
 /** What a `running` live or signal run adds to the stats (B3-live-view AC-18, AC-19). */
 export type LiveStats = {
   position: Run["position"];
+  /** A running hedging run's positions together; null while flat and for other runs (B1-independent-positions D-10). */
+  openPositions?: Run["open_positions"];
   /** The instrument's price digits. */
   digits: number;
   /** Whole minutes since the run started. */
@@ -75,6 +77,10 @@ function TradeCount({ metrics, trades }: { metrics: Metrics; trades: Trade[] | u
 
 function LiveTrades({ metrics, live }: { metrics: Metrics; live: LiveStats }) {
   const t = useT();
+  const many = live.openPositions;
+  if (many) {
+    return <>{t("stat_trades_open_n", { closed: metrics.trades, n: many.count })}</>;
+  }
   return (
     <>{t(live.position ? "stat_trades_open" : "stat_trades_closed", { closed: metrics.trades })}</>
   );
@@ -84,6 +90,15 @@ function LiveTrades({ metrics, live }: { metrics: Metrics; live: LiveStats }) {
 function OpenPnl({ live }: { live: LiveStats }) {
   const t = useT();
   const p = live.position;
+  const many = live.openPositions;
+  if (many) {
+    return (
+      <>
+        <span className={tone(many.floating_usd)}>{signedUsd(many.floating_usd)}</span>{" "}
+        <Unit>USD</Unit> <Unit>{t("stat_n_open", { n: many.count })}</Unit>
+      </>
+    );
+  }
   if (!p) {
     return (
       <>
@@ -130,6 +145,27 @@ function worstDay(metrics: Metrics) {
   return (
     <>
       {signedUsd(day.usd)} <Unit>USD · {day.day}</Unit>
+    </>
+  );
+}
+
+/** Max open positions and Peak open risk, after the AC-17 stats; only where the run holds them
+ * (B1-independent-positions AC-32). */
+function PositionStats({ metrics }: { metrics: Metrics }) {
+  if (metrics.max_open_positions == null) return null;
+  const peak = metrics.peak_open_risk_usd;
+  return (
+    <>
+      <Stat label="stat_max_open_positions">{metrics.max_open_positions}</Stat>
+      <Stat label="stat_peak_open_risk">
+        {peak == null ? (
+          DASH
+        ) : (
+          <>
+            {plain2(peak)} <Unit>USD</Unit>
+          </>
+        )}
+      </Stat>
     </>
   );
 }
@@ -194,6 +230,7 @@ export function KeyStats({
         <Stat label="stat_worst_day" className={tone(metrics.worst_day?.usd)}>
           {worstDay(metrics)}
         </Stat>
+        <PositionStats metrics={metrics} />
         {live && (
           <Stat label="stat_running_for">
             <RunningFor live={live} />
@@ -266,6 +303,7 @@ export function StatsGrid({
         <Stat label="stat_worst_day" className={tone(metrics.worst_day?.usd)}>
           {worstDay(metrics)}
         </Stat>
+        <PositionStats metrics={metrics} />
         <Stat label="stat_final_balance">
           {plain2(metrics.final_balance)} <Unit>USD</Unit>
         </Stat>

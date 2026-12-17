@@ -79,7 +79,8 @@ def test_ac_36_ac_37_ac_38_since_counts_what_came_after_it(tmp_path: Path) -> No
     # one outage
     got = since(LIVE, 15)
     assert got == {
-        "from": iso(15), "trades": 2, "net_usd": 2.1, "position": POSITION, "signals": 2,
+        "from": iso(15), "trades": 2, "net_usd": 2.1, "position": POSITION, 
+            "open_positions": None, "signals": 2,
         "orders_rejected": 1, "outages": 1,
     }  # fmt: skip
     assert since(SIGNAL, 15)["position"] is None
@@ -87,11 +88,13 @@ def test_ac_36_ac_37_ac_38_since_counts_what_came_after_it(tmp_path: Path) -> No
 
     # AC-38: before the run's start the whole run counts, after its newest record nothing
     assert since(LIVE, -60) == {
-        "from": iso(-60), "trades": 3, "net_usd": 12.1, "position": POSITION, "signals": 3,
+        "from": iso(-60), "trades": 3, "net_usd": 12.1, "position": POSITION, 
+            "open_positions": None, "signals": 3,
         "orders_rejected": 2, "outages": 2,
     }  # fmt: skip
     assert since(LIVE, 120) == {
-        "from": iso(120), "trades": 0, "net_usd": 0, "position": POSITION, "signals": 0,
+        "from": iso(120), "trades": 0, "net_usd": 0, "position": POSITION, 
+            "open_positions": None, "signals": 0,
         "orders_rejected": 0, "outages": 0,
     }  # fmt: skip
 

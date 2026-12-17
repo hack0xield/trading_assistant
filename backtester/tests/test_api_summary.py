@@ -143,6 +143,7 @@ def test_a_summary_holds_the_stored_values(paths: tuple[Path, Path]) -> None:
             "trades": 7, "win_rate": 4 / 7, "net_usd": 123.456789, "profit_factor": 1.75,
             "avg_r": 0.3333333, "expectancy_usd": 17.636684, "max_drawdown_usd": 210.5,
             "max_drawdown_pct": 0.21, "max_consecutive_losses": 2,
+            "max_open_positions": None, "peak_open_risk_usd": None,
         },
         "warnings": 2,
         "short_history": True,
@@ -163,7 +164,7 @@ def test_an_old_run_answers_nulls_where_it_has_nothing(paths: tuple[Path, Path])
     assert body["metrics"] == {
         "trades": 2, "win_rate": 0.5, "net_usd": 50.0, "profit_factor": None, "avg_r": None,
         "expectancy_usd": None, "max_drawdown_usd": 100.0, "max_drawdown_pct": None,
-        "max_consecutive_losses": None,
+        "max_consecutive_losses": None, "max_open_positions": None, "peak_open_risk_usd": None,
     }  # fmt: skip
 
 
@@ -476,3 +477,71 @@ def test_ac_44_an_ended_run_shows_its_status_and_a_failed_ones_error(
     assert record["status"] == status
     assert record["live"]["error"] == error
     assert c.get(f"/api/v1/runs/{RUNNING}/trades").json()["total"] == 2
+
+
+# B1-independent-positions AC-31, AC-55: a hedging backtest's two position metrics, and the
+# `since` open positions of live runs, on one app (`api_client` costs about 0.07 s each)
+
+HEDGED = "01JFZ0000000000000000000F6"  # a hedging backtest
+HELD = "01JFZ0000000000000000000G7"  # a running hedging live run holding positions
+FLAT = "01JFZ0000000000000000000H8"  # a running hedging live run holding none
+SEALED = "01JFZ0000000000000000000J9"  # a stopped hedging live run, its last open positions kept
+NETTED = "01JFZ0000000000000000000K0"  # a running netting live run
+OPEN = {"count": 2, "floating_usd": -7.25, "as_of": "2021-01-04T00:29:00Z"}
+POSITION_METRICS = {"max_open_positions": 3, "peak_open_risk_usd": 412.5}
+
+
+@pytest.fixture(scope="module")
+def hedged(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    from backtester.adapters.storage.run_files import LiveRunFiles  # B3-live-runner
+
+    root = tmp_path_factory.mktemp("hedged")
+    runs, db = root / "runs", root / "db" / "index.sqlite3"
+    index = SqliteRunIndex(db)
+    rec = mz_record(HEDGED, "tg-1001", "mz0", 1.0)
+    rec["config"]["account"] = {"mode": "hedging"}
+    RunFiles(runs).write(HEDGED, rec, A_METRICS | POSITION_METRICS, [], {}, [], {}, [], [], (), ())
+    index.add(index_row(HEDGED, rec, A_METRICS | POSITION_METRICS))
+    files = LiveRunFiles(runs)
+    for run_id, status, mode, open_positions in (
+        (HELD, "running", "hedging", OPEN), (FLAT, "running", "hedging", None),
+        (SEALED, "stopped", "hedging", OPEN), (NETTED, "running", "netting", None),
+    ):  # fmt: skip
+        live = live_record(run_id, 30, status)
+        live["config"]["account"] = {"mode": mode}
+        if mode == "hedging":
+            live["live"]["open_positions"] = open_positions
+        files.create(run_id, live_record(run_id, 30))
+        files.update(
+            run_id, record=live, metrics=live_metrics(0), trades=[],
+            bars={Timeframe.M1: live_bars(30)}, elements=[], orders=[], signals=[], equity=[],
+            log=[],
+        )  # fmt: skip
+        if status != "running":
+            files.seal(run_id, live)
+        index.add(index_row(run_id, live, live_metrics(0)))
+    index.close()
+    return api_client(runs_dir=runs, db_path=db, web_base_url=BASE)
+
+
+def test_ip_ac31_summary_and_compare_hold_the_position_metrics(hedged: TestClient) -> None:
+    metrics = hedged.get(f"/api/v1/runs/{HEDGED}/summary").json()["metrics"]
+    assert {k: metrics[k] for k in POSITION_METRICS} == POSITION_METRICS
+    body = hedged.get("/api/v1/runs/compare", params={"ids": f"{HEDGED},{NETTED}"}).json()
+    assert [{k: run["metrics"][k] for k in POSITION_METRICS} for run in body["runs"]] == [
+        POSITION_METRICS,
+        {"max_open_positions": None, "peak_open_risk_usd": None},  # a run without them
+    ]
+
+
+def test_ip_ac55_the_since_object_holds_the_open_positions(hedged: TestClient) -> None:
+    since = {"since": "2021-01-04T00:00:00Z"}
+    got = {
+        run_id: hedged.get(f"/api/v1/runs/{run_id}/summary", params=since).json()["since"]
+        for run_id in (HELD, FLAT, SEALED, NETTED)
+    }
+    assert got[HELD]["open_positions"] == OPEN
+    assert got[HELD]["position"] is None
+    # none held, not running, netting
+    assert [got[r]["open_positions"] for r in (FLAT, SEALED, NETTED)] == [None, None, None]
+    assert hedged.get(f"/api/v1/runs/{HEDGED}/summary").json()["since"] is None
