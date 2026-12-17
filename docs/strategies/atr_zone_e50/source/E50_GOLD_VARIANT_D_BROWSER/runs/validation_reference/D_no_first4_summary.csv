@@ -1,0 +1,2 @@
+signals,blocked_first4,orders_placed,filled,unfilled_orders,TP,SL,EOD,wins,losses,win_rate,gross_wins_usd,gross_losses_usd,net_usd,profit_factor,max_closed_trade_equity_dd_usd,max_concurrent_positions,peak_open_risk_model_usd
+163,96,67,49,18,42,7,0,42,7,0.8571428571428571,213659.33219613126,27087.70463064584,186571.62756548543,7.887686871570745,-18858.586432417476,9,27923.33680958409

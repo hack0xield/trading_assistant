@@ -15,4 +15,4 @@ The founder's strategy descriptions: the source material a strategy type's spec 
 | Type | Name | Status |
 |---|---|---|
 | [margin_zone_e50](margin_zone_e50/README.md) | Margin Zone E50 | `B1-mz-e50-core` (runs A–C) and `B1-mz-e50-chain` (run D) done |
-| [atr_zone_e50](atr_zone_e50/README.md) | ATR Zone E50 (founder: "E50 H1 SHORT-only v2") | Spec not started |
+| [atr_zone_e50](atr_zone_e50/README.md) | ATR Zone E50 (founder: "E50 H1 SHORT-only v2"; revision 2 "Variant D") | `B1-atr-zone-e50` (v1, v2) done; revision 2 (Variant D) not specified |

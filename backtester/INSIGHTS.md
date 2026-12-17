@@ -88,6 +88,8 @@ _None yet._
 - **2026-12-14**: A `<span role="status">` inside a `<Link>` drops its text from the link's accessible name in Chromium, so `getByRole("link", { name: "● Live" })` finds nothing (`e2e/runs.spec.ts` failed, jsdom Vitest passed); use a bare `aria-live="polite"` span there. Ref: `web/src/features/runs/LiveNow.tsx` `LiveRow`
 - **2026-12-15**: A Playwright test comparing a shadcn `Dialog`'s box with its children's boxes fails about 1 run in 6 (a child 1 px outside) while the `zoom-in-95` open animation runs; await `el.getAnimations({ subtree: true })`'s `finished` before measuring. Ref: `web/e2e/live-launch.spec.ts` live-start AC-18
 
+- **2026-12-17**: MT5 can answer a current-month `bars` request with a partial month (history still loading: XAUUSD 2026-12 gave 7,620 bars ending 12-08 06:30, minutes later 16,529), and the run passes with "0 gaps": days after the calendar aren't gap-checked (B1-market-data 6.4). Check a run's last bar against its period end. Ref: run `01MA1W4F3KJDB88G2HNH17CA88`
+
 ## Recurring Errors & Fixes
 
 - **2026-12-07**: A test that drives `bt mt5 info` or `smoke` hangs forever when its fake `monotonic` never advances: `checks.changed_tick` waits until 120 s pass. Make the fake `sleep` advance `monotonic`. Ref: `tests/test_local_time.py` `test_info_shows_its_time_in_bt_timezone`
