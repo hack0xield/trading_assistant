@@ -1,0 +1,48 @@
+E50 H1 SHORT-only v2 — FINAL BASELINE PACKAGE
+TP = MZ50 | SL = 0.70 * (Entry - MZ100) | SHORT-only
+
+Primary strategy:
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70.py
+
+Runtime support:
+  e50_atr_backtest.py
+
+Browser tester:
+  app.py
+  requirements.txt
+  ЗАПУСК_ТЕСТЕРА.bat
+  ИНСТРУКЦИЯ_ТЕСТЕР.txt
+
+Input market data:
+  XAUUSDb_M1_20260102_20261214_backtester.csv
+  XAUUSDb_M1_202612150101_202612152358.csv
+  XAUUSDb_H4_20260102_20261215_backtester.csv
+
+Reference outputs:
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_trades.csv
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_signals.csv
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_orders.csv
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_monthly.csv
+  E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_summary.csv
+  REFERENCE_v2_trades_2026.csv
+  REFERENCE_v2_summary_2026.csv
+
+Baseline verification on the included input data:
+  H1 bars: 5661
+  Signals: 163
+  Orders placed: 83
+  Filled trades: 62
+  Wins / losses: 40 / 22
+  TP / SL / EOD: 40 / 22 / 0
+  Win rate: 64.516%
+  Profit Factor: 2.037222
+  Net P&L: 102180.8682 model USD units (CONTRACT_OZ=100)
+  Max closed-trade equity drawdown: -13989.7964 model USD units
+
+Important:
+- CONTRACT_OZ=100 is an illustrative conversion assumption, not a verified broker contract specification.
+- Commission and swap are not included.
+- Main Python strategy uses the standard H1 construction from all available M1 observations in each clock-hour bucket.
+- Browser tester includes an optional strict-full-H1 switch; leave it OFF to reproduce the baseline above.
+- The 30%/50% breakeven and partial-close experiments are NOT part of this baseline package and do not modify this strategy.
+- Preserve this folder unchanged as the frozen baseline. Make future experiments in copies with new version names.

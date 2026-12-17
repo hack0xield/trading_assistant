@@ -1,0 +1,6 @@
+The working folder /mnt/data/E50_H1_MZ50_SL70_v2/ holds:
+E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70.py — the main code of the trading strategy.
+app.py — the tester's browser interface.
+E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_RULES.md — the strategy rules.
+CSVs with the source trades, signals, orders and statistics.
+CHECKLIST_E50_H1_SHORT_ONLY_v2_MZ50_SL70.md — the checklist.

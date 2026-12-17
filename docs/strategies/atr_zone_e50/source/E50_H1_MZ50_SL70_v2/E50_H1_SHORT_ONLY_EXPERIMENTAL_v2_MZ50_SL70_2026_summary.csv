@@ -1,0 +1,2 @@
+signals,orders_placed,filled,unfilled_orders,wins,losses,TP,SL,EOD,net_usd,gross_wins_usd,gross_losses_usd,profit_factor,win_rate,max_closed_trade_equity_dd_usd,h1_bars
+163,83,62,21,40,22,40,22,0,102180.86821996456,200694.83820348931,98513.96998352479,2.0372221141534848,0.6451612903225806,-13989.79640371981,5661

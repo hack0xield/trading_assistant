@@ -1,0 +1,2 @@
+version,period_start,period_end,m1_rows,h4_rows,h1_bars,signals,orders_placed,filled_trades,wins,losses,TP,SL,win_rate,profit_factor,net_price_units,closed_trade_max_dd_price_units,model_contract_oz,commission_included,swap_included,spread_included,slippage_price_units
+v2_MZ50_SL70,2026-01-02,2026-12-15,338834,1479,5661,163,83,62,40,22,40,22,0.6451612903225806,2.0372221141534848,1021.8086821996455,-139.8979640371981,100.0,False,False,True,0.05

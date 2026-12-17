@@ -1,0 +1,136 @@
+# ATR Zone E50 (`atr_zone_e50`)
+
+The founder's second strategy, a second B1.32 reference type. It keeps the E50 idea of `margin_zone_e50`, but builds zones from the H4 ATR instead of CME margins, signals on H1 closes and enters with a limit order. Source: the founder's files in `source/`, received 2026-12-16; the founder calls it "E50 H1 SHORT-only v2 — MZ50 / SL70".
+
+## 1. Method in brief
+
+- **1.1** Zones: an ATR ZigZag on H4 gives a provisional swing extremum, the anchor `A`. The zone lies `2.0 × ATR` to `2.5 × ATR` from it: below a high (a SHORT zone), above a low (a LONG zone).
+- **1.2** E50: the level halfway from the anchor to the zone's midpoint `MZ50`.
+- **1.3** Signal: two consecutive H1 closes cross E50 toward the zone.
+- **1.4** Entry: a limit order at E50 (a pullback). It is cancelled if price reaches `MZ0` first or a new zone version appears.
+- **1.5** Exit: take profit at `MZ50` (v2) or `MZ0` (v1); stop loss at a fraction of the entry-to-`MZ100` distance beyond the entry (70 % in v2, 100 % in v1). No early exit.
+- **1.6** The source trades SHORT only, on XAUUSD; long trades mirror it (7.6).
+
+## 2. Source files
+
+All in `source/E50_H1_MZ50_SL70_v2/` unless named otherwise. The Python files are the founder's own tester, not related to this repo's code; they are the exact definition where the rules text is silent.
+
+| File | What | Language |
+|---|---|---|
+| `E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_RULES.md` | Rules of v2, the changes from v1, geometry, the reference figures | Russian; [English](source/eng/E50_H1_MZ50_SL70_v2/E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_RULES.md) |
+| `CHECKLIST_E50_H1_SHORT_ONLY_v2_MZ50_SL70.md` | How to run the source tester, the expected figures, version rules, next research checks | Russian; [English](source/eng/E50_H1_MZ50_SL70_v2/CHECKLIST_E50_H1_SHORT_ONLY_v2_MZ50_SL70.md) |
+| `E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70.py` | The strategy: H1 bars, zones, signal, pending order, M1 execution, statistics | Python |
+| `e50_atr_backtest.py` | Data loading, spread, Wilder ATR, the ATR ZigZag (`candidate_events`) | Python |
+| `app.py`, `requirements.txt`, `ЗАПУСК_ТЕСТЕРА.bat`, `ИНСТРУКЦИЯ_ТЕСТЕР.txt` | A Streamlit tester that runs the strategy with changed parameters; not part of the method | Python, Russian; [English instruction](source/eng/E50_H1_MZ50_SL70_v2/ИНСТРУКЦИЯ_ТЕСТЕР.txt) |
+| `README.txt`, `FINAL_VERSION_MANIFEST.txt` | Package contents, baseline figures, the assumptions (contract size, no commission or swap) | English |
+| `XAUUSDb_M1_20260102_20261214_backtester.csv`, `XAUUSDb_M1_202612150101_202612152358.csv` | Input M1 bid bars with spread in points, 2026-01-02 – 2026-12-15, the founder's broker | CSV |
+| `XAUUSDb_H4_20260102_20261215_backtester.csv` | Input H4 bars of the same broker | CSV |
+| `E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_*.csv`, `REFERENCE_v2_*.csv` | Reference outputs: trades, signals, orders, monthly, summary | CSV |
+| `*.png` | Screenshots of the founder's folders; no content | — |
+| `source/note.txt` | List of the package's main files | Russian; [English](source/eng/note.txt) |
+
+- **2.1** v1 (`E50_H1_SHORT_ONLY_EXPERIMENTAL_v1`) is not in the package. It is known only from RULES §3: v2 with TP `MZ0` and SL `2 × Entry − MZ100`.
+- **2.2** Where the RULES text and the Python code differ in detail, the code wins: it produced the reference figures.
+- **2.3** Prices are XAUUSD prices; a "price unit" is 1.00 USD of price, 100 points at 2 digits.
+
+## 3. Method in detail
+
+Times are the founder's broker server time, as in the CSVs. Item numbers are referred to from 6 and 7.
+
+### ATR
+
+- **3.1** ATR of H4 bars, period 14, Wilder smoothing as the source computes it: the true range `TR = max(high − low, |high − previous close|, |low − previous close|)`, the first bar's `TR = high − low`; `ATR₀ = TR₀`, `ATRᵢ = ATRᵢ₋₁ + (TRᵢ − ATRᵢ₋₁) / 14`; a value is reported from the 14th bar (index 13) on. It starts at the first H4 bar of the data, so values depend on where the data starts (pandas `ewm(alpha=1/14, adjust=False, min_periods=14)`). This is not the shared MT5 ATR (`B1-shared-parts` AC-2), a simple mean.
+
+### ATR ZigZag
+
+- **3.2** Inputs: the H4 bars, their ATR (3.1) and `zz_mult = 2.0` (v2; the function's default 1.5 is not used).
+- **3.3** It starts at the H4 bar of index 14 (the bar after the ATR's first value). That bar's close is the seed `S`; it gives no event. The seed never moves.
+- **3.4** With no direction yet, at each later bar: if `close ≥ S + zz_mult × ATR` (this bar's ATR), an up swing starts: the candidate is this bar's high. Else if `close ≤ S − zz_mult × ATR`, a down swing starts: the candidate is this bar's low.
+- **3.5** In an up swing, at each bar: if `high > candidate`, the candidate becomes this high. Then, on the same bar, if `close ≤ candidate − zz_mult × ATR_c`, a down swing starts with this bar's low as the candidate. `ATR_c` is the ATR of the bar that set the current candidate. A down swing mirrors this (`low < candidate`; `close ≥ candidate + zz_mult × ATR_c`).
+- **3.6** Each new candidate (3.4, 3.5) is a new zone version, numbered from 1: a SHORT zone from a high candidate, a LONG zone from a low one, with `A` the candidate and `ATR_c` its ATR. One bar can make two versions (a new high, then a reversal); the later one is active.
+- **3.7** A version becomes known at its H4 bar's close (open + 4 h).
+
+### Zone
+
+- **3.8** For a SHORT zone: `MZ0 = A − near × ATR_c`, `MZ100 = A − far × ATR_c`, with `near = 2.0`, `far = 2.5`. A LONG zone mirrors it (`+`).
+- **3.9** `MZ50 = (MZ0 + MZ100) / 2`; `E50 = (A + MZ50) / 2`, that is `A ∓ 1.125 × ATR_c`.
+- **3.10** A new version replaces the active zone, whatever its direction; it resets the crossing baseline (3.13) and cancels a pending order (3.17). An open position keeps its stops.
+
+### H1 bars and signal
+
+- **3.11** H1 bars are built from M1 bid bars by clock hour of server time, including hours with fewer than 60 M1 bars; an hour with no M1 bar makes no bar. An H1 close is known at its bar's open + 1 h.
+- **3.12** Only H1 closes known strictly after the active version became known count. At an equal time the zone comes first, so the H1 bar closing at the zone's own time is skipped.
+- **3.13** The baseline is the last counted H1 close of the active version. A SHORT signal comes when the baseline is strictly above E50 and the new close strictly below it. Gaps between H1 bars (weekends, missing hours) do not break the pair. A close exactly at E50 is no cross; it becomes the baseline.
+- **3.14** After a signal, whatever its outcome, the baseline is cleared: the next counted close starts a new pair.
+- **3.15** A signal's outcome: `blocked_open_position` while a position is open; `blocked_existing_pending` while an order is pending; `no_execution_data` when no M1 bar follows; otherwise `limit_placed`. The source trades SHORT zones only; LONG zones make no signal.
+
+### Pending order
+
+- **3.16** A SHORT limit at E50, live from the first M1 bar that opens at or after the signal time. It has no expiry.
+- **3.17** At each M1 bar (bid prices): if `high ≥ E50` and `low ≤ MZ0` both, it is cancelled as ambiguous; if only `low ≤ MZ0`, it is cancelled (`cancelled_MZ0_before_fill`); if only `high ≥ E50`, it fills at `max(open, E50) − slippage`. A new zone version cancels it (`cancelled_new_zone_version`). An order still pending when the data ends is dropped without a record.
+- **3.18** One position or one pending order at a time.
+
+### Exits
+
+- **3.19** At the fill: `TP = MZ50` (v2) or `MZ0` (v1), from the zone of the order; `SL = entry + sl_fraction × (entry − MZ100)` with `sl_fraction` 0.70 (v2) or 1.0 (v1, the same as `2 × entry − MZ100`). If not `SL > entry > TP`, the trade is dropped (`invalid_after_fill`; never seen).
+- **3.20** Checked on ask prices (bid + the bar's spread), from the fill's own M1 bar: `ask high ≥ SL` closes at `max(ask open, SL) + slippage` (SL wins when both are reached in one bar); else `ask low ≤ TP` closes at `min(ask open, TP) + slippage`.
+- **3.21** No other exit: no early exit, time stop, break-even or partial close (the manifest says the 30 %/50 % break-even and partial-close experiments are not part of the baseline). At the end of the data a position closes at the last ask close + slippage (`END_OF_DATA`).
+
+### Execution and money
+
+- **3.22** Spread: each M1 bar's `spread_points × 0.01`, added to all of the bar's bid prices. Slippage: 0.05 price units against the account on every fill, the limit entry and the take profit included. No commission or swap.
+- **3.23** P&L in price units `entry − exit` (short); USD = × `CONTRACT_OZ = 100`, an unverified contract size, so 1 lot of 100 oz. The founder reads the price-unit figures as the main ones.
+
+### Records and reference figures
+
+- **3.24** The source writes signals (time, zone version, previous and current H1 close, E50, MZ0, MZ100, anchor, ATR, outcome), orders (lifecycle and status), trades (entry, exit, TP, SL, zone values, reason, P&L, duration in M1 bars), a monthly table by entry month and a summary (net, gross wins and losses, profit factor, win rate, max closed-trade drawdown).
+- **3.25** Reference, v2 on the included data (2026-01-02 – 2026-12-15, 5,661 H1 bars): 163 signals (83 `limit_placed`, 80 `blocked_open_position`); 83 orders (62 filled, 20 cancelled at MZ0, 1 by a new zone, none ambiguous); 62 trades, 40 TP and 22 SL; win rate 64.52 %; profit factor 2.0372; net 1,021.81 price units; max closed-trade drawdown −139.90. Two fills were at a better open than E50.
+- **3.26** Geometry at an exact E50 entry: v2 reward 1.125 ATR, risk 0.9625 ATR, R/R ≈ 1.17; v1 reward 0.875 ATR, risk 1.375 ATR, R/R ≈ 0.64.
+
+## 4. Variants
+
+v1 and v2 are configs of this one type (1.4 of the strategies README), with the parameters of 7.7.
+
+| Variant | TP | SL fraction | Direction |
+|---|---|---|---|
+| v1 | `MZ0` | 1.0 | short |
+| v2 (baseline) | `MZ50` | 0.70 | short |
+| v2 both **[P]** | `MZ50` | 0.70 | short and long |
+
+## 5. Inputs
+
+- **5.1** H4 and H1 bars: built from cached M1 bars at broker server time (`B1-market-data` AC-2), the same rule as the source's (3.11). M1 bars carry the spread the source uses.
+- **5.2** Instrument: the source uses `XAUUSDb` from the founder's broker; the backtester runs on `MetaQuotes-Demo` `XAUUSD`, so its figures will differ from 3.25 (7.5).
+- **5.3** Contract size, volume and swaps come from `instrument_specs` (`B1-reference-data`), replacing `CONTRACT_OZ`.
+- **5.4** No reference dataset is needed (no CME margins, no daily rollover), unlike `margin_zone_e50`.
+- **5.5** The replay check of 7.5 reads the founder's CSVs in `source/`.
+
+## 6. Questions answered
+
+The founder kept every **[P]** answer below, 2026-12-17.
+
+- **6.1** The broker of `XAUUSDb` and its server time zone are not known. The replay check runs in the CSV files' own clock, treated as server time, with the H4 and H1 grouping of 3.11.
+- **6.2** An M1 bar that reaches both E50 and MZ0: the source cancels the order (3.17). The shared simulated broker fills a limit inside the bar (`B1-execution` AC-11), and a strategy sees a bar only after the broker has processed it (AC-9), so the type cannot cancel it in time. The type keeps the trade and records a signal; matching the source would need a new engine order condition for a case that never happened in the reference data (0 of 83 orders).
+- **6.3** Swaps: the source has none; the engine charges `instrument_specs` swaps. **[P]** Keep them; the difference shows as swap in the summary.
+- **6.4** Sizing: the source trades 1 lot. **[P]** `risk` `fixed` 1.0 in the configs; `percent` and `money` through the shared sizing with E50 as entry and the 3.19 stop from E50.
+- **6.5** Symbols: ATR zones need no per-symbol data. **[P]** Any symbol in `instrument_specs`; only XAUUSD configs are committed.
+- **6.6** Long rules (7.6): the source never tested them. **[P]** The mirror of section 3: a LONG signal when the baseline is strictly below E50 and the close strictly above; a buy limit at E50; cancelled when the bid high reaches MZ0; TP and SL mirrored.
+- **6.7** Chart elements (B1.34). **[P]** Levels `E50`, `MZ0`, `MZ50`, `MZ100`, the zone band between `MZ0` and `MZ100`, the anchor as a marker, and the ZigZag candidates as a line.
+- **6.8** Later: the monthly table (3.24), the source tester's "full H1 only" switch, and the research checks of the checklist §F (sub-period and out-of-sample tests, MAE/MFE, spread and slippage sensitivity, stop diagnostics). Parameter overrides (B4.3) already cover the sensitivity runs.
+
+## 7. Decisions taken
+
+The founder, 2026-12-17, while this README was written. Where an item here differs from an earlier section, this one wins.
+
+- **7.1** A new type, not a config of `margin_zone_e50` **[P]**: the zone width, the ZigZag, the signal timeframe and the entry order all differ, so it needs its own class (B1.13).
+- **7.2** ATR: Wilder, exactly as 3.1, started from the run's first H4 bar, like the `margin_zone_e50` ZigZag works on the bars closed so far. A new shared indicator beside the MT5 ATR (BTS-1.44). A run from 2026-01-02 then gives the source's zones.
+- **7.3** The ATR ZigZag of 3.2–3.7 becomes a shared indicator **[P]**.
+- **7.4** Fills follow the engine (`B1-execution`, `B1-costs-margin`), not the source's 3.20 and 3.22: the limit carries SL and TP set from E50 when it is placed, so they act from the fill bar; `costs.spread_points` `"bar"`; `slippage_points` 5 on stop losses only; no take profit on the fill's own M1 bar; the engine's same-bar rule. Results differ from the source by cents per trade.
+- **7.5** Reference check: a test replays the founder's CSVs (5.5) and must give the 163 signals of 3.25 with their times and zone values (version, anchor, ATR, E50, MZ0, MZ100) exactly. Trades are compared loosely, since fills follow 7.4.
+- **7.6** Scope: v1 and v2 (section 4), with short and long trades; `direction` picks `short`, `long` or `both`, `short` by default as in the source.
+- **7.7** Parameters **[P]**, defaults from v2: `atr_period` 14, `zz_mult` 2.0, `near_atr` 2.0, `far_atr` 2.5, `take_profit` (`mz0`, `mz50` or `mz100`; `mz50`), `sl_fraction` 0.70, `direction` `short`. Timeframes H4 (zones), H1 (signal) and M1 (orders).
+
+## 8. Spec
+
+- **8.1** One spec for B1.32 **[P]**: `docs/specs/backtester/B1-atr-zone-e50/`, covering the Wilder ATR, the ATR ZigZag, the type, its configs and the replay test.
+- **8.2** Not started. Next: the `spec-creator` interview, which starts from sections 6 and 7.

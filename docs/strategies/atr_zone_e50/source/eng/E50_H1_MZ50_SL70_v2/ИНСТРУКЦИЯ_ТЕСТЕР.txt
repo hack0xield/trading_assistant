@@ -1,0 +1,19 @@
+E50 H1 SHORT-only v2 — browser tester
+
+1. Unpack the whole E50_H1_MZ50_SL70_v2 folder to a permanent place on the computer.
+2. Install Python 3.10+ (if not installed yet).
+3. Double-click ЗАПУСК_ТЕСТЕРА.bat ("START_TESTER.bat").
+4. On the first start, the BAT installs Streamlit, pandas and numpy.
+5. In the browser window that opens, work with the parameters on the left.
+6. "Save parameters" writes them to settings.json.
+7. "RUN TEST" creates a separate folder runs/run_date_time. Old results are not overwritten.
+8. In the history you can open any run, view trades/signals/orders and download CSV.
+9. For a backup, select a run and press "Create ZIP of the selected run", then download the ZIP.
+
+Important:
+- The source CSVs and the source Python strategy file are not changed.
+- Each test runs on a separate copy of the files in the folder of that run.
+- TP stays MZ50; direction SHORT.
+- "Full H1 only" is a separate diagnostic switch; off by default.
+- Contract oz is only a money calculation multiplier, not a confirmation of the broker's specification.
+- Do not delete the runs folders if you want to keep the test history.
