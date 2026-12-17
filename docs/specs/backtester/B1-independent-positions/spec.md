@@ -99,7 +99,7 @@
 - **AC-32** WHERE a run's metrics hold `max_open_positions`, the run viewer shall show after the key stats of `B2-run-panels` AC-17 Max open positions and Peak open risk (USD, with `—` for null), formatted by `DESIGN.md` Do's. (covers `B1.39`)
 - **AC-33** WHERE any trade of a run has a `position_id` or a `tag`, the Trades tab shall show the columns Position and Tag after the exit reason, `—` for a null value; WHERE any order row has one, the Orders tab shall show them after the reason. (covers `B1.39`)
 - **AC-34** WHEN a hedging run's trades overlap in time, the chart shall draw each trade's entry, exit, joining line and initial stop loss and take profit lines from that trade's own values, as `B2-run-viewer` AC-30 and AC-31 and `B6-crowded-markers` AC-1–AC-3 say. (covers `B1.39`)
-- **AC-35** The labels this spec adds to the run viewer shall come in English and Russian by the language switch; values stay as they come. (covers `B1.39`)
+- **AC-35** The labels this spec adds to the run viewer and the Runs page shall come in English and Russian by the language switch; values stay as they come. (covers `B1.39`)
 - **AC-36** WHEN a run that sends signals records an order event, the `order` of its `trade_signal` event (`B3-live-events` AC-17) shall also hold the event's `position_id` and `tag`. (covers `B1.39`)
 
 ### Live and signal runs
@@ -127,6 +127,17 @@
 - **AC-51** WHEN `./deploy.sh server` has exited 0, `./bt.sh server run strategies/sample_ma_cross/eurusd_m1_hedging.json --from 2025-01-01 --to 2025-03-31` shall exit 0 and print a `positions:` line with max open at least 2, and its trades shall include long and short trades whose times overlap. (covers `B1.39`, `ARCH-2.5`)
 - **AC-52** WHEN `./deploy.sh server` has exited 0 and the EURUSD market is open, `bt live start strategies/sample_ma_cross/eurusd_m1_hedging.json --mode live` shall hold at least two MT5 positions of the run at once within 1 h, each with its own stop loss and take profit; after a second `./deploy.sh server` the run shall show the same positions with the same IDs; and after `bt live stop` it shall hold no MT5 order or position. (covers `B1.39`, `ARCH-2.5`)
 
+### Open positions of a running run
+
+- **AC-53** WHERE a live or signal run's `account.mode` is `hedging`, WHILE it is `running`, `GET /api/v1/runs/{run_id}` and the run's row in `GET /api/v1/runs` shall hold `position` null and `open_positions`: null while the run holds no position, else `count` (its open positions), `floating_usd` (the floating P&L of all of them together, USD) and `as_of` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), as the run's account read them at its last stored bar of its lowest timeframe, as `B3-live-view` AC-17 reads `position` (D-10). (covers `B1.39`)
+- **AC-54** The API shall answer `open_positions` null in `GET /api/v1/runs/{run_id}` and in each row of `GET /api/v1/runs` for every run that is not a `running` hedging live or signal run, netting runs included (D-10). (covers `B1.39`)
+- **AC-55** WHEN `GET /api/v1/runs/{run_id}/summary` gets a valid `since` for a live or signal run, its `since` object (`B3-live-launcher` AC-36) shall also hold `open_positions`, as AC-53 and AC-54 give it now. (covers `B1.39`)
+- **AC-56** WHEN an MCP client calls `list_live_runs`, each run it returns (`B3-live-launcher` AC-39) shall also hold `open_positions`. (covers `B1.39`)
+- **AC-57** The v1 contract file shall hold `open_positions` on the run and in the summary's `since` object as additions (`B4-api` AC-33, ARCH-5.1) (D-10). (covers `B1.39`)
+- **AC-58** WHERE a live or signal run's `account.mode` is `hedging`, WHILE it is `running`, the key stats shall show `Open P&L` where `B3-live-view` AC-18 places it: `open_positions.floating_usd` signed in USD with its colour and sign, then `<n> open` with `n` its `count`, in place of side, volume and price; or `—` and `Flat` while `open_positions` is null. (covers `B1.39`)
+- **AC-59** WHERE a live or signal run's `account.mode` is `hedging`, WHILE it is `running`, the key stats shall show trades as `<closed> closed · <n> open` with `n` the `open_positions.count`, and `<closed> closed` while `open_positions` is null (`B3-live-view` AC-19). (covers `B1.39`)
+- **AC-60** WHERE a `running` live or signal run's `account.mode` is `hedging`, its row in the Runs page's Live now table (`B3-live-view` AC-21, AC-22) shall show Trades as `<closed>` and `+ <n> open` with `n` the `open_positions.count`, and Open P&L, USD as `open_positions.floating_usd`; `<closed>` and `—` while `open_positions` is null. (covers `B1.39`)
+
 ## 6. Edge cases
 
 - 6.1 Two positions on one side reach their stop losses in the same M1 bar → both close in that bar, in ID order (AC-17), each its own trade; neither is flagged unless its own levels say so (AC-18).
@@ -142,11 +153,13 @@
 - 6.11 Runs stored before this spec → no new columns or metrics; the API answers null, in summaries and comparisons alike (AC-30, AC-31); the viewer shows neither the columns nor the stats (AC-32, AC-33).
 - 6.12 Many positions on the demo account at once (a M1 config opens one per cross) → margin is checked per fill as in backtests (AC-21) and by MT5 itself (`B3-live-runner` D-6).
 - 6.13 A config whose lowest timeframe is above M1, with a position opened inside that timeframe's last bar → its `end_of_run` exit carries that bar's open time (`B1-strategy-sdk` AC-21), before its first fill; it still counts from the bar of its first fill through the run's last M1 bar, with the stop loss and volume it holds there (AC-26, AC-27). On M1 configs the two bars are the same.
+- 6.14 A running hedging run holding a long and a short whose floating results cancel → Open P&L `0.00` with `2 open`, never `Flat` (AC-58); `Flat` only once `open_positions` is null.
+- 6.15 A client that reads only `position` (written before this spec) on a running hedging run → reads null; `open_positions` holds the run's positions (AC-53, D-10).
 
 ## 7. Non-functional requirements
 
 - 7.1 Determinism: positions in ID order within each part of a bar (AC-17); reruns give equal files (`B1-walking-skeleton` AC-31).
-- 7.2 Compatibility: netting runs, existing configs, golden results and replays unchanged (AC-2); the API only adds fields (AC-30, AC-31, AC-36).
+- 7.2 Compatibility: netting runs, existing configs, golden results and replays unchanged (AC-2); the API only adds fields (AC-30, AC-31, AC-36, AC-53–AC-57), and a netting run's `position` stays as `B3-live-view` AC-17 gives it.
 - 7.3 Load on the terminal: none added for backtests; a hedging live run reads and writes only its own MT5 positions, as today (`B3-live-runner` 7.2).
 
 ## 8. Inputs (provenance)
@@ -157,6 +170,7 @@
 - 8.4 Positions, trades, order events and the two metrics — [deterministic: computed by the engine from the inputs above]
 - 8.5 The run's MT5 orders, positions and deals in live runs — [external: MT5 via the bridge, the reads and writes of `B3-live-runner` 8.6, no new request kind]
 - 8.6 Variant D's reference figures for the metric definitions — [reused: `docs/strategies/atr_zone_e50/README.md` 3.32, 3.33]
+- 8.7 A running hedging run's open position count and their floating P&L — [reused: `B3-live-view` AC-17, the reads the run already makes of MT5 or its simulated broker (`B3-live-runner` AC-22)]
 
 ## 9. Untrusted inputs
 
@@ -175,6 +189,7 @@
 - **D-7** `max_open_positions` and `peak_open_risk_usd` count each position on every M1 bar from its entry bar to its exit bar, both included, as the founder's tester does (README 3.33), an `end_of_run` exit counting on the run's last M1 bar (founder, 2026-12-17: its stamp can precede the entry on a config above M1); a position's risk is its loss to the stop loss it holds on that bar, at least 0, so a stop moved to break-even counts 0; any counted position with no stop loss makes the peak open risk null (founder, 2026-12-17). Why: matches the reference figures of README 3.32 for fixed stops, and states the risk the account carried when stops move. Rejected: the initial stop loss — overstates the risk after a trailing stop or break-even; counting a position without a stop as 0 — hides unlimited risk.
 - **D-8** A hedging live run backs each position with one MT5 position: closes and stop changes touch only that MT5 position, and a restart matches MT5 positions to the run's positions by ticket, adopting an unknown one of the run as a new position. Netting live runs act as `B3-live-runner` D-3 says (combined, oldest first). Why: the demo account already keeps each fill as its own position, and per-position stops then act on MT5 ticks as in `B3-live-runner` D-3. Rejected: a hedging run mapped onto a combined MT5 position — impossible with stops per position.
 - **D-9** `sample_ma_cross` supports hedging: in `hedging` mode each allowed cross opens a position and closes none, so positions end by their stops, the exit parts or the end of the run; its version stays 1, since netting configs do not change (founder, 2026-12-17). Why: the stage needs a type that exercises hedging in the property, server and live checks before `atr_zone_e50` D exists, and `sample_ma_cross` is the test type (`B1-shared-parts` D-9). Rejected: no hedging type until the `atr_zone_e50` change — this item could not be checked on the server on its own; a new demo type — one more type to keep.
+- **D-10** A running hedging run's open positions are the field `open_positions` (count, their floating P&L together, the time it was read) of `GET /api/v1/runs/{run_id}`, of the run's row in `GET /api/v1/runs` and of the summary's `since`, and its `position` is null; every other run answers `open_positions` null **[P]** and keeps `position` as `B3-live-view` D-4 says (founder, 2026-12-17). It is an addition to the v1 contract, which `implement` rewrites (ARCH-5.1). Why: a hedging run holding three positions would otherwise show `Flat`; a count and one sum are what the key stats, Live now and the morning brief show, and a netting run's answer only gains a field. Rejected: `position` as the oldest or a net position — a long and a short together have no one side, volume or price; a list of every position — more than any screen or the brief shows; `open_positions` left out for other runs — a field that comes and goes, where null keeps one shape.
 
 ## 11. Open questions
 

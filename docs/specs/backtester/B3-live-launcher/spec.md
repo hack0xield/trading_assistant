@@ -4,6 +4,7 @@
 - Stage: `B3.4`, `B3.11` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: — (settles `B6-open-access` 3.2 in D-6; fills the `since` summary `B4-api` D-3 reserved, in D-3)
 - Changed later: live-start-2026-12-15 (2026-12-15, after this spec was done): AC-17, AC-24, AC-27
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-36, AC-39
 
 ## 1. Problem and motivation
 
@@ -89,13 +90,13 @@
 
 ### The `since` summary (B3.11, D-3)
 
-- **AC-36** WHEN `GET /api/v1/runs/{run_id}/summary` gets a valid `since` for a live or signal run, the answer shall also hold `since`: an object with `from` (the `since` value), `trades` (the number of the run's trades whose exit time is after `from`), `net_usd` (the sum of those trades' net P&L, profit plus commission and swap, 0 with none), `position` (as `B3-live-view` AC-17 gives it now), `signals` (the number of strategy signals after `from`), `orders_rejected` (the number of `rejected` order events after `from`) and `outages` (the number of terminal-lost log rows of `B3-live-events` AC-10 after `from`). (covers `B3.11`, `BTS-1.13`)
+- **AC-36** WHEN `GET /api/v1/runs/{run_id}/summary` gets a valid `since` for a live or signal run, the answer shall also hold `since`: an object with `from` (the `since` value), `trades` (the number of the run's trades whose exit time is after `from`), `net_usd` (the sum of those trades' net P&L, profit plus commission and swap, 0 with none), `position` (as `B3-live-view` AC-17 gives it now), `signals` (the number of strategy signals after `from`), `orders_rejected` (the number of `rejected` order events after `from`) and `outages` (the number of terminal-lost log rows of `B3-live-events` AC-10 after `from`). (covers `B3.11`, `BTS-1.13`) *Changed after this spec was done, by B1-independent-positions AC-55 (D-10), 2026-12-17: `since` also holds `open_positions`; for a hedging run `position` is null.*
 - **AC-37** WHEN the summary is asked without `since`, its `since` field shall be null. (covers `B3.11`)
 - **AC-38** WHERE `since` is before the run's start, the counts of AC-36 shall count the whole run, and WHERE it is after the newest record, each count shall be 0 and `net_usd` 0. (covers `B3.11`)
 
 ### MCP and the contract (B3.4, B3.11, ARCH-5.2, D-1, D-4)
 
-- **AC-39** WHEN an MCP client calls `list_live_runs` with no argument or with `mode` `live` or `signal`, the tool shall return the answer of `GET /api/v1/runs?running=true` (with that `mode`) and `limit` 100: each running run with its `link`, `mode`, `strategy`, `symbol`, `requester`, `position`, `terminal_off_since` and `stop_requested`, and `total`. (covers `B3.11`, `BTS-1.12`)
+- **AC-39** WHEN an MCP client calls `list_live_runs` with no argument or with `mode` `live` or `signal`, the tool shall return the answer of `GET /api/v1/runs?running=true` (with that `mode`) and `limit` 100: each running run with its `link`, `mode`, `strategy`, `symbol`, `requester`, `position`, `terminal_off_since` and `stop_requested`, and `total`. (covers `B3.11`, `BTS-1.12`) *Changed after this spec was done, by B1-independent-positions AC-56 (D-10), 2026-12-17: each run also holds `open_positions`.*
 - **AC-40** The MCP endpoint shall mark `list_live_runs` read-only and not destructive, and describe it and its `mode` argument. (covers `B3.11`)
 - **AC-41** The MCP endpoint shall offer no tool that calls the start or the stop endpoint, and `contract/v1.json` shall not hold them (D-1). (covers `B3.4`, `ARCH-5.2`)
 - **AC-42** The v1 contract file shall hold the summary's `since` object and the run field `stop_requested` as additions, and `contract/mcp-v1.json` the tool `list_live_runs` as an addition (`B4-api` AC-33, `B4-mcp` AC-22). (covers `B3.11`, `ARCH-5.1`)
