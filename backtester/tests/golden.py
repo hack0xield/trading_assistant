@@ -45,7 +45,8 @@ SYMBOL = "EURUSD"
 # Server days: 2025-10-02 00:00 EEST is 2025-10-01 21:00 UTC and 2025-10-31 00:00 EET is
 # 2025-10-30 22:00 UTC, so the run reads only the UTC month 2025-10.
 FROM_DAY, TO_DAY = date(2025, 10, 2), date(2025, 10, 30)
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
+# After every case month: a month still running at NOW is read from the terminal.
+NOW = datetime(2026, 3, 2, tzinfo=UTC)
 SEED = 0
 RUN_ID = "01JFZ0000000000000000000GD"
 LOGIN = 5012345
@@ -103,6 +104,7 @@ def run_case(
     profiles = load_profile_files(PROJECT / "brokers")
     profile = next(p.profile for p in profiles if p.profile.id == broker["profile"])
     parsed = parse_config(data, types)
+    symbol = parsed.config.instruments[0] if parsed.config.instruments else SYMBOL
     period = parsed.config.period
     first, last = (FROM_DAY, TO_DAY) if period is None else (period.first, period.last)
     cache = FakeCache()
@@ -111,7 +113,7 @@ def run_case(
     for month in touched_periods(Timeframe.M1, start, end):
         found = [b for b in bars if b.time_utc.strftime("%Y-%m") == month]
         if found:
-            cache.months[(profile.id, SYMBOL, month)] = [found]
+            cache.months[(profile.id, symbol, month)] = [found]
     request = RunRequest(
         parsed.config,
         parsed.params,

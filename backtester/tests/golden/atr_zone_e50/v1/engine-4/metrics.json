@@ -1,0 +1,27 @@
+{
+  "avg_r": 0.08,
+  "commission_usd": 0.0,
+  "expectancy_points": 2075.6,
+  "expectancy_usd": 2071.03,
+  "final_balance": 116568.2,
+  "gross_loss_usd": 15876.4,
+  "gross_profit_usd": 32444.6,
+  "losses": 4,
+  "max_consecutive_losses": 2,
+  "max_drawdown_pct": 7.48,
+  "max_drawdown_points": 7475.0,
+  "max_drawdown_usd": 7479.6,
+  "net_points": 16605.0,
+  "net_usd": 16568.2,
+  "profit_factor": 2.04,
+  "r_trades": 8,
+  "starting_balance": 100000.0,
+  "swap_usd": -36.8,
+  "trades": 8,
+  "win_rate": 0.5,
+  "wins": 4,
+  "worst_day": {
+    "day": "2026-02-27",
+    "usd": -4737.4
+  }
+}
