@@ -7,6 +7,7 @@
 - Changed later: B3-live-view (2026-12-14, after this spec was done): 3.1, 3.6
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-2
 - Changed later: live-start-2026-12-15 (2026-12-15, after this spec was done): AC-1
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-16, AC-17, AC-18
 
 ## 1. Problem and motivation
 
@@ -64,9 +65,9 @@
 
 - **AC-14** WHEN a live run's strategy places a market order, the run shall open an MT5 position of its side and volume with the order's stop loss and take profit. (covers `B3.1`, `BTS-1.3`)
 - **AC-15** WHEN a live run's strategy places a limit or stop order, the run shall place an MT5 pending order of that type, side, price, volume, expiry, stop loss and take profit. (covers `B3.1`)
-- **AC-16** WHEN a live run's strategy changes or cancels a pending order, or changes the position's stop loss or take profit, the run shall change or cancel the MT5 order, or set the new levels on every MT5 position of the run. (covers `B3.1`)
-- **AC-17** WHEN a live run adds to its position in the same direction, the run shall open another MT5 position with the run's current stop loss and take profit, and the strategy shall see one position with the summed volume at the volume-weighted average price. (covers `B3.1`)
-- **AC-18** WHEN a live run's strategy closes part of its position, the run shall close that volume from its oldest MT5 positions first. (covers `B3.1`)
+- **AC-16** WHEN a live run's strategy changes or cancels a pending order, or changes the position's stop loss or take profit, the run shall change or cancel the MT5 order, or set the new levels on every MT5 position of the run. (covers `B3.1`) *Changed after this spec was done, by B1-independent-positions AC-39 (D-8), 2026-12-17: in `hedging` mode a stop change sets the levels on that position's MT5 position only.*
+- **AC-17** WHEN a live run adds to its position in the same direction, the run shall open another MT5 position with the run's current stop loss and take profit, and the strategy shall see one position with the summed volume at the volume-weighted average price. (covers `B3.1`) *Changed after this spec was done, by B1-independent-positions AC-37 (D-8), 2026-12-17: in `hedging` mode each fill is its own position backed by one MT5 position.*
+- **AC-18** WHEN a live run's strategy closes part of its position, the run shall close that volume from its oldest MT5 positions first. (covers `B3.1`) *Changed after this spec was done, by B1-independent-positions AC-38 (D-8), 2026-12-17: in `hedging` mode a close takes volume from the named position's MT5 position only.*
 - **AC-19** WHEN an order of a one-cancels-other group fills on MT5, or another order rule MT5 has no equivalent for is met (such as a cancel on touch), the run shall cancel or change the orders it affects within 10 s **[P]** after it sees the fill or the M1 bar. (covers `B3.1`)
 - **AC-20** WHEN a live run's position becomes flat, the run shall record one trade whose entry and exit prices, volume, commission, swap and profit are those MT5 reports for the run's deals. (covers `B3.1`, `BTS-1.3`)
 - **AC-21** IF MT5 refuses an order of a live run, THEN the run shall record it as a refused order with MT5's return code and comment as its reason, and go on to the next step. (covers `B3.1`) *Changed after this spec was done, by B3-live-events AC-1, AC-3 (D-4), 2026-12-14: a market order or close MT5 requotes (10004, 10020, 10021) is sent again up to 3 times within 10 s before it is recorded as refused.*

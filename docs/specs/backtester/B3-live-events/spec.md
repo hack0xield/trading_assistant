@@ -5,6 +5,7 @@
 - Supersedes: `B4-api` D-2, in part (D-3); `B3-live-runner` D-4, in part (D-1)
 - Changed later: B3-live-view (2026-12-14, after this spec was done): 3.1, 3.2
 - Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-19
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-17
 
 ## 1. Problem and motivation
 
@@ -66,7 +67,7 @@
 
 ### Signal events (B3.8, D-1)
 
-- **AC-17** WHEN a run that sends signals records an order event, `backtester` shall store an event of type `trade_signal` in the envelope of `B4-api` AC-24, with `job_id` null, the run's ID and requester, and `data` holding the common fields of AC-19 and `order`: the event's `order_id`, `time`, `event`, `type`, `side`, `volume`, `price`, `sl`, `tp`, `expires`, `oco`, `fill_price` and `reason`, as the run's orders table holds them. (covers `B3.8`, `BTS-1.5`, `B4.12`)
+- **AC-17** WHEN a run that sends signals records an order event, `backtester` shall store an event of type `trade_signal` in the envelope of `B4-api` AC-24, with `job_id` null, the run's ID and requester, and `data` holding the common fields of AC-19 and `order`: the event's `order_id`, `time`, `event`, `type`, `side`, `volume`, `price`, `sl`, `tp`, `expires`, `oco`, `fill_price` and `reason`, as the run's orders table holds them. (covers `B3.8`, `BTS-1.5`, `B4.12`) *Changed after this spec was done, by B1-independent-positions AC-36, 2026-12-17: `order` also holds `position_id` and `tag`.*
 - **AC-18** WHEN a run that sends signals records a signal of its strategy, `backtester` shall store an event of type `strategy_signal` in the same envelope, with `data` holding the common fields of AC-19 and `signal`: its `number`, `time`, `name`, `price` and `text`, as `GET /api/v1/runs/{run_id}/signals` answers them. (covers `B3.8`, `BTS-1.5`)
 - **AC-19** The `data` of every `trade_signal` and `strategy_signal` event shall hold `mode`, `strategy` (`type`, `name`, `version`), `instrument`, `timeframes` (in the config's order), `link` (the run's), `tier` (the strategy's current tier) and `backtest`: the `run_id` and `link` of the newest stored backtest under the run's strategy name, or null when there is none (D-6). (covers `B3.8`, `BTS-1.5`, `BTS-1.18`) *Changed after this spec was done, by B3-drift-check AC-20 (D-2), 2026-12-15: `backtest` is never a replay of a live or signal run.*
 - **AC-20** WHEN MT5 shows the M1 bar that closes a step or reports the deal that fills an order, the `trade_signal` and `strategy_signal` events of what the run records for it shall be readable in `GET /api/v1/events` within 10 s **[P]**. (covers `B3.8`, `BTS-1.5`)

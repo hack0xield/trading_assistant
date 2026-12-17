@@ -8,6 +8,7 @@
 - Changed later: B3-live-runner (2026-12-14, after this spec was done): D-1
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-16, AC-25
 - Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-37
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-1
 
 ## 1. Problem and motivation
 
@@ -50,7 +51,7 @@
 
 ### Metrics (B1.26)
 
-- **AC-1** WHEN `bt run` stores a run, `metrics.json` shall hold the keys of `B1-walking-skeleton` AC-37 and `B1-costs-margin` AC-20 plus `losses`, `gross_profit_usd`, `gross_loss_usd`, `profit_factor`, `expectancy_usd`, `expectancy_points`, `avg_r`, `r_trades`, `max_drawdown_pct`, `max_consecutive_losses` and `worst_day`. (covers `B1.26`, `BTS-1.8`)
+- **AC-1** WHEN `bt run` stores a run, `metrics.json` shall hold the keys of `B1-walking-skeleton` AC-37 and `B1-costs-margin` AC-20 plus `losses`, `gross_profit_usd`, `gross_loss_usd`, `profit_factor`, `expectancy_usd`, `expectancy_points`, `avg_r`, `r_trades`, `max_drawdown_pct`, `max_consecutive_losses` and `worst_day`. (covers `B1.26`, `BTS-1.8`) *Changed after this spec was done, by B1-independent-positions AC-26, AC-27 (D-6, D-7), 2026-12-17: hedging runs also hold `max_open_positions` and `peak_open_risk_usd`.*
 - **AC-2** The metrics shall count a trade as a win when its `usd` (net of commission and swap) is above 0 and as a loss when it is below 0 **[P]**. (covers `B1.26`, `BTS-1.17`)
 - **AC-3** The metrics shall give `profit_factor` as `gross_profit_usd` divided by `gross_loss_usd` (the sum of the wins' `usd`, and the absolute sum of the losses' `usd`), rounded to 2 decimals, and `null` when there is no loss. (covers `B1.26`)
 - **AC-4** The metrics shall give `expectancy_usd` as `net_usd` divided by `trades`, rounded to 2 decimals, and `expectancy_points` as `net_points` divided by `trades`, rounded to 1 decimal, both `null` when there are no trades. (covers `B1.26`)

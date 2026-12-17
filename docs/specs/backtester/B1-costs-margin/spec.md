@@ -4,6 +4,7 @@
 - Stage: `B1.21`, `B1.22` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-execution` D-10 in part: golden results are kept per type version and engine version (D-9)
 - Changed later: B1-run-store (2026-12-10, after this spec was done): AC-3
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-15
 
 ## 1. Problem and motivation
 
@@ -67,7 +68,7 @@
 
 - **AC-13** WHEN an entry order, a scale-in included, would fill volume `v` at price `p`, the simulated broker shall compute the margin it needs from the `instrument_specs` row the as-of view returns at that time: `v × contract_size ÷ leverage` for `calc_mode` 0 and `v × contract_size × p ÷ leverage` for `calc_mode` 4, multiplied by `p` when the margin currency is the symbol's base currency, in USD (D-6). (covers `B1.22`)
 - **AC-14** IF the margin of AC-13 is above the free margin of AC-15 at that time, THEN the simulated broker shall not fill the order and shall record it as rejected with reason `insufficient_margin` (D-6). (covers `B1.22`)
-- **AC-15** The simulated broker shall take the free margin as equity minus used margin, where the balance is `account.balance` plus the `usd` of the run's closed trades, equity is the balance plus the open position's floating result (its price result at the last processed M1 close, on the bid for a long and the ask for a short, plus its swaps and commissions so far), and used margin is AC-13's margin of the open volume at the position's average entry price (D-6). (covers `B1.22`)
+- **AC-15** The simulated broker shall take the free margin as equity minus used margin, where the balance is `account.balance` plus the `usd` of the run's closed trades, equity is the balance plus the open position's floating result (its price result at the last processed M1 close, on the bid for a long and the ask for a short, plus its swaps and commissions so far), and used margin is AC-13's margin of the open volume at the position's average entry price (D-6). (covers `B1.22`) *Changed after this spec was done, by B1-independent-positions AC-21 (D-1), 2026-12-17: in `hedging` mode equity counts every open position's floating result and used margin sums each position's margin at its own entry price.*
 - **AC-16** The simulated broker shall never refuse a `close`, a stop loss, a take profit or an end-of-run close for margin. (covers `B1.22`)
 - **AC-17** IF an `instrument_specs` row of the run's symbol, in the version the run reads and valid at any time in the run's period, has a `calc_mode` other than 0 or 4, a `margin_initial` above 0, or a margin currency that is neither USD nor, with `calc_mode` 0 and profit in USD, the symbol's base currency, THEN `bt run` shall exit 1 with `<symbol>: margin calc mode <n> is not supported yet`, `<symbol>: fixed margin per lot is not supported yet` or `<symbol>: margin in <currency> is not supported yet` before it requests any bars, and write no run folder. (covers `B1.22`)
 - **AC-18** The strategy context shall offer `account`, with `balance`, `equity`, `margin` (used) and `free_margin` in USD as AC-15 defines them at the step time (D-10). (covers `B1.22`, `B1.13`)

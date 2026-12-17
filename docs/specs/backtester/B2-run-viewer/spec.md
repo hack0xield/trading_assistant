@@ -11,6 +11,7 @@
 - Changed later: run-origin-2026-12-13 (2026-12-13, after this spec was done): AC-4
 - Changed later: B6-open-access (2026-12-14, after this spec was done): D-2, AC-46, AC-47, AC-57
 - Changed later: B3-live-view (2026-12-14, after this spec was done): AC-2, AC-24, AC-26
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-5
 
 ## 1. Problem and motivation
 
@@ -65,7 +66,7 @@
 
 ### API: one run
 
-- **AC-5** WHEN `GET /api/v1/runs/{run_id}/trades` names a run with any stored exit reason (`signal`, `stop_loss`, `take_profit`, `end_of_run`), the API shall answer 200 with every trade, each with the keys of `B1-minimal-chart` AC-13 plus `initial_sl` and `initial_tp` (null where the trade had none or the run was stored before `B1-execution`). (covers `B2.2`, `BTS-1.32`)
+- **AC-5** WHEN `GET /api/v1/runs/{run_id}/trades` names a run with any stored exit reason (`signal`, `stop_loss`, `take_profit`, `end_of_run`), the API shall answer 200 with every trade, each with the keys of `B1-minimal-chart` AC-13 plus `initial_sl` and `initial_tp` (null where the trade had none or the run was stored before `B1-execution`). (covers `B2.2`, `BTS-1.32`) *Changed after this spec was done, by B1-independent-positions AC-30, 2026-12-17: each trade also holds `position_id` and `tag`.*
 - **AC-6** WHEN `GET /api/v1/runs/{run_id}` names a run whose `record.json` holds `strategy.name` and `requester`, the answer's `record` shall hold them too. (covers `B2.2`)
 - **AC-7** WHEN `GET /api/v1/runs/{run_id}/orders` names a stored run, with `type` given zero or more times, the API shall answer 200 with `{"orders": {...}}`: one list per column of `orders.parquet` (`B1-execution` AC-34), all of equal length, holding the rows in file order whose `type` is one of those given (every row without `type`), with `time` and `expires` as integer Unix seconds (UTC) or null; a run without `orders.parquet` gets empty lists (D-5). (covers `B2.2`, `BTS-1.32`)
 - **AC-59** The orders endpoint shall answer every row of a 5-year M1 run's `orders.parquet` (166,874 rows for `strategies/sample_ma_cross/eurusd_m1.json` 2021–2025) and keep `api` within its 300 MiB budget (`B0-deploy-skeleton` 7.5) while it does (D-5). (covers `B2.4`)

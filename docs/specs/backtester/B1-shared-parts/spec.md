@@ -3,6 +3,7 @@
 - Status: done
 - Stage: `B1.14`, `B1.19` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-5 in part: the session filter takes the parameter `session`, not a top-level `sessions` key (D-4)
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-20
 
 ## 1. Problem and motivation
 
@@ -71,7 +72,7 @@
 
 ### Exits
 
-- **AC-20** WHILE a position is open, the exit parts shall measure its best price as the highest high (long) or lowest low (short) of the run's lowest-timeframe bars that open at or after the position's first fill and have closed by the step time, and its favourable move as the distance from the position's average entry price to that best price, in points (D-3). (covers `B1.14`)
+- **AC-20** WHILE a position is open, the exit parts shall measure its best price as the highest high (long) or lowest low (short) of the run's lowest-timeframe bars that open at or after the position's first fill and have closed by the step time, and its favourable move as the distance from the position's average entry price to that best price, in points (D-3). (covers `B1.14`) *Changed after this spec was done, by B1-independent-positions AC-23, 2026-12-17: in `hedging` mode the exit parts act on each open position on its own.*
 - **AC-21** WHEN a step comes with a position open that has been open for `max_bars` or more bars of AC-20, and `max_bars` is above 0, the time stop shall close the whole position and record the signal `time stop`. (covers `B1.14`)
 - **AC-22** WHEN a step comes with the favourable move at or above `partial_at_points` (above 0) and no partial close done for this position, the partial-close exit shall close `partial_percent` % of the position's volume rounded down to the `volume_step` of `volume_rules` (AC-44) and record the signal `partial close`. (covers `B1.14`)
 - **AC-23** IF the volume of AC-22 is below `volume_min`, THEN the partial-close exit shall close nothing for this position; IF the rest after it would be below `volume_min`, THEN it shall close the whole position. (covers `B1.14`)
