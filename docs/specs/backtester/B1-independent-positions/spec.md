@@ -1,6 +1,6 @@
 # B1: Independent positions: hedging account mode, positions with their own stops and tags
 
-- Status: approved
+- Status: done
 - Stage: `B1.39` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-execution` D-3, in part (D-1: in `hedging` mode each entry fill is its own position)
 

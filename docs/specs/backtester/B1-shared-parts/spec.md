@@ -3,7 +3,7 @@
 - Status: done
 - Stage: `B1.14`, `B1.19` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `B1-strategy-sdk` D-5 in part: the session filter takes the parameter `session`, not a top-level `sessions` key (D-4)
-- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-20
+- Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-20, AC-30
 
 ## 1. Problem and motivation
 
@@ -85,7 +85,7 @@
 ### Types
 
 - **AC-29** The type `sample_ma_cross` shall use the session and volatility filters, sizing by every mode, and every exit part, with its version kept at 1 (D-9). (covers `B1.14`, `BTS-1.6`)
-- **AC-30** WHEN a `sample_ma_cross` cross is refused by a filter or by `size`, the type shall still close an opposite position, as the cross did before, and open none. (covers `B1.14`)
+- **AC-30** WHEN a `sample_ma_cross` cross is refused by a filter or by `size`, the type shall still close an opposite position, as the cross did before, and open none. (covers `B1.14`) *Changed after this spec was done, by B1-independent-positions AC-47 (D-9), 2026-12-17: in `hedging` mode a cross closes no position, refused or not.*
 - **AC-31** IF a `sample_ma_cross` config has `mode` `percent` or `money` and `stop_points` 0, THEN `bt run` shall exit 1 with `<config file>: risk: <mode> needs stop_points above 0`. (covers `B1.14`)
 - **AC-32** WHEN `sample_ma_cross` sizes an entry, it shall pass the crossing bar's close as `entry` and its stop loss price as `stop`. (covers `B1.14`)
 - **AC-33** The committed config `strategies/sample_ma_cross/eurusd_h1_parts.json` shall hold the settings of `eurusd_h1.json` with every part on, `risk` mode `percent` 1, and values the plan picks so that its run over 2025 holds at least one signal of each of AC-11, AC-21, AC-22, AC-24 and AC-25 **[P]**. (covers `B1.14`)
