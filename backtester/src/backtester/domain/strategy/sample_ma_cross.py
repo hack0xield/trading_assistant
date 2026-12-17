@@ -88,6 +88,7 @@ class SampleMaCross(Strategy):
         datasets: list[str],
         *,
         risk_mode: str,
+        account_mode: str,
         params: StrategyParams,
     ) -> tuple[str, str] | None:
         if risk_mode != "fixed" and params.stop_points == 0:  # type: ignore[attr-defined]

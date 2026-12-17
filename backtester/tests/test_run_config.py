@@ -623,7 +623,7 @@ def test_config_problem_gets_the_risk_mode_and_the_params() -> None:
         type_id = "spy"
 
         @classmethod
-        def config_problem(cls, instruments, datasets, *, risk_mode, params):
+        def config_problem(cls, instruments, datasets, *, risk_mode, account_mode, params):
             seen.append((risk_mode, params))
             return None
 

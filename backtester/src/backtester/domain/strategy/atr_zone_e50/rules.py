@@ -27,16 +27,33 @@ class ZoneVersion:
     mz100: float
     e50: float
     known: datetime
+    update: int  # the anchor update number (AC-5)
 
 
-def zone(c: Candidate, near_atr: float, far_atr: float, known: datetime) -> ZoneVersion:
+def zone(
+    c: Candidate, near_atr: float, far_atr: float, known: datetime, update: int
+) -> ZoneVersion:
     """The zone of a candidate (AC-7): below a short anchor, above a long one."""
     sign = -1.0 if c.side == "short" else 1.0
     mz0 = c.price + sign * near_atr * c.atr
     mz100 = c.price + sign * far_atr * c.atr
     mz50 = (mz0 + mz100) / 2
     e50 = (c.price + mz50) / 2
-    return ZoneVersion(c.version, c.side, c.price, c.atr, mz0, mz50, mz100, e50, known)
+    return ZoneVersion(c.version, c.side, c.price, c.atr, mz0, mz50, mz100, e50, known, update)
+
+
+class AnchorUpdates:
+    """The anchor update counts per side (Variant D AC-5, D-4): a short version adds 1 to the
+    short count and zeroes the long one, a long version the reverse; both start at 0."""
+
+    def __init__(self) -> None:
+        self._count = {"short": 0, "long": 0}
+
+    def next(self, side: Side) -> int:
+        """The update number of a new version of `side`."""
+        self._count["long" if side == "short" else "short"] = 0
+        self._count[side] += 1
+        return self._count[side]
 
 
 class Baseline:

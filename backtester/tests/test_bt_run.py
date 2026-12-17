@@ -1468,6 +1468,8 @@ ATR_REFUSED = [
      "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
     ("an extra timeframe", ATR | {"timeframes": ["M1", "M5", "H1", "H4"]},
      "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
+    ("max_positions 2 in netting", ATR | {"params": {"max_positions": 2}},
+     "{cfg}: params: max_positions other than 1 needs account.mode hedging"),
 ]  # fmt: skip
 
 

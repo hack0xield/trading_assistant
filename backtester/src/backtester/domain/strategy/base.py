@@ -297,6 +297,7 @@ class Strategy:
         datasets: list[str],
         *,
         risk_mode: str,
+        account_mode: str,
         params: StrategyParams,
     ) -> tuple[str, str] | None:
         """The config's field and message when its instruments, dataset names, risk mode or

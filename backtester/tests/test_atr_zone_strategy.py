@@ -25,7 +25,7 @@ from functools import cache
 import pytest
 
 from backtester.app.engine import EngineResult, run_engine
-from backtester.domain.execution.costs import CostSettings
+from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.market.bars import BarBuilder, ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule, run_range
 from backtester.domain.market.instrument import Instrument
@@ -115,6 +115,7 @@ def run(
     *,
     cut: datetime | None = None,
     sizing: Sizing | None = None,
+    mode: str = "netting",
     **params: object,
 ) -> EngineResult:
     """The strategy on `m1` with no dataset and no daily close (AC-29); with `cut`, only what
@@ -144,6 +145,7 @@ def run(
         period_end=run_range(RULE, last, last)[1],
         rule=RULE,
         rules_at=lambda _: VolumeRules(100.0, 0.01, 0.01),
+        account=AccountSettings(mode=mode),  # type: ignore[arg-type]
     )
 
 
@@ -168,7 +170,7 @@ def limits(r: EngineResult) -> list[tuple]:
     ]
 
 
-CROSS = (at(30), "E50 cross", 2010.0, "v1: limit placed")
+CROSS = (at(30), "E50 cross", 2010.0, "v1 u1: limit placed")
 
 # Hour 28 closes at 2016 (the baseline), hour 29 at 2010, below E50: the cross at hour 30.
 SIGNAL = {28: 2016.0, 29: 2010.0}
@@ -208,6 +210,8 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
         "near_atr",
         "far_atr",
         "direction",
+        "max_positions",
+        "skip_anchor_updates",
         "take_profit",
         "sl_fraction",
     }
@@ -225,7 +229,15 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
     assert params["direction"]["default"] == "short"
     assert params["take_profit"]["enum"] == ["mz0", "mz50", "mz100"]
     assert params["take_profit"]["default"] == "mz50"
-    for name in ("atr_period", "zz_mult", "near_atr", "far_atr", "direction"):
+    for name in (
+        "atr_period",
+        "zz_mult",
+        "near_atr",
+        "far_atr",
+        "direction",
+        "max_positions",
+        "skip_anchor_updates",
+    ):
         assert params[name]["x-category"] == "Entry"
     for name in ("take_profit", "sl_fraction"):
         assert params[name]["x-category"] == "Exit"
@@ -235,14 +247,24 @@ def test_the_parameter_schema_names_types_ranges_defaults_and_categories() -> No
 def test_far_atr_not_above_near_atr_is_a_params_problem() -> None:
     def problem(**params: float) -> tuple[str, str] | None:
         return AtrZoneE50.config_problem(
-            ["XAUUSD"], [], risk_mode="fixed", params=AtrZoneE50Params(**params)
+            ["XAUUSD"],
+            [],
+            risk_mode="fixed",
+            account_mode="netting",
+            params=AtrZoneE50Params(**params),
         )
 
     assert problem(near_atr=2.5, far_atr=2.5) == ("params", "far_atr must be above near_atr")
     assert problem(near_atr=3.0, far_atr=2.5) == ("params", "far_atr must be above near_atr")
     assert problem() is None
     assert (
-        AtrZoneE50.config_problem(["EURUSD"], [], risk_mode="money", params=AtrZoneE50Params())
+        AtrZoneE50.config_problem(
+            ["EURUSD"],
+            [],
+            risk_mode="money",
+            account_mode="netting",
+            params=AtrZoneE50Params(),
+        )
         is None
     )  # any symbol, sizing by risk
 
@@ -253,7 +275,7 @@ def test_the_type_needs_m1_h1_h4_and_no_dataset_or_daily_close() -> None:
     assert AtrZoneE50.default_datasets == ()
     assert AtrZoneE50.needs_daily_close is False
     assert AtrZoneE50.sizes_by_risk is True
-    assert (AtrZoneE50.type_id, AtrZoneE50.version) == ("atr_zone_e50", 1)
+    assert (AtrZoneE50.type_id, AtrZoneE50.version) == ("atr_zone_e50", 2)
 
 
 # AC-23, AC-24
@@ -276,7 +298,7 @@ def test_lines_and_zone_follow_the_active_zone_at_each_h4_close() -> None:
 def test_a_new_version_records_one_anchor_and_one_zigzag_value_at_its_price() -> None:
     r = base()
     [anchor] = rows(r, "Anchor")
-    assert (anchor.time, anchor.value, anchor.text) == (at(ZONE_KNOWN), A, "v1 short")
+    assert (anchor.time, anchor.value, anchor.text) == (at(ZONE_KNOWN), A, "v1 short u1")
     assert [(x.time, x.value) for x in rows(r, "ZigZag")] == [(at(ZONE_KNOWN), A)]
     assert rows(r, "ZigZag", "final") == []
 
@@ -318,7 +340,7 @@ def test_without_a_target_reached_the_position_closes_only_at_the_end_of_the_run
 def test_the_baseline_clears_after_a_cross_and_a_cross_with_a_position_open_is_blocked() -> None:
     # After the fill, hour 31 closes at 2016 (the new baseline) and hour 32 at 2010.
     r = run(series({**SIGNAL, 30: 2010.0, 31: 2016.0, 32: 2010.0}, FILL))
-    assert signals(r) == [CROSS, (at(33), "E50 cross", 2010.0, "v1: blocked: position open")]
+    assert signals(r) == [CROSS, (at(33), "E50 cross", 2010.0, "v1 u1: blocked: position open")]
     assert len([e for e in r.orders if e.event == "placed"]) == 1
 
 
@@ -328,8 +350,8 @@ def test_a_cross_with_the_order_still_pending_is_blocked() -> None:
     after = {28: 2016.0, 29: 2010.5, 30: 2010.9995, 31: 2010.5}
     r = run(series(after), far_atr=2.5005)
     assert [s[1:] for s in signals(r)] == [
-        ("E50 cross", 2010.5, "v1: limit placed"),
-        ("E50 cross", 2010.5, "v1: blocked: order pending"),
+        ("E50 cross", 2010.5, "v1 u1: limit placed"),
+        ("E50 cross", 2010.5, "v1 u1: blocked: order pending"),
     ]
     assert [s[0] for s in signals(r)] == [at(30), at(32)]
     assert limits(r)[0][3] == 2011.0
@@ -348,7 +370,7 @@ def test_a_money_risk_sizes_the_limit_against_e50_and_its_stop() -> None:
 
 def test_a_size_with_no_volume_places_no_order_and_says_why() -> None:
     r = run(series(SIGNAL, end=31), sizing=Sizing("money", None, None, 1.0))
-    assert signals(r) == [(at(30), "E50 cross", 2010.0, "v1: entry blocked: below min volume")]
+    assert signals(r) == [(at(30), "E50 cross", 2010.0, "v1 u1: entry blocked: below min volume")]
     assert r.orders == []
 
 
@@ -397,11 +419,11 @@ def test_a_long_zone_mirrors_the_short_one() -> None:
     after = {**SIGNAL, 30: (2010.0, 2010.0, MZ0, 2006.0), 31: 2006.0}
     r = run(series(after, end=33, mirror=True), direction="long")
     assert signals(r) == [
-        (at(30), "E50 cross", 2010.0, "v1: limit placed"),
+        (at(30), "E50 cross", 2010.0, "v1 u1: limit placed"),
         (at(30, 1), "cancelled at MZ0", 2016.0, None),
     ]
     assert limits(r)[0] == (at(30), "placed", "buy", 2009.0, 2001.3, 2018.0, None, None)
-    assert value_at(r, "Anchor", at(ZONE_KNOWN)).text == "v1 long"
+    assert value_at(r, "Anchor", at(ZONE_KNOWN)).text == "v1 long u1"
     assert value_at(r, "ATR zone", at(ZONE_KNOWN)).low == pytest.approx(2016.0)
 
 
@@ -431,14 +453,14 @@ def test_a_gap_open_above_the_stop_is_rejected_and_the_next_cross_places_again()
     gap = {(30, 30): (2020.0, 2020.0, 2016.0, 2016.0)}
     r = run(series({**SIGNAL, 30: 2010.0, 31: 2010.0}, gap, end=34))
     assert limits(r)[1] == (at(30, 30), "rejected", "sell", E50, SL, MZ50, None, "invalid_stops")
-    assert signals(r) == [CROSS, (at(32), "E50 cross", 2010.0, "v1: limit placed")]
+    assert signals(r) == [CROSS, (at(32), "E50 cross", 2010.0, "v1 u1: limit placed")]
     assert r.trades == []
 
 
 def test_a_cross_at_the_last_step_places_a_limit_the_run_end_cancels() -> None:
     # 6.6: the last step is hour 32, where H1 bar 31 and H4 bar 7 close; hour 31 closes at 2010.
     r = run(series({28: 2016.0, 31: 2010.0}, end=32))
-    assert signals(r) == [(at(32), "E50 cross", 2010.0, "v1: limit placed")]
+    assert signals(r) == [(at(32), "E50 cross", 2010.0, "v1 u1: limit placed")]
     assert [(e[0], e[1], e[-1]) for e in limits(r)] == [
         (at(32), "placed", None),
         (at(32), "cancelled", "end_of_run"),
@@ -457,7 +479,7 @@ def test_a_new_version_cancels_the_pending_order_and_replaces_its_swings_point()
     assert signals(r) == [CROSS, (at(32), "cancelled by new zone", E50, None)]
     assert limits(r)[1][:2] == (at(32), "cancelled")
     anchor = value_at(r, "Anchor", at(32))
-    assert (anchor.value, anchor.text) == (2023.0, "v2 short")
+    assert (anchor.value, anchor.text) == (2023.0, "v2 short u2")
     assert value_at(r, "ZigZag", at(32)).value == 2023.0
     assert value_at(r, "ZigZag", at(ZONE_KNOWN), "final").value is None
     mz50 = 2023 - 2.25 * 9.25
@@ -470,10 +492,10 @@ def test_a_zone_of_the_other_side_cancels_a_pending_order_and_trades_nothing() -
     after = {**SIGNAL, 30: 2010.0, 31: (2010.0, 2010.0, 2003.0, 2003.0), 34: 2012.0, 35: 2016.0}
     r = run(series(after, end=40), near_atr=2.2, far_atr=2.7)
     assert signals(r) == [
-        (at(30), "E50 cross", 2010.0, "v1: limit placed"),
+        (at(30), "E50 cross", 2010.0, "v1 u1: limit placed"),
         (at(32), "cancelled by new zone", 2010.2, None),
     ]
-    assert value_at(r, "Anchor", at(32)).text == "v2 long"
+    assert value_at(r, "Anchor", at(32)).text == "v2 long u1"
     assert [e[1] for e in limits(r)] == ["placed", "cancelled"]
 
 
@@ -490,9 +512,9 @@ def test_an_open_position_keeps_its_stops_when_a_zone_of_the_other_side_comes() 
         38: (2013.0, 2013.0, 2001.0, 2001.0),
     }
     r = run(series(after, FILL, end=44), direction="both")
-    assert value_at(r, "Anchor", at(36)).text == "v2 long"
+    assert value_at(r, "Anchor", at(36)).text == "v2 long u1"
     assert value_at(r, "E50", at(36)).value == pytest.approx(2012.0)
-    assert signals(r) == [CROSS, (at(38), "E50 cross", 2013.0, "v2: blocked: position open")]
+    assert signals(r) == [CROSS, (at(38), "E50 cross", 2013.0, "v2 u1: blocked: position open")]
     assert [e for e in r.orders if e.type == "position" and e.event == "changed"] == []
     [trade] = r.trades
     assert (trade.exit_time, trade.exit_reason, trade.exit_price) == (at(38), "take_profit", MZ50)
@@ -527,7 +549,7 @@ def test_in_one_step_the_m1_cancel_comes_first_then_the_zone_then_the_h1_close()
     reach = {(31, 59): (2010.0, 2010.0, MZ0, MZ0)}
     r = run(series({**SIGNAL, 30: 2010.0, 31: 2010.0, 32: 2010.0}, reach, end=36))
     assert signals(r) == [CROSS, (at(32), "cancelled at MZ0", MZ0, None)]
-    assert value_at(r, "Anchor", at(32)).text == "v2 long"
+    assert value_at(r, "Anchor", at(32)).text == "v2 long u1"
 
 
 # 6.13, AC-24, AC-25
@@ -539,7 +561,7 @@ def test_one_h4_bar_with_two_versions_records_one_anchor_naming_both() -> None:
     after = {28: (2020.0, 2045.0, 2020.0, 2030.0), 29: 2020.0, 30: 2015.0, 31: 2010.0}
     r = run(series(after, end=36))
     anchor = value_at(r, "Anchor", at(32))
-    assert (anchor.value, anchor.text) == (2010.0, "v2 short, v3 long")
+    assert (anchor.value, anchor.text) == (2010.0, "v2 short u2, v3 long u1")
     assert [(x.time, x.value) for x in rows(r, "ZigZag")] == [(at(28), A), (at(32), 2010.0)]
     assert [(x.time, x.value) for x in rows(r, "ZigZag", "final")] == [(at(28), None)]
     assert value_at(r, "MZ0", at(32)).value == pytest.approx(2010 + 2 * 14.75)
@@ -568,6 +590,14 @@ def test_a_later_start_gives_other_zones() -> None:
 # AC-34
 
 
+# Two crosses (hours 30 and 32) leave two pending orders: far_atr 2.5005 puts E50 at 2010.999,
+# so the limits sit at 2011.00 and the closes at 2010.9995 and 2010.5 fill neither.
+TWO = {28: 2016.0, 29: 2010.5, 30: 2010.9995, 31: 2010.5}
+THREE = {**TWO, 32: 2010.9995, 33: 2010.5}  # a third cross at hour 34
+TWO_FILL = {(33, 30): (2010.5, 2011.5, MZ0, 2005.0)}  # fills both limits and reaches MZ0
+HEDGED = {"mode": "hedging", "max_positions": 0, "far_atr": 2.5005}
+
+
 def made_by(r: EngineResult, cut: datetime) -> tuple[list, list, list]:
     """What a run did by `cut`: its orders without the end-of-run ones, its signals and its used
     chart values. A fill at `cut` itself is on a bar the cut run has not seen close."""
@@ -588,21 +618,281 @@ def made_by(r: EngineResult, cut: datetime) -> tuple[list, list, list]:
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("after", "extra", "cuts"),
+    ("after", "extra", "cuts", "hedged"),
     [
-        (BASE, FILL, [at(28), at(30), at(30, 31), at(32), at(33)]),  # cross, fill
-        ({**SIGNAL, 30: (2010.0, 2010.0, MZ0, 2006.0)}, {}, [at(30, 1), at(31)]),  # MZ0 cancel
+        (BASE, FILL, [at(28), at(30), at(30, 31), at(32), at(33)], False),  # cross, fill
+        (
+            {**SIGNAL, 30: (2010.0, 2010.0, MZ0, 2006.0)},
+            {},
+            [at(30, 1), at(31)],
+            False,
+        ),  # MZ0 cancel
         (
             {28: (2016.0, 2023.0, 2016.0, 2016.0), 29: 2010.0, 30: 2010.0, 31: 2010.0},
             {},
             [at(31), at(32), at(33)],
+            False,
         ),  # a zone change
+        (TWO, TWO_FILL, [at(30), at(32), at(33), at(33, 31), at(34)], True),  # two fills
     ],
 )
-def test_a_run_cut_at_a_step_time_equals_the_full_run_up_to_it(
-    after: dict, extra: dict, cuts: list[datetime]
+def test_vd_ac21_a_run_cut_at_a_step_time_equals_the_full_run_up_to_it(
+    after: dict, extra: dict, cuts: list[datetime], hedged: bool
 ) -> None:
     m1 = series(after, extra, end=40)
-    full = run(m1)
+    kw = {"mode": "hedging", "max_positions": 0} if hedged else {}
+    full = run(m1, **kw)
     for cut in cuts:
-        assert made_by(run(m1, cut=cut), cut) == made_by(full, cut), cut
+        assert made_by(run(m1, cut=cut, **kw), cut) == made_by(full, cut), cut
+
+
+def test_vd_ac1_the_two_new_parameters_have_their_defaults_and_limits() -> None:
+    schema = config_schema(AtrZoneE50)
+    ref = schema["properties"]["params"]["$ref"].removeprefix("#/$defs/")
+    params = schema["$defs"][ref]["properties"]
+    for name, (default, low, high) in {
+        "max_positions": (1, 0, 100),
+        "skip_anchor_updates": (0, 0, 20),
+    }.items():
+        p = params[name]
+        assert p["type"] == "integer", name
+        assert (p["default"], p["minimum"], p["maximum"]) == (default, low, high), name
+        assert p["x-category"] == "Entry", name
+    for bad in ({"max_positions": 101}, {"max_positions": -1}, {"skip_anchor_updates": 21}):
+        with pytest.raises(ValueError):
+            AtrZoneE50Params(**bad)
+
+
+def test_vd_ac3_max_positions_other_than_1_needs_hedging() -> None:
+    def problem(mode: str, **params: int) -> tuple[str, str] | None:
+        return AtrZoneE50.config_problem(
+            ["XAUUSD"], [], risk_mode="fixed", account_mode=mode, params=AtrZoneE50Params(**params)
+        )
+
+    message = "max_positions other than 1 needs account.mode hedging"
+    assert problem("netting", max_positions=2) == ("params", message)
+    assert problem("netting", max_positions=0) == ("params", message)
+    assert problem("netting", max_positions=1) is None
+    assert problem("hedging", max_positions=2) is None
+    assert problem("hedging", max_positions=0) is None
+
+
+def test_vd_ac5_the_strategy_numbers_versions_in_order_two_from_one_bar_included() -> None:
+    from types import SimpleNamespace
+
+    from backtester.domain.indicators.atr_zigzag import Candidate
+
+    def cand(version: int, side: str) -> Candidate:
+        return Candidate(version, side, 100.0, 2.0, version)  # type: ignore[arg-type]
+
+    # H4 bar 1 makes one short, bar 2 two shorts, bar 3 a long and a short, bar 4 a short.
+    script = [
+        [cand(1, "short")],
+        [cand(2, "short"), cand(3, "short")],
+        [cand(4, "long"), cand(5, "short")],
+        [cand(6, "short")],
+    ]
+    strat = AtrZoneE50(AtrZoneE50Params())
+    strat._zz = SimpleNamespace(update=lambda *_: script.pop(0))  # type: ignore[assignment]
+    ctx = SimpleNamespace(
+        time=T0, orders=[], record=lambda *_: None, revise=lambda *_: None, signal=lambda *_: None
+    )
+    closed = SimpleNamespace(bar=Bar(T0, 1.0, 1.0, 1.0, 1.0, 1, 0))
+    seen = []
+    for _ in range(4):
+        strat._h4(ctx, closed)  # type: ignore[arg-type]
+        seen.append(strat._zone.update)  # type: ignore[union-attr]
+    assert seen == [1, 3, 1, 2]
+
+
+# Variant D: version 2 (vd AC-2, AC-6 to AC-15)
+
+
+def test_vd_ac2_the_type_is_version_2_and_declares_hedging() -> None:
+    assert AtrZoneE50.version == 2
+    assert AtrZoneE50.supports_hedging is True
+
+
+def test_vd_ac6_vd_ac7_the_filter_blocks_updates_1_to_n_before_anything_else() -> None:
+    # Hour 28 reaches 2023: H4 bar 7 closes at hour 32 with version 2 of the swing, update 2
+    # (E50 2012.6 by the ATR 9.25). Hour 32 closes at 2018, hour 33 at 2010: its cross.
+    after = {28: (2016.0, 2023.0, 2016.0, 2016.0), 29: 2010.0, 32: 2018.0, 33: 2010.0}
+    texts = {
+        skip: [
+            s[3]
+            for s in signals(run(series(after, end=36), skip_anchor_updates=skip))
+            if s[1] == "E50 cross"
+        ]
+        for skip in (0, 1, 2)
+    }
+    assert texts[0] == ["v1 u1: limit placed", "v2 u2: limit placed"]
+    assert texts[1] == ["v1 u1: blocked: anchor update 1", "v2 u2: limit placed"]
+    assert texts[2] == ["v1 u1: blocked: anchor update 1", "v2 u2: blocked: anchor update 2"]
+    r = run(series(after, end=36), skip_anchor_updates=2)
+    assert [e for e in r.orders if e.event == "placed"] == []
+
+
+def test_vd_ac8_vd_ac10_a_cross_places_its_limit_whatever_else_is_open_and_tags_it() -> None:
+    r = run(
+        series({**SIGNAL, 30: 2010.0, 31: 2016.0, 32: 2010.0}, FILL),
+        mode="hedging",
+        max_positions=0,
+    )
+    assert [s[3] for s in signals(r)] == ["v1 u1: limit placed", "v1 u1: limit placed"]
+    placed = [e for e in r.orders if e.type == "limit" and e.event == "placed"]
+    assert [e.time for e in placed] == [at(30), at(33)]
+    assert {e.tag for e in placed} == {"v1 u1"}
+    assert r.trades[0].tag == "v1 u1"
+    two = run(series(TWO, end=36), far_atr=2.5005, mode="hedging", max_positions=0)
+    assert [s[3] for s in signals(two)] == ["v1 u1: limit placed"] * 2
+    assert len([e for e in two.orders if e.event == "placed"]) == 2
+
+
+def test_vd_ac10_a_netting_order_carries_the_tag_too() -> None:
+    r = base()
+    assert {e.tag for e in r.orders if e.type == "limit"} == {"v1 u1"}
+    assert r.trades[0].tag == "v1 u1"
+
+
+def test_vd_ac9_the_limit_counts_positions_and_pending_orders_together() -> None:
+    three = run(series(THREE, end=38), far_atr=2.5005, mode="hedging", max_positions=2)
+    assert [s[3] for s in signals(three)] == [
+        "v1 u1: limit placed",
+        "v1 u1: limit placed",
+        "v1 u1: blocked: order pending",
+    ]
+    one = run(series({**SIGNAL, 30: 2010.0, 31: 2016.0, 32: 2010.0}, FILL), mode="hedging")
+    assert [s[3] for s in signals(one)] == ["v1 u1: limit placed", "v1 u1: blocked: position open"]
+    # a position and a pending order together reach 2
+    mixed = {**SIGNAL, 30: 2010.0, 31: 2016.0, 32: 2010.0, 33: 2016.0, 34: 2010.0}
+    r = run(series(mixed, FILL, end=38), mode="hedging", max_positions=2)
+    assert [s[3] for s in signals(r)] == [
+        "v1 u1: limit placed",
+        "v1 u1: limit placed",
+        "v1 u1: blocked: position open",
+    ]
+
+
+def test_vd_ac11_a_bar_reaching_mz0_cancels_each_pending_order_with_its_own_signal() -> None:
+    after = {**TWO, 33: (2010.5, 2010.5, MZ0, 2006.0)}
+    r = run(series(after, end=36), far_atr=2.5005, mode="hedging", max_positions=0)
+    assert [(s.time, s.text) for s in r.signals if s.name == "cancelled at MZ0"] == [
+        (at(33, 1), None),
+        (at(33, 1), None),
+    ]
+    assert [e.event for e in r.orders if e.type == "limit"].count("cancelled") == 2
+
+
+def test_vd_ac12_a_new_zone_cancels_every_pending_order_and_keeps_positions_stops() -> None:
+    # zz_mult 1.5: H4 bar 8 (hours 32 to 35) closes at 2007.5 below 2020 - 1.5 x ATR 6.875: a
+    # long version 2 at hour 36, while both limits (2011) are pending and never reached.
+    after = {
+        **TWO,
+        32: (2010.5, 2010.5, 2007.0, 2007.5),
+        33: 2007.5,
+        34: 2007.5,
+        35: 2007.5,
+    }
+    r = run(series(after, end=40), far_atr=2.5005, zz_mult=1.5, mode="hedging", max_positions=0)
+    assert [(s.time, s.price) for s in r.signals if s.name == "cancelled by new zone"] == [
+        (at(36), 2011.0),
+        (at(36), 2011.0),
+    ]
+    assert value_at(r, "Anchor", at(36)).text.endswith("long u1")
+
+
+def test_vd_ac14_vd_ac12_a_hedging_position_is_never_closed_or_changed_by_the_strategy() -> None:
+    after = {
+        **SIGNAL,
+        30: 2010.0,
+        31: 2008.0,
+        32: (2008.0, 2008.0, 2003.0, 2003.0),
+        37: 2013.0,
+        38: (2013.0, 2013.0, 2001.0, 2001.0),
+    }
+    r = run(series(after, FILL, end=44), direction="both", mode="hedging", max_positions=0)
+    assert [e for e in r.orders if e.type == "position" and e.event == "changed"] == []
+    [first] = [t for t in r.trades if t.direction == -1]
+    assert (first.direction, first.exit_time, first.exit_reason) == (-1, at(38), "take_profit")
+    assert (first.initial_sl, first.initial_tp) == (SL, MZ50)
+
+
+def test_vd_ac13_two_fills_on_one_bar_that_reaches_mz0_are_kept_and_each_recorded() -> None:
+    r = run(series(TWO, TWO_FILL, end=36), far_atr=2.5005, mode="hedging", max_positions=0)
+    assert [(s.time, s.price) for s in r.signals if s.name == "MZ0 and E50 in one bar"] == [
+        (at(33, 31), 2011.0),
+        (at(33, 31), 2011.0),
+    ]
+    assert sorted(t.entry_time for t in r.trades) == [at(33, 30)] * 2
+
+
+def test_vd_ac13_a_fill_is_matched_by_its_own_position_id_not_a_trade_closed_since() -> None:
+    # Direction both: short position B (v1 u1, sold at 2011 at 30:30, stop 2018.7) stays open
+    # when H4 bar 8 closes at 2003: a long v2 u1 at hour 36, A = 2003, ATR 8, so MZ0 2019,
+    # E50 2012, stop 2012 - 0.7 x 11 = 2004.3, target 2021. Its cross at hour 38 places buy
+    # limit A. Hour 38 reaches 2018.8: B stops out at 2018.7, while A is pending (MZ0 not
+    # reached). Hour 39 fills A at 2012, stops it at 2004.3 and reaches MZ0 2019: the strategy
+    # must take A's trade, not B's, which closed after A was placed (IP AC-5).
+    after = {
+        **SIGNAL,
+        30: 2010.0,
+        31: 2008.0,
+        32: (2008.0, 2008.0, 2003.0, 2003.0),
+        37: 2013.0,
+        38: (2013.0, 2018.8, 2013.0, 2015.0),
+        39: (2015.0, 2019.0, 2004.0, 2008.0),
+    }
+    r = run(series(after, FILL, end=40), direction="both", mode="hedging", max_positions=0)
+    assert value_at(r, "Anchor", at(36)).text == "v2 long u1"
+    assert signals(r) == [
+        CROSS,
+        (at(38), "E50 cross", 2013.0, "v2 u1: limit placed"),
+        (at(39, 1), "MZ0 and E50 in one bar", 2012.0, None),
+    ]
+    assert [(t.tag, t.entry_time, t.exit_time, t.exit_reason) for t in r.trades] == [
+        ("v1 u1", at(30, 30), at(38), "stop_loss"),
+        ("v2 u1", at(39), at(39), "stop_loss"),
+    ]
+
+
+def test_vd_ac7_the_filter_blocks_before_the_limit_with_a_position_open() -> None:
+    # 6.3, skip_anchor_updates 1, max_positions 1, direction both. Hour 28 reaches 2023: H4 bar
+    # 7 closes at hour 32 with short v2 u2 (A 2023, ATR 9.25: MZ0 2004.5, E50 2012.59375, stop
+    # 2021.5, target 2002.19). Its cross at hour 34 places the limit, which hour 34 fills. H4
+    # bar 8 (high 2013, low 2004, close 2004; TR 9, ATR 9.1875) closes at 2004 <= 2023 - 18.375:
+    # long v3 u1 at hour 36 (A 2004, E50 2014.34), while the short position stays open above
+    # its target. The cross at hour 38 is v3's update 1: the filter's outcome, not the limit's.
+    after = {
+        28: (2016.0, 2023.0, 2016.0, 2016.0),
+        29: 2010.0,
+        30: 2010.0,
+        31: 2010.0,
+        32: 2013.0,
+        33: 2010.0,
+        34: (2010.0, 2013.0, 2010.0, 2011.0),
+        35: (2011.0, 2011.0, 2004.0, 2004.0),
+        37: 2015.0,
+    }
+    r = run(
+        series(after, end=40),
+        direction="both",
+        mode="hedging",
+        max_positions=1,
+        skip_anchor_updates=1,
+    )
+    assert value_at(r, "Anchor", at(32)).text == "v2 short u2"
+    assert value_at(r, "Anchor", at(36)).text == "v3 long u1"
+    assert signals(r) == [
+        (at(30), "E50 cross", 2010.0, "v1 u1: blocked: anchor update 1"),
+        (at(34), "E50 cross", 2010.0, "v2 u2: limit placed"),
+        (at(38), "E50 cross", 2015.0, "v3 u1: blocked: anchor update 1"),
+    ]
+    [trade] = r.trades  # open at hour 38, closed only by the run's end
+    assert (trade.tag, trade.entry_time, trade.entry_price) == ("v2 u2", at(34), 2012.59)
+    assert trade.exit_time > at(38)
+
+
+def test_vd_ac15_the_anchor_marker_names_each_version_with_its_update() -> None:
+    after = {28: (2020.0, 2045.0, 2020.0, 2030.0), 29: 2020.0, 30: 2015.0, 31: 2010.0}
+    anchor = value_at(run(series(after, end=36)), "Anchor", at(32))
+    assert anchor.text == "v2 short u2, v3 long u1"

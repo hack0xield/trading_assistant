@@ -406,6 +406,7 @@ def parse_config(
         config.instruments,
         [dataset_ref(ref)[0] for ref in config.datasets],
         risk_mode=config.risk.mode,
+        account_mode=config.account.mode,
         params=config.params,
     )
     if problem is not None:

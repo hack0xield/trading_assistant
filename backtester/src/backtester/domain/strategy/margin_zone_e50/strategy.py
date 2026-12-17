@@ -115,6 +115,7 @@ class MarginZoneE50(Strategy):
         datasets: list[str],
         *,
         risk_mode: str,
+        account_mode: str,
         params: StrategyParams,
     ) -> tuple[str, str] | None:
         if any(s not in PRODUCTS for s in instruments):

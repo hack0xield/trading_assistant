@@ -61,6 +61,7 @@ _None yet._
 - **2026-12-17**: `origin.type_defaults` must leave out every config key that `config_dict` leaves out at its default (e.g. a netting `account.mode`), or a run's origin stops comparing `same` with its type's defaults (`api_runs.py`; `test_run_origin.py` pins it). Ref: `domain/runs/origin.py` `type_defaults`
 - **2026-12-17**: `test_golden.py::test_chain_off_gives_the_version_1_result` hashes whole `orders`/`signals`/`elements` rows from `golden.case_outputs`, so a new column that is null in old runs changes the hash; drop it in `case_outputs` while null (`_without_null_new`), never rewrite the hash. Ref: `tests/golden.py`
 - **2026-12-17**: The live rigs' `CallScript` and `StepScript` read `ctx.position`, which raises under `account.mode` `hedging` (B1-independent-positions AC-8); a hedging rig test uses a script reading only `ctx.positions`. `FakeOrderTerminal` shares one ticket counter for orders and deals, so a second market order's position ticket is 5003, not 5002. Ref: `tests/test_live_hedging.py` `Hedger`
+- **2026-12-18**: A change to a `Strategy` classmethod signature (e.g. `config_problem` gaining `account_mode`) must also change `templates/strategy_type.py.tmpl`, the `bt new-type` scaffold; only the `slow` `tests/test_new_type.py` catches it, so `check.sh` passes. Ref: B1-atr-zone-e50-variant-d 2.1
 - **2026-12-15**: A live run treats a step at exactly `started_utc` as warm-up (`_due(history, at)` includes it), while a replay with `trade_from=start_utc` trades it: the two diverge only for a run started exactly on a bar close; the live rigs start at 09:00:30. Ref: `app/live.py` `warm_up`, `app/engine.py` `run_engine`
 
 ## Tool & Library Notes
@@ -102,6 +103,7 @@ _None yet._
 
 ## Open Questions
 
+- **2026-12-18**: Unverified whether a resumed live run gives `atr_zone_e50` back its pending orders: the strategy is rebuilt with an empty `_orders`, so orders pending in MT5 from before the restart would get no MZ0 cancel, though `ctx.orders` still counts them toward `max_positions`. Trace `app/live.py` resume. Ref: B1-atr-zone-e50-variant-d code review R1
 - **2026-12-18**: Unverified how far MT5's `history_deals_get` can lag `positions_get` after a close: a hedging live run drops a vanished position after one more read with no trade (`LiveBroker._read_positions`), while netting waits for the next entry deal, so a lag over one poll loses a hedging trade. Measure on the `mt5` container. Ref: B1-independent-positions R1.5
 
 - **2026-12-15**: `e2e/one-paint.spec.ts` phone tests (lines 238, 254: a flip onto a preloaded or still-loading page) failed twice under `check.sh --full` load during B3-live-launcher, and passed alone and on rerun; the branch doesn't touch them. Unverified whether a timing margin in the test or a real race. Ref: B3-live-launcher review R1, R4

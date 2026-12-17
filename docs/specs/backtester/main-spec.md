@@ -359,6 +359,7 @@ More of the founder's strategies as reference types (B1.32), each from its `docs
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 38 | `B1-atr-zone-e50` | B1.32 (`atr_zone_e50`) | 18 | shared Wilder ATR and ATR ZigZag; type `atr_zone_e50` v1: ATR zones on H4, two-close E50 signal on H1, E50 limit entry with stops, MZ0 and new-zone cancels, short and long, v1/v2 as parameters; three XAUUSD configs, golden case, replay of the founder's CSVs (163 signals exact); server run and rerun |
+| 40 | `B1-atr-zone-e50-variant-d` | B1.32 (`atr_zone_e50` revision 2) | 38, 39 | `atr_zone_e50` v2: `max_positions` (0 = no limit) in `hedging` mode, `skip_anchor_updates` filter, anchor update number in signals, the Anchor marker and order tags; D, D without updates 1–4 and B configs; replay of the founder's Variant D CSVs (163 signals and update numbers, 96 blocked, exact); server run with overlapping positions and rerun |
 
 - 8.10.1 `B1-mz-e50-chain` stays B1.32's owner for `check-spec.py --stage`; a type block lists B1.32 for its own type only.
 

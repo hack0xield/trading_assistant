@@ -379,17 +379,21 @@ def test_the_sample_sizes_by_risk() -> None:
     assert SampleMaCross.sizes_by_risk is True
     assert (
         SampleMaCross.config_problem(
-            ["EURUSD"], [], risk_mode="fixed", params=SampleMaCrossParams()
+            ["EURUSD"], [], risk_mode="fixed", account_mode="netting", params=SampleMaCrossParams()
         )
         is None
     )
     for mode in ("percent", "money"):
         assert SampleMaCross.config_problem(
-            ["EURUSD"], [], risk_mode=mode, params=SampleMaCrossParams()
+            ["EURUSD"], [], risk_mode=mode, account_mode="netting", params=SampleMaCrossParams()
         ) == ("risk", f"{mode} needs stop_points above 0")
         assert (
             SampleMaCross.config_problem(
-                ["EURUSD"], [], risk_mode=mode, params=SampleMaCrossParams(stop_points=50)
+                ["EURUSD"],
+                [],
+                risk_mode=mode,
+                account_mode="netting",
+                params=SampleMaCrossParams(stop_points=50),
             )
             is None
         )

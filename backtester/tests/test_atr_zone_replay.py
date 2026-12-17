@@ -7,6 +7,7 @@ Their clock is the server time, taken as UTC (README 6.1).
 """
 
 import csv
+import json
 import random
 import re
 from bisect import bisect_right
@@ -17,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from backtester.app.engine import EngineResult, run_engine
-from backtester.domain.execution.costs import CostSettings
+from backtester.domain.execution.costs import AccountSettings, CostSettings
 from backtester.domain.indicators.atr_zigzag import AtrZigZag
 from backtester.domain.market.bars import BarBuilder, ClosedBar
 from backtester.domain.market.broker import Bar, ServerTimeRule
@@ -25,8 +26,11 @@ from backtester.domain.market.instrument import Instrument
 from backtester.domain.market.m1 import M1Columns
 from backtester.domain.market.steps import steps
 from backtester.domain.market.timeframe import Timeframe
+from backtester.domain.metrics.metrics import position_metrics
 from backtester.domain.strategy.atr_zone_e50.strategy import AtrZoneE50, AtrZoneE50Params
+from backtester.domain.strategy.config import parse_config
 from backtester.domain.strategy.parts.sizing import Sizing
+from backtester.domain.strategy.registry import STRATEGY_TYPES
 
 pytestmark = pytest.mark.slow
 
@@ -37,6 +41,12 @@ M1_PART1 = SOURCE / "XAUUSDb_M1_20260102_20261214_backtester.csv"
 M1_PART2 = SOURCE / "XAUUSDb_M1_202612150101_202612152358.csv"
 SIGNALS = SOURCE / "E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_signals.csv"
 TRADES = SOURCE / "E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70_2026_trades.csv"
+
+D_SOURCE = (
+    Path(__file__).resolve().parents[2]
+    / "docs/strategies/atr_zone_e50/source/E50_GOLD_VARIANT_D_BROWSER/runs/validation_reference"
+)
+STRATEGIES = Path(__file__).resolve().parents[1] / "strategies" / "atr_zone_e50"
 
 RULE = ServerTimeRule(zone="UTC")
 XAUUSDB = Instrument("XAUUSDb", 2, 100.0, "USD")
@@ -54,7 +64,7 @@ PERIOD_END = datetime(2026, 12, 16, tzinfo=UTC)
 FAR = datetime(2030, 1, 1, tzinfo=UTC)
 REASONS = {"TP": "take_profit", "SL": "stop_loss"}
 NET = 1021.81
-VERSION = re.compile(r"v(\d+): ")
+VERSION = re.compile(r"v(\d+) u\d+: ")
 
 
 def _time(text: str, fmt: str = "%Y-%m-%d %H:%M:%S") -> datetime:
@@ -90,21 +100,25 @@ def read_m1() -> list[Bar]:
 
 
 @cache
-def replay() -> tuple[EngineResult, dict[int, tuple[float, float]], float]:
-    """The run, each candidate version's anchor and ATR from the same H4 bars, and the run's
-    time in seconds."""
-    started = datetime.now(UTC)
+def _prepared() -> tuple[list[Bar], dict[Timeframe, list[ClosedBar]], M1Columns]:
+    """The founder's M1 bars, the bars built from them and the run's M1 columns, read once for
+    every replay of this file."""
     m1 = read_m1()
     bars: dict[Timeframe, list[ClosedBar]] = {}
     for tf in (Timeframe.M1, Timeframe.H1, Timeframe.H4):
         builder = BarBuilder(tf, RULE)
         builder.add(m1)
         bars[tf] = builder.closed()
-    kept, run_steps = steps(bars, FAR)
     columns = M1Columns(RULE)
     columns.add(m1)
-    result = run_engine(
-        AtrZoneE50(PARAMS),
+    return m1, bars, columns
+
+
+def _run(params: AtrZoneE50Params, account: AccountSettings) -> EngineResult:
+    _, bars, columns = _prepared()
+    kept, run_steps = steps(bars, FAR)
+    return run_engine(
+        AtrZoneE50(params),
         kept,
         run_steps,
         XAUUSDB,
@@ -113,11 +127,21 @@ def replay() -> tuple[EngineResult, dict[int, tuple[float, float]], float]:
         0,
         random.Random,
         {},
-        AtrZoneE50.chart_elements(PARAMS),
+        AtrZoneE50.chart_elements(params),
         m1=columns,
         period_end=PERIOD_END,
         rule=RULE,
+        account=account,
     )
+
+
+@cache
+def replay() -> tuple[EngineResult, dict[int, tuple[float, float]], float]:
+    """The run, each candidate version's anchor and ATR from the same H4 bars, and the run's
+    time in seconds."""
+    started = datetime.now(UTC)
+    _, bars, _ = _prepared()
+    result = _run(PARAMS, AccountSettings())
     zz = AtrZigZag(PARAMS.atr_period, PARAMS.zz_mult)
     versions: dict[int, tuple[float, float]] = {}
     for c in bars[Timeframe.H4]:
@@ -180,3 +204,106 @@ def test_ac_32_the_runs_trades_match_the_sources_closely() -> None:
     )
     net = sum((t.exit_price - t.entry_price) * t.direction for t in result.trades)
     assert net == pytest.approx(NET, rel=0.02), f"net {net:.2f} price units"
+
+
+# Variant D (B1-atr-zone-e50-variant-d AC-17-AC-20): the parameters come from the committed configs.
+D_SIGNAL = re.compile(r"v(\d+) u(\d+): (.*)")
+D_BLOCKED = "blocked_first4_anchor"
+
+
+def _d_params(name: str) -> AtrZoneE50Params:
+    data = json.loads((STRATEGIES / f"{name}.json").read_text(encoding="utf-8"))
+    params = parse_config(data, STRATEGY_TYPES).params
+    assert isinstance(params, AtrZoneE50Params)
+    return params
+
+
+@cache
+def replay_d(name: str) -> EngineResult:
+    return _run(_d_params(name), AccountSettings(mode="hedging"))
+
+
+def _d_signals(name: str) -> list[tuple[datetime, str, int, str]]:
+    result = replay_d(name)
+    out = []
+    for s in result.signals:
+        if s.name != "E50 cross":
+            continue
+        found = D_SIGNAL.fullmatch(s.text or "")
+        assert found, f"{s.time}: unexpected text {s.text!r}"
+        out.append((s.time, str(s.price), int(found.group(2)), found.group(3)))
+    return out
+
+
+def _d_reference(name: str) -> list[dict[str, str]]:
+    return _rows(
+        D_SOURCE / f"{name}_signals.csv",
+        ["signal_time", "h1_close", "anchor_update", "status"],
+    )
+
+
+def _d_trades(
+    config: str, name: str, source_trades: int, matched: int, net: float, peak: float
+) -> None:
+    result = replay_d(config)
+    source = _rows(D_SOURCE / f"{name}_trades.csv", ["entry_time", "exit_time", "exit_reason"])
+    assert len(source) == source_trades
+    ours = {(t.entry_time, t.exit_time, t.exit_reason) for t in result.trades}
+    theirs = [
+        (_time(r["entry_time"]), _time(r["exit_time"]), REASONS[r["exit_reason"]]) for r in source
+    ]
+    missing = [t for t in theirs if t not in ours]
+    assert len(theirs) - len(missing) >= matched, (
+        f"{len(missing)} source trades unmatched; first: {missing[:3]}"
+    )
+    run_net = sum((t.exit_price - t.entry_price) * t.direction for t in result.trades)
+    assert run_net == pytest.approx(net, rel=0.02), f"net {run_net:.2f} price units"
+    last_m1 = _prepared()[0][-1].time_utc
+    most, run_peak = position_metrics(result.trades, result.orders, last_m1, XAUUSDB.contract_size)
+    assert 8 <= most <= 10, f"max open positions {most}"
+    assert run_peak == pytest.approx(peak, rel=0.05), f"peak open risk {run_peak}"
+
+
+def test_vd_ac17_baseline_gives_the_163_limit_placed_signals_with_update_numbers() -> None:
+    source = _d_reference("D_baseline")
+    assert len(source) == 163
+    theirs = [
+        (
+            _time(r["signal_time"]),
+            str(float(r["h1_close"])),
+            int(r["anchor_update"]),
+            "limit placed",
+        )
+        for r in source
+    ]
+    ours = _d_signals("xauusd_d")
+    assert len(ours) == 163
+    assert [(t, p, u, o) for t, p, u, o in ours] == theirs, _first_difference(ours, theirs)
+
+
+def test_vd_ac18_no_first4_blocks_96_and_places_67() -> None:
+    source = _d_reference("D_no_first4")
+    assert len(source) == 163
+    theirs = [
+        (
+            _time(r["signal_time"]),
+            str(float(r["h1_close"])),
+            int(r["anchor_update"]),
+            f"blocked: anchor update {r['anchor_update']}"
+            if r["status"] == D_BLOCKED
+            else "limit placed",
+        )
+        for r in source
+    ]
+    assert sum(1 for r in source if r["status"] == D_BLOCKED) == 96
+    ours = _d_signals("xauusd_d_no_first4")
+    assert ours == theirs, _first_difference(ours, theirs)
+    assert sum(1 for *_, o in ours if o == "limit placed") == 67
+
+
+def test_vd_ac19_baseline_trades_net_and_open_positions_match() -> None:
+    _d_trades("xauusd_d", "D_baseline", 121, 113, 1904.83, 31570.70)
+
+
+def test_vd_ac20_no_first4_trades_net_and_open_positions_match() -> None:
+    _d_trades("xauusd_d_no_first4", "D_no_first4", 49, 45, 1865.72, 27923.34)

@@ -587,6 +587,7 @@ def test_percent_or_money_with_chain_is_a_config_error_on_risk() -> None:
             ["EURUSD"],
             ["cme_margins", "trading_calendar"],
             risk_mode=mode,
+            account_mode="netting",
             params=MarginZoneE50Params(chain=True),
         )
         assert problem == ("risk", f"{mode} needs chain false")
@@ -594,6 +595,7 @@ def test_percent_or_money_with_chain_is_a_config_error_on_risk() -> None:
         ["EURUSD"],
         ["cme_margins", "trading_calendar"],
         risk_mode="money",
+        account_mode="netting",
         params=MarginZoneE50Params(chain=False),
     )
     assert ok is None

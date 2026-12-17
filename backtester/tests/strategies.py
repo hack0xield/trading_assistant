@@ -196,6 +196,7 @@ class NeedsFrames(MultiFrame):
         datasets: list[str],
         *,
         risk_mode: str,
+        account_mode: str,
         params: StrategyParams,
     ) -> tuple[str, str] | None:
         if instruments != ["EURUSD"]:

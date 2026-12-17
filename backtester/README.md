@@ -26,6 +26,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | `margin_zone_e50` parameter `chain` | [B1-mz-e50-chain](../docs/specs/backtester/B1-mz-e50-chain/spec.md) |
 | Hedging account mode: independent positions with their own stops and tags | [B1-independent-positions](../docs/specs/backtester/B1-independent-positions/spec.md) |
 | `atr_zone_e50` type, Wilder ATR, ATR ZigZag | [B1-atr-zone-e50](../docs/specs/backtester/B1-atr-zone-e50/spec.md) |
+| `atr_zone_e50` v2: several positions, anchor-update filter, Variant D configs | [B1-atr-zone-e50-variant-d](../docs/specs/backtester/B1-atr-zone-e50-variant-d/spec.md) |
 | Shared indicators, filters, sizing, exits; `bt new-type` | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
 | Runs page and run viewer, public `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
 | Run log, run tables, Run details, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |

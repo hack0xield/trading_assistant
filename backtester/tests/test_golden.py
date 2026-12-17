@@ -4,6 +4,7 @@
 import bisect
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -407,5 +408,43 @@ def test_ip_ac2_the_pre_spec_columns_of_orders_and_signals_are_unchanged(
         want = json.loads((PRE_HEDGING / type_id / f"{name}.json").read_text(encoding="utf-8"))
         assert want, f"{type_id} {name}: no rows to compare"
         got = [{c: row.get(c) for c in want[0]} for row in fresh[name]]
+        if type_id == "atr_zone_e50" and name == "signals":
+            got = _without_updates(got)  # vd AC-4, D-5
         assert got == want, f"{type_id} {name}"
     assert ENGINE_VERSION == "4"
+
+
+# B1-atr-zone-e50-variant-d AC-4, D-5: with `max_positions` 1 and `skip_anchor_updates` 0, version
+# 2 trades as version 1 did; only signal texts, the Anchor marker text and tags differ.
+
+UPDATE = re.compile(r" u\d+(?=:| |$)")
+
+
+def _without_updates(rows: list[dict]) -> list[dict]:
+    return [
+        {**row, "text": UPDATE.sub("", row["text"]) if row["text"] else row["text"]} for row in rows
+    ]
+
+
+def _without_tag(rows: list[dict]) -> list[dict]:
+    return [golden._without_null_new({k: v for k, v in row.items() if k != "tag"}) for row in rows]
+
+
+@pytest.mark.slow
+def test_vd_ac4_version_2_with_the_defaults_trades_as_version_1(tmp_path: Path) -> None:
+    case = golden.ROOT / "atr_zone_e50" / "case"
+    trades, metrics = golden.run_case(case, tmp_path)
+    v1 = case.parent / "v1" / "engine-4"
+    want_trades = json.loads((v1 / "trades.json").read_text(encoding="utf-8"))
+    want_metrics = json.loads((v1 / "metrics.json").read_text(encoding="utf-8"))
+    assert trades, "the case makes no trade"
+    assert all(t["tag"] for t in trades)
+    assert _without_tag(trades) == _without_tag(want_trades)
+    assert metrics == want_metrics
+    fresh = golden.case_outputs(tmp_path)
+    for name in ("orders", "signals"):
+        want = json.loads((PRE_HEDGING / "atr_zone_e50" / f"{name}.json").read_text("utf-8"))
+        got = [{c: row.get(c) for c in want[0]} for row in fresh[name]]
+        if name == "signals":
+            got = _without_updates(got)
+        assert got == want, name
