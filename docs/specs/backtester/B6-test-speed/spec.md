@@ -1,6 +1,6 @@
 # B6: Test speed: the fast tier back within its budget, a leaner slow tier
 
-- Status: draft
+- Status: in progress
 - Stage: — (no stage item and no roadmap row, founder 2026-12-18; `backtester/main-spec` 8.8 row 41) — Done when: the criteria hold on `main`; nothing to deploy.
 - Supersedes: —
 
@@ -14,7 +14,7 @@
 
 ## 2. Goals
 
-- 2.1 The fast tier well within its 50 s budget, so that later specs have room.
+- 2.1 The fast tier back within its 50 s budget.
 - 2.2 The full tier within 400 s, and passing on every run.
 - 2.3 Fewer tests that cost time and catch nothing: duplicates and tests of nothing the product code could break are removed in the files that hold the time, in both tiers (D-6).
 - 2.4 Each test in the right tier: a slow test in the fast tier is marked `slow`; a test marked `slow` that does nothing slow moves to the fast tier.
@@ -23,9 +23,9 @@
 
 ## 3. Non-goals
 
-- 3.1 Web unit tests (vitest) and the Playwright e2e suite. Vitest runs beside pytest in 25 s and doesn't set the tier's total; e2e takes 71 s. Either can be a later refinement (founder, 2026-12-18).
+- 3.1 Web unit tests (vitest) and the Playwright e2e suite. Vitest and the other web checks run beside pytest in 25 s and slow it by about 11 s (measured 2026-12-18); e2e takes 71 s. Either can be a later refinement (founder, 2026-12-18).
 - 3.2 Running tests in parallel (`pytest-xdist`). The founder rejected it (`implement-session-review` plan 5.1; `test-time-budgets` 3.2, D-1).
-- 3.3 New budgets in `check.sh`. They stay at 50 s and 500 s; the targets of this spec are its own (D-2).
+- 3.3 New budgets in `check.sh`. They stay at 50 s and 500 s; the 400 s full-tier target of this spec is its own (D-2).
 - 3.4 Tests marked `mt5`. They run only against the MT5 container, outside both tiers.
 - 3.5 Any change to product behaviour, golden results or the API and MCP contracts (D-4).
 - 3.6 A new check script or marker. `ac-citations.py`, `check.sh` and the `slow` marker are enough.
@@ -34,14 +34,14 @@
 
 ## 4. User stories
 
-- 4.1 As the founder, I wait about half as long each time an implementer runs the fast gate, so that a spec's implementation runs take minutes less.
+- 4.1 As the founder, I wait about 30 s less each time an implementer runs the fast gate, so that a spec's implementation runs take minutes less.
 - 4.2 As an implementer agent, I read one rule for when a test is worth adding, so that I don't add a test that checks what another test already checks.
 
 ## 5. Acceptance criteria
 
 Time (local 12-core machine, warm caches, nothing else running):
 
-- **AC-1** WHEN `./check.sh` runs after the change, `check.sh` shall report a fast-tier time of at most 35 s. (covers 2.1)
+- **AC-1** WHEN `./check.sh` runs after the change, `check.sh` shall report a fast-tier time within its 50 s budget. (covers 2.1)
 - **AC-2** WHEN `./check.sh --full` runs after the change, `check.sh` shall report a full-tier time of at most 400 s. (covers 2.2)
 - **AC-3** WHEN `./check.sh --full` runs twice in a row after the change, both runs shall pass. (covers 2.2, 1.4)
 - **AC-4** WHEN the fast pytest stage runs alone after the change, `test-time-budgets` AC-9 shall hold: no test phase takes over 0.2 s. (covers 2.4)
@@ -80,12 +80,12 @@ Record and rules:
 - 6.4 A test marked `slow` that runs under 0.2 s only because the earlier tests of its file warmed a cache → it stays `slow` unless it also runs under 0.2 s alone.
 - 6.5 A timing bound in a test (for example the chart test's 1 s) fails under the full tier's own load → the test measures so that the load of other tests can't fail it, or the run that measures is isolated from it; the bound itself, set by a spec, doesn't change (AC-3).
 - 6.6 A shared app fixture whose test writes a run, a job or a config → that test gets its own fixture (AC-16).
-- 6.7 The fast tier meets 35 s only with the web checks idle → AC-1 is measured as `check.sh` runs it, with the web checks beside pytest.
+- 6.7 The fast tier meets 50 s only with the web checks idle → AC-1 is measured as `check.sh` runs it, with the web checks beside pytest.
 - 6.8 A test needs docker and docker is missing → it skips, as today; that is not a case that skips in every environment (AC-13).
 
 ## 7. Non-functional requirements
 
-- 7.1 Performance: fast tier at most 35 s, full tier at most 400 s (AC-1, AC-2), on the machine and caches of `test-time-budgets` 7.1.
+- 7.1 Performance: fast tier within `check.sh`'s 50 s budget, full tier at most 400 s (AC-1, AC-2), on the machine and caches of `test-time-budgets` 7.1.
 - 7.2 Reliability: the full tier passes on two consecutive runs (AC-3).
 
 ## 8. Inputs (provenance)
@@ -102,7 +102,7 @@ _None: the change reads only repo files and the output of its own test runs._
 ## 10. Decisions
 
 - **D-1** This work has no stage item or roadmap row. It is block 41 in `backtester/main-spec` 8.8, and its `Stage:` line is `—` (founder, 2026-12-18). Why: it refines the test suite, not a product feature. Rejected: a new B6 roadmap item — the founder declined it.
-- **D-2** The targets are 35 s for the fast tier and 400 s for the full tier, kept in this spec. The `check.sh` budgets stay at 50 s and 500 s (founder, 2026-12-18). Why: 15 s of room under the fast budget lets later specs add tests without going over it at once, and the full tier now sits at its budget. Rejected: lowering the `check.sh` budgets — a busy machine would warn more often, while the targets apply only to this change.
+- **D-2** The fast tier only has to stay within `check.sh`'s 50 s budget; the 35 s fast-tier target is dropped (founder, 2026-12-18). The full tier has a target of 400 s, kept in this spec. The `check.sh` budgets stay at 50 s and 500 s (founder, 2026-12-18). Why: the full tier sat at its budget; measured after the sweep, `check.sh fast` took 45.8 s and the fast pytest stage alone 34.7 s, while `npm run check` beside pytest adds about 11 s, which this spec doesn't touch (3.1). Rejected: lowering the `check.sh` budgets — a busy machine would warn more often, while the targets apply only to this change; cutting about 11 s more from pytest, or measuring pytest alone against 35 s — the founder kept the result as it stands.
 - **D-3** A test is removed when a kept test at the same or a lower level asserts the same observable result for the same kind of input (a duplicate), or when its assertions hold whatever the product code does. A constant's test stays only when a spec or the founder sets the value and nothing else would catch a change. Coverage is guarded by the AC citations (AC-5), not by a new tool. Why: the founder asked for both removals (2026-12-18), and the AC citations already proved a rewrite safe in `test-time-budgets`. Rejected: mutation testing to prove which tests are useless — a new dependency and minutes per run for the same answer; removing only slow tests — the fast tier's cost is mostly the number of API tests, not any single test (1.2).
 - **D-4** Tests may share read-only fixtures (for example one app per test module), set up more cheaply and shrink their inputs. Product code may change only to make building or starting the app cheaper, with no change to any response or contract (AC-6, AC-8). Why: building the app and a test client costs 60–100 ms per test, over about 40 s of the fast stage (1.2). Rejected: sharing fixtures that tests write — they would depend on test order (`test-time-budgets` D-1); a mock app in API tests — it would stop testing the real routes.
 - **D-5** No test parallelism, as `test-time-budgets` D-1 and `implement-session-review` decided (founder, 2026-12-18). Why: it keeps every core busy and makes times depend on the core count. Rejected: `pytest-xdist` with a few workers — the same objection on a smaller scale.
