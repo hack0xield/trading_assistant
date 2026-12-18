@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from big_run import (
     FIVE_YEARS_M1,
     METRICS,
@@ -74,6 +75,20 @@ def step(m: int, start: datetime = START) -> datetime:
     return start + (m + 1) * MIN
 
 
+DST_RUN = "01JFZ0000000000000000000DS"
+DENSE_RUN = "01JFZ0000000000000000000BD"
+EDGE_RUN = "01JFZ0000000000000000000ED"
+SNAP_RUN = "01JFZ0000000000000000000E5"
+
+# Europe/Athens clocks jump at 01:00 UTC on 2025-03-30: hourly bars from 22:30 UTC on the 29th.
+DST_FIRST = datetime(2025, 3, 29, 22, 30, tzinfo=UTC)
+DST_ROWS = [
+    Bar(DST_FIRST + timedelta(hours=h), 1.0 + h, 2.0 + h, 0.5, 1.5 + h, 1, 0) for h in range(30)
+]
+# Dense M1 bars across the same change, every seventh minute missing.
+DENSE_FIRST = datetime(2025, 3, 29, 23, tzinfo=UTC)
+DENSE_ROWS = bars(DENSE_FIRST, [m for m in range(0, 480) if m % 7 != 3])
+
 ELEMENTS = [
     ElementRow("Zone", "zone", step(2), "used", low=1.0, high=1.1),
     ElementRow("Zone", "zone", step(3), "used", low=1.2, high=1.3),
@@ -87,14 +102,21 @@ ELEMENTS = [
 ]
 
 
-@pytest.fixture
-def api(tmp_path: Path) -> TestClient:
-    root = tmp_path / "runs"
+@pytest.fixture(scope="module")
+def api(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
+    """One app over every run of the file's tests, which only read it (B6-test-speed AC-16)."""
+    root = tmp_path_factory.mktemp("chart") / "runs"
     write_run(root, RUN, bars(START, list(range(10))), ELEMENTS)
     write_run(root, UNKNOWN, bars(START, list(range(10))), ELEMENTS, profile="no-such-broker")
-    return api_client(
-        bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
-    )
+    write_run(root, DST_RUN, DST_ROWS, [])
+    write_run(root, DENSE_RUN, DENSE_ROWS, [])
+    write_run(root, EDGE_RUN, bars(START, EDGE_MINUTES), EDGE_ELEMENTS)
+    write_run(root, SNAP_RUN, bars(START, SNAP_MINUTES), SNAP_ELEMENTS)
+    write_runs(root)  # the older runs of `test_api_runs`, `FULL` among them
+    with unchanged(root.parent):
+        yield api_client(
+            bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
+        )
 
 
 def chart(api: TestClient, run: str = RUN, **params: int) -> dict:
@@ -180,20 +202,11 @@ def test_chart_timeframe_follows_the_span_and_builds_m5_bars_from_the_lowest(
     assert by_name["Lvl"]["used"] == {"time": [START_S + 300], "value": [1.5]}
 
 
-def test_chart_d1_bars_open_at_server_midnight_across_a_dst_change(tmp_path: Path) -> None:
-    # Europe/Athens clocks jump at 01:00 UTC on 2025-03-30: the server day of the 30th opens at
-    # 22:00 UTC on the 29th (+2 h) and the 31st's at 21:00 UTC on the 30th (+3 h).
-    first = datetime(2025, 3, 29, 22, 30, tzinfo=UTC)
-    rows = [
-        Bar(first + timedelta(hours=h), 1.0 + h, 2.0 + h, 0.5, 1.5 + h, 1, 0) for h in range(30)
-    ]
-    root = tmp_path / "runs"
-    write_run(root, RUN, rows, [])
-    client = api_client(
-        bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
-    )
+def test_chart_d1_bars_open_at_server_midnight_across_a_dst_change(api: TestClient) -> None:
+    # The server day of the 30th opens at 22:00 UTC on the 29th (+2 h) and the 31st's at 21:00
+    # UTC on the 30th (+3 h).
     start = int(datetime(2025, 3, 29, tzinfo=UTC).timestamp())
-    body = chart(client, **{"from": start, "to": start + 3334 * 86400})
+    body = chart(api, DST_RUN, **{"from": start, "to": start + 3334 * 86400})
     assert body["timeframe"] == "D1"
     day_a = int(datetime(2025, 3, 29, 22, tzinfo=UTC).timestamp())
     day_b = int(datetime(2025, 3, 30, 21, tzinfo=UTC).timestamp())
@@ -207,23 +220,15 @@ def test_chart_d1_bars_open_at_server_midnight_across_a_dst_change(tmp_path: Pat
     }
 
 
-def test_chart_build_equals_bar_builder_through_the_api(tmp_path: Path) -> None:
-    # Dense M1 bars across the 2025-03-30 change, charted as M5 and as H1.
-    first = datetime(2025, 3, 29, 23, tzinfo=UTC)
-    minutes = [m for m in range(0, 480) if m % 7 != 3]
-    rows = bars(first, minutes)
-    root = tmp_path / "runs"
-    write_run(root, RUN, rows, [])
-    client = api_client(
-        bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
-    )
+def test_chart_build_equals_bar_builder_through_the_api(api: TestClient) -> None:
+    # `DENSE_ROWS`, across the 2025-03-30 change, charted as M5 and as H1.
     rule = ServerTimeRule(zone="Europe/Athens")
-    lo = int(first.timestamp())
+    lo = int(DENSE_FIRST.timestamp())
     for tf, span in ((Timeframe.M5, 20_001 * 60), (Timeframe.H1, 20_000 * 1800 + 1)):
         builder = BarBuilder(tf, rule)
-        builder.add(rows)
+        builder.add(DENSE_ROWS)
         want = [b for b in builder.bars() if to_ms(b.time_utc) // 1000 >= lo]
-        got = chart(client, **{"from": lo, "to": lo + span})
+        got = chart(api, DENSE_RUN, **{"from": lo, "to": lo + span})
         assert got["timeframe"] == str(tf)
         assert got["bars"]["time"] == [to_ms(b.time_utc) // 1000 for b in want]
         assert got["bars"]["open"] == [b.open for b in want]
@@ -265,21 +270,26 @@ EDGE_ELEMENTS = [
 ]
 
 
-def edge_client(tmp_path: Path, minutes: list[int], elements: list[ElementRow]) -> TestClient:
-    root = tmp_path / "runs"
-    write_run(root, RUN, bars(START, minutes), elements)
-    return api_client(
-        bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=root
-    )
+EDGE_MINUTES = sorted(set(range(0, 5 * DAY_M, 60)) | set(range(EDGE_FROM, EDGE_FROM + 10)))
+
+# M5: `from` is 2 minutes into the bar of minutes 0-4, `to` 3 minutes into the bar of 20000-20004.
+SNAP_MINUTES = list(range(10)) + list(range(20_000, 20_015))
+SNAP_ELEMENTS = [
+    ElementRow("SMA", "line", step(1), "used", value=1.01),
+    ElementRow("SMA", "line", step(3), "used", value=1.03),  # after `from`, in bar 0
+    ElementRow("SMA", "line", step(7), "used", value=1.07),
+    ElementRow("SMA", "line", step(20_004), "used", value=1.2),  # after `to`, in bar 20000
+    ElementRow("SMA", "line", step(20_006), "used", value=1.21),
+    ElementRow("SMA", "line", step(20_008), "used", value=1.22),
+    ElementRow("SMA", "line", step(20_012), "used", value=1.23),
+]
 
 
 def test_chart_edge_values_are_the_last_before_and_the_first_after_the_range(
-    tmp_path: Path,
+    api: TestClient,
 ) -> None:
-    minutes = list(range(0, 5 * DAY_M, 60)) + list(range(EDGE_FROM, EDGE_FROM + 10))
-    api = edge_client(tmp_path, sorted(set(minutes)), EDGE_ELEMENTS)
     lo = START_S + EDGE_FROM * 60
-    body = chart(api, **{"from": lo, "to": lo + 600})
+    body = chart(api, EDGE_RUN, **{"from": lo, "to": lo + 600})
     assert body["timeframe"] == "M1"
     by_name = {e["name"]: e for e in body["elements"]}
     none, empty_zone = {"time": [], "value": []}, {"time": [], "low": [], "high": []}
@@ -310,23 +320,11 @@ def test_chart_edge_values_are_the_last_before_and_the_first_after_the_range(
     assert by_name["Roll"]["used"] == {"time": [], "value": [], "text": []}
 
 
-def test_chart_edge_values_snap_to_the_chart_bar_on_m5(tmp_path: Path) -> None:
-    # `from` is 2 minutes into the M5 bar of minutes 0-4, `to` 3 minutes into the bar of
-    # 20000-20004. Rows that snap to a bar opening before `from` are `before`, the last of that
-    # bar; `after` is the last row of the first bar opening at or after `to`.
-    elements = [
-        ElementRow("SMA", "line", step(1), "used", value=1.01),
-        ElementRow("SMA", "line", step(3), "used", value=1.03),  # after `from`, in bar 0
-        ElementRow("SMA", "line", step(7), "used", value=1.07),
-        ElementRow("SMA", "line", step(20_004), "used", value=1.2),  # after `to`, in bar 20000
-        ElementRow("SMA", "line", step(20_006), "used", value=1.21),
-        ElementRow("SMA", "line", step(20_008), "used", value=1.22),
-        ElementRow("SMA", "line", step(20_012), "used", value=1.23),
-    ]
-    minutes = list(range(10)) + list(range(20_000, 20_015))
-    api = edge_client(tmp_path, minutes, elements)
+def test_chart_edge_values_snap_to_the_chart_bar_on_m5(api: TestClient) -> None:
+    # Rows that snap to a bar opening before `from` are `before`, the last of that bar; `after`
+    # is the last row of the first bar opening at or after `to` (`SNAP_ELEMENTS`).
     lo, hi = START_S + 120, START_S + 20_003 * 60
-    body = chart(api, **{"from": lo, "to": hi})
+    body = chart(api, SNAP_RUN, **{"from": lo, "to": hi})
     assert body["timeframe"] == "M5"
     sma = next(e for e in body["elements"] if e["name"] == "SMA")
     assert sma["used"] == {"time": [START_S + 300, START_S + 20_000 * 60], "value": [1.07, 1.2]}
@@ -344,6 +342,10 @@ def serve(root: Path, tmp_path: Path):  # noqa: ANN201
         "BT_RUNS_DIR": str(root),
         "BT_BROKERS_DIR": str(BROKERS),
         "BT_DB_PATH": str(tmp_path / "none.sqlite3"),
+        # Empty: the start-up warm-up thread would otherwise check the repo's price cache and
+        # datasets beside the measured requests.
+        "BT_CACHE_DIR": str(tmp_path / "price-cache"),
+        "BT_DATASETS_DIR": str(tmp_path / "datasets"),
         "MT5_BRIDGE_URL": f"http://127.0.0.1:{free_port()}",
     }
     cmd = [sys.executable, "-m", "uvicorn", "--factory", "backtester.entrypoints.api:create_app"]
@@ -405,18 +407,21 @@ def test_api_serves_any_range_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: P
             # The sparse line's values (days 15, 45, ... 375, 405, ...) around each range, as
             # (k before, k after): none of them falls inside (AC-95).
             sparse_edges = {"week": (0, 1), "day": (12, 13)}
+            took: dict[str, list[float]] = {name: [] for name in cases}
             for _ in range(2):
                 for name, (params, tf) in cases.items():
                     t0 = time.monotonic()
                     r = c.get(f"/api/v1/runs/{big}/chart", params=params)
-                    took = time.monotonic() - t0
+                    took[name].append(time.monotonic() - t0)
                     assert r.status_code == 200, r.text
                     body = r.json()
                     assert body["timeframe"] == tf, name
                     assert 0 < len(body["bars"]["time"]) <= 20_000, name
-                    assert took < 1.0, (name, took)
                     if name in sparse_edges:
                         assert_edges(body, params, *sparse_edges[name])
+        # The faster of two rounds: a pause the suite's own load puts in one request can't fail
+        # the 1 s bound (B6-test-speed edge 6.5), a slow endpoint still does.
+        assert all(min(t) < 1.0 for t in took.values()), took
         assert vm_hwm_kib(proc.pid) < 300 * 1024
     finally:
         proc.terminate()
@@ -424,12 +429,9 @@ def test_api_serves_any_range_of_a_5_year_run_within_300_mib_and_1_s(tmp_path: P
         log.close()
 
 
-def test_chart_older_run_gives_line_elements_with_used_values_only(tmp_path: Path) -> None:
+def test_chart_older_run_gives_line_elements_with_used_values_only(api: TestClient) -> None:
     """AC-14: a run stored before B1-strategy-sdk (`test_api_runs.write_old_run`)."""
-    write_runs(tmp_path / "runs")
-    bridge_url = f"http://127.0.0.1:{free_port()}"
-    old = api_client(bridge_url=bridge_url, brokers_dir=BROKERS, runs_dir=tmp_path / "runs")
-    r = old.get(f"/api/v1/runs/{FULL}/chart")
+    r = api.get(f"/api/v1/runs/{FULL}/chart")
     assert r.status_code == 200
     none = {"time": [], "value": []}
     nothing = {"used": none, "final": none}
@@ -453,16 +455,12 @@ def test_chart_older_run_gives_line_elements_with_used_values_only(tmp_path: Pat
              "before": nothing, "after": nothing},
         ],
     }  # fmt: skip
-    assert T_S == 1740992400
 
 
-def test_chart_older_run_lists_an_element_without_values_in_range(tmp_path: Path) -> None:
+def test_chart_older_run_lists_an_element_without_values_in_range(api: TestClient) -> None:
     """AC-14: "SMA 3" of the older run has its first value at T_S + 7200, outside the range, and
     is still listed, so its legend row stays while panning."""
-    write_runs(tmp_path / "runs")
-    bridge_url = f"http://127.0.0.1:{free_port()}"
-    old = api_client(bridge_url=bridge_url, brokers_dir=BROKERS, runs_dir=tmp_path / "runs")
-    r = old.get(f"/api/v1/runs/{FULL}/chart", params={"from": T_S, "to": T_S + 7200})
+    r = api.get(f"/api/v1/runs/{FULL}/chart", params={"from": T_S, "to": T_S + 7200})
     assert r.status_code == 200
     none = {"time": [], "value": []}
     nothing = {"used": none, "final": none}

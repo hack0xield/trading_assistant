@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import golden
@@ -19,16 +20,8 @@ from backtester.domain.strategy import registry
 from backtester.domain.strategy.sample_ma_cross import SampleMaCross
 
 CASE = golden.ROOT / "sample_ma_cross" / "case"
-
-
-@pytest.mark.slow
-def test_the_case_gives_trades_without_a_terminal(tmp_path: Path) -> None:
-    # `run_case` passes a `terminal_for` that raises `TerminalBuilt`, so a run that finishes
-    # never built a terminal.
-    trades, metrics = golden.run_case(CASE, tmp_path)
-    assert len(trades) >= 1
-    assert metrics["trades"] == len(trades)
-    assert isinstance(trades[0]["entry_time"], str) and trades[0]["entry_time"].endswith("Z")
+# trades, metrics and `case_outputs` of a type's golden case
+CaseRun = Callable[[str], tuple[list[dict], dict, dict[str, list[dict]]]]
 
 
 # B1-execution AC-44, D-8: with no stops and targets, `sample_ma_cross` gives the pre-change
@@ -90,6 +83,8 @@ def test_without_stops_the_results_equal_the_pre_change_code(tmp_path: Path) -> 
 
 @pytest.mark.slow
 def test_every_registered_type_matches_its_golden_result() -> None:
+    # Each case runs through `run_case`, whose `terminal_for` raises `TerminalBuilt`: a case that
+    # matches ran without a terminal (AC-49).
     assert golden.problems(registry.REGISTERED, golden.ROOT) == []
 
 
@@ -374,12 +369,29 @@ def test_chain_off_gives_the_version_1_result(tmp_path: Path) -> None:
 # B1-mz-e50-chain AC-1, AC-21: version 2, and the case (chain on) makes chain zones.
 
 
+@pytest.fixture(scope="module")
+def case_run(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> CaseRun:
+    """A type's golden case run once per module with its own config: trades, metrics and
+    `case_outputs`. Read only."""
+    runs: dict[str, tuple[list[dict], dict, dict[str, list[dict]]]] = {}
+
+    def run(type_id: str) -> tuple[list[dict], dict, dict[str, list[dict]]]:
+        if type_id not in runs:
+            out = tmp_path_factory.mktemp(type_id)
+            trades, metrics = golden.run_case(golden.ROOT / type_id / "case", out)
+            runs[type_id] = (trades, metrics, golden.case_outputs(out))
+        return runs[type_id]
+
+    return run
+
+
 @pytest.mark.slow
-def test_version_2_is_registered_and_the_case_makes_a_chain_zone(tmp_path: Path) -> None:
+def test_version_2_is_registered_and_the_case_makes_a_chain_zone(case_run: CaseRun) -> None:
     assert registry.STRATEGY_TYPES["margin_zone_e50"].version == 2
-    case = golden.ROOT / "margin_zone_e50" / "case"
-    trades, _ = golden.run_case(case, tmp_path)
-    signals = golden.case_outputs(tmp_path)["signals"]
+    trades, _, outputs = case_run("margin_zone_e50")
+    signals = outputs["signals"]
     # Trades have no chain columns (D-7): a chain trade enters at a `chain cross` signal's time.
     crosses = {s["time"] for s in signals if s["name"] == "chain cross"}
     chain = [t for t in trades if t["entry_time"] in crosses]
@@ -393,23 +405,22 @@ def test_version_2_is_registered_and_the_case_makes_a_chain_zone(tmp_path: Path)
 # before the spec wrote them; its trades and metrics are the golden results above.
 
 PRE_HEDGING = Path(__file__).parent / "data" / "pre_hedging"
-# the types that existed before the spec; a type added later (`bt new-type`) has no snapshot
-PRE_SPEC_TYPES = ("atr_zone_e50", "margin_zone_e50", "sample_ma_cross")
+# The types that existed before the spec; a type added later (`bt new-type`) has no snapshot.
+# `atr_zone_e50`'s snapshot: `test_vd_ac4_version_2_with_the_defaults_trades_as_version_1`.
+PRE_SPEC_TYPES = ("margin_zone_e50", "sample_ma_cross")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("type_id", PRE_SPEC_TYPES)
 def test_ip_ac2_the_pre_spec_columns_of_orders_and_signals_are_unchanged(
-    type_id: str, tmp_path: Path
+    type_id: str,
+    case_run: CaseRun,
 ) -> None:
-    golden.run_case(golden.ROOT / type_id / "case", tmp_path)
-    fresh = golden.case_outputs(tmp_path)
+    fresh = case_run(type_id)[2]
     for name in ("orders", "signals"):
         want = json.loads((PRE_HEDGING / type_id / f"{name}.json").read_text(encoding="utf-8"))
         assert want, f"{type_id} {name}: no rows to compare"
         got = [{c: row.get(c) for c in want[0]} for row in fresh[name]]
-        if type_id == "atr_zone_e50" and name == "signals":
-            got = _without_updates(got)  # vd AC-4, D-5
         assert got == want, f"{type_id} {name}"
     assert ENGINE_VERSION == "4"
 
@@ -431,17 +442,16 @@ def _without_tag(rows: list[dict]) -> list[dict]:
 
 
 @pytest.mark.slow
-def test_vd_ac4_version_2_with_the_defaults_trades_as_version_1(tmp_path: Path) -> None:
-    case = golden.ROOT / "atr_zone_e50" / "case"
-    trades, metrics = golden.run_case(case, tmp_path)
-    v1 = case.parent / "v1" / "engine-4"
+def test_vd_ac4_version_2_with_the_defaults_trades_as_version_1(case_run: CaseRun) -> None:
+    # Also B1-independent-positions AC-2 for `atr_zone_e50`: its pre-spec orders and signals.
+    trades, metrics, fresh = case_run("atr_zone_e50")
+    v1 = golden.ROOT / "atr_zone_e50" / "v1" / "engine-4"
     want_trades = json.loads((v1 / "trades.json").read_text(encoding="utf-8"))
     want_metrics = json.loads((v1 / "metrics.json").read_text(encoding="utf-8"))
     assert trades, "the case makes no trade"
     assert all(t["tag"] for t in trades)
     assert _without_tag(trades) == _without_tag(want_trades)
     assert metrics == want_metrics
-    fresh = golden.case_outputs(tmp_path)
     for name in ("orders", "signals"):
         want = json.loads((PRE_HEDGING / "atr_zone_e50" / f"{name}.json").read_text("utf-8"))
         got = [{c: row.get(c) for c in want[0]} for row in fresh[name]]

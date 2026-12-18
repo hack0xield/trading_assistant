@@ -21,10 +21,14 @@ from backtester.entrypoints.contract import (
     text,
 )
 
+OPENAPI = Path(__file__).resolve().parent.parent / "web" / "openapi.json"
+
 
 @pytest.fixture(scope="module")
 def schema() -> dict:
-    return contract.app_schema()  # built once: each app costs about 0.07 s
+    """The API's schema as `web/openapi.json` holds it: `test_openapi_schema.py` keeps the file
+    equal to `contract.app_schema()`, which FastAPI takes about 0.2 s to build."""
+    return json.loads(OPENAPI.read_text(encoding="utf-8"))
 
 
 def test_contract_file_matches_the_api(schema: dict) -> None:

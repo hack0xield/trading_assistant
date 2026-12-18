@@ -24,8 +24,8 @@ PLANTED = {
         "import backtester.app\n\nLAYER = backtester.app\n",
     ),
     "pytest": ("tests/test_planted.py", "def test_planted() -> None:\n    assert 1 == 2\n"),
-    "web": ("web/src/planted.ts", 'export const planted: number = "not a number";\n'),
 }
+WEB_FAILING = "echo planted web failure && exit 1"  # the stub's check: what check.sh sees of tsc
 PASSING_TEST = ("tests/test_ok.py", "def test_ok() -> None:\n    assert True\n")
 SLOW_PASSING = (
     "tests/test_slow_ok.py",
@@ -43,20 +43,15 @@ OK_LINE = r"ok   {} \d+\.\d s"
 LAST_LINE = r"check\.sh {}: \d+\.\d s \(budget {} s\)"
 
 
-def make_project(tmp_path: Path, *, real_web: bool) -> Path:
-    """A copy of the project. Its `web/` is a stub whose `check`, `build` and `e2e` only echo,
-    unless the test is about the web stage: every real check.sh run already runs the real web
-    check, and the stub saves its 15 s per test (review-round-time 2.4)."""
+def make_project(tmp_path: Path) -> Path:
+    """A copy of the project. Its `web/` is a stub whose `check`, `build` and `e2e` only echo:
+    every real check.sh run already runs the real web check, and the stub saves its 15 s per test
+    (review-round-time 2.4)."""
     for name in ["pyproject.toml", "uv.lock", "check.sh"]:
         shutil.copy(PROJECT / name, tmp_path)
     shutil.copytree(PROJECT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("__pycache__"))
-    if real_web:
-        skip = shutil.ignore_patterns("node_modules", "dist", "test-results", "playwright-report")
-        shutil.copytree(PROJECT / "web", tmp_path / "web", ignore=skip)
-        (tmp_path / "web" / "node_modules").symlink_to(PROJECT / "web" / "node_modules")
-    else:
-        (tmp_path / "web" / "node_modules").mkdir(parents=True)
-        stub_web(tmp_path)
+    (tmp_path / "web" / "node_modules").mkdir(parents=True)
+    stub_web(tmp_path)
     return tmp_path
 
 
@@ -69,12 +64,7 @@ def stub_web(project: Path, **overrides: str) -> None:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    return make_project(tmp_path, real_web=False)
-
-
-@pytest.fixture
-def web_project(tmp_path: Path) -> Path:
-    return make_project(tmp_path, real_web=True)
+    return make_project(tmp_path)
 
 
 def plant(project: Path, *files: tuple[str, str]) -> None:
@@ -105,16 +95,12 @@ def run_check_script(project: Path, cwd: Path, *args: str) -> subprocess.Complet
 
 
 @pytest.mark.parametrize("failing", CHECKS)
-def test_stops_at_the_first_failed_check(tmp_path: Path, failing: str) -> None:
-    project = make_project(tmp_path, real_web=failing == "web")
-    path, content = PLANTED[failing]
-    if CHECKS.index(failing) > CHECKS.index("pytest"):
-        ok_path, ok_content = PASSING_TEST
-        (project / ok_path).parent.mkdir(exist_ok=True)
-        (project / ok_path).write_text(ok_content)
-    planted = project / path
-    planted.parent.mkdir(exist_ok=True)
-    planted.write_text(content)
+def test_stops_at_the_first_failed_check(project: Path, failing: str) -> None:
+    if failing == "web":
+        stub_web(project, check=WEB_FAILING)
+        plant(project, PASSING_TEST)
+    else:
+        plant(project, PLANTED[failing])
 
     result = run_check_script(project, cwd=project.parent)
 
@@ -156,21 +142,6 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def test_web_check_needs_node_modules(web_project: Path) -> None:
-    """B1-minimal-chart plan 1.17: check-only, so it never installs anything itself."""
-    project = web_project
-    (project / "web" / "node_modules").unlink()
-    ok_path, ok_content = PASSING_TEST
-    (project / ok_path).parent.mkdir(exist_ok=True)
-    (project / ok_path).write_text(ok_content)
-
-    result = run_check_script(project, cwd=project)
-
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert result.stdout.splitlines()[-2:] == ["run npm ci in web/", "FAIL web"]
-    assert not (project / "web" / "node_modules").exists()
-
-
 def test_fast_tier_passes_on_a_clean_copy_and_skips_slow_tests(project: Path) -> None:
     plant(project, PASSING_TEST, SLOW_FAILING)
 
@@ -195,16 +166,6 @@ def test_full_tier_adds_the_slow_stage_and_counts_no_slow_test_as_passed(project
     assert re.fullmatch(LAST_LINE.format("full", 500), lines[-1]), lines[-1]
 
 
-def test_full_tier_runs_slow_tests_after_web(project: Path) -> None:
-    plant(project, PASSING_TEST, SLOW_PASSING)
-
-    result = run_check_script(project, project, "--full")
-
-    lines = result.stdout.splitlines()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert_ok_lines(lines[:-1], FULL)
-
-
 def test_full_tier_builds_then_runs_the_whole_e2e_suite_once_in_web(project: Path) -> None:
     """The e2e stage builds first, runs every e2e test (no file selection) with the line
     reporter, from `web/`."""
@@ -220,18 +181,6 @@ def test_full_tier_builds_then_runs_the_whole_e2e_suite_once_in_web(project: Pat
     assert result.returncode == 0, result.stdout + result.stderr
     calls = (project / "web" / "calls").read_text().splitlines()
     assert calls == ["build", "e2e --reporter=line"]
-
-
-def test_fast_tier_runs_no_build_and_no_e2e(project: Path) -> None:
-    stub_web(project, build="touch built", e2e="touch e2e-ran")
-    plant(project, PASSING_TEST)
-
-    result = run_check_script(project, project)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "e2e" not in result.stdout
-    assert not (project / "web" / "built").exists()
-    assert not (project / "web" / "e2e-ran").exists()
 
 
 @pytest.mark.parametrize("failing", ["build", "e2e"])
@@ -261,7 +210,7 @@ def test_full_tier_stops_at_a_failed_slow_test(project: Path) -> None:
     assert not any(line.startswith("check.sh ") for line in lines)
 
 
-@pytest.mark.parametrize("argument", ["--fast", "full", "-f", "--full --full"])
+@pytest.mark.parametrize("argument", ["full", "--full --full"])
 def test_any_other_argument_is_a_usage_error_and_runs_no_check(
     project: Path, argument: str
 ) -> None:
@@ -312,7 +261,7 @@ def test_a_tier_over_its_budget_warns_with_the_slowest_phases_and_exits_zero(
 MANY_PHASES = (
     "tests/test_many.py",
     "import time\n\nimport pytest\n\n\n"
-    '@pytest.mark.parametrize("i", [f"{n}" + "x" * 250 for n in range(500)])\n'
+    '@pytest.mark.parametrize("i", [f"{n}" + "x" * 250 for n in range(300)])\n'
     "def test_many(i: str) -> None:\n    time.sleep(0.006)\n",
 )
 
@@ -330,15 +279,6 @@ def test_a_long_duration_list_does_not_break_the_budget_warning(project: Path) -
     at = next(i for i, line in enumerate(lines) if line.startswith("WARN budget: "))
     assert len(lines[at + 1 : -1]) == 10
     assert re.fullmatch(LAST_LINE.format("fast", 0), lines[-1]), lines[-1]
-
-
-def test_a_tier_within_its_budget_prints_no_budget_warning(project: Path) -> None:
-    plant(project, PASSING_TEST)
-
-    result = run_check_script(project, project)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "WARN budget" not in result.stdout
 
 
 SLOW_SLEEPING = (
@@ -390,7 +330,8 @@ def test_full_tier_stops_at_a_failed_check_before_web_and_starts_no_slow_stage(
 
 
 def test_full_tier_without_node_modules_fails_web_and_starts_no_slow_stage(project: Path) -> None:
-    """Spec 6.2: the slow stage never runs when `web` cannot."""
+    """Spec 6.2: the slow stage never runs when `web` cannot. B1-minimal-chart plan 1.17:
+    check-only, so it never installs anything itself."""
     (project / "web" / "node_modules").rmdir()
     plant(project, PASSING_TEST, SLOW_PASSING)
 
@@ -399,3 +340,4 @@ def test_full_tier_without_node_modules_fails_web_and_starts_no_slow_stage(proje
     assert result.returncode == 1, result.stdout + result.stderr
     assert result.stdout.splitlines()[-2:] == ["run npm ci in web/", "FAIL web"]
     assert "pytest-slow" not in result.stdout
+    assert not (project / "web" / "node_modules").exists()

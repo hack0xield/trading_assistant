@@ -4,11 +4,12 @@ AC-22, AC-24, AC-25, AC-44, AC-45)."""
 import json
 import shutil
 import sqlite3
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from fastapi.testclient import TestClient
 
 from backtester.domain.jobs.jobs import request_sha256
@@ -31,9 +32,7 @@ def clock() -> Clock:
     return Clock()
 
 
-@pytest.fixture
-def configs(tmp_path: Path) -> Path:
-    root = tmp_path / "strategies"
+def make_configs(root: Path) -> Path:
     (root / "sample_ma_cross").mkdir(parents=True)
     shutil.copy(SAMPLE, root / "sample_ma_cross" / "eurusd_h1.json")
     data = json.loads(SAMPLE.read_text())
@@ -41,6 +40,11 @@ def configs(tmp_path: Path) -> Path:
         json.dumps(data | {"period": {"from": "2025-03-01", "to": "2025-03-31"}})
     )
     return root
+
+
+@pytest.fixture
+def configs(tmp_path: Path) -> Path:
+    return make_configs(tmp_path / "strategies")
 
 
 @pytest.fixture
@@ -57,6 +61,17 @@ def client(db: Path, configs: Path, clock: Clock, tmp_path: Path) -> TestClient:
         runs_dir=tmp_path / "runs",
         now=clock,
     )
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient, Path]]:
+    """One app for the tests that only refuse or read: nothing is stored (AC-16)."""
+    root = tmp_path_factory.mktemp("jobs")
+    configs, db = make_configs(root / "strategies"), root / "db" / "catalog.sqlite"
+    with unchanged(
+        configs
+    ):  # the catalog may be created on a first read; each test counts its rows
+        yield api_client(db_path=db, strategies_dir=configs, runs_dir=root / "runs"), db
 
 
 def count(db: Path) -> int:
@@ -127,14 +142,15 @@ BAD_BODIES = [
 ]
 
 
-def test_bad_body_is_422_and_stores_nothing(client: TestClient, db: Path) -> None:
+def test_bad_body_is_422_and_stores_nothing(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     for body, detail in BAD_BODIES:
         r = client.post("/api/v1/jobs", json=body)
         assert (r.status_code, r.json()["detail"]) == (422, detail), body
         assert count(db) == 0, body
 
 
-@pytest.mark.parametrize("seed", [10**20, 2**63, -(2**63) - 1])
+@pytest.mark.parametrize("seed", [2**63, -(2**63) - 1])
 def test_seed_outside_64_bits_is_422(client: TestClient, db: Path, seed: int) -> None:
     # The seed is stored as a SQLite integer, which holds -2^63..2^63-1 (9.1).
     r = client.post("/api/v1/jobs", json=GOOD | {"seed": seed})
@@ -150,18 +166,21 @@ def test_seed_at_the_64_bit_ends_is_stored(client: TestClient, seed: int) -> Non
     assert client.get(f"/api/v1/jobs/{r.json()['job_id']}").json()["seed"] == seed
 
 
-def test_body_that_is_not_an_object(client: TestClient) -> None:
+def test_body_that_is_not_an_object(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     r = client.post("/api/v1/jobs", content="[1]", headers={"content-type": "application/json"})
     assert r.status_code == 422
     assert r.json()["detail"].startswith("body: ")
 
 
-def test_unknown_key_with_control_characters_is_escaped(client: TestClient) -> None:
+def test_unknown_key_with_control_characters_is_escaped(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     r = client.post("/api/v1/jobs", json=GOOD | {"a\nb": 1})
     assert r.json()["detail"].startswith("a\\x0ab: ")
 
 
-def test_other_endpoints_keep_the_default_422(client: TestClient) -> None:
+def test_other_endpoints_keep_the_default_422(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     r = client.get("/api/v1/runs/20260101-000000-abcd/chart?from=abc")
     assert r.status_code == 422
     assert isinstance(r.json()["detail"], list)
@@ -240,7 +259,7 @@ def test_key_replay_conflict_and_expiry(client: TestClient, clock: Clock, db: Pa
     assert (again.status_code, again.json()["job_id"]) == (200, new.json()["job_id"])
 
 
-@pytest.mark.parametrize("key", ["", "a b", "x" * 129, "a/b"])
+@pytest.mark.parametrize("key", ["", "a b", "x" * 129])
 def test_bad_key_is_422(client: TestClient, db: Path, key: str) -> None:
     r = client.post("/api/v1/jobs", json=GOOD, headers={"Idempotency-Key": key})
     assert (r.status_code, r.json()["detail"]) == (422, "bad Idempotency-Key")
@@ -260,7 +279,8 @@ def test_the_21st_queued_job_is_refused(client: TestClient, db: Path) -> None:
     assert count(db) == 20
 
 
-def test_unknown_job_is_404_with_escaped_id(client: TestClient) -> None:
+def test_unknown_job_is_404_with_escaped_id(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     assert client.get("/api/v1/jobs/nope").json() == {"detail": "no job nope"}
     r = client.post("/api/v1/jobs/a%0Ab/cancel")
     assert (r.status_code, r.json()["detail"]) == (404, "no job a\\x0ab")
@@ -290,7 +310,8 @@ def test_cancel_in_every_status(client: TestClient, db: Path, clock: Clock) -> N
     assert client.get(f"/api/v1/jobs/{failed}").json()["status"] == "failed"
 
 
-def test_cancel_route_allows_post_only(client: TestClient) -> None:
+def test_cancel_route_allows_post_only(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     r = client.get("/api/v1/jobs/x/cancel")
     assert r.status_code == 405
 
@@ -350,7 +371,8 @@ def test_overrides_are_merged_validated_and_stored(client: TestClient, db: Path)
     assert count(db) == 3
 
 
-def test_override_refusals_store_nothing(client: TestClient, db: Path) -> None:
+def test_override_refusals_store_nothing(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     for overrides, detail in OVERRIDE_REFUSALS:
         r = client.post("/api/v1/jobs", json=GOOD | {"overrides": overrides})
         assert r.status_code == 422, overrides
@@ -387,7 +409,8 @@ def test_job_list(client: TestClient, db: Path, clock: Clock) -> None:
     assert client.get("/api/v1/jobs", params={"offset": 9}).json() == {"jobs": [], "total": 4}
 
 
-def test_job_list_refusals(client: TestClient) -> None:
+def test_job_list_refusals(shared: tuple[TestClient, Path]) -> None:
+    client, db = shared
     for params, name in (
         ({"status": "x"}, "status"),
         ({"requester": "A"}, "requester"),

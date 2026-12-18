@@ -200,6 +200,22 @@ def test_first_run_fetches_stores_and_prints_the_summary(
     assert record["app_version"] == "1a2b3c4"
     assert record["created_utc"] == "2026-12-07T10:00:00Z"
     assert len(record["broker_profile"]["sha256"]) == 64
+    assert record["requester"] == "admin"  # B1-run-store: the default requester
+    # B1-reference-data AC-29, AC-35, AC-36: the first run snapshots the instrument specs.
+    [version] = list((paths.datasets / "instrument_specs" / "metaquotes-demo").iterdir())
+    assert version.name == "v1"
+    [entry] = [e for e in record["datasets"] if e["name"] == "instrument_specs"]
+    assert (entry["profile"], entry["version"], entry["earliest_used"]) == (
+        "metaquotes-demo",
+        1,
+        True,
+    )
+    assert record["instrument"] == {
+        "symbol": "EURUSD",
+        "digits": 5,
+        "contract_size": 100000.0,
+        "currency_profit": "USD",
+    }
     assert (paths.cache / "metaquotes-demo" / "EURUSD" / "M1" / "2025-01.parquet").is_file()
     assert not (paths.cache / "metaquotes-demo" / "EURUSD" / "H1").exists()
     assert paths.db.is_file()
@@ -423,8 +439,7 @@ def test_no_trades_shows_a_dash_for_the_win_rate(
 @pytest.mark.parametrize(
     ("base", "link"),
     [
-        ("https://bt.example.org", "https://bt.example.org"),
-        ("http://localhost:8000/", "http://localhost:8000"),
+        # A base without a slash: `test_summary_lines_in_order_in_bt_timezone`.
         ("http://localhost:9000//", "http://localhost:9000"),
         ("https://example.org/bt/", "https://example.org/bt"),
     ],
@@ -678,30 +693,6 @@ def test_first_run_unexpected_answer_from_an_older_bridge(
     assert capsys.readouterr().err == "MT5 bridge sent an unexpected answer: symbols\n"
     assert paths.run_folders() == []
     assert not (paths.datasets / "instrument_specs").exists()
-
-
-@pytest.mark.slow
-def test_first_run_snapshots_the_instrument_specs(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # B1-reference-data AC-29, AC-35, AC-36.
-    assert bt_run(str(paths.config), *ARGS) == 0
-    assert bridge_ops(bridge) == ["account", "symbols", "bars"]
-    [version] = list((paths.datasets / "instrument_specs" / "metaquotes-demo").iterdir())
-    assert version.name == "v1"
-    record = json.loads((paths.run_folders()[0] / "record.json").read_text())
-    [entry] = [e for e in record["datasets"] if e["name"] == "instrument_specs"]
-    assert (entry["profile"], entry["version"], entry["earliest_used"]) == (
-        "metaquotes-demo",
-        1,
-        True,
-    )
-    assert record["instrument"] == {
-        "symbol": "EURUSD",
-        "digits": 5,
-        "contract_size": 100000.0,
-        "currency_profit": "USD",
-    }
 
 
 @pytest.mark.slow
@@ -983,15 +974,7 @@ def test_a_hole_prints_one_quality_line_before_the_summary(
         {"start_utc": "2025-01-15T08:00:00Z", "end_utc": "2025-01-15T08:45:00Z", "minutes": 45}
     ]
     assert quality["trading_calendar"] == {"profile": "metaquotes-demo", "version": 1}
-
-
-@pytest.mark.slow
-def test_two_runs_give_byte_identical_quality(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    lo = int(datetime(2025, 1, 15, 10, tzinfo=UTC).timestamp())
-    bridge.fake.rates["EURUSD"] = [r for r in rates() if not lo <= r["time"] < lo + 3600]
-    assert bt_run(str(paths.config), *ARGS) == 0
+    # A second run of the same data gives byte-identical files.
     assert bt_run(str(paths.config), *ARGS) == 0
     first, second = paths.run_folders()
     for name in ("trades.parquet", "metrics.json", "quality.json"):
@@ -1059,12 +1042,8 @@ def test_the_summary_names_every_timeframe_lowest_first(
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("values", "text"),
-    [
-        ({"swap_mode": 4}, "EURUSD: swap mode 4 is not supported yet"),
-        ({"trade_calc_mode": 2}, "EURUSD: margin calc mode 2 is not supported yet"),
-        ({"margin_initial": 2.5}, "EURUSD: fixed margin per lot is not supported yet"),
-        ({"currency_margin": "CHF"}, "EURUSD: margin in CHF is not supported yet"),
-    ],
+    # Each other unsupported mode: `test_costs.py`; the CLI decides only the exit and the line.
+    [({"swap_mode": 4}, "EURUSD: swap mode 4 is not supported yet")],
 )
 def test_unsupported_specs_exit_1_before_any_bars(
     paths: Paths,
@@ -1108,13 +1087,6 @@ def test_record_holds_name_requester_and_hash(paths: Paths) -> None:
     assert record["record_sha256"] == record_sha256(record)
 
 
-@pytest.mark.slow
-def test_requester_defaults_to_admin(paths: Paths) -> None:
-    assert bt_run(str(paths.config), *ARGS) == 0
-    [folder] = paths.run_folders()
-    assert json.loads((folder / "record.json").read_text())["requester"] == "admin"
-
-
 @pytest.mark.parametrize("bad", ["", "Ann", "a b", "a" * 65, "é"])
 def test_bad_requester_exits_2_before_the_config_is_read(
     bad: str, capsys: pytest.CaptureFixture[str]
@@ -1144,32 +1116,26 @@ def memory_line(limit: int, n: int = MEMORY_N) -> str:
     )
 
 
-@pytest.mark.slow
+# The refusals below run on `offline`: a bridge request would end with another error text, so
+# the exact line proves none was made. `test_a_refused_run_makes_no_bridge_call` shows it on the
+# real bridge.
+
+
 @pytest.mark.parametrize(
     ("value", "shown"),
-    [
-        ("0", "0"),
-        ("08", "08"),
-        ("-1", "-1"),
-        ("1.5", "1.5"),
-        ("abc", "abc"),
-        ("1\x012", "1\\x012"),
-        ("1\u200b2", "1\\u200b2"),
-    ],
+    [("0", "0"), ("08", "08"), ("1\x012", "1\\x012")],  # `[1-9][0-9]*`: its first digit; escaped
 )
 def test_ac4_a_bad_limit_exits_1_before_any_bridge_request(
-    paths: Paths,
-    bridge: RunningBridge,
+    offline: Paths,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     value: str,
     shown: str,
 ) -> None:
     monkeypatch.setenv("RUN_MEMORY_MIB", value)
-    assert bt_run(str(paths.config), *ARGS) == 1
+    assert bt_run(str(offline.config), *ARGS) == 1
     assert capsys.readouterr().err == f"bad RUN_MEMORY_MIB: {shown}\n"
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 @pytest.mark.slow
@@ -1202,19 +1168,6 @@ def test_ac8_a_limit_below_the_estimate_warns_with_the_hand_counted_bars(
     captured = capsys.readouterr()
     assert captured.err.splitlines()[0] == memory_line(1)
     assert "may need about" not in captured.out
-
-
-@pytest.mark.slow
-def test_ac9_a_limit_at_the_estimate_prints_nothing(
-    paths: Paths, bridge: RunningBridge, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
-    monkeypatch.setenv("RUN_MEMORY_MIB", str(MEMORY_ESTIMATE))
-    assert bt_run(str(paths.config), *ARGS) == 0
-    assert "may need about" not in capsys.readouterr().err
-    monkeypatch.setenv("RUN_MEMORY_MIB", str(MEMORY_ESTIMATE - 1))
-    assert bt_run(str(paths.config), *ARGS) == 0
-    assert memory_line(MEMORY_ESTIMATE - 1) in capsys.readouterr().err.splitlines()
 
 
 @pytest.mark.slow
@@ -1346,54 +1299,35 @@ MZ = {
     "params": {},
     "datasets": ["cme_margins", "trading_calendar"],
 }
+# One case per field; the other timeframe and dataset lists: `test_run_config.py`.
 MZ_REFUSED = [
     ("one timeframe", MZ | {"timeframes": ["H4"]},
-     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
-    ("three timeframes", MZ | {"timeframes": ["M1", "H1", "H4"]},
-     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
-    ("a timeframe twice", MZ | {"timeframes": ["M1", "M1"]},
-     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
-    ("H4 twice", MZ | {"timeframes": ["M1", "H4", "H4"]},
-     "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
-    ("no timeframes", MZ | {"timeframes": []},
      "{cfg}: timeframes: margin_zone_e50 needs timeframes M1 and H4"),
     ("other symbol", MZ | {"instruments": ["USDJPY"]},
      "{cfg}: instruments: margin_zone_e50 supports EURUSD, GBPUSD, XAUUSD"),
     ("no margins", MZ | {"datasets": ["trading_calendar"]},
      "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
-    ("no calendar", MZ | {"datasets": ["cme_margins"]},
-     "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
-    ("a pinned margins, no calendar", MZ | {"datasets": ["cme_margins@1"]},
-     "{cfg}: datasets: margin_zone_e50 needs datasets cme_margins and trading_calendar"),
 ]  # fmt: skip
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize(
     ("data", "expected"), [c[1:] for c in MZ_REFUSED], ids=[c[0] for c in MZ_REFUSED]
 )
 def test_mz_e50_config_rules_refuse_before_any_bridge_request(
-    paths: Paths,
-    bridge: RunningBridge,
-    capsys: pytest.CaptureFixture[str],
-    data: object,
-    expected: str,
+    offline: Paths, capsys: pytest.CaptureFixture[str], data: object, expected: str
 ) -> None:
-    cfg = write_config(paths, data)
+    cfg = write_config(offline, data)
     assert bt_run(cfg, *ARGS) == 1
     assert capsys.readouterr().err == expected.format(cfg=cfg) + "\n"
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
-@pytest.mark.slow
 def test_mz_e50_on_a_profile_without_daily_close_refuses_before_any_bridge_request(
-    paths: Paths, bridge: RunningBridge, capsys: pytest.CaptureFixture[str]
+    offline: Paths, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert bt_run(write_config(paths, MZ), *ARGS) == 1
+    assert bt_run(write_config(offline, MZ), *ARGS) == 1
     assert capsys.readouterr().err == "broker profile metaquotes-demo has no daily_close\n"
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 # B1-shared-parts AC-14, AC-18
@@ -1413,41 +1347,31 @@ class Sizes(FixedOnly):
     sizes_by_risk = True
 
 
+# One case for a risk of the wrong shape, one for a type that sizes by volume only; each other
+# shape: `test_run_config.py` `RISK_REFUSED`.
 RISK_REFUSED = [
     ("volume with percent", "sizes", {"mode": "percent", "volume": 1},
      "risk: volume does not apply to mode percent"),
-    ("volume with money", "sizes", {"mode": "money", "volume": 1},
-     "risk: volume does not apply to mode money"),
-    ("percent with fixed", "sizes", {"percent": 1}, "risk: percent does not apply to mode fixed"),
-    ("money with fixed", "sizes", {"mode": "fixed", "money": 1},
-     "risk: money does not apply to mode fixed"),
-    ("percent missing", "sizes", {"mode": "percent"}, "risk: mode percent needs percent"),
-    ("money missing", "sizes", {"mode": "money"}, "risk: mode money needs money"),
     ("a type that sizes by volume only", "fixed_only", {"mode": "percent", "percent": 1},
-     "risk: fixed_only sizes by fixed volume only"),
-    ("money on that type", "fixed_only", {"mode": "money", "money": 1000},
      "risk: fixed_only sizes by fixed volume only"),
 ]  # fmt: skip
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize(
     ("type_id", "risk", "expected"), [c[1:] for c in RISK_REFUSED], ids=[c[0] for c in RISK_REFUSED]
 )
 def test_a_wrong_risk_refuses_before_any_bridge_request(
-    paths: Paths,
-    bridge: RunningBridge,
+    offline: Paths,
     capsys: pytest.CaptureFixture[str],
     type_id: str,
     risk: dict,
     expected: str,
 ) -> None:
     types = {"fixed_only": FixedOnly, "sizes": Sizes}
-    cfg = write_config(paths, CONFIG | {"type": type_id, "params": {}, "risk": risk})
+    cfg = write_config(offline, CONFIG | {"type": type_id, "params": {}, "risk": risk})
     assert cli.main(["run", cfg, *ARGS], now=lambda: NOW, types=types) == 1
     assert capsys.readouterr().err == f"{cfg}: {expected}\n"
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 # B1-atr-zone-e50 AC-27, AC-28, AC-29
@@ -1459,36 +1383,26 @@ ATR = {
     "costs": {"spread_points": 10},
     "params": {},
 }
+# One case per field; far_atr below near_atr and max_positions in netting:
+# `test_atr_zone_strategy.py`; other timeframe lists: `test_run_config.py`.
 ATR_REFUSED = [
     ("far_atr not above near_atr", ATR | {"params": {"near_atr": 2.5, "far_atr": 2.5}},
      "{cfg}: params: far_atr must be above near_atr"),
-    ("far_atr below near_atr", ATR | {"params": {"near_atr": 3.0, "far_atr": 2.0}},
-     "{cfg}: params: far_atr must be above near_atr"),
     ("no H1", ATR | {"timeframes": ["M1", "H4"]},
      "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
-    ("an extra timeframe", ATR | {"timeframes": ["M1", "M5", "H1", "H4"]},
-     "{cfg}: timeframes: atr_zone_e50 needs timeframes M1, H1 and H4"),
-    ("max_positions 2 in netting", ATR | {"params": {"max_positions": 2}},
-     "{cfg}: params: max_positions other than 1 needs account.mode hedging"),
 ]  # fmt: skip
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize(
     ("data", "expected"), [c[1:] for c in ATR_REFUSED], ids=[c[0] for c in ATR_REFUSED]
 )
 def test_atr_zone_e50_config_rules_refuse_before_any_bridge_request(
-    paths: Paths,
-    bridge: RunningBridge,
-    capsys: pytest.CaptureFixture[str],
-    data: object,
-    expected: str,
+    offline: Paths, capsys: pytest.CaptureFixture[str], data: object, expected: str
 ) -> None:
-    cfg = write_config(paths, data)
+    cfg = write_config(offline, data)
     assert bt_run(cfg, *ARGS) == 1
     assert capsys.readouterr().err == expected.format(cfg=cfg) + "\n"
-    assert bridge_ops(bridge) == []
-    assert paths.run_folders() == []
+    assert offline.run_folders() == []
 
 
 def test_atr_zone_e50_config_without_datasets_parses() -> None:
@@ -1510,12 +1424,7 @@ class Misuse(Strategy):
     supports_hedging = True
     calls = {
         "long_tag": lambda c: c.buy(tag="x" * 41),
-        "empty_tag": lambda c: c.sell_limit(1.2, tag=""),
-        "control_tag": lambda c: c.buy_stop(1.2, tag="a\nb"),
         "close_unnamed": lambda c: c.close(),
-        "stops_unnamed": lambda c: c.set_stops(1.0, None),
-        "close_unknown": lambda c: c.close(position=99),
-        "stops_unknown": lambda c: c.set_stops(1.0, None, position=99),
     }
 
     def on_step(self, ctx: Context, closed: Sequence[ClosedBar]) -> None:
@@ -1528,14 +1437,10 @@ CALL = [""]
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("call", "mode", "message"),
+    # One call per account mode; every wrong call: `test_engine.py` (ip AC-7, AC-9, AC-10).
     [
         ("long_tag", "netting", "over 40 characters"),
-        ("empty_tag", "hedging", "tag is empty"),
-        ("control_tag", "netting", "has a control character"),
         ("close_unnamed", "hedging", "close: position is needed with account.mode hedging"),
-        ("stops_unnamed", "hedging", "set_stops: position is needed with account.mode hedging"),
-        ("close_unknown", "netting", "close: position 99 is not an open position"),
-        ("stops_unknown", "hedging", "set_stops: position 99 is not an open position"),
     ],
 )
 def test_ip_ac7_ip_ac9_ip_ac10_a_wrong_call_fails_the_run_and_writes_no_folder(

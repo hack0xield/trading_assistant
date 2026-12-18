@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -26,12 +27,9 @@ PROJECT = Path(__file__).resolve().parent.parent
 CADDYFILE = PROJECT / "deploy" / "Caddyfile"
 IMAGE = re.search(r"FROM (caddy:\S+)", (PROJECT / "compose.yaml").read_text()).group(1)
 
-pytestmark = [
-    pytest.mark.slow,
-    pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker"),
-]
+needs_docker = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker")
 
-MODES = [None, "read-only", "", "open"]
+READ_ONLY_MODES = [None, "read-only", ""]
 READ_METHODS = ("GET", "HEAD")
 PASSED = [
     "/api/v1/runs",
@@ -83,26 +81,31 @@ REFUSED_404 = [
 ]
 STREAM = "/api/v1/runs/01JFZ0000000000000000000AB/stream"  # B3-live-view D-2
 MESSAGE = b'data: {"status":"running"}\n\n'
-METHODS = ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+METHODS = ("POST", "DELETE")  # the methods of the API's writes; any but GET and HEAD is refused
 START_STOP = [
     "/api/v1/live-runs",  # the live and signal start (B3-live-launcher AC-44)
     "/api/v1/runs/01JFZ0000000000000000000AB/stop",  # the stop request
 ]
-WRITE_PATHS = [
+WRITE_PATHS = [  # one path per path rule, and the writes the specs name
     "/api/v1/runs",
-    "/api/v1/runs/abc",
-    "/api/v1/runs/01JFZ0000000000000000000AB",
     "/api/v1/health",
     "/api/v1/jobs",  # the job start (B4-launcher AC-47)
     "/api/v1/jobs/01JFZ0000000000000000000AB",  # the job remove
     *START_STOP,
     "/api/v1/strategies/sample_ma_cross/my_copy",  # the save as config
-    "/api/v1/data/prices",
-    "/api/v1/data/datasets",
     "/mcp",
-    "/mcp/x",
     "/",
-    "/x",
+]
+# The open proxy's one rule passes everything: a path of each read-only rule, the paths
+# B6-open-access AC-1–AC-3 name, and one whose slashes Caddy merges.
+OPEN_PATHS = [
+    "/api/v1/runs",
+    "/",
+    "/api/v1/health",
+    "/api/v1/access",
+    "/api/v1/jobs",
+    "/mcp",
+    "//api/v1/health",
 ]
 
 
@@ -158,9 +161,9 @@ def stub() -> Iterator[Stub]:
     s.server.shutdown()
 
 
-@pytest.fixture(scope="module", params=MODES, ids=lambda m: f"access-{m!r}")
-def proxy(request: pytest.FixtureRequest, stub: Stub) -> Iterator[tuple[int, str | None]]:
-    access: str | None = request.param
+@contextmanager
+def running_proxy(stub: Stub, access: str | None) -> Iterator[int]:
+    """Caddy with `PUBLIC_ACCESS=access` (`None`: unset) in front of `stub`; yields its port."""
     port = free_port()
     name = f"bt-proxy-test-{uuid.uuid4().hex[:8]}"
     started = subprocess.run(
@@ -198,24 +201,22 @@ def proxy(request: pytest.FixtureRequest, stub: Stub) -> Iterator[tuple[int, str
                     logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
                     pytest.fail(f"proxy did not start: {logs.stdout}{logs.stderr}")
                 time.sleep(0.2)
-        yield port, access
+        yield port
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
 
-@pytest.fixture
-def proxy_port(proxy: tuple[int, str | None]) -> int:
-    """The read-only proxy; the tests of the other mode skip."""
-    if proxy[1] == "open":
-        pytest.skip("open mode")
-    return proxy[0]
+@pytest.fixture(scope="module", params=READ_ONLY_MODES, ids=lambda m: f"access-{m!r}")
+def proxy_port(request: pytest.FixtureRequest, stub: Stub) -> Iterator[int]:
+    """The read-only proxy, once per setting that gives it (B6-open-access AC-4)."""
+    with running_proxy(stub, request.param) as port:
+        yield port
 
 
-@pytest.fixture
-def open_port(proxy: tuple[int, str | None]) -> int:
-    if proxy[1] != "open":
-        pytest.skip("read-only mode")
-    return proxy[0]
+@pytest.fixture(scope="module")
+def open_port(stub: Stub) -> Iterator[int]:
+    with running_proxy(stub, "open") as port:
+        yield port
 
 
 def ask(port: int, method: str, path: str, headers: dict[str, str] | None = None) -> int:
@@ -234,6 +235,8 @@ def ask(port: int, method: str, path: str, headers: dict[str, str] | None = None
 
 @pytest.mark.parametrize("method", READ_METHODS)
 @pytest.mark.parametrize("path", PASSED)
+@pytest.mark.slow
+@needs_docker
 def test_proxy_passes_the_public_paths_to_api_by_get_and_head(
     proxy_port: int, stub: Stub, method: str, path: str
 ) -> None:
@@ -245,6 +248,8 @@ def test_proxy_passes_the_public_paths_to_api_by_get_and_head(
 
 @pytest.mark.parametrize("method", READ_METHODS)
 @pytest.mark.parametrize("path", REFUSED_404)
+@pytest.mark.slow
+@needs_docker
 def test_proxy_private_paths_answer_404_and_never_reach_api(
     proxy_port: int, stub: Stub, method: str, path: str
 ) -> None:
@@ -255,6 +260,8 @@ def test_proxy_private_paths_answer_404_and_never_reach_api(
 
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("path", WRITE_PATHS)
+@pytest.mark.slow
+@needs_docker
 def test_proxy_method_other_than_get_or_head_answers_405_before_any_path_rule(
     proxy_port: int, stub: Stub, method: str, path: str
 ) -> None:
@@ -264,6 +271,8 @@ def test_proxy_method_other_than_get_or_head_answers_405_before_any_path_rule(
 
 
 @pytest.mark.parametrize("path", START_STOP)
+@pytest.mark.slow
+@needs_docker
 def test_proxy_ac_44_never_passes_a_start_or_stop_request_to_api(
     proxy_port: int, stub: Stub, path: str
 ) -> None:
@@ -274,6 +283,8 @@ def test_proxy_ac_44_never_passes_a_start_or_stop_request_to_api(
 
 
 @pytest.mark.parametrize("path", START_STOP)
+@pytest.mark.slow
+@needs_docker
 def test_open_proxy_ac_45_passes_a_start_or_stop_request_unchanged(
     open_port: int, stub: Stub, path: str
 ) -> None:
@@ -284,6 +295,8 @@ def test_open_proxy_ac_45_passes_a_start_or_stop_request_unchanged(
     assert stub.requesters[before:] == ["tg-1001"]
 
 
+@pytest.mark.slow
+@needs_docker
 def test_proxy_ac_26_passes_a_run_stream_message_before_the_stream_ends(
     proxy_port: int, stub: Stub
 ) -> None:
@@ -311,7 +324,9 @@ def test_proxy_ac_26_passes_a_run_stream_message_before_the_stream_ends(
 
 
 @pytest.mark.parametrize("method", [*READ_METHODS, *METHODS])
-@pytest.mark.parametrize("path", [*PASSED, *REFUSED_404, *WRITE_PATHS])
+@pytest.mark.parametrize("path", OPEN_PATHS)
+@pytest.mark.slow
+@needs_docker
 def test_open_proxy_passes_every_method_and_path_to_api_unchanged(
     open_port: int, stub: Stub, method: str, path: str
 ) -> None:

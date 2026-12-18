@@ -7,11 +7,12 @@ import io
 import json
 import logging
 import shutil
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from fakes import FakeOrderTerminal
 from fastapi.testclient import TestClient
 
@@ -93,6 +94,16 @@ class Rig:
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return Rig(tmp_path, monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def idle(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Rig]:
+    """One rig for the tests whose request is refused before any run is stored (AC-16)."""
+    root = tmp_path_factory.mktemp("live")
+    with pytest.MonkeyPatch.context() as mp:
+        rig = Rig(root, mp)
+        with unchanged(root / "strategies"):
+            yield rig
 
 
 def test_ac_17_a_valid_start_creates_the_run_and_answers_201(rig: Rig) -> None:
@@ -190,16 +201,16 @@ def test_ac_18_the_record_holds_the_merged_config_and_the_config_name(rig: Rig) 
     ],
 )
 def test_ac_20_an_invalid_request_is_422_and_creates_no_run(
-    rig: Rig, body: dict, field: str
+    idle: Rig, body: dict, field: str
 ) -> None:
-    r = rig.client.post("/api/v1/live-runs", json=body)
+    r = idle.client.post("/api/v1/live-runs", json=body)
     assert r.status_code == 422
     assert field in r.json()["detail"]
-    assert rig.rows() == []
+    assert idle.rows() == []
 
 
-def test_ac_20_a_bad_requester_is_422(rig: Rig) -> None:
-    r = rig.client.post("/api/v1/live-runs", json=GOOD, headers={"X-Requester": "Bad Name"})
+def test_ac_20_a_bad_requester_is_422(idle: Rig) -> None:
+    r = idle.client.post("/api/v1/live-runs", json=GOOD, headers={"X-Requester": "Bad Name"})
     assert (r.status_code, r.json()["detail"]) == (422, "bad X-Requester")
 
 
@@ -222,7 +233,7 @@ def costs_file(rig: Rig, costs: dict | None) -> str:
     return "sample_ma_cross/odd_costs"
 
 
-@pytest.mark.parametrize("costs", BAD_COSTS)
+@pytest.mark.parametrize("costs", [None, {"spread_points": -1}])
 def test_ac_48_ac_49_a_live_start_ignores_and_drops_any_costs(rig: Rig, costs: dict | None) -> None:
     strategy = costs_file(rig, costs)
     whole = json.loads((ROOT / "strategies/sample_ma_cross/eurusd_h1.json").read_text())
@@ -241,14 +252,14 @@ def test_ac_48_ac_49_a_live_start_ignores_and_drops_any_costs(rig: Rig, costs: d
     assert all("costs" not in row.config for row in rig.rows())
 
 
-def test_ac_48_a_live_start_still_checks_every_other_field(rig: Rig) -> None:
+def test_ac_48_a_live_start_still_checks_every_other_field(idle: Rig) -> None:
     body = GOOD | {"overrides": {"costs": {"spread_points": -1}, "params": {"fast": "x"}}}
-    r = rig.client.post("/api/v1/live-runs", json=body)
+    r = idle.client.post("/api/v1/live-runs", json=body)
     assert r.status_code == 422 and "params" in r.json()["detail"]
-    assert rig.rows() == []
+    assert idle.rows() == []
 
 
-@pytest.mark.parametrize("costs", BAD_COSTS)
+@pytest.mark.parametrize("costs", [c for c in BAD_COSTS if c != {"spread_points": "abc"}])
 def test_ac_50_a_signal_start_with_bad_costs_is_422_naming_them(
     rig: Rig, costs: dict | None
 ) -> None:
@@ -342,8 +353,8 @@ def test_ac_31_a_run_that_is_not_running_is_409_naming_it(rig: Rig) -> None:
 
 
 @pytest.mark.parametrize("run_id", [MISSING, "nope", "bad%07id"])
-def test_ac_31_an_unknown_or_malformed_run_is_404(rig: Rig, run_id: str) -> None:
-    r = rig.client.post(f"/api/v1/runs/{run_id}/stop", json={"keep_positions": False})
+def test_ac_31_an_unknown_or_malformed_run_is_404(idle: Rig, run_id: str) -> None:
+    r = idle.client.post(f"/api/v1/runs/{run_id}/stop", json={"keep_positions": False})
     assert r.status_code == 404
     assert r.json()["detail"] == "no live or signal run " + run_id.replace("%07", "\\x07")
 
@@ -359,7 +370,7 @@ def test_ac_31_a_bad_stop_body_is_422(rig: Rig) -> None:
     )
 
 
-def test_ac_41_the_endpoints_are_outside_the_contract_and_mcp(rig: Rig) -> None:
+def test_ac_41_the_endpoints_are_outside_the_contract_and_mcp() -> None:
     contract = (ROOT / "contract/v1.json").read_text() + (ROOT / "contract/mcp-v1.json").read_text()
     assert "live-runs" not in contract and "/stop" not in contract
     assert not any("live-runs" in str(op) or "stop" in str(op) for op in OPERATIONS)

@@ -8,7 +8,6 @@ import sqlite3
 import subprocess
 import sys
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -157,17 +156,23 @@ def test_an_unexpected_error_is_logged_and_keeps_the_loop(
 def test_the_heartbeat_is_touched_while_a_backup_runs(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(backup, "HEARTBEAT_EVERY", 0.01)
+    monkeypatch.setattr(backup, "HEARTBEAT_EVERY", 0.001)
     inner = Restic()
+    beats: list[int] = []
+    five = threading.Event()
+
+    def touch() -> None:
+        beats.append(1)
+        if len(beats) >= 5:
+            five.set()
 
     def slow(argv):
         if argv[1] == "backup":
-            time.sleep(0.2)
+            assert five.wait(5), "no 5 heartbeats while the backup ran"
         return inner(argv)
 
     job.run = slow
-    beats: list[int] = []
-    job.touch = lambda: beats.append(1)
+    job.touch = touch
     assert job.scheduled(lambda: NOW)
     assert len(beats) >= 5
 

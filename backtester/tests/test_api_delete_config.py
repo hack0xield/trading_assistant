@@ -44,24 +44,27 @@ class Rig:
         (self.image / TYPE).mkdir(parents=True)
         shutil.copy(SAMPLE, self.image / TYPE / "eurusd_h1.json")
         index = SqliteRunIndex(self.db)
-        index.close()
         self.api: TestClient = api_client(
             runs_dir=self.runs, db_path=self.db, strategies_dir=self.image,
             saved_strategies_dir=self.saved,
         )  # fmt: skip
         assert self.api.post(f"{URL}/my_copy", json=config()).status_code == 201
         # The runs of `my_copy`, one run saved under another name, one of a repository config.
-        self.add(R1, "my_copy", "1")
-        self.add(R2, "my_copy", "2")
-        self.add(R3, "my_copy", "3")
-        self.add(OTHER_RUN, "my_copy_2", "4")
-        self.add(REPO_RUN, "eurusd_h1", "5")
+        for run_id, name, sha in (
+            (R1, "my_copy", "1"), (R2, "my_copy", "2"), (R3, "my_copy", "3"),
+            (OTHER_RUN, "my_copy_2", "4"), (REPO_RUN, "eurusd_h1", "5"),
+        ):  # fmt: skip
+            self.add(run_id, name, sha, index)
+        index.close()
 
-    def add(self, run_id: str, name: str, sha: str) -> None:
+    def add(self, run_id: str, name: str, sha: str, index: SqliteRunIndex | None = None) -> None:
+        """A stored run of config `name`; through `index` when given, else its own connection."""
         RunFiles(self.runs).write(
             run_id, record(run_id), METRICS, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], []
         )
-        index = SqliteRunIndex(self.db)
+        own = index is None
+        if index is None:
+            index = SqliteRunIndex(self.db)
         index.add(
             IndexRow(
                 run_id,
@@ -78,7 +81,8 @@ class Rig:
                 50.0,
             )  # fmt: skip
         )
-        index.close()
+        if own:
+            index.close()
 
     def job(
         self, job_id: str, *, name: str = "my_copy", running: bool = False,

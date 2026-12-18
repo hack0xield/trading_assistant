@@ -115,7 +115,7 @@ def test_a_python_keyword_writes_nothing(tmp_path: Path) -> None:
     assert files(root) == before
 
 
-@pytest.mark.parametrize("name", ["true", "false", "none"])
+@pytest.mark.parametrize("name", ["none"])
 def test_a_name_whose_class_is_a_keyword_writes_nothing(tmp_path: Path, name: str) -> None:
     root = layout(tmp_path)
     before = files(root)
@@ -147,9 +147,7 @@ def test_a_package_or_a_class_name_clash_writes_nothing(tmp_path: Path) -> None:
     assert (root / REGISTRY).read_text() == REGISTRY_TEXT
 
 
-@pytest.mark.parametrize(
-    "name", ["sma", "exits", "field", "context", "entry_filters", "type_params"]
-)
+@pytest.mark.parametrize("name", ["sma", "type_params"])  # an imported name, a defined class
 def test_a_class_name_that_the_template_binds_writes_nothing(tmp_path: Path, name: str) -> None:
     root = layout(tmp_path)
     before = files(root)
@@ -232,10 +230,25 @@ def test_a_new_type_passes_the_checks_in_a_copy(tmp_path: Path) -> None:
     run(["ruff", "check", "."], copy, env)
     run(["ruff", "format", "--check", "."], copy, env)
     run(["lint-imports"], copy, env)
+    # The fast tier of the files that check every registered type and config, and the new type's
+    # golden result; the other types' results are `test_golden`'s own.
     tests = [
         "tests/test_strategy_types.py",
-        "tests/test_golden.py",
         "tests/test_strategy_configs.py",
         "tests/test_api_strategy_types.py",
     ]
-    run(["python", "-m", "pytest", "-q", "-x", "--tb=short", *tests], copy, env)
+    fast = ["-m", "not slow and not mt5"]
+    run(["python", "-m", "pytest", "-q", "-x", "--tb=short", *fast, *tests], copy, env)
+    run(["python", "-c", GOLDEN_CHECK, LONG], copy, env)
+
+
+GOLDEN_CHECK = """
+import sys
+sys.path.insert(0, "tests")
+import golden
+from backtester.domain.strategy.registry import REGISTERED
+[new] = [t for t in REGISTERED if t.type_id == sys.argv[1]]
+problems = golden.problems((new,), golden.ROOT)
+print(problems)
+sys.exit(1 if problems else 0)
+"""

@@ -616,7 +616,6 @@ def made_by(r: EngineResult, cut: datetime) -> tuple[list, list, list]:
     return orders, sigs, used
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize(
     ("after", "extra", "cuts", "hedged"),
     [

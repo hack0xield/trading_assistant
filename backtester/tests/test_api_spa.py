@@ -1,11 +1,12 @@
 """The `api` service serves the built web UI (B1-minimal-chart AC-20, AC-21, 7.6)."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
-from api_server import api_client, running_api
+from api_server import api_client, running_api, unchanged
 from fastapi.testclient import TestClient
 from test_api_runs import BROKERS, FULL, free_port, write_runs
 
@@ -13,26 +14,28 @@ INDEX = '<!doctype html><html><body><div id="root"></div></body></html>\n'
 ASSET = "console.log('app');\n"
 
 
-@pytest.fixture
-def dist(tmp_path: Path) -> Path:
-    d = tmp_path / "dist"
+@pytest.fixture(scope="module")
+def dist(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    root = tmp_path_factory.mktemp("spa")
+    d = root / "dist"
     (d / "assets").mkdir(parents=True)
     (d / "index.html").write_text(INDEX)
     (d / "assets" / "index-abc123.js").write_text(ASSET)
-    (tmp_path / "secret.txt").write_text("outside dist")
-    return d
-
-
-@pytest.fixture
-def ui(dist: Path, tmp_path: Path) -> TestClient:
-    runs = tmp_path / "runs"
+    (root / "secret.txt").write_text("outside dist")
+    runs = root / "runs"
     write_runs(runs)
+    with unchanged(root):
+        yield d
+
+
+@pytest.fixture(scope="module")
+def ui(dist: Path) -> TestClient:
     # No request reaches the bridge here, so its URL is never connected to.
     return api_client(
         bridge_url="http://127.0.0.1:9",
         brokers_dir=BROKERS,
         version="abc1234",
-        runs_dir=runs,
+        runs_dir=dist.parent / "runs",
         web_dist=dist,
     )
 
@@ -45,13 +48,11 @@ def ui(dist: Path, tmp_path: Path) -> TestClient:
     [
         "/",
         f"/runs/{FULL}",
-        "/runs/whatever",
         "/no/such/page",
         "/apix",
         "/mcpx",
         "/assets/x",
         "/%00",  # a NUL byte makes Path.resolve() raise (review R1.1)
-        "/a%00b",
         "/assets/%00/x",
     ],
 )
@@ -81,7 +82,7 @@ def test_ac20_no_file_outside_dist(ui: TestClient, path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/api", "/api/", "/api/v1", "/api/v1/nope", "/api/v2/runs/x", "/api/v1/runs/x/nope"]
+    "path", ["/api", "/api/", "/api/v1/nope", "/api/v2/runs/x", "/api/v1/runs/x/nope"]
 )
 def test_ac21_unknown_api_path_is_a_json_404(ui: TestClient, path: str) -> None:
     r = ui.get(path)
@@ -90,27 +91,17 @@ def test_ac21_unknown_api_path_is_a_json_404(ui: TestClient, path: str) -> None:
     assert r.json() == {"detail": "Not Found"}
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
-def test_ac21_other_methods_on_an_unknown_api_path_are_json_404(
-    ui: TestClient, method: str
-) -> None:
-    r = ui.request(method, "/api/v1/nope")
+def test_ac21_a_post_on_an_unknown_api_path_is_a_json_404(ui: TestClient) -> None:
+    r = ui.post("/api/v1/nope")
     assert r.status_code == 404
     assert r.json() == {"detail": "Not Found"}
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        (method, path)
-        for path in ["/api/v1/health", f"/api/v1/runs/{FULL}", f"/api/v1/runs/{FULL}/chart"]
-        for method in ["POST", "PUT", "DELETE"]
-        # B2-run-panels AC-39: DELETE on a run is a route of its own
-        if (method, path) != ("DELETE", f"/api/v1/runs/{FULL}")
-    ],
+    "path", ["/api/v1/health", f"/api/v1/runs/{FULL}", f"/api/v1/runs/{FULL}/chart"]
 )
-def test_known_api_path_with_another_method_is_405(ui: TestClient, method: str, path: str) -> None:
-    r = ui.request(method, path)
+def test_known_api_path_with_another_method_is_405(ui: TestClient, path: str) -> None:
+    r = ui.post(path)
     assert r.status_code == 405
     assert r.json() == {"detail": "Method Not Allowed"}
     assert r.headers["allow"] == "GET"

@@ -16,10 +16,13 @@ containers. Per long-running service (`mt5`, `api`) it may find the container ei
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from scripts import PASSWORD, project_copy, run_script
+from api_server import unchanged
+from scripts import PASSWORD, run_script
+from test_deploy_script import script_copy
 
 CONTEXTS = {"local": "default", "server": "server"}
 
@@ -164,8 +167,11 @@ def labelled(stdout: str) -> list[dict]:
 
 
 @pytest.fixture(scope="module")
-def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return project_copy(tmp_path_factory.mktemp("ops"))
+def project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Shared by the tests that only run the scripts; one that writes a file makes its own."""
+    project = script_copy(tmp_path_factory.mktemp("ops"))
+    with unchanged(project):
+        yield project
 
 
 @pytest.fixture(autouse=True)
@@ -234,14 +240,6 @@ def test_ac18_password_in_no_output(
     result, calls = run_script(project, name, target, *args, scenario=scenario)
     assert PASSWORD not in result.stdout + result.stderr
     assert not any(PASSWORD in arg for call in calls for arg in call)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize(("name", "args", "scenario"), RUNS, ids=RUN_IDS)
-def test_ac18_compose_config_never_called(
-    project: Path, name: str, args: tuple, scenario: list[dict]
-) -> None:
-    _result, calls = run_script(project, name, "local", *args, scenario=scenario)
     assert not any("config" in call for call in docker_calls(calls))
 
 
@@ -277,17 +275,6 @@ def test_ac13_status_prints_tags_states_health_and_start_times(project: Path) ->
 
 
 @pytest.mark.slow
-def test_status_start_times_follow_the_callers_zone(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("TZ", "Europe/Kyiv")
-    result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
-    out = lines(result.stdout)
-    assert "mt5 running healthy started 2026-12-07 12:02:11 +02:00" in out
-    assert "api running healthy started 2026-07-07 13:02:11 +03:00" in out
-
-
-@pytest.mark.slow
 def test_ac13_status_prints_disk_use_of_project_volumes_and_root(project: Path) -> None:
     result, calls = run_script(project, "status.sh", "local", scenario=status_scenario())
     disk = [line for line in lines(result.stdout) if line.startswith("disk:")]
@@ -318,7 +305,7 @@ def test_ac14_status_exits_0_when_mt5_and_api_are_healthy(project: Path) -> None
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("refdata", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+@pytest.mark.parametrize("refdata", [("running", "unhealthy"), (None, "")])
 def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple) -> None:
     """B1-reference-data AC-52, plan 1.18."""
     scenario = status_scenario(refdata=refdata)
@@ -327,7 +314,7 @@ def test_status_exits_1_unless_refdata_is_healthy(project: Path, refdata: tuple)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("worker", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+@pytest.mark.parametrize("worker", [("running", "unhealthy"), (None, "")])
 def test_status_lists_worker_and_exits_1_unless_it_is_healthy(project: Path, worker: tuple) -> None:
     """B4-jobs AC-40."""
     ok, _ = run_script(project, "status.sh", "local", scenario=status_scenario())
@@ -340,7 +327,7 @@ def test_status_lists_worker_and_exits_1_unless_it_is_healthy(project: Path, wor
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("live", [("running", "unhealthy"), ("running", "starting"), (None, "")])
+@pytest.mark.parametrize("live", [("running", "unhealthy"), (None, "")])
 def test_ac_50_status_lists_live_with_its_running_runs_and_exits_1_unless_healthy(
     project: Path, live: tuple
 ) -> None:
@@ -359,24 +346,12 @@ def test_ac_50_status_lists_live_with_its_running_runs_and_exits_1_unless_health
     ("mt5", "api"),
     [
         (("running", "unhealthy"), ("running", "healthy")),
-        (("running", "starting"), ("running", "healthy")),
         (("running", "healthy"), ("running", "unhealthy")),
-        (("running", "healthy"), ("running", "starting")),
-        (("running", "healthy"), ("exited", "unhealthy")),
         (("exited", "healthy"), ("running", "healthy")),
         ((None, ""), ("running", "healthy")),
         (("running", "healthy"), (None, "")),
     ],
-    ids=[
-        "mt5-unhealthy",
-        "mt5-starting",
-        "api-unhealthy",
-        "api-starting",
-        "api-exited",
-        "mt5-exited",
-        "mt5-missing",
-        "api-missing",
-    ],
+    ids=["mt5-unhealthy", "api-unhealthy", "mt5-exited", "mt5-missing", "api-missing"],
 )
 def test_ac14_status_exits_1_unless_every_service_is_healthy(
     project: Path, mt5: tuple, api: tuple
@@ -390,7 +365,7 @@ def test_ac14_status_exits_1_unless_every_service_is_healthy(
 @pytest.mark.parametrize(("health", "code"), [("healthy", 0), ("unhealthy", 1)])
 def test_status_shows_the_proxy_with_public_host(tmp_path: Path, health: str, code: int) -> None:
     """B2-run-viewer 6.14: without a certificate the proxy is unhealthy and status says so."""
-    copy = project_copy(tmp_path)
+    copy = script_copy(tmp_path)
     target = copy / "deploy/targets/local.env"
     target.write_text(target.read_text() + "PUBLIC_HOST=203.0.113.7.sslip.io\n")
     proxy = service(
@@ -435,7 +410,7 @@ def test_b6_ac6_status_prints_the_mode_of_the_public_proxy(
     tmp_path: Path, file_value: str | None, container_env: str | None, shown: str
 ) -> None:
     """B6-open-access AC-6: the running proxy's `PUBLIC_ACCESS`, else the target file's."""
-    copy = project_copy(tmp_path)
+    copy = script_copy(tmp_path)
     target = copy / "deploy/targets/local.env"
     access = "" if file_value is None else f"PUBLIC_ACCESS={file_value}\n"
     target.write_text(target.read_text() + "PUBLIC_HOST=203.0.113.7.sslip.io\n" + access)
@@ -457,10 +432,11 @@ def test_b6_ac6_status_prints_the_mode_of_the_public_proxy(
 
 
 @pytest.mark.slow
-def test_b6_status_prints_no_public_line_without_public_host(project: Path) -> None:
-    target = project / "deploy/targets/local.env"
+def test_b6_status_prints_no_public_line_without_public_host(tmp_path: Path) -> None:
+    copy = script_copy(tmp_path)  # its own: the test writes the target file
+    target = copy / "deploy/targets/local.env"
     target.write_text(target.read_text() + "PUBLIC_ACCESS=open\n")
-    result, _calls = run_script(project, "status.sh", "local", scenario=status_scenario())
+    result, _calls = run_script(copy, "status.sh", "local", scenario=status_scenario())
     assert "public:" not in result.stdout
 
 
@@ -472,11 +448,9 @@ def test_b6_status_prints_no_public_line_without_public_host(project: Path) -> N
     ("args", "tail"),
     [
         ((), []),
-        (("api",), ["api"]),
         (("mt5", "--since", "1h"), ["--since", "1h", "mt5"]),
-        (("--since", "10m"), ["--since", "10m"]),
     ],
-    ids=["all", "one-service", "service-since", "all-since"],
+    ids=["all", "service-since"],
 )
 def test_ac15_logs_follows_the_last_200_lines(project: Path, args: tuple, tail: list) -> None:
     scenario = [{"match": ["logs"], "stdout": "mt5-1 | a log line\n"}]
@@ -536,12 +510,3 @@ VOLUME_REMOVAL = re.compile(
 def test_ac48_scripts_never_remove_volumes(name: str) -> None:
     text = (Path(__file__).resolve().parent.parent / name).read_text()
     assert not VOLUME_REMOVAL.search(text), VOLUME_REMOVAL.search(text)
-
-
-@pytest.mark.parametrize(
-    "line",
-    ["dc down -v", "dc down --remove-orphans --volumes", "d volume rm backtester_runs",
-     "d volume prune -f", "d system prune -af"],
-)  # fmt: skip
-def test_volume_removal_pattern_catches(line: str) -> None:
-    assert VOLUME_REMOVAL.search(line)

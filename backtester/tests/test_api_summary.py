@@ -8,11 +8,13 @@ import json
 import os
 import shutil
 import time
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from big_run import FIVE_YEARS_M1, LOG_ROWS, TRADE_ROWS, write_big_run
 from big_run import START as BIG_START
 from big_run import record as big_record
@@ -90,9 +92,8 @@ def log(*levels: str) -> list[LogRow]:
     ]
 
 
-@pytest.fixture
-def paths(tmp_path: Path) -> tuple[Path, Path]:
-    runs, db = tmp_path / "runs", tmp_path / "db" / "index.sqlite3"
+def make_paths(root: Path) -> tuple[Path, Path]:
+    runs, db = root / "runs", root / "db" / "index.sqlite3"
     files = RunFiles(runs)
     stored = [
         (A, mz_record(A, "tg-1001", "mz0", 1.0), A_METRICS, {"short_history": SHORT},
@@ -112,6 +113,32 @@ def paths(tmp_path: Path) -> tuple[Path, Path]:
     return runs, db
 
 
+@pytest.fixture
+def paths(tmp_path: Path) -> tuple[Path, Path]:
+    """Its own runs, for the tests that change them."""
+    return make_paths(tmp_path)
+
+
+@dataclass
+class Shared:
+    """Read-only runs and the apps over them, for the whole module (AC-16)."""
+
+    paths: tuple[Path, Path]
+    app: TestClient
+    no_link: TestClient
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Shared]:
+    root = tmp_path_factory.mktemp("summary")
+    paths = make_paths(root)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("BT_TIER_N", "1")  # read when the app is built
+        app, no_link = client(paths), client(paths, None)
+    with unchanged(root):
+        yield Shared(paths, app, no_link)
+
+
 @pytest.fixture(autouse=True)
 def _tier_n(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BT_TIER_N", "1")  # eurusd_c has 2 distinct runs: popular above 1
@@ -122,8 +149,8 @@ def client(paths: tuple[Path, Path], base: str | None = BASE) -> TestClient:
     return api_client(runs_dir=runs, db_path=db, web_base_url=base)
 
 
-def test_a_summary_holds_the_stored_values(paths: tuple[Path, Path]) -> None:
-    r = client(paths).get(f"/api/v1/runs/{A}/summary")
+def test_a_summary_holds_the_stored_values(shared: Shared) -> None:
+    r = shared.app.get(f"/api/v1/runs/{A}/summary")
     assert r.status_code == 200
     assert r.json() == {
         "run_id": A,
@@ -152,8 +179,8 @@ def test_a_summary_holds_the_stored_values(paths: tuple[Path, Path]) -> None:
     }  # fmt: skip
 
 
-def test_an_old_run_answers_nulls_where_it_has_nothing(paths: tuple[Path, Path]) -> None:
-    body = client(paths, None).get(f"/api/v1/runs/{OLD}/summary").json()
+def test_an_old_run_answers_nulls_where_it_has_nothing(shared: Shared) -> None:
+    body = shared.no_link.get(f"/api/v1/runs/{OLD}/summary").json()
     assert body["requester"] is None
     assert body["link"] is None
     assert body["strategy"] == "-"
@@ -173,22 +200,20 @@ def test_an_old_run_answers_nulls_where_it_has_nothing(paths: tuple[Path, Path])
     [(MISSING, f"no run {MISSING}"), ("not-a-run", "no run not-a-run"),
      ("bad%0Aid", "no run bad\\x0aid")],
 )  # fmt: skip
-def test_an_unknown_or_malformed_run_answers_404(
-    paths: tuple[Path, Path], run_id: str, detail: str
-) -> None:
-    r = client(paths).get(f"/api/v1/runs/{run_id}/summary")
+def test_an_unknown_or_malformed_run_answers_404(shared: Shared, run_id: str, detail: str) -> None:
+    r = shared.app.get(f"/api/v1/runs/{run_id}/summary")
     assert (r.status_code, r.json()) == (404, {"detail": detail})
 
 
-def test_since_on_a_backtest_is_refused(paths: tuple[Path, Path]) -> None:
-    r = client(paths).get(f"/api/v1/runs/{A}/summary", params={"since": "2026-12-01T00:00:00Z"})
+def test_since_on_a_backtest_is_refused(shared: Shared) -> None:
+    r = shared.app.get(f"/api/v1/runs/{A}/summary", params={"since": "2026-12-01T00:00:00Z"})
     assert (r.status_code, r.json()) == (
         422, {"detail": "since applies to live and signal runs only"}
     )  # fmt: skip
 
 
-def test_since_on_a_live_run_is_taken(paths: tuple[Path, Path]) -> None:
-    r = client(paths).get(f"/api/v1/runs/{LIVE}/summary", params={"since": "2026-12-01T00:00:00Z"})
+def test_since_on_a_live_run_is_taken(shared: Shared) -> None:
+    r = shared.app.get(f"/api/v1/runs/{LIVE}/summary", params={"since": "2026-12-01T00:00:00Z"})
     assert r.status_code == 200
     assert (r.json()["mode"], r.json()["status"]) == ("live", "running")
 
@@ -197,8 +222,8 @@ BAD_SINCE = ("2026-12-01T00:00:00", "2026-12-01T02:00:00+02:00", "2026-12-01",
              "2026-13-01T00:00:00Z", "2026-12-01T00:00:00.123Z")  # fmt: skip
 
 
-def test_a_malformed_since_names_since_whatever_the_run(paths: tuple[Path, Path]) -> None:
-    c = client(paths)  # one app for every case: building it is most of a case's time
+def test_a_malformed_since_names_since_whatever_the_run(shared: Shared) -> None:
+    c = shared.app  # one app for every case: building it is most of a case's time
     cases = [(A, since) for since in BAD_SINCE] + [(LIVE, BAD_SINCE[0]), (MISSING, BAD_SINCE[0])]
     for run_id, since in cases:
         r = c.get(f"/api/v1/runs/{run_id}/summary", params={"since": since})
@@ -206,8 +231,8 @@ def test_a_malformed_since_names_since_whatever_the_run(paths: tuple[Path, Path]
         assert r.json()["detail"].startswith("since: "), (run_id, since)
 
 
-def test_summary_and_comparison_answer_every_requester(paths: tuple[Path, Path]) -> None:
-    c = client(paths)
+def test_summary_and_comparison_answer_every_requester(shared: Shared) -> None:
+    c = shared.app
     r = c.get(f"/api/v1/runs/{B}/summary", headers={"X-Requester": "tg-1001"})
     assert (r.status_code, r.json()["requester"]) == (200, "tg-2002")
     r = c.get("/api/v1/runs/compare", params={"ids": f"{A},{B}"}, headers={"X-Requester": "x"})
@@ -215,14 +240,14 @@ def test_summary_and_comparison_answer_every_requester(paths: tuple[Path, Path])
 
 
 def test_a_comparison_keeps_the_order_of_ids_and_shows_what_differs(
-    paths: tuple[Path, Path],
+    shared: Shared,
 ) -> None:
-    r = client(paths).get("/api/v1/runs/compare", params={"ids": f"{B},{OLD},{A}"})
+    r = shared.app.get("/api/v1/runs/compare", params={"ids": f"{B},{OLD},{A}"})
     assert r.status_code == 200
     body = r.json()
     assert [run["run_id"] for run in body["runs"]] == [B, OLD, A]
     assert all("params" not in run for run in body["runs"])
-    summary = client(paths).get(f"/api/v1/runs/{A}/summary").json()
+    summary = shared.app.get(f"/api/v1/runs/{A}/summary").json()
     del summary["params"], summary["since"]
     assert body["runs"][2] == summary
     assert body["config_diff"] == {  # 6.6: two types, so `type` differs too
@@ -238,9 +263,9 @@ def test_a_comparison_keeps_the_order_of_ids_and_shows_what_differs(
 
 
 def test_a_comparison_of_one_strategy_lists_only_the_changed_values(
-    paths: tuple[Path, Path],
+    shared: Shared,
 ) -> None:
-    r = client(paths).get("/api/v1/runs/compare", params={"ids": f"{A},{B}"})
+    r = shared.app.get("/api/v1/runs/compare", params={"ids": f"{A},{B}"})
     assert r.json()["config_diff"] == {
         "params.take_profit": ["mz0", "e50"],
         "risk.volume": [1.0, 2.0],
@@ -256,20 +281,18 @@ def test_a_comparison_of_one_strategy_lists_only_the_changed_values(
         (f"{A},{B},{A}", f"ids: {A} is given twice"),
     ],
 )  # fmt: skip
-def test_a_bad_count_or_a_repeated_id_answers_422(
-    paths: tuple[Path, Path], ids: str, detail: str
-) -> None:
-    r = client(paths).get("/api/v1/runs/compare", params={"ids": ids})
+def test_a_bad_count_or_a_repeated_id_answers_422(shared: Shared, ids: str, detail: str) -> None:
+    r = shared.app.get("/api/v1/runs/compare", params={"ids": ids})
     assert (r.status_code, r.json()) == (422, {"detail": detail})
 
 
-def test_compare_without_ids_is_not_read_as_a_run(paths: tuple[Path, Path]) -> None:
-    r = client(paths).get("/api/v1/runs/compare")
+def test_compare_without_ids_is_not_read_as_a_run(shared: Shared) -> None:
+    r = shared.app.get("/api/v1/runs/compare")
     assert (r.status_code, r.json()) == (422, {"detail": "ids: Field required"})
 
 
-def test_compare_names_the_first_unknown_run(paths: tuple[Path, Path]) -> None:
-    r = client(paths).get("/api/v1/runs/compare", params={"ids": f"{A},bad\x01,{MISSING}"})
+def test_compare_names_the_first_unknown_run(shared: Shared) -> None:
+    r = shared.app.get("/api/v1/runs/compare", params={"ids": f"{A},bad\x01,{MISSING}"})
     assert (r.status_code, r.json()) == (404, {"detail": "no run bad\\x01"})
 
 
@@ -282,14 +305,14 @@ def test_a_run_deleted_after_the_list_answers_404(paths: tuple[Path, Path]) -> N
     assert (r.status_code, r.json()) == (404, {"detail": f"no run {B}"})
 
 
-def test_summary_answers_503_without_the_index(paths: tuple[Path, Path], tmp_path: Path) -> None:
-    c = api_client(runs_dir=paths[0], db_path=tmp_path / "none.sqlite3")
+def test_summary_answers_503_without_the_index(shared: Shared) -> None:
+    c = api_client(runs_dir=shared.paths[0], db_path=shared.paths[0].parent / "none.sqlite3")
     r = c.get(f"/api/v1/runs/{A}/summary")
     assert (r.status_code, r.json()) == (503, {"detail": "run index unavailable"})
 
 
-def test_log_counts_count_every_level(paths: tuple[Path, Path]) -> None:
-    reader = RunReader(paths[0])
+def test_log_counts_count_every_level(shared: Shared) -> None:
+    reader = RunReader(shared.paths[0])
     assert reader.log_counts(A) == {"info": 1, "warning": 2, "error": 1}
     assert reader.log_counts(OLD) == {"info": 0, "warning": 0, "error": 0}
 
