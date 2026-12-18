@@ -16,7 +16,7 @@
 
 - 2.1 The fast tier well within its 50 s budget, so that later specs have room.
 - 2.2 The full tier within 400 s, and passing on every run.
-- 2.3 Fewer tests that cost time and catch nothing: duplicates and tests of nothing the product code could break are removed, in both tiers.
+- 2.3 Fewer tests that cost time and catch nothing: duplicates and tests of nothing the product code could break are removed in the files that hold the time, in both tiers (D-6).
 - 2.4 Each test in the right tier: a slow test in the fast tier is marked `slow`; a test marked `slow` that does nothing slow moves to the fast tier.
 - 2.5 No loss of coverage: every acceptance criterion cited before is still cited, and the golden results and contract files stay as they are.
 - 2.6 The rules written where agents write tests, so that the suite stays lean.
@@ -30,6 +30,7 @@
 - 3.5 Any change to product behaviour, golden results or the API and MCP contracts (D-4).
 - 3.6 A new check script or marker. `ac-citations.py`, `check.sh` and the `slow` marker are enough.
 - 3.7 A roadmap item. This spec is listed only in `backtester/main-spec` 8.8 (founder, 2026-12-18; D-1).
+- 3.8 Removing tests from test files outside the swept files. They follow the AC-18 rules when a later spec touches them (founder, 2026-12-18; D-6).
 
 ## 4. User stories
 
@@ -55,11 +56,11 @@ Coverage kept:
 Removed tests (rules of D-3):
 
 - **AC-9** WHEN a test is removed as a duplicate, a kept test at the same or a lower level shall assert the same observable result for the same kind of input. (covers 2.3)
-- **AC-10** WHERE an entrypoint test (CLI, API, MCP, script) and a lower-level test assert the same result, the entrypoint test shall keep only what the entrypoint itself decides: arguments, exit code, HTTP status, output or response format. (covers 2.3)
-- **AC-11** WHERE parametrized cases belong to one input class, the suite shall keep one case for that class plus one case for each boundary the class's criterion names. (covers 2.3)
-- **AC-12** The suite shall have no test whose assertions hold whatever the product code does: one that checks only a test helper or fake, library or framework behaviour, or a value the test itself set. (covers 2.3)
-- **AC-13** The suite shall have no test case that skips itself in every environment where its tier runs, such as a case of one proxy mode run under the other mode. (covers 2.3, 1.3)
-- **AC-14** IF a test only asserts a constant's value, THEN it shall stay only when a spec or the founder sets that value and no behaviour test fails when the value changes. (covers 2.3)
+- **AC-10** WHERE an entrypoint test (CLI, API, MCP, script) in a swept file (D-6) and a lower-level test assert the same result, the entrypoint test shall keep only what the entrypoint itself decides: arguments, exit code, HTTP status, output or response format. (covers 2.3)
+- **AC-11** WHERE parametrized cases in a swept file (D-6) belong to one input class, that file shall keep one case for that class plus one case for each boundary the class's criterion names. (covers 2.3)
+- **AC-12** The swept files (D-6) shall have no test whose assertions hold whatever the product code does: one that checks only a test helper or fake, library or framework behaviour, or a value the test itself set. (covers 2.3)
+- **AC-13** The swept files (D-6) shall have no test case that skips itself in every environment where its tier runs, such as a case of one proxy mode run under the other mode in `test_proxy.py`. (covers 2.3, 1.3)
+- **AC-14** IF a test in a swept file (D-6) only asserts a constant's value, THEN it shall stay only when a spec or the founder sets that value and no behaviour test fails when the value changes. (covers 2.3)
 
 Tiers:
 
@@ -105,6 +106,7 @@ _None: the change reads only repo files and the output of its own test runs._
 - **D-3** A test is removed when a kept test at the same or a lower level asserts the same observable result for the same kind of input (a duplicate), or when its assertions hold whatever the product code does. A constant's test stays only when a spec or the founder sets the value and nothing else would catch a change. Coverage is guarded by the AC citations (AC-5), not by a new tool. Why: the founder asked for both removals (2026-12-18), and the AC citations already proved a rewrite safe in `test-time-budgets`. Rejected: mutation testing to prove which tests are useless — a new dependency and minutes per run for the same answer; removing only slow tests — the fast tier's cost is mostly the number of API tests, not any single test (1.2).
 - **D-4** Tests may share read-only fixtures (for example one app per test module), set up more cheaply and shrink their inputs. Product code may change only to make building or starting the app cheaper, with no change to any response or contract (AC-6, AC-8). Why: building the app and a test client costs 60–100 ms per test, over about 40 s of the fast stage (1.2). Rejected: sharing fixtures that tests write — they would depend on test order (`test-time-budgets` D-1); a mock app in API tests — it would stop testing the real routes.
 - **D-5** No test parallelism, as `test-time-budgets` D-1 and `implement-session-review` decided (founder, 2026-12-18). Why: it keeps every core busy and makes times depend on the core count. Rejected: `pytest-xdist` with a few workers — the same objection on a smaller scale.
+- **D-6** The removal sweep of AC-10–AC-14 covers only the swept files: each file under `backtester/tests/` whose tests sum to over 1 s in the fast pytest stage or over 10 s in the slow pytest stage, measured as 8.1 does at the base commit, plus `test_proxy.py` (AC-13's example). Test files outside that set follow the AC-18 rules when later specs touch them (founder, 2026-12-18). Why: a claim over the whole suite (171 test files, about 55k lines) can be proved by no command, and the implementer and the reviewer would each have to read the whole suite; the swept files hold about 60 % of the test time. Rejected: a whole-suite sweep — about 3 more plan steps and roughly 4–6 M tokens, for files that cost little time.
 
 ## 11. Open questions
 
