@@ -1,6 +1,7 @@
 """`bt rerun` (B1-run-store AC-16–AC-18, AC-21–AC-23, AC-25–AC-27)."""
 
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -51,37 +52,28 @@ def test_ac23_a_rerun_on_the_same_account_equals_the_original(
                  "bars.parquet", "elements.parquet", "equity.parquet", "quality.json"):  # fmt: skip
         assert (original / name).read_bytes() == (new / name).read_bytes(), name
     a, b = record(original), record(new)
+    # 6.19: the stored record has a fixed spread and a zero floor; its rerun has the same config.
+    assert (a["config"]["costs"]["spread_points"], a["config"]["costs"]["min_spread_points"]) == (
+        10,
+        0,
+    )
     assert a["record_sha256"] == b["record_sha256"] == record_sha256(b)
+    assert b["config_sha256"] == a["config_sha256"]
+    # The rerun's time is now, not the original's.
+    assert b["created_utc"] != a["created_utc"]
+    assert datetime.fromisoformat(b["created_utc"]).tzinfo is UTC
+    # AC-16: the rerun adds its index row.
+    db = sqlite3.connect(stored.db)
+    try:
+        ids = {r[0] for r in db.execute("SELECT * FROM runs")}
+    finally:
+        db.close()
+    assert ids == {original.name, new.name}
     assert b["rerun_of"] == original.name and "rerun_of" not in a
     assert b["strategy"]["name"] == a["strategy"]["name"] == "eurusd_h1"
     lines = out.splitlines()
     assert lines[lines.index(f"run: {new.name}") + 1] == f"rerun of: {original.name}"
     assert "warning" not in err
-
-
-@pytest.mark.slow
-def test_ac22_a_changed_version_warns_and_goes_on(
-    stored: Paths, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (original,) = stored.run_folders()
-    monkeypatch.setenv("APP_VERSION", "newer")
-    capsys.readouterr()
-    assert bt_rerun(original.name) == 0
-    assert "warning: app_version 1a2b3c4, now newer" in capsys.readouterr().err
-    # B2-run-panels AC-14: the line is also a `run` row of the new run's log, at the period start
-    new = next(f for f in stored.run_folders() if f != original)
-    log = pq.read_table(new / "log.parquet").to_pylist()
-    start = datetime.fromisoformat(record(new)["period"]["start_utc"])
-    row = {
-        "time": start,
-        "level": "warning",
-        "source": "run",
-        "message": "app_version 1a2b3c4, now newer",
-        "trade": None,
-        "order_id": None,
-        "signal": None,
-    }
-    assert row in log
 
 
 @pytest.mark.slow
@@ -102,6 +94,8 @@ def test_b2_the_logs_of_a_run_and_its_rerun_skip_the_summary_line(
     capsys.readouterr()
     assert bt_rerun(original.name) == 0
     err = capsys.readouterr().err
+    # AC-22: a changed version warns and goes on; the warning is also the log's `run` row.
+    assert "warning: app_version 1a2b3c4, now newer" in err
     assert "warning: data quality: 1 gaps" in err  # printed, but never a row
     new = next(f for f in paths.run_folders() if f != original)
     start = datetime.fromisoformat(record(new)["period"]["start_utc"])
@@ -136,13 +130,14 @@ def test_ac17_ac18_set_and_overrides(stored: Paths, capsys: pytest.CaptureFixtur
     assert new["record_sha256"] != record(original)["record_sha256"]
 
 
-@pytest.mark.slow
-def test_ac26_no_such_run(stored: Paths, capsys: pytest.CaptureFixture[str]) -> None:
-    capsys.readouterr()
+def test_ac26_no_such_run(
+    offline: Paths,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     for bad in ("nope", "../x", "0" * 26):
         assert bt_rerun(bad) == 2
         assert capsys.readouterr().err == f"no run {bad}\n"
-    assert len(stored.run_folders()) == 1
+    assert offline.run_folders() == []
 
 
 @pytest.mark.slow
@@ -230,41 +225,6 @@ def test_a_bad_requester_is_a_usage_error(
 ) -> None:
     assert bt_rerun("x", "--requester", "Bad Name") == 2
     assert "--requester must match" in capsys.readouterr().err
-
-
-@pytest.mark.slow
-def test_now_is_not_the_original_time(stored: Paths) -> None:
-    (original,) = stored.run_folders()
-    assert bt_rerun(original.name) == 0
-    new = next(f for f in stored.run_folders() if f != original)
-    assert record(new)["created_utc"] != record(original)["created_utc"]
-    assert datetime.fromisoformat(record(new)["created_utc"]).tzinfo is UTC
-
-
-@pytest.mark.slow
-def test_ac16_a_rerun_adds_its_index_row(stored: Paths) -> None:
-    import sqlite3
-
-    (original,) = stored.run_folders()
-    assert bt_rerun(original.name) == 0
-    new = next(f for f in stored.run_folders() if f != original)
-    db = sqlite3.connect(stored.db)
-    try:
-        ids = {r[0] for r in db.execute("SELECT * FROM runs")}
-    finally:
-        db.close()
-    assert ids == {original.name, new.name}
-
-
-@pytest.mark.slow
-def test_6_19_a_fixed_spread_record_with_a_zero_floor_reruns(stored: Paths) -> None:
-    (original,) = stored.run_folders()
-    a = record(original)
-    assert a["config"]["costs"]["spread_points"] == 10
-    assert a["config"]["costs"]["min_spread_points"] == 0
-    assert bt_rerun(original.name) == 0
-    b = record(next(f for f in stored.run_folders() if f != original))
-    assert b["config_sha256"] == a["config_sha256"]
 
 
 @pytest.mark.slow

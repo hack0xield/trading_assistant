@@ -1,3 +1,4 @@
+import gc
 import io
 import os
 import shutil
@@ -88,6 +89,30 @@ def pytest_configure(config: pytest.Config) -> None:
         path = tempfile.mkdtemp(prefix=f"pytest-bt-{os.getpid()}-", dir="/dev/shm")
         _RAM_TEMP.append(path)
         config.option.basetemp = path
+
+
+# Gen-1 collections between two full ones; the default collector ran about one per 45 here.
+_FULL_GC_EVERY = 45
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """A full collection walks the whole heap, 0.1-0.4 s, inside whichever test phase it falls in
+    (B6-test-speed AC-4). So the collector never starts one: full collections run only between
+    test files, and each freezes what survives it (modules, caches) out of the next ones."""
+    gc.collect()
+    gc.freeze()
+    young, middle, _ = gc.get_threshold()
+    gc.set_threshold(young, middle, 1 << 30)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+    result = yield
+    next_file = nextitem is not None and nextitem.path != item.path
+    if next_file and gc.get_count()[2] >= _FULL_GC_EVERY:
+        gc.collect()  # after the file's module fixtures are torn down
+        gc.freeze()
+    return result
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

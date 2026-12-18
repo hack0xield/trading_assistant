@@ -36,7 +36,10 @@ Enforced by an import-linter `layers` contract (`entrypoints > adapters > app > 
 - Adapters: few integration tests against the real dependency, marked and skippable off-server.
 - Golden-result tests run the real use case with a fake `MarketData` over fixed bars.
 - Levels, lowest that proves the behaviour first: domain and app unit tests with fakes; adapter integration tests; a thin end-to-end layer per entrypoint (CLI, API, deploy scripts included), only for what the entrypoint itself does.
+- A test that asserts what another kept test at the same or a lower level asserts (a second entrypoint case of a result a lower test pins, a parametrize case of an input class already covered beyond its named boundaries) is not added.
+- A test whose assertions hold whatever the product code does (it checks only a test helper or fake, library or framework behaviour, a value the test itself set, or a constant no spec or founder sets) is not added.
 - A test is `slow` when it starts a process or server, opens a socket, waits on a real timeout or computes over 0.2 s on inputs it cannot shrink. No test phase (setup, call, teardown) takes over 0.2 s unmarked.
+- Tests may share a read-only app per module (`tmp_path_factory`, wrapped in `api_server.unchanged`); a test that writes gets its own. The module fixture pins every env var the app reads at build (`BT_TIER_N`, `WEB_BASE_URL`, `PUBLIC_HOST`, `BT_*_DIR`, `MT5_BRIDGE_URL`) in `pytest.MonkeyPatch.context()`: it is set up before any function-scoped `monkeypatch`.
 - Tiers: `./check.sh` is the fast tier (no `slow`, 50 s budget); `./check.sh --full` adds `slow`, then the whole web e2e suite (500 s budget).
 
 ## Shape

@@ -5,13 +5,14 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from fastapi.testclient import TestClient
 from test_api_runs import BARS, METRICS, QUALITY, TRADES, record
 
@@ -32,14 +33,28 @@ def saved(tmp_path: Path) -> Path:
     return tmp_path / "saved"
 
 
-@pytest.fixture
-def client(tmp_path: Path, saved: Path) -> TestClient:
-    image = tmp_path / "image"
+def make_client(root: Path, saved: Path) -> TestClient:
+    image = root / "image"
     (image / "sample_ma_cross").mkdir(parents=True)
     shutil.copy(SAMPLE, image / "sample_ma_cross" / "eurusd_h1.json")
-    db = tmp_path / "db" / "i.sqlite3"
+    db = root / "db" / "i.sqlite3"
     SqliteRunIndex(db).close()
     return api_client(db_path=db, strategies_dir=image, saved_strategies_dir=saved)
+
+
+@pytest.fixture
+def client(tmp_path: Path, saved: Path) -> TestClient:
+    return make_client(tmp_path, saved)
+
+
+@pytest.fixture(scope="module")
+def idle(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient, Path]]:
+    """One app for the tests whose request is refused: nothing may be stored (AC-16)."""
+    root = tmp_path_factory.mktemp("save")
+    saved = root / "saved"
+    app = make_client(root, saved)
+    with unchanged(root):
+        yield app, saved
 
 
 def config() -> dict:
@@ -86,7 +101,8 @@ BAD_NAMES = [
 ]
 
 
-def test_ac32_a_bad_name_answers_422_and_stores_nothing(client: TestClient, saved: Path) -> None:
+def test_ac32_a_bad_name_answers_422_and_stores_nothing(idle: tuple[TestClient, Path]) -> None:
+    client, saved = idle
     for name, status, detail in BAD_NAMES:
         r = client.post(f"{URL}/{name}", json=config())
         assert (r.status_code, r.json()["detail"]) == (status, detail), name
@@ -97,7 +113,8 @@ def test_ac32_a_name_of_64_characters_is_fine(client: TestClient) -> None:
     assert client.post(f"{URL}/{'x' * 64}", json=config()).status_code == 201
 
 
-def test_ac32_traversal_in_a_name_or_type_builds_no_path(client: TestClient, saved: Path) -> None:
+def test_ac32_traversal_in_a_name_or_type_builds_no_path(idle: tuple[TestClient, Path]) -> None:
+    client, saved = idle
     for url in (f"{URL}/..%2Fevil", "/api/v1/strategies/..%2Fx/a", "/api/v1/strategies/nope/a"):
         assert client.post(url, json=config()).status_code in (404, 422)
     assert not saved.exists() or files(saved) == []
@@ -118,8 +135,9 @@ def test_ac33_an_existing_name_answers_409_in_the_image_and_saved(
 
 
 def test_ac34_a_config_failing_its_schema_answers_422_naming_the_field(
-    client: TestClient, saved: Path
+    idle: tuple[TestClient, Path],
 ) -> None:
+    client, saved = idle
     bad = config() | {"risk": {"volume": "lots"}}
     r = client.post(f"{URL}/bad", json=bad)
     assert r.status_code == 422

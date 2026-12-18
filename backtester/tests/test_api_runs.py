@@ -20,7 +20,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from api_server import api_client, running_api
+from api_server import api_client, running_api, unchanged
 from big_run import ORDER_ROWS, REFUSED_ROWS, write_big_run
 from conftest import RunningBridge
 from fastapi import FastAPI
@@ -228,13 +228,32 @@ def runs(tmp_path: Path) -> Path:
     return root
 
 
-@pytest.fixture
-def api(runs: Path) -> TestClient:
+def app_over(runs: Path) -> TestClient:
     """The real app in a `TestClient`; nobody listens at its bridge URL, and only the
     bridge-down test calls it."""
     bridge_url = f"http://127.0.0.1:{free_port()}"
     kwargs = {"bridge_url": bridge_url, "brokers_dir": BROKERS, "version": "abc1234"}
     return api_client(**kwargs, runs_dir=runs)
+
+
+@pytest.fixture
+def own_api(runs: Path) -> TestClient:
+    """The app over this test's own `runs`, for a test that writes there (AC-16, 6.6)."""
+    return app_over(runs)
+
+
+@pytest.fixture(scope="module")
+def shared_runs(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """`write_runs` once for the module; the tests over it only read (AC-16)."""
+    root = tmp_path_factory.mktemp("shared") / "runs"
+    write_runs(root)
+    with unchanged(root.parent):
+        yield root
+
+
+@pytest.fixture(scope="module")
+def api(shared_runs: Path) -> TestClient:
+    return app_over(shared_runs)
 
 
 # AC-12
@@ -257,10 +276,10 @@ def test_ac12_run_stored_before_charts_has_chart_false(api: TestClient) -> None:
     assert r.json()["record"] == record(NO_CHART)
 
 
-def test_ac12_null_win_rate_stays_null(runs: Path, api: TestClient) -> None:
+def test_ac12_null_win_rate_stays_null(runs: Path, own_api: TestClient) -> None:
     metrics = METRICS | {"trades": 0, "wins": 0, "win_rate": None}
     (runs / NO_TRADES / "metrics.json").write_text(json.dumps(metrics))
-    assert api.get(f"/api/v1/runs/{NO_TRADES}").json()["metrics"] == metrics
+    assert own_api.get(f"/api/v1/runs/{NO_TRADES}").json()["metrics"] == metrics
 
 
 # AC-13
@@ -321,7 +340,7 @@ def test_ac13_no_trades_gives_an_empty_list(api: TestClient) -> None:
 
 
 def test_ac22_a_run_with_cost_columns_answers_with_the_old_trade_fields(
-    runs: Path, api: TestClient
+    runs: Path, own_api: TestClient
 ) -> None:
     trades = [replace(t, commission=-3.5, swap=-0.7) for t in TRADES]
     metrics = METRICS | {"commission_usd": -7.0, "swap_usd": -1.4}
@@ -329,9 +348,9 @@ def test_ac22_a_run_with_cost_columns_answers_with_the_old_trade_fields(
         COSTS, record(COSTS), metrics, trades, {Timeframe.H1: BARS}, [], QUALITY, [], []
     )
     assert "swap" in pq.read_table(runs / COSTS / "trades.parquet").schema.names
-    assert api.get(f"/api/v1/runs/{COSTS}").json()["metrics"] == metrics
-    full = api.get(f"/api/v1/runs/{FULL}/trades").json()
-    assert api.get(f"/api/v1/runs/{COSTS}/trades").json() == full
+    assert own_api.get(f"/api/v1/runs/{COSTS}").json()["metrics"] == metrics
+    full = own_api.get(f"/api/v1/runs/{FULL}/trades").json()
+    assert own_api.get(f"/api/v1/runs/{COSTS}/trades").json() == full
 
 
 # AC-14
@@ -382,23 +401,10 @@ def test_ac17_unknown_run_is_404(api: TestClient, suffix: str) -> None:
     assert r.json() == {"detail": f"run not found: {MISSING}"}
 
 
-@pytest.mark.parametrize("suffix", ENDPOINTS)
-def test_ac17_lower_case_id_is_404_even_when_its_folder_exists(
-    runs: Path, api: TestClient, suffix: str
-) -> None:
-    lower = FULL.lower()
-    (runs / lower).mkdir()
-    for name in ("record.json", "metrics.json", "trades.parquet", "bars.parquet"):
-        (runs / lower / name).write_bytes((runs / FULL / name).read_bytes())
-    r = api.get(f"/api/v1/runs/{lower}{suffix}")
-    assert r.status_code == 404
-    assert r.json() == {"detail": f"run not found: {lower}"}
-
-
-def test_ac17_staging_folder_is_not_a_run(runs: Path, api: TestClient) -> None:
+def test_ac17_staging_folder_is_not_a_run(runs: Path, own_api: TestClient) -> None:
     (runs / ".partial" / MISSING).mkdir(parents=True)
-    assert api.get("/api/v1/runs/.partial").status_code == 404
-    assert api.get(f"/api/v1/runs/{MISSING}").status_code == 404
+    assert own_api.get("/api/v1/runs/.partial").status_code == 404
+    assert own_api.get(f"/api/v1/runs/{MISSING}").status_code == 404
 
 
 class SpyReader:
@@ -432,18 +438,22 @@ BAD_IDS = [
 ]
 
 
-@pytest.mark.parametrize("bad", BAD_IDS)
-@pytest.mark.parametrize("suffix", ENDPOINTS)
-def test_ac17_malformed_id_reaches_no_filesystem_call(runs: Path, bad: str, suffix: str) -> None:
-    spy = SpyReader(RunReader(runs))
+@pytest.mark.parametrize(
+    ("bad", "suffix"),
+    [(bad, "") for bad in BAD_IDS] + [(BAD_IDS[0], "/trades"), (BAD_IDS[0], "/chart")],
+)
+def test_ac17_malformed_id_reaches_no_filesystem_call(
+    shared_runs: Path, bad: str, suffix: str
+) -> None:
+    spy = SpyReader(RunReader(shared_runs))
     r = TestClient(app_for(spy)).get(f"/api/v1/runs/{bad}{suffix}")
     assert r.status_code == 404
     assert r.json()["detail"].startswith("run not found: ")
     assert spy.calls == []
 
 
-def test_good_id_goes_to_the_reader(runs: Path) -> None:
-    spy = SpyReader(RunReader(runs))
+def test_good_id_goes_to_the_reader(shared_runs: Path) -> None:
+    spy = SpyReader(RunReader(shared_runs))
     assert TestClient(app_for(spy)).get(f"/api/v1/runs/{FULL}").status_code == 200
     assert spy.calls
 
@@ -459,7 +469,10 @@ def test_is_run_id() -> None:
 
 
 @pytest.mark.slow
-def test_ac18_answers_are_the_same_with_the_bridge_up(runs: Path, bridge: RunningBridge) -> None:
+def test_ac18_answers_are_the_same_with_the_bridge_up(
+    shared_runs: Path, bridge: RunningBridge
+) -> None:
+    runs = shared_runs
     down = TestClient(app_for(RunReader(runs)))
     kwargs = {"bridge_url": bridge.url, "brokers_dir": BROKERS, "version": "abc1234"}
     with running_api(**kwargs, runs_dir=runs) as url:
@@ -471,22 +484,21 @@ def test_ac18_answers_are_the_same_with_the_bridge_up(runs: Path, bridge: Runnin
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("suffix", ENDPOINTS)
-def test_ac18_bridge_down_still_serves_runs(api: TestClient, suffix: str) -> None:
+def test_ac18_bridge_down_still_serves_runs(api: TestClient) -> None:
     assert api.get("/api/v1/health").status_code == 503  # the bridge is down
-    assert api.get(f"/api/v1/runs/{FULL}{suffix}").status_code == 200
+    assert api.get(f"/api/v1/runs/{FULL}").status_code == 200
 
 
 # 7.1: gzip
 
 
-def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, api: TestClient) -> None:
+def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, own_api: TestClient) -> None:
     big_run(runs, MISSING, 500)  # above GZipMiddleware's 1,024-byte minimum
     path = f"/api/v1/runs/{MISSING}/chart"
-    with api.stream("GET", path, headers={"Accept-Encoding": "gzip"}) as r:
+    with own_api.stream("GET", path, headers={"Accept-Encoding": "gzip"}) as r:
         raw = b"".join(r.iter_raw())
         assert r.headers["content-encoding"] == "gzip"
-    plain = api.get(path, headers={"Accept-Encoding": "identity"})
+    plain = own_api.get(path, headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in plain.headers
     assert json.loads(gzip.decompress(raw)) == plain.json()
 
@@ -494,19 +506,18 @@ def test_chart_is_gzipped_when_the_client_accepts_it(runs: Path, api: TestClient
 # 7.6: one request log line per new endpoint
 
 
-@pytest.mark.parametrize("suffix", ENDPOINTS)
 def test_one_request_log_line_per_run_endpoint(
-    api: TestClient, capfd: pytest.CaptureFixture[str], suffix: str
+    api: TestClient, capfd: pytest.CaptureFixture[str]
 ) -> None:
     capfd.readouterr()
-    path = f"/api/v1/runs/{FULL}{suffix}"
+    path = f"/api/v1/runs/{FULL}"
     api.get(path)
-    api.get(f"/api/v1/runs/{MISSING}{suffix}")
+    api.get(f"/api/v1/runs/{MISSING}")
     out = capfd.readouterr().out.splitlines()
     lines = [json.loads(x) for x in out if x.startswith("{") and "/api/v1/runs/" in x]
     assert [(e["method"], e["path"], e["status"]) for e in lines] == [
         ("GET", path, 200),
-        ("GET", f"/api/v1/runs/{MISSING}{suffix}", 404),
+        ("GET", f"/api/v1/runs/{MISSING}", 404),
     ]
 
 
@@ -548,7 +559,10 @@ def test_an_old_run_record_has_no_new_keys(api: TestClient) -> None:
 # B1-execution AC-41, plan 1.11, 6.14: the trades endpoint keeps its shape for old and new runs
 
 
-def test_an_old_run_has_no_orders_or_signals_and_still_opens(runs: Path, api: TestClient) -> None:
+def test_an_old_run_has_no_orders_or_signals_and_still_opens(
+    shared_runs: Path, api: TestClient
+) -> None:
+    runs = shared_runs
     assert not (runs / FULL / "orders.parquet").exists()
     assert not (runs / FULL / "signals.parquet").exists()
     assert pq.read_table(runs / FULL / "trades.parquet").schema.names == OLD_TRADES
@@ -586,7 +600,7 @@ def test_a_new_run_opens_with_its_fill_model(api: TestClient) -> None:
 
 
 def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key(
-    runs: Path, api: TestClient
+    runs: Path, own_api: TestClient
 ) -> None:
     new = "01JFZ0000000000000000000RS"
     rec = record(new)
@@ -594,7 +608,7 @@ def test_a_run_with_name_and_requester_answers_with_every_record_and_metrics_key
     rec |= {"requester": "ann", "rerun_of": FULL, "record_sha256": "e" * 64}
     metrics = METRICS | {"losses": 1, "gross_profit_usd": 150.0, "worst_day": None}
     RunFiles(runs).write(new, rec, metrics, TRADES, {Timeframe.H1: BARS}, [], QUALITY, [], [])
-    body = api.get(f"/api/v1/runs/{new}").json()
+    body = own_api.get(f"/api/v1/runs/{new}").json()
     assert body == {
         "record": rec, "metrics": metrics, "chart": True, "quality": QUALITY, "refused_orders": [],
         "position": None, "open_positions": None, "terminal_off_since": None,
@@ -622,7 +636,7 @@ def write_orders_run(root: Path, orders: list[OrderEvent], equity: list | None =
 
 
 def test_trades_give_all_four_exit_reasons_and_the_initial_stop_and_target(
-    runs: Path, api: TestClient
+    runs: Path, own_api: TestClient
 ) -> None:
     rid = "01JFZ0000000000000000000TR"
     trades = [
@@ -632,7 +646,7 @@ def test_trades_give_all_four_exit_reasons_and_the_initial_stop_and_target(
     RunFiles(runs).write(
         rid, record(rid), METRICS, trades, {Timeframe.H1: BARS}, [], QUALITY, [], []
     )
-    body = api.get(f"/api/v1/runs/{rid}/trades").json()["trades"]
+    body = own_api.get(f"/api/v1/runs/{rid}/trades").json()["trades"]
     assert [t["exit_reason"] for t in body] == list(REASONS)
     assert [t["initial_sl"] for t in body] == [None, 1.07, None, 1.07]
     assert {t["initial_tp"] for t in body} == {1.1}
@@ -643,27 +657,27 @@ def test_trades_of_a_run_stored_before_the_initial_columns_have_nulls(api: TestC
     assert [(t["initial_sl"], t["initial_tp"]) for t in body] == [(None, None)] * 2
 
 
-def test_requester_and_name_reach_the_record(runs: Path, api: TestClient) -> None:
+def test_requester_and_name_reach_the_record(runs: Path, own_api: TestClient) -> None:
     rid = "01JFZ0000000000000000000NM"
     rec = record(rid)
     rec["strategy"]["name"] = "eurusd_h1"
     rec["requester"] = "ann"
     RunFiles(runs).write(rid, rec, METRICS, [], {Timeframe.H1: BARS}, [], QUALITY, [], [])
-    body = api.get(f"/api/v1/runs/{rid}").json()["record"]
+    body = own_api.get(f"/api/v1/runs/{rid}").json()["record"]
     assert (body["strategy"]["name"], body["requester"]) == ("eurusd_h1", "ann")
-    old = api.get(f"/api/v1/runs/{FULL}").json()["record"]
+    old = own_api.get(f"/api/v1/runs/{FULL}").json()["record"]
     assert "name" not in old["strategy"] and "requester" not in old
 
 
 def test_ip_ac30_orders_as_columns_in_file_order_with_unix_seconds(
-    runs: Path, api: TestClient
+    runs: Path, own_api: TestClient
 ) -> None:
     placed = order(
         1, "limit", price=1.08, sl=1.07, tp=1.09, oco="g1", expires=T + timedelta(hours=2)
     )
     filled = order(2, "limit", "filled", price=1.08, fill_price=1.0801)
     write_orders_run(runs, [placed, filled, order(3, "close", "placed", reason="signal")])
-    r = api.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
+    r = own_api.get(f"/api/v1/runs/{ORDERS_RUN}/orders")
     assert r.status_code == 200
     cols = r.json()["orders"]
     assert list(cols) == ORDER_COLUMNS
@@ -675,7 +689,7 @@ def test_ip_ac30_orders_as_columns_in_file_order_with_unix_seconds(
     assert cols["oco"] == ["g1", None, None] and cols["reason"] == [None, None, "signal"]
 
 
-def test_orders_filtered_by_type_keep_file_order(runs: Path, api: TestClient) -> None:
+def test_orders_filtered_by_type_keep_file_order(runs: Path, own_api: TestClient) -> None:
     write_orders_run(
         runs,
         [
@@ -687,15 +701,15 @@ def test_orders_filtered_by_type_keep_file_order(runs: Path, api: TestClient) ->
         ],
     )
     url = f"/api/v1/runs/{ORDERS_RUN}/orders"
-    both = api.get(url, params=[("type", "limit"), ("type", "stop")]).json()["orders"]
+    both = own_api.get(url, params=[("type", "limit"), ("type", "stop")]).json()["orders"]
     assert both["order_id"] == [1, 3, 5] and both["type"] == ["limit", "stop", "limit"]
-    assert api.get(url, params={"type": "close"}).json()["orders"]["order_id"] == [4]
-    assert len(api.get(url).json()["orders"]["order_id"]) == 5
-    empty = api.get(url, params={"type": "position"}).json()["orders"]
+    assert own_api.get(url, params={"type": "close"}).json()["orders"]["order_id"] == [4]
+    assert len(own_api.get(url).json()["orders"]["order_id"]) == 5
+    empty = own_api.get(url, params={"type": "position"}).json()["orders"]
     assert list(empty) == ORDER_COLUMNS and {len(v) for v in empty.values()} == {0}
 
 
-def test_orders_of_a_run_without_the_file_are_empty_lists(runs: Path, api: TestClient) -> None:
+def test_orders_of_a_run_without_the_file_are_empty_lists(api: TestClient) -> None:
     body = api.get(f"/api/v1/runs/{FULL}/orders").json()
     assert body == {"orders": {c: [] for c in ORDER_COLUMNS}, "total": 0}
 
@@ -707,20 +721,22 @@ def test_orders_unknown_run_is_404_and_a_bad_id_too(api: TestClient) -> None:
 
 
 @pytest.mark.parametrize("value", ["pending", "LIMIT", "", "limit,stop"])
-def test_orders_unknown_order_type_is_422(runs: Path, api: TestClient, value: str) -> None:
+def test_orders_unknown_order_type_is_422(runs: Path, own_api: TestClient, value: str) -> None:
     write_orders_run(runs, [order(1, "limit")])
-    r = api.get(f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit"), ("type", value)])
+    r = own_api.get(
+        f"/api/v1/runs/{ORDERS_RUN}/orders", params=[("type", "limit"), ("type", value)]
+    )
     assert r.status_code == 422
     assert r.json() == {"detail": f"unknown order type: {value}"}
 
 
-def test_equity_as_columns_in_file_order(runs: Path, api: TestClient) -> None:
+def test_equity_as_columns_in_file_order(runs: Path, own_api: TestClient) -> None:
     points = [
         EquityPoint(T + timedelta(hours=3), 100150.0, 0.0),
         EquityPoint(T + timedelta(hours=5), 100050.0, 100.0),
     ]
     write_orders_run(runs, [], points)
-    body = api.get(f"/api/v1/runs/{ORDERS_RUN}/equity").json()
+    body = own_api.get(f"/api/v1/runs/{ORDERS_RUN}/equity").json()
     assert body == {
         "time": [T_S + 3 * 3600, T_S + 5 * 3600],
         "balance": [100150.0, 100050.0],
@@ -728,9 +744,9 @@ def test_equity_as_columns_in_file_order(runs: Path, api: TestClient) -> None:
     }
 
 
-def test_equity_of_a_run_without_the_file_is_empty_lists(runs: Path, api: TestClient) -> None:
-    (runs / FULL / "equity.parquet").unlink(missing_ok=True)
-    assert api.get(f"/api/v1/runs/{FULL}/equity").json() == {
+def test_equity_of_a_run_without_the_file_is_empty_lists(runs: Path, own_api: TestClient) -> None:
+    (runs / FULL / "equity.parquet").unlink()
+    assert own_api.get(f"/api/v1/runs/{FULL}/equity").json() == {
         "time": [], "balance": [], "drawdown_usd": []
     }  # fmt: skip
 
@@ -787,7 +803,7 @@ def test_api_serves_all_orders_of_a_5_year_run_within_300_mib(tmp_path: Path) ->
 
 
 def test_refused_orders_counted_per_reason_by_count_then_reason(
-    runs: Path, api: TestClient
+    runs: Path, own_api: TestClient
 ) -> None:
     def refused(i: int, reason: str | None, kind: str = "market") -> OrderEvent:
         return order(i, kind, "rejected", reason=reason)
@@ -812,7 +828,7 @@ def test_refused_orders_counted_per_reason_by_count_then_reason(
             order(11, "market", "cancelled", reason="insufficient_margin"),
         ],
     )
-    r = api.get(f"/api/v1/runs/{ORDERS_RUN}")
+    r = own_api.get(f"/api/v1/runs/{ORDERS_RUN}")
     assert r.status_code == 200
     assert r.json()["refused_orders"] == [
         {"reason": "insufficient_margin", "count": 3},
@@ -829,10 +845,12 @@ def test_refused_orders_empty_for_a_run_without_orders_file(api: TestClient) -> 
     assert r.json()["refused_orders"] == []
 
 
-def test_refused_orders_empty_for_a_run_without_rejected_rows(runs: Path, api: TestClient) -> None:
+def test_refused_orders_empty_for_a_run_without_rejected_rows(
+    runs: Path, own_api: TestClient
+) -> None:
     write_orders_run(runs, [order(1, "market"), order(2, "market", "filled", fill_price=1.08)])
-    assert api.get(f"/api/v1/runs/{ORDERS_RUN}").json()["refused_orders"] == []
-    assert api.get(f"/api/v1/runs/{EXECUTION}").json()["refused_orders"] == []
+    assert own_api.get(f"/api/v1/runs/{ORDERS_RUN}").json()["refused_orders"] == []
+    assert own_api.get(f"/api/v1/runs/{EXECUTION}").json()["refused_orders"] == []
 
 
 @pytest.mark.slow

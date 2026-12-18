@@ -279,6 +279,17 @@ def test_required_timeframes_in_the_schema() -> None:
     assert prop["minItems"] == prop["maxItems"] == 2
 
 
+def test_config_schema_hands_each_caller_its_own_copy() -> None:
+    from backtester.domain.strategy.config import config_schema
+
+    first = config_schema(TYPES["needs_frames"])
+    first["properties"]["timeframes"]["items"]["enum"].append("D1")
+    first["$schema"] = "changed"
+    second = config_schema(TYPES["needs_frames"])
+    assert second["properties"]["timeframes"]["items"]["enum"] == ["M1", "H4"]
+    assert second["$schema"] != "changed"
+
+
 def test_config_problem_runs_after_the_generic_checks() -> None:
     assert parse(NEEDS).strategy.type_id == "needs_frames"
     assert field_of(NEEDS | {"instruments": ["GBPUSD"]}) == (

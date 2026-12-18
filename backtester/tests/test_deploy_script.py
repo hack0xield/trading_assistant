@@ -4,14 +4,49 @@ The fake answers by argv words (`tests/bin/docker`): an entry matches when its w
 argv in that order. Entries are tried in order, so the more specific ones come first.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
-from scripts import PASSWORD, git, project_copy, run_script
-
-pytestmark = pytest.mark.slow
+from scripts import PASSWORD, PROJECT, SKIP, TARGETS, git, run_script
 
 CONTEXTS = {"local": "default", "server": "server"}
+# Besides the top-level files: what the scripts source, and one file of each other folder whose
+# `git status` sets a dirty tag (`deploy.sh`), the ones the tests change.
+SCRIPT_PARTS = [
+    "deploy",
+    "mt5bridge",
+    "brokers",
+    "datasets/instrument_specs.json",
+    "src/backtester/__init__.py",
+    "web/src/routes.tsx",
+]
+
+
+def script_copy(tmp_path: Path) -> Path:
+    """A git copy at `<tmp>/repo/backtester` of what the deploy and ops scripts read, with the
+    target files of `TARGETS`; `scripts.project_copy` without the files no script reads."""
+    repo = tmp_path / "repo"
+    project = repo / "backtester"
+    project.mkdir(parents=True)
+    for path in PROJECT.iterdir():
+        if path.is_file() and not path.name.endswith(".env"):
+            shutil.copy(path, project / path.name)
+    for part in SCRIPT_PARTS:
+        if (PROJECT / part).is_dir():
+            shutil.copytree(PROJECT / part, project / part, ignore=SKIP)
+        else:
+            (project / part).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(PROJECT / part, project / part)
+    shutil.copy(PROJECT.parent / ".gitignore", repo / ".gitignore")
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "-A")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "copy")
+    for target, text in TARGETS.items():
+        path = project / "deploy" / "targets" / f"{target}.env"
+        path.write_text(text)
+        path.chmod(0o600)
+    return project
 
 
 def healthy_status() -> list[dict]:
@@ -55,7 +90,7 @@ def missing_images() -> list[dict]:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    return project_copy(tmp_path)
+    return script_copy(tmp_path)
 
 
 def deploy(project: Path, target: str, scenario: list[dict], path_first: Path | None = None):
@@ -85,24 +120,20 @@ def compose_calls(calls: list[list[str]], word: str) -> list[list[str]]:
 
 
 @pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.slow
 def test_deploy_exits_with_status_code(project: Path, target: str) -> None:
+    """B3-live-runner AC-50: the `live` service is up and status shows its running runs."""
     result, calls = deploy(project, target, healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
     assert "images: app" in result.stdout
     assert "mt5 running healthy" in result.stdout
+    assert "live running healthy" in result.stdout
+    assert "live runs: 2 running" in result.stdout
     up = compose_calls(calls, "up")
     assert up == [["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "300"]]
 
 
-@pytest.mark.parametrize("target", ["local", "server"])
-def test_ac_50_deploy_brings_up_live_and_status_counts_its_runs(project: Path, target: str) -> None:
-    """B3-live-runner AC-50: the `live` service is up and status shows its running runs."""
-    result, _ = deploy(project, target, healthy_status())
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "live running healthy" in result.stdout
-    assert "live runs: 2 running" in result.stdout
-
-
+@pytest.mark.slow
 def test_ac2_missing_target_file(project: Path) -> None:
     (project / "deploy/targets/server.env").unlink()
     result, calls = deploy(project, "server", [])
@@ -114,6 +145,7 @@ def test_ac2_missing_target_file(project: Path) -> None:
     assert calls == []
 
 
+@pytest.mark.slow
 def test_ac3_target_file_readable_by_others(project: Path) -> None:
     (project / "deploy/targets/local.env").chmod(0o640)
     result, calls = deploy(project, "local", [])
@@ -122,6 +154,7 @@ def test_ac3_target_file_readable_by_others(project: Path) -> None:
     assert calls == []
 
 
+@pytest.mark.slow
 def test_ac4_missing_variable_stops_the_deploy_before_any_image_moves(project: Path) -> None:
     error = "required variable MT5_PASSWORD is missing a value: MT5_PASSWORD is missing or empty\n"
     scenario = [{"match": ["compose", "ps", "-a", "-q"], "exit": 1, "stderr": error}]
@@ -133,6 +166,7 @@ def test_ac4_missing_variable_stops_the_deploy_before_any_image_moves(project: P
     assert not [c for c in calls if c[3:4] == ["tag"]]
 
 
+@pytest.mark.slow
 def test_ac11_prunes_untagged_project_images(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
@@ -142,13 +176,14 @@ def test_ac11_prunes_untagged_project_images(project: Path) -> None:
     assert ["docker", "--context", "default", *cache] in calls
 
 
-def test_compose_labels_every_build_for_the_prune(project: Path) -> None:
-    text = (project / "compose.yaml").read_text()
+def test_compose_labels_every_build_for_the_prune() -> None:
+    text = (PROJECT / "compose.yaml").read_text()
     assert "backtester.image: app" in text
     assert "backtester.image: mt5" in text
 
 
 @pytest.mark.parametrize("host", ["", "PUBLIC_HOST=1.2.3.4.sslip.io\n"])
+@pytest.mark.slow
 def test_b6_ac5_bad_public_access_stops_the_deploy_before_any_docker_call(
     project: Path, host: str
 ) -> None:
@@ -160,12 +195,14 @@ def test_b6_ac5_bad_public_access_stops_the_deploy_before_any_docker_call(
     assert calls == []
 
 
+@pytest.mark.slow
 def test_removes_containers_of_profiles_the_target_turns_off(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
     assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup", "proxy"]]
 
 
+@pytest.mark.slow
 def test_keeps_containers_of_profiles_the_target_turns_on(project: Path) -> None:
     target = project / "deploy" / "targets" / "local.env"
     target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
@@ -181,6 +218,7 @@ def test_keeps_containers_of_profiles_the_target_turns_on(project: Path) -> None
     assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup"]]
 
 
+@pytest.mark.slow
 def test_builds_the_proxy_image_on_every_deploy_with_public_host_only(project: Path) -> None:
     """B2-run-viewer AC-45: the Caddyfile is built into the proxy image, so a changed one ships."""
     result, calls = deploy(project, "local", healthy_status())
@@ -205,6 +243,7 @@ def test_builds_the_proxy_image_on_every_deploy_with_public_host_only(project: P
     assert build_at < up_at, steps
 
 
+@pytest.mark.slow
 def test_ac5_creates_the_missing_docker_context(project: Path) -> None:
     scenario = [{"match": ["context", "inspect", "server"], "exit": 1}, *healthy_status()]
     result, calls = deploy(project, "server", scenario)
@@ -214,12 +253,14 @@ def test_ac5_creates_the_missing_docker_context(project: Path) -> None:
     assert calls.index(create) < next(i for i, c in enumerate(calls) if "info" in c)
 
 
+@pytest.mark.slow
 def test_ac5_existing_context_is_kept(project: Path) -> None:
     result, calls = deploy(project, "server", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
     assert not [c for c in calls if c[1:3] == ["context", "create"]]
 
 
+@pytest.mark.slow
 def test_ac5_local_uses_the_default_context(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
@@ -228,6 +269,7 @@ def test_ac5_local_uses_the_default_context(project: Path) -> None:
 
 
 @pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.slow
 def test_ac6_docker_not_answering(project: Path, target: str) -> None:
     scenario = [{"match": ["info"], "exit": 1}, *missing_images(), *healthy_status()]
     result, calls = deploy(project, target, scenario)
@@ -238,6 +280,7 @@ def test_ac6_docker_not_answering(project: Path, target: str) -> None:
 
 
 @pytest.mark.parametrize("change", ["modified", "untracked"])
+@pytest.mark.slow
 def test_ac7_server_refuses_uncommitted_changes(project: Path, change: str) -> None:
     if change == "modified":
         (project / "README.md").write_text("changed\n")
@@ -250,6 +293,7 @@ def test_ac7_server_refuses_uncommitted_changes(project: Path, change: str) -> N
     assert docker_calls(calls) == []
 
 
+@pytest.mark.slow
 def test_ac7_change_outside_the_project_also_refused(project: Path) -> None:
     (project.parent / "other.txt").write_text("new\n")
     result, _ = deploy(project, "server", missing_images())
@@ -257,6 +301,7 @@ def test_ac7_change_outside_the_project_also_refused(project: Path) -> None:
     assert "working tree not clean" in result.stdout + result.stderr
 
 
+@pytest.mark.slow
 def test_ac8_local_tags_only_the_changed_image_dirty(project: Path) -> None:
     app, tree = tags(project)
     (project / "mt5bridge" / "mt5ctl.py").write_text("# changed\n")
@@ -277,6 +322,7 @@ def test_ac8_local_tags_only_the_changed_image_dirty(project: Path) -> None:
     ] in calls
 
 
+@pytest.mark.slow
 def test_ac8_local_app_change_tags_the_app_image_dirty(project: Path) -> None:
     app, tree = tags(project)
     (project / "src" / "backtester" / "__init__.py").write_text("# changed\n")
@@ -294,6 +340,7 @@ def test_ac8_local_app_change_tags_the_app_image_dirty(project: Path) -> None:
     ] in calls
 
 
+@pytest.mark.slow
 def test_ac8_local_web_change_tags_the_app_image_dirty(project: Path) -> None:
     """B1-minimal-chart plan 2.8: the app image holds the built UI."""
     app, tree = tags(project)
@@ -305,6 +352,7 @@ def test_ac8_local_web_change_tags_the_app_image_dirty(project: Path) -> None:
     assert compose_calls(calls, "build") == [["build", "api"]]
 
 
+@pytest.mark.slow
 def test_ac8_local_dataset_definition_change_tags_the_app_image_dirty(project: Path) -> None:
     """B1-reference-data plan 1.18: the app image holds the dataset definitions."""
     app, _tree = tags(project)
@@ -315,6 +363,7 @@ def test_ac8_local_dataset_definition_change_tags_the_app_image_dirty(project: P
     assert compose_calls(calls, "build") == [["build", "api"]]
 
 
+@pytest.mark.slow
 def test_ac8_local_change_outside_the_images_tags_nothing_dirty(project: Path) -> None:
     (project / "README.md").write_text("changed\n")
     result, calls = deploy(project, "local", healthy_status())
@@ -323,6 +372,7 @@ def test_ac8_local_change_outside_the_images_tags_nothing_dirty(project: Path) -
     assert compose_calls(calls, "build") == []
 
 
+@pytest.mark.slow
 def test_ac9_tags_are_the_commit_and_the_mt5bridge_tree(project: Path) -> None:
     app, tree = tags(project)
     result, calls = deploy(project, "server", [*missing_images(), *healthy_status()])
@@ -335,6 +385,7 @@ def test_ac9_tags_are_the_commit_and_the_mt5bridge_tree(project: Path) -> None:
     assert sorted(compose_calls(calls, "build")) == [["build", "api"], ["build", "mt5"]]
 
 
+@pytest.mark.slow
 def test_ac9_build_gets_the_tags_in_its_environment(project: Path, tmp_path: Path) -> None:
     """The fake docker records argv only, so a wrapper records the tag variables of `build`."""
     app, tree = tags(project)
@@ -357,6 +408,7 @@ def test_ac9_build_gets_the_tags_in_its_environment(project: Path, tmp_path: Pat
     assert "up " in lines  # `up` runs without the tag variables (plan 1.3)
 
 
+@pytest.mark.slow
 def test_ac10_existing_tags_are_reused_not_built(project: Path) -> None:
     app, tree = tags(project)
     result, calls = deploy(project, "server", healthy_status())
@@ -367,6 +419,7 @@ def test_ac10_existing_tags_are_reused_not_built(project: Path) -> None:
     assert [*ctx, "tag", f"backtester-mt5:{tree}", "backtester-mt5:current"] in calls
 
 
+@pytest.mark.slow
 def test_ac11_prunes_beyond_the_3_newest_tags_but_never_one_in_use(project: Path) -> None:
     images = (
         "current sha256:a5\n"
@@ -390,6 +443,7 @@ def test_ac11_prunes_beyond_the_3_newest_tags_but_never_one_in_use(project: Path
     assert removed == [["backtester-app:t2"]]
 
 
+@pytest.mark.slow
 def test_ac11_no_prune_when_the_deploy_fails(project: Path) -> None:
     scenario = [
         {"match": ["compose", "up"], "exit": 1},
@@ -402,6 +456,7 @@ def test_ac11_no_prune_when_the_deploy_fails(project: Path) -> None:
     assert not [c for c in calls if c[3:5] == ["image", "prune"]]
 
 
+@pytest.mark.slow
 def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
     scenario = [
         {"match": ["compose", "up"], "exit": 1, "stderr": "backtester-api-1 is unhealthy\n"},
@@ -428,6 +483,7 @@ def test_ac12_unhealthy_after_wait_timeout(project: Path) -> None:
     assert "images: app" not in result.stdout  # status.sh is not run
 
 
+@pytest.mark.slow
 def test_ac12_missing_container_counts_as_unhealthy(project: Path) -> None:
     scenario = [
         {"match": ["compose", "up"], "exit": 1},
@@ -454,6 +510,7 @@ STARTING_MT5 = {
 PROJECT_CONTAINERS = {"match": ["compose", "ps", "-a", "-q"], "stdout": "cid-mt5\ncid-api\n"}
 
 
+@pytest.mark.slow
 def test_a_service_restarted_after_the_wait_is_waited_for_again(project: Path) -> None:
     """An MT5 terminal update restarts `mt5` once after `up --wait` saw it healthy."""
     scenario = [
@@ -472,6 +529,7 @@ def test_a_service_restarted_after_the_wait_is_waited_for_again(project: Path) -
     assert up[1:] == [["up", "-d", "--wait", "--wait-timeout", "300"]]
 
 
+@pytest.mark.slow
 def test_an_unhealthy_service_with_no_restart_fails_with_no_second_wait(project: Path) -> None:
     scenario = [
         {"match": RESTARTS, "stdout": "/backtester-mt5 0\n/backtester-api-1 0\n"},
@@ -485,6 +543,7 @@ def test_an_unhealthy_service_with_no_restart_fails_with_no_second_wait(project:
     assert len(compose_calls(calls, "up")) == 1
 
 
+@pytest.mark.slow
 def test_a_container_removed_after_the_wait_is_no_restart(project: Path) -> None:
     """`backup` of a profile the target turns off is removed after the wait; a status failing for
     another reason then fails the deploy with no second wait."""
@@ -501,6 +560,7 @@ def test_a_container_removed_after_the_wait_is_no_restart(project: Path) -> None
     assert len(compose_calls(calls, "up")) == 1
 
 
+@pytest.mark.slow
 def test_a_restarted_service_still_unhealthy_after_the_second_wait_fails(project: Path) -> None:
     scenario = [
         {"match": ["compose", "up"], "times": 1},
@@ -521,6 +581,7 @@ def test_a_restarted_service_still_unhealthy_after_the_second_wait_fails(project
 
 @pytest.mark.parametrize("target", ["local", "server"])
 @pytest.mark.parametrize("outcome", ["ok", "build", "failed"])
+@pytest.mark.slow
 def test_ac17_every_docker_command_printed_to_stderr_first(
     project: Path, target: str, outcome: str
 ) -> None:
@@ -543,6 +604,7 @@ def test_ac17_every_docker_command_printed_to_stderr_first(
 
 @pytest.mark.parametrize("target", ["local", "server"])
 @pytest.mark.parametrize("outcome", ["ok", "build", "failed"])
+@pytest.mark.slow
 def test_ac18_password_in_no_output(project: Path, target: str, outcome: str) -> None:
     scenario = healthy_status()
     if outcome == "build":
@@ -555,6 +617,7 @@ def test_ac18_password_in_no_output(project: Path, target: str, outcome: str) ->
     assert all(PASSWORD not in " ".join(c) for c in calls)
 
 
+@pytest.mark.slow
 def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(project: Path) -> None:
     """B2-run-viewer AC-45: a deploy that can't get a certificate fails with the proxy's logs."""
     target = project / "deploy" / "targets" / "local.env"
@@ -585,6 +648,7 @@ def network_calls(calls: list[list[str]], word: str) -> list[list[str]]:
 
 
 @pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.slow
 def test_ac24_missing_trading_network_is_created_once_before_compose_up(
     project: Path, target: str
 ) -> None:
@@ -597,6 +661,7 @@ def test_ac24_missing_trading_network_is_created_once_before_compose_up(
     assert calls.index(create[0]) < up_at
 
 
+@pytest.mark.slow
 def test_ac28_existing_trading_network_is_left_alone(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr

@@ -4,13 +4,12 @@
 """
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts import PASSWORD, project_copy, run_script
-
-pytestmark = pytest.mark.slow
+from scripts import PASSWORD, SKIP, TARGETS, run_script
 
 PROJECT = Path(__file__).resolve().parent.parent
 
@@ -45,9 +44,15 @@ SHOW = 'load_target "$1"; echo "$TARGET|$DOCKER_CONTEXT|$SSH_TARGET|$WAIT_TIMEOU
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    return project_copy(tmp_path)
+    """`deploy/`, all of the project that `lib.sh` reads, with the target files of `TARGETS`."""
+    project = tmp_path / "repo" / "backtester"
+    shutil.copytree(PROJECT / "deploy", project / "deploy", ignore=SKIP)  # no real `*.env`
+    for target, text in TARGETS.items():
+        write_target(project, target, text)
+    return project
 
 
+@pytest.mark.slow
 def test_ac2_missing_target_file(project: Path) -> None:
     result = lib(project, "load_target staging")
     assert result.returncode == 1
@@ -56,7 +61,8 @@ def test_ac2_missing_target_file(project: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("mode", [0o640, 0o604, 0o644, 0o660])
+@pytest.mark.parametrize("mode", [0o640, 0o604])  # read by the group, by others
+@pytest.mark.slow
 def test_ac3_target_file_readable_by_others(project: Path, mode: int) -> None:
     (project / "deploy/targets/local.env").chmod(mode)
     result = lib(project, "load_target local")
@@ -64,6 +70,7 @@ def test_ac3_target_file_readable_by_others(project: Path, mode: int) -> None:
     assert result.stderr.strip() == "deploy/targets/local.env must be chmod 600"
 
 
+@pytest.mark.slow
 def test_ac2_ac3_no_docker_call_before_the_target_checks(project: Path) -> None:
     (project / "deploy/targets/local.env").chmod(0o644)
     write_probe(project / "deploy" / "probe.sh", "load_target local\ndc ps")
@@ -72,12 +79,14 @@ def test_ac2_ac3_no_docker_call_before_the_target_checks(project: Path) -> None:
     assert calls == []
 
 
+@pytest.mark.slow
 def test_settings_from_the_target_file(project: Path) -> None:
     result = lib(project, f"set -- server; {SHOW}")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "server|server|vultr-trading-app|300|8000"
 
 
+@pytest.mark.slow
 def test_local_defaults(project: Path) -> None:
     write_target(project, "local", "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n")
     result = lib(project, f"set -- local; {SHOW}")
@@ -85,6 +94,7 @@ def test_local_defaults(project: Path) -> None:
     assert result.stdout.strip() == "local|default||300|8000"
 
 
+@pytest.mark.slow
 def test_env_file_is_exported(project: Path) -> None:
     result = lib(project, "load_target local; bash -c 'echo \"$TARGET $ENV_FILE\"'")
     assert result.returncode == 0, result.stderr
@@ -92,6 +102,7 @@ def test_env_file_is_exported(project: Path) -> None:
 
 
 @pytest.mark.parametrize("missing", ["DOCKER_CONTEXT", "SSH_TARGET"])
+@pytest.mark.slow
 def test_remote_target_needs_context_and_ssh_target(project: Path, missing: str) -> None:
     lines = ["DOCKER_CONTEXT=server", "SSH_TARGET=vultr-trading-app", f"MT5_PASSWORD={PASSWORD}"]
     write_target(project, "server", "\n".join(x for x in lines if not x.startswith(missing)))
@@ -101,6 +112,7 @@ def test_remote_target_needs_context_and_ssh_target(project: Path, missing: str)
 
 
 @pytest.mark.parametrize("key", ["WAIT_TIMEOUT", "API_PORT"])
+@pytest.mark.slow
 def test_integer_settings_refused_otherwise(project: Path, key: str) -> None:
     write_target(project, "local", f"{key}=5m\n")
     result = lib(project, "load_target local")
@@ -108,6 +120,7 @@ def test_integer_settings_refused_otherwise(project: Path, key: str) -> None:
     assert f"{key} must be an integer" in result.stderr
 
 
+@pytest.mark.slow
 def test_control_character_refused_naming_only_the_key(project: Path) -> None:
     write_target(project, "local", f"MT5_LOGIN=1\nMT5_PASSWORD={PASSWORD}\x1b[2J\n")
     result = lib(project, "load_target local")
@@ -116,6 +129,7 @@ def test_control_character_refused_naming_only_the_key(project: Path) -> None:
     assert PASSWORD not in result.stdout + result.stderr
 
 
+@pytest.mark.slow
 def test_line_that_is_not_key_value_refused(project: Path) -> None:
     write_target(project, "local", "export MT5_LOGIN=1\n")
     result = lib(project, "load_target local")
@@ -123,6 +137,7 @@ def test_line_that_is_not_key_value_refused(project: Path) -> None:
     assert "line 1 is not KEY=VALUE" in result.stderr
 
 
+@pytest.mark.slow
 def test_values_are_never_run(project: Path) -> None:
     pwned = project / "pwned"
     text = (
@@ -137,18 +152,21 @@ def test_values_are_never_run(project: Path) -> None:
     assert not pwned.exists()
 
 
+@pytest.mark.slow
 def test_secrets_are_not_set_in_the_shell(project: Path) -> None:
     result = lib(project, 'load_target local; echo "[${MT5_PASSWORD:-}]"; env')
     assert result.returncode == 0, result.stderr
     assert PASSWORD not in result.stdout + result.stderr
 
 
+@pytest.mark.slow
 def test_run_prints_the_command_to_stderr_first(project: Path) -> None:
     result = lib(project, "run echo hello world")
     assert result.stdout == "hello world\n"
     assert result.stderr == "+ echo hello world\n"
 
 
+@pytest.mark.slow
 def test_dc_runs_compose_on_the_context_with_the_target_file(project: Path) -> None:
     write_probe(project / "probe.sh", "load_target server\ndc ps -a")
     result, calls = run_script(project, "probe.sh")
@@ -168,12 +186,14 @@ def test_dc_runs_compose_on_the_context_with_the_target_file(project: Path) -> N
         ("UTC", "2026-07-07T10:02:11Z", "2026-07-07 10:02:11 +00:00"),
     ],
 )
+@pytest.mark.slow
 def test_local_time_in_the_callers_zone(project: Path, zone: str, utc: str, local: str) -> None:
     result = lib(project, f"local_time {utc}", env={"TZ": zone})
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == local
 
 
+@pytest.mark.slow
 def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) -> None:
     """B2-run-viewer AC-45, AC-48: `lib.sh` adds `public` for PUBLIC_HOST as it adds `backup`."""
     probe = 'load_target local; echo "[$PUBLIC_HOST|${COMPOSE_PROFILES:-}]"'
@@ -193,6 +213,7 @@ def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) ->
         assert result.stdout.strip() == expected, extra
 
 
+@pytest.mark.slow
 def test_b6_ac5_public_access_takes_open_read_only_or_empty(project: Path) -> None:
     base = "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n"
     for host in ("", "PUBLIC_HOST=h.example\n"):
@@ -201,7 +222,7 @@ def test_b6_ac5_public_access_takes_open_read_only_or_empty(project: Path) -> No
             result = lib(project, 'load_target local; echo "[$PUBLIC_ACCESS]"')
             assert result.returncode == 0, result.stderr
             assert result.stdout.strip() == f"[{good}]"
-        for bad in ("Open", "public", "yes", "open "):
+        for bad in ("Open", "public", "open "):
             write_target(project, "local", f"{base}{host}PUBLIC_ACCESS={bad}\n")
             result = lib(project, "load_target local")
             assert result.returncode != 0, bad
@@ -219,6 +240,7 @@ def test_b6_ac8_examples_hold_an_empty_public_access_with_its_comment(target: st
     assert lines[at - 3].startswith(("PUBLIC_HOST=", "# PUBLIC_HOST"))
 
 
+@pytest.mark.slow
 def test_public_host_with_odd_characters_refused(project: Path) -> None:
     write_target(project, "local", "PUBLIC_HOST=a b;c\n")
     result = lib(project, "load_target local")

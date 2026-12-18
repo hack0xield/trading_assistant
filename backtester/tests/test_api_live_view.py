@@ -5,10 +5,13 @@ AC-29; D-4, D-6)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from api_server import api_client
+import pytest
+from api_server import api_client, unchanged
+from fastapi.testclient import TestClient
 from test_api_runs import METRICS, record
 
 from backtester.adapters.storage.run_files import LiveRunFiles
@@ -53,10 +56,11 @@ def index_row(run_id: str, body: dict) -> IndexRow:
     )  # fmt: skip
 
 
-def test_ac_17_ac_28_ac_29_running_runs_hold_position_and_terminal_off_since_and_filter(
-    tmp_path: Path,
-) -> None:
-    runs, db = tmp_path / "runs", tmp_path / "db" / "i.sqlite3"
+@pytest.fixture(scope="module")
+def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
+    """Five live runs and a backtest, one app over them; the tests only read (AC-16)."""
+    root = tmp_path_factory.mktemp("live_view")
+    runs, db = root / "runs", root / "db" / "i.sqlite3"
     runs.mkdir()
     files, index = LiveRunFiles(runs), SqliteRunIndex(db)
     started = [run_row(at(0), "started")]
@@ -74,27 +78,35 @@ def test_ac_17_ac_28_ac_29_running_runs_hold_position_and_terminal_off_since_and
         index.add(index_row(run_id, body))
     index.add(index_row(BACKTEST, {"status": "done"}))
     index.close()
-    client = api_client(runs_dir=runs, db_path=db)
+    with unchanged(root):
+        yield api_client(runs_dir=runs, db_path=db)
 
+
+OFF_SINCE = "2025-03-03T09:03:00Z"
+
+
+def test_ac_17_ac_28_running_runs_hold_position_and_terminal_off_since(
+    client: TestClient,
+) -> None:
     def run(run_id: str) -> dict:
         data = client.get(f"/api/v1/runs/{run_id}").json()
         return {"position": data["position"], "terminal_off_since": data["terminal_off_since"]}
 
-    off = "2025-03-03T09:03:00Z"
     assert run(FLAT) == {"position": None, "terminal_off_since": None}
     assert run(HELD) == {"position": POSITION, "terminal_off_since": None}
-    assert run(OFF) == {"position": None, "terminal_off_since": off}
+    assert run(OFF) == {"position": None, "terminal_off_since": OFF_SINCE}
     assert run(BACK) == {"position": None, "terminal_off_since": None}
     assert run(ENDED) == {"position": None, "terminal_off_since": None}  # not running (D-4)
 
     rows = {r["run_id"]: r for r in client.get("/api/v1/runs").json()["runs"]}
     assert rows[HELD]["position"] == POSITION and rows[HELD]["terminal_off_since"] is None
-    assert rows[OFF]["terminal_off_since"] == off and rows[OFF]["position"] is None
+    assert rows[OFF]["terminal_off_since"] == OFF_SINCE and rows[OFF]["position"] is None
     assert rows[BACK]["terminal_off_since"] is None
     assert rows[ENDED]["position"] is None and rows[ENDED]["terminal_off_since"] is None
     assert rows[BACKTEST]["position"] is None and rows[BACKTEST]["terminal_off_since"] is None
 
-    # AC-29: the running filter
+
+def test_ac_29_the_running_filter(client: TestClient) -> None:
     def ids(query: str) -> set[str]:
         return {r["run_id"] for r in client.get(f"/api/v1/runs?{query}").json()["runs"]}
 
@@ -106,11 +118,12 @@ def test_ac_17_ac_28_ac_29_running_runs_hold_position_and_terminal_off_since_and
     assert body["total"] == 2 and len(body["runs"]) == 1
     assert client.get("/api/v1/runs?running=true&status=stopped").json()["total"] == 0
 
-    # AC-4: the log, newest first with sort=desc
+
+def test_ac_4_the_log_newest_first_with_sort_desc(client: TestClient) -> None:
     shown = client.get(f"/api/v1/runs/{OFF}/log").json()["log"]
-    assert [r["time"] for r in shown] == ["2025-03-03T09:00:00Z", "2025-03-03T09:03:00Z"]
+    assert [r["time"] for r in shown] == ["2025-03-03T09:00:00Z", OFF_SINCE]
     newest = client.get(f"/api/v1/runs/{OFF}/log?sort=desc&limit=1").json()
-    assert [r["time"] for r in newest["log"]] == ["2025-03-03T09:03:00Z"]
+    assert [r["time"] for r in newest["log"]] == [OFF_SINCE]
     assert newest["total"] == 2
 
 

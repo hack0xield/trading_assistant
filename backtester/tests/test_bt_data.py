@@ -241,13 +241,11 @@ class Zeros(io.RawIOBase):
         return b"0" * n
 
 
-@pytest.mark.slow
 def test_too_large_from_stdin(paths: Paths, capsys) -> None:
     code, _, err = bt(capsys, "import", "vix", "-", stdin=Zeros(200_000_001))
     assert (code, err) == (1, "file too large: 200.1 MB > 200 MB\n")
 
 
-@pytest.mark.slow
 def test_too_large_file(paths: Paths, capsys) -> None:
     path = paths.root / "big.csv"
     with open(path, "wb") as f:

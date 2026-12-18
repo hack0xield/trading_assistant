@@ -20,6 +20,7 @@ import anyio
 import httpx
 import pytest
 import uvicorn
+from api_server import unchanged
 from fakes import calendar_rows, store_calendar
 from mcp import Client
 from mcp_harness import McpApp, mcp_app
@@ -89,10 +90,11 @@ def app_files(root: Path) -> dict[str, Path]:
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[McpApp]:
-    kwargs = app_files(tmp_path_factory.mktemp("mcp"))
+    root = tmp_path_factory.mktemp("mcp")
+    kwargs = app_files(root)
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("BT_TIER_N", "1")
-        with mcp_app(web_base_url=BASE, now=lambda: NOW, **kwargs) as app:
+        with unchanged(root), mcp_app(web_base_url=BASE, now=lambda: NOW, **kwargs) as app:
             yield app
 
 

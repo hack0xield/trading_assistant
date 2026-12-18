@@ -11,8 +11,10 @@ JSON Schema cannot state are checked after it: a dataset listed twice, `period.f
 
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -496,7 +498,12 @@ def config_file_problem(
 JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema"
 
 
+@cache
+def _config_schema(strategy: type[Strategy]) -> dict:
+    return {"$schema": JSON_SCHEMA} | config_model(strategy).model_json_schema()
+
+
 def config_schema(strategy: type[Strategy]) -> dict:
     """The JSON Schema (draft 2020-12) of the type's whole config, from the model that checks
-    `bt run` configs (AC-29–AC-31, D-7)."""
-    return {"$schema": JSON_SCHEMA} | config_model(strategy).model_json_schema()
+    `bt run` configs (AC-29–AC-31, D-7). Built once per type; each caller gets its own copy."""
+    return deepcopy(_config_schema(strategy))

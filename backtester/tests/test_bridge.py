@@ -400,7 +400,6 @@ def test_too_many_bars(server: Server, fake: FakeMt5) -> None:
     assert (status, body) == (422, {"error": "too many rows: 100001 > 100000, split the range"})
 
 
-@pytest.mark.slow
 def test_bars_at_the_limit(server: Server, fake: FakeMt5) -> None:
     fake.rates["EURUSD"] = [rate(T0 + 60 * i) for i in range(100_000)]
 
@@ -412,7 +411,6 @@ def test_bars_at_the_limit(server: Server, fake: FakeMt5) -> None:
     assert len(body["result"]) == 100_000
 
 
-@pytest.mark.slow
 def test_too_many_ticks(server: Server, fake: FakeMt5) -> None:
     fake.ticks["EURUSD"] = [{"time_msc": T0 * 1000, "bid": 1.1, "ask": 1.2}] * 1_000_001
 

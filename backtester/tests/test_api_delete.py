@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from api_server import api_client
+from api_server import api_client, unchanged
 from fastapi.testclient import TestClient
 from test_api_delete_config import R1, Rig, config
 from test_api_delete_config import URL as CONFIG_URL
@@ -34,9 +34,8 @@ def index_row(run_id: str, sha: str) -> IndexRow:
                     "H1", "2025-03-03", "2025-03-03", "admin", sha * 64, 2, 50.0)  # fmt: skip
 
 
-@pytest.fixture
-def paths(tmp_path: Path) -> tuple[Path, Path]:
-    runs, db = tmp_path / "runs", tmp_path / "db" / "index.sqlite3"
+def make_paths(root: Path) -> tuple[Path, Path]:
+    runs, db = root / "runs", root / "db" / "index.sqlite3"
     index = SqliteRunIndex(db)
     for run_id, sha in ((GONE, "a"), (KEPT, "b")):
         RunFiles(runs).write(
@@ -47,14 +46,35 @@ def paths(tmp_path: Path) -> tuple[Path, Path]:
     return runs, db
 
 
-@pytest.fixture
-def api(paths: tuple[Path, Path], tmp_path: Path) -> TestClient:
+def make_api(paths: tuple[Path, Path], root: Path) -> TestClient:
     runs, db = paths
-    (tmp_path / "strategies" / "sample_ma_cross").mkdir(parents=True)
+    (root / "strategies" / "sample_ma_cross").mkdir(parents=True)
     return api_client(
         bridge_url=f"http://127.0.0.1:{free_port()}", brokers_dir=BROKERS, runs_dir=runs,
-        db_path=db, strategies_dir=tmp_path / "strategies",
+        db_path=db, strategies_dir=root / "strategies",
     )  # fmt: skip
+
+
+@pytest.fixture
+def paths(tmp_path: Path) -> tuple[Path, Path]:
+    return make_paths(tmp_path)
+
+
+@pytest.fixture
+def api(paths: tuple[Path, Path], tmp_path: Path) -> TestClient:
+    return make_api(paths, tmp_path)
+
+
+@pytest.fixture(scope="module")
+def shared(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[TestClient, tuple[Path, Path]]]:
+    """One app for the tests that delete nothing (AC-16)."""
+    root = tmp_path_factory.mktemp("delete")
+    paths = make_paths(root)
+    app = make_api(paths, root)
+    with unchanged(root):
+        yield app, paths
 
 
 @pytest.fixture
@@ -102,9 +122,9 @@ def test_ac39_delete_removes_the_run_from_files_lists_and_tier_counts(
     "run_id", [MISSING, GONE.lower(), ".partial", "01JFZ0000000000000000002AI"]
 )
 def test_ac40_a_bad_or_unknown_id_is_404_and_deletes_nothing(
-    api: TestClient, paths: tuple[Path, Path], run_id: str
+    shared: tuple[TestClient, tuple[Path, Path]], run_id: str
 ) -> None:
-    runs, _ = paths
+    api, (runs, _) = shared
     before = sorted(p.name for p in runs.iterdir())
     r = api.delete(f"/api/v1/runs/{run_id}")
     assert (r.status_code, r.json()) == (404, {"detail": f"run not found: {run_id}"})
@@ -190,7 +210,8 @@ def test_two_deletes_of_one_run_at_once_remove_only_it(
 # AC-42
 
 
-def test_ac42_access_says_writes_are_allowed(api: TestClient) -> None:
+def test_ac42_access_says_writes_are_allowed(shared: tuple[TestClient, tuple[Path, Path]]) -> None:
+    api = shared[0]
     r = api.get("/api/v1/access")
     assert (r.status_code, r.json()) == (200, {"writes": True})
 

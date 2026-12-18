@@ -14,6 +14,7 @@ PROJECT = Path(__file__).resolve().parent.parent
 FILE = PROJECT / "web" / "openapi.json"
 
 
+@pytest.mark.slow  # FastAPI builds the whole schema: about 0.2 s, on inputs it cannot shrink
 def test_web_openapi_json_matches_the_app() -> None:
     assert FILE.read_text(encoding="utf-8") == schema_text(), (
         "web/openapi.json is stale: run `uv run python -m backtester.entrypoints.openapi"
@@ -33,8 +34,11 @@ def test_module_prints_the_schema() -> None:
     assert out == schema_text()
 
 
+# The tests below read the file; `test_web_openapi_json_matches_the_app` keeps it equal to the app.
+
+
 def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
-    paths = json.loads(schema_text())["paths"]
+    paths = json.loads(FILE.read_text(encoding="utf-8"))["paths"]
     assert set(paths["/api/v1/runs/{run_id}"]) == {"get", "delete"}  # B2-run-panels AC-39
     for path in (
         "/api/v1/runs/{run_id}/trades",
@@ -53,7 +57,7 @@ def test_schema_has_the_run_endpoints_and_no_spa_route() -> None:
 
 
 def test_chart_schema_is_declared_although_it_skips_validation() -> None:
-    schema = json.loads(schema_text())
+    schema = json.loads(FILE.read_text(encoding="utf-8"))
     chart = schema["paths"]["/api/v1/runs/{run_id}/chart"]["get"]["responses"]["200"]
     ref = chart["content"]["application/json"]["schema"]["$ref"]
     assert ref.endswith("/ChartOut")

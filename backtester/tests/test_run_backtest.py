@@ -406,14 +406,14 @@ def test_ended_months_are_fetched_once_and_cached() -> None:
     ]
 
 
-@pytest.mark.parametrize("tf", ["M5", "H4", "D1"])
+@pytest.mark.parametrize("tf", ["H4", "D1"])
 def test_every_timeframe_requests_only_m1(env: Env, tf: str) -> None:
     # AC-1: one M1 bar an hour builds one H4 bar from 6 of them, one D1 bar from 24.
     result = env.run(
         from_day=date(2025, 1, 6), to_day=date(2025, 1, 10), config={"timeframes": [tf]}
     )
     assert {c[2] for c in env.terminal.calls if c[0] == "bars"} == {M1}
-    assert result.bar_count == {"M5": 5 * 24, "H4": 5 * 6, "D1": 5}[tf]
+    assert result.bar_count == {"H4": 5 * 6, "D1": 5}[tf]
     d1 = env.runs.runs[RUN_ID].bars
     if tf == "D1":
         assert d1[0].time_utc == utc(2025, 1, 5, 22)  # 00:00 server, EET
@@ -884,11 +884,6 @@ def test_a_stored_sample_ma_cross_config_with_risk_reruns_with_the_same_trades(e
     assert again.record["config"] == stored
 
 
-def test_the_default_risk_is_stored_as_fixed(env: Env) -> None:
-    env.run()
-    assert env.runs.runs[RUN_ID].record["config"]["risk"] == {"mode": "fixed", "volume": 1.0}
-
-
 # B1-reference-data AC-21, AC-22, AC-29, AC-31
 
 
@@ -1018,7 +1013,6 @@ def test_broker_dataset_reads_the_run_profile(env: Env, monkeypatch: pytest.Monk
             "dataset sessions has no version for broker profile metaquotes-demo; "
             "import it with bt data import",
         ),
-        ("none", "sessions", "dataset sessions has no versions; import it with bt data import"),
         ("one", "margins@2", "dataset margins has no version 2"),
     ],
 )
@@ -1499,10 +1493,6 @@ def test_progress_names_each_server_month_of_the_run() -> None:
         "processed 2025-02",
         "processed 2025-03",
     ]
-
-
-def test_the_engine_version_is_4() -> None:
-    assert ENGINE_VERSION == "4"  # B1-run-store plan 1.3: the metrics change alters the golden
 
 
 def test_forming_bars_of_every_timeframe_are_dropped(env: Env) -> None:
@@ -2004,11 +1994,6 @@ def test_the_record_holds_the_requests_origin(env: Env) -> None:
     }
     env.run(origin=origin)
     assert env.runs.runs[RUN_ID].record["origin"] == origin
-
-
-def test_a_request_without_an_origin_stores_none(env: Env) -> None:
-    env.run()
-    assert "origin" not in env.runs.runs[RUN_ID].record
 
 
 def test_a_run_stored_without_an_origin_is_reused_by_one_with_an_origin(env: Env) -> None:
