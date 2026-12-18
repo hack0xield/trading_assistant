@@ -1,6 +1,6 @@
 # B6: Test speed: the fast tier back within its budget, a leaner slow tier
 
-- Status: in progress
+- Status: done
 - Stage: — (no stage item and no roadmap row, founder 2026-12-18; `backtester/main-spec` 8.8 row 41) — Done when: the criteria hold on `main`; nothing to deploy.
 - Supersedes: —
 
