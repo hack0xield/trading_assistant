@@ -10,6 +10,7 @@ Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `py
 ## Commands
 - Install: `uv sync`
 - Test: `uv run pytest` · tests that need the `mt5` container: `uv run pytest -m mt5` (needs `deploy/targets/local.env`; about 2 min; deletes and recreates the `backtester_mt5-terminal` volume)
+- Never pass a bare `-m "not slow"`: it replaces `addopts`' `-m "not mt5"`, so the `mt5` tests run and recreate that volume. Write `-m "not slow and not mt5"` (or `"slow and not mt5"`), as `check.sh` does.
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
 - All checks, check-only: `./check.sh` (fast tier, 50 s) or `./check.sh --full` (adds `slow`, then a web build and the whole e2e suite, 500 s) (ruff, ruff format, import-linter, pytest, and `npm run check` in `web/` beside them, reported last; stops at the first failure; needs `npm ci` in `web/` once)
 

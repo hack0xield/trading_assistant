@@ -71,7 +71,7 @@ An idempotent `deploy/bootstrap.sh <target>`, run from the founder's machine: it
 
 1. The SSH user of the target file (`trading` on the server, B0-deploy-skeleton D-7) has the founder's SSH key and is in the `docker` group; the script refuses to turn off password login when the user has no key. That group is root-equivalent, so the key is the server's real lock.
 2. sshd: key login only, no root login, no passwords.
-3. ufw: deny incoming, allow SSH; 80 and 443 only if 4.2 chose public access. Use the provider's cloud firewall too if it has one: it applies before Docker's rules.
+3. ufw: deny incoming, allow SSH; 80 and 443 only if 4.2 chose public access. Use the provider's cloud firewall too if it has one: it applies before Docker's rules. The server's Vultr Firewall Group allowed only SSH, so 80/443 never reached the host whatever ufw said: a new public port needs a rule in the group too, then a rerun of `bootstrap.sh` (B2-run-viewer AC-45, AC-49).
 4. `unattended-upgrades` for security updates, with no automatic reboot. Reboots happen by hand, outside trading hours.
 5. Docker Engine and the compose plugin from Docker's apt repository, `daemon.json` (2.6), `systemctl enable --now docker`.
 6. Swap of at least 2 GB if RAM is under 8 GB: Wine and the terminal spike at start.
