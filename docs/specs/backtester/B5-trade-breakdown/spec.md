@@ -1,6 +1,6 @@
 # B5: Trade breakdown: P&L and win rate by hour, weekday, session and direction
 
-- Status: draft
+- Status: done
 - Stage: `B5.11` — Done when: deployed and running on the server (ARCH-2.5); B5 has no stage-wide "Done when".
 - Sources: `roadmap-backtester.md` B5.11 (split from B5.5); BTS-1.1, BTS-1.8, BTS-1.29, BTS-1.35, BTS-1.37, BTS-1.43; `B1-shared-parts` AC-8 (session hours); `roadmap-backtester.md` B4.15 (the v1 contract: `B4-api` AC-31–AC-33, `B4-mcp` D-1, AC-19); the founder's interview, 2026-12-22.
 - Supersedes: —
