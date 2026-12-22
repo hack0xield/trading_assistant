@@ -1,6 +1,6 @@
 # ATR Zone E50 (`atr_zone_e50`)
 
-The founder's second strategy, a second B1.32 reference type. It keeps the E50 idea of `margin_zone_e50`, but builds zones from the H4 ATR instead of CME margins, signals on H1 closes and enters with a limit order. Source: the founder's files in `source/`, received 2026-12-16; the founder calls it "E50 H1 SHORT-only v2 — MZ50 / SL70". Revision 2, "E50 Gold — Variant D", received 2026-12-17: the same method with no position limit and an optional filter of early anchor updates (1.7).
+The founder's second strategy, a second B1.32 reference type. It keeps the E50 idea of `margin_zone_e50`, but builds zones from the H4 ATR instead of CME margins, signals on H1 closes and enters with a limit order. Source: the founder's files in `source/`, received 2026-12-16; the founder calls it "E50 H1 SHORT-only v2 — MZ50 / SL70". Revision 2, "E50 Gold — Variant D", received 2026-12-17: the same method with no position limit and an optional filter of early anchor updates (1.7). Revision 3, "E50 MZ75 / 24H", files dated 2026-12-18, received 2026-12-20: Variant D with a longer take profit, MZ75, and a 24-hour timer from the first touch of MZ50 (1.8).
 
 ## 1. Method in brief
 
@@ -11,6 +11,7 @@ The founder's second strategy, a second B1.32 reference type. It keeps the E50 i
 - **1.5** Exit: take profit at `MZ50` (v2) or `MZ0` (v1); stop loss at a fraction of the entry-to-`MZ100` distance beyond the entry (70 % in v2, 100 % in v1). No early exit.
 - **1.6** The source trades SHORT only, on XAUUSD; long trades mirror it (7.6).
 - **1.7** Revision 2, Variant D: every signal places its own limit, and each fill is its own position with its own stops, so several positions can be open at once (up to 9 in the reference). An optional filter skips signals on the first four anchor updates of a rising H4 swing. The zones, the signal, the entry and the exits of revision 1 are unchanged (3.27–3.34).
+- **1.8** Revision 3, MZ75 / 24 h: Variant D, with and without the filter, with one exit change. A position no longer takes profit at `MZ50`: the first touch of `MZ50` starts a 24-hour timer, and the position closes at `MZ75` (three quarters of the way from `MZ0` to `MZ100`), at its unchanged stop loss, or at market when the timer runs out. Signals, orders and entries are those of revision 2 (3.35–3.43).
 
 ## 2. Source files
 
@@ -50,6 +51,21 @@ Revision 2, all in `source/E50_GOLD_VARIANT_D_BROWSER/`:
 - **2.4** Revision 2 does not change revision 1: its copies of revision 1's code and data are byte-identical to `source/E50_H1_MZ50_SL70_v2/` (checked, and every file matches `MANIFEST.sha256`). `runs/` and `runs/validation_reference/` hold equal CSVs.
 - **2.5** Where the RULES text and `e50_gold_variant_d.py` differ in detail, the code wins, as in 2.2.
 - **2.6** The figures of `RESEARCH_DECISIONS_RU.md` on the holdout, partial close with break-even, a limit of 2 positions ("variant B") and the loss pattern come from the founder's experiments EXP_001–EXP_005, whose code is not in the package. Only D and D without updates 1–4 can be reproduced (3.32).
+
+Revision 3, in `source/E50_MZ75_24H/`: two near-identical tester folders, `D1_NO_FILTER` (D) and `D2_ANCHOR_1_4` (D without updates 1–4). Each holds:
+
+| File | What | Language |
+|---|---|---|
+| `README_RU.md` | The rules of the folder's variant, its data and the model's limits | Russian; English: [D1](source/eng/E50_MZ75_24H/D1_NO_FILTER/README_RU.md), [D2](source/eng/E50_MZ75_24H/D2_ANCHOR_1_4/README_RU.md) |
+| `README_FIXES_RU.md` | What the founder fixed in the testers, the re-run figures, open points | Russian; [English](source/eng/E50_MZ75_24H/D1_NO_FILTER/README_FIXES_RU.md) |
+| `e50_mz75_24h_engine.py` | The strategy: Variant D's signals and orders with the MZ75 / 24 h exit, the new measures; the founder's experiment "E50_EXP_005 experiment 1" | Python |
+| `e50_gold_variant_d.py`, `e50_atr_backtest.py`, `E50_H1_SHORT_ONLY_EXPERIMENTAL_v2_MZ50_SL70.py`, `XAUUSDb_*.csv` | Revisions 1 and 2's code and data, imported by the engine | Python, CSV |
+| `run_tester.py`, `app.py`, `START_TESTER.bat`, `requirements.txt`, `.streamlit/config.toml` | A Streamlit tester: runs the folder's variant, a per-trade M1 chart with the timer, tables; not part of the method | Python |
+| `runs/D1_no_filter_*.csv`, `runs/D2_anchor_1_4_*.csv` | Reference outputs: trades, signals, orders, summary | CSV |
+
+- **2.7** Revision 3 changes no earlier file: its copies of revisions 1 and 2's code and data are byte-identical to `source/E50_GOLD_VARIANT_D_BROWSER/`, and its signals and orders CSVs are byte-identical to revision 2's `runs/D_baseline_*` and `runs/D_no_first4_*` (checked 2026-12-20). The two folders differ only in `run_tester.py` (`FILTER_ENABLED`), the README's title and mode line, and the theme colour.
+- **2.8** Where `README_RU.md` and `e50_mz75_24h_engine.py` differ in detail, the code wins, as in 2.2.
+- **2.9** The package came as `docs/strategies/1/`; it was moved here unchanged.
 
 ## 3. Method in detail
 
@@ -122,6 +138,25 @@ Times are the founder's broker server time, as in the CSVs. Item numbers are ref
 - **3.33** New measures: max open positions, the most positions open at once, counted on M1 bars from the entry bar to the exit bar; peak open risk, the largest sum over the positions open on one M1 bar of `(SL − entry) × 100` USD. The tester also writes a counterfactual: each blocked signal joined by signal time with D's trade, if any (72 of 96 would have filled: 36 TP, 36 SL, +3,911.76 USD).
 - **3.34** Left out on purpose (RULES §7): partial close 30 % with break-even at 50 %, other break-even rules, blocking a zone's later signals after its first stop loss, any classifier of mixed market structure.
 
+### Revision 3: MZ75 / 24 h
+
+- **3.35** Signals, the anchor-update filter, orders, fills and stop losses are revision 2's (3.27–3.31), with v2's parameters (SL fraction 0.70). Only the take profit changes.
+- **3.36** `MZ75 = MZ0 + 0.75 × (MZ100 − MZ0)`, for a SHORT zone `A − 2.375 × ATR_c`. At the fill, if not `SL > entry > MZ50 > MZ75`, the trade is dropped (`invalid_after_fill`).
+- **3.37** Before the touch, at each M1 bar from the fill's own bar: `ask high ≥ SL` closes at the stop (3.20); else `ask low ≤ MZ50` is the first touch: the timer starts at that bar's time (its open), and if the same bar's `ask low ≤ MZ75` the position closes at `min(ask open, MZ75) + slippage` (`MZ75`).
+- **3.38** After the touch, at each later M1 bar, in this order: `ask high ≥ SL` closes at the stop; `ask low ≤ MZ75` closes at `min(ask open, MZ75) + slippage` (`MZ75`); the first bar whose time is at least the touch time + 24 h closes at its ask close + slippage (`TIME_24H`). The 24 h are calendar time, weekends and gaps included.
+- **3.39** Since `MZ75` lies beyond `MZ50`, price cannot reach `MZ75` without touching `MZ50` in the same bar or earlier. So the rule is the same as a take profit at `MZ75` from the fill plus a close at market 24 h after the first touch of `MZ50` (an observation, not the founder's wording).
+- **3.40** No break-even, partial close or stop move. At the end of the data a position closes at the last ask close + slippage (`END_OF_DATA`).
+- **3.41** Records: trades add `trade_no`, `mz50`, `mz75`, `extension_start_time` (the touch), `duration_min` (exit − entry, calendar minutes) and `extension_duration_min` (exit − touch); the summary counts exits by reason and adds two floating drawdowns. Both mark every open position to market on each M1 bar: "close" at the ask close, "M1 adverse" at the ask high; an exit bar's P&L counts as realized only. The adverse figure measures its peak on the adverse curve too, so it is not a bound on the close figure (D: −54,033 against −54,832).
+- **3.42** Reference, revision 3 on the included data, USD at 100 oz; signals and orders as 3.32:
+
+| Run | Trades | MZ75 / SL / TIME_24H | Win rate | PF | Net USD (price units) | Max closed DD | Max floating DD, close / M1 adverse | Max open positions | Peak open risk |
+|---|---|---|---|---|---|---|---|---|---|
+| D1, D with MZ75 / 24 h | 121 | 77 / 43 / 1 | 64.46 % | 2.1598 | 225,891.66 (2,258.92) | −34,297.85 | −54,832.34 / −54,033.34 | 9 | 31,570.70 |
+| D2, D without updates 1–4, with MZ75 / 24 h | 49 | 42 / 7 / 0 | 85.71 % | 8.7655 | 210,349.06 (2,103.49) | −18,858.59 | −29,411.50 / −28,382.50 | 9 | 27,923.34 |
+
+- **3.43** Against revision 2 (checked 2026-12-20, trade by trade on `order_id`): the same trades with the same entries and the same stop losses; of D's 78 take profits, 77 reached `MZ75` (a median 17 minutes after the touch, at most 1,409) and one closed on the timer (2026-04-09 21:56, +8.93 instead of +75.21 price units). No take profit of D became a stop loss. Net in price units +18.6 % for D1 and +12.7 % for D2.
+- **3.44** The founder's open points (`README_FIXES_RU.md`): `Point = 0.01` for XAUUSDb is not checked against MT5; no commission or swap; a timer that runs out while the market is closed is not yet checked on a real case (by 3.38 it closes on the first bar after the reopen).
+
 ## 4. Variants
 
 v1 and v2 are configs of this one type (1.4 of the strategies README), with the parameters of 7.7.
@@ -133,6 +168,8 @@ v1 and v2 are configs of this one type (1.4 of the strategies README), with the 
 | v2 both **[P]** | `MZ50` | 0.70 | short and long | 1 | off |
 | D (revision 2) | `MZ50` | 0.70 | short | no limit | off |
 | D, no updates 1–4 (revision 2) | `MZ50` | 0.70 | short | no limit | updates 1–4 |
+| D1, MZ75 / 24 h (revision 3) | `MZ75`, or market 24 h after the first `MZ50` touch | 0.70 | short | no limit | off |
+| D2, no updates 1–4, MZ75 / 24 h (revision 3) | `MZ75`, or market 24 h after the first `MZ50` touch | 0.70 | short | no limit | updates 1–4 |
 
 ## 5. Inputs
 
@@ -143,6 +180,7 @@ v1 and v2 are configs of this one type (1.4 of the strategies README), with the 
 - **5.5** The replay check of 7.5 reads the founder's CSVs in `source/`.
 - **5.6** Revision 2 needs no new input: its data is revision 1's (2.4). Its replay reads `runs/validation_reference/`.
 - **5.7** Account: the source has no balance or margin, so its positions are never refused. On the engine (`B1-costs-margin`) 9 one-lot XAUUSD positions at about 4,000 need about 36,000 USD margin at 1:100, within the default 100,000 USD balance; a refused fill would be recorded as `insufficient_margin`.
+- **5.8** Revision 3 needs no new input: its data is revision 1's (2.7). Its replay reads `source/E50_MZ75_24H/*/runs/`.
 
 ## 6. Questions answered
 
@@ -173,9 +211,13 @@ The founder, 2026-12-17, while this README was written. Where an item here diffe
 
 - **8.1** One spec for B1.32 **[P]**: `docs/specs/backtester/B1-atr-zone-e50/`, covering the Wilder ATR, the ATR ZigZag, the type, its configs and the replay test.
 - **8.2** Done: `B1-atr-zone-e50` covers v1, v2 and v2 both.
-- **8.3** Revision 2 is not specified. **[P]** Two specs, in order: an engine spec for several positions in one direction (9.1), a new stage item; then a change to `B1-atr-zone-e50` for the filter, the D configs and D's replay (9.2–9.6). Next: the founder answers section 9, then the `spec-creator` interview.
+- **8.3** Revision 2: done, as two specs: `B1-independent-positions` (B1.39, the engine) and `B1-atr-zone-e50-variant-d` (the type's version 2, the filter, configs D, D without updates 1–4 and B, the replay). They answer section 9.
+- **8.4** Revision 3 is not specified. **[P]** One spec, `docs/specs/backtester/B1-atr-zone-e50-mz75/` under B1.32: the type's version 3, its configs and the replay (section 10). No engine spec is needed (10.3). Next: the founder answers section 10, then the `spec-creator` interview.
 
 ## 9. Revision 2: open questions
+
+Answered by the specs of 8.3; kept as asked.
+
 
 - **9.1** [NEEDS CLARIFICATION] Positions. The engine holds one net position per run (`B1-execution` D-3, 3.7): a second fill in its direction joins it at the average price, and its stops replace the position's. D needs each fill to keep its own stops. **[P]** A new engine setting `max_positions` (1 by default, as today; a number; or none for no limit): each entry fill opens its own position with its own stops and its own trade record; an entry against an open position stays rejected; an entry beyond the limit is rejected and recorded. This changes `B1-execution` D-3.
 - **9.2** [NEEDS CLARIFICATION] Configs. **[P]** `xauusd_d.json` (D) and `xauusd_d_no_first4.json`; variant B (2 positions, 2.6) is then only a parameter value, so `xauusd_b.json` too.
@@ -186,3 +228,17 @@ The founder, 2026-12-17, while this README was written. Where an item here diffe
 - **9.7** [NEEDS CLARIFICATION] Live runs. The MT5 demo account keeps each order as its own position, but the live runner treats the run's MT5 positions as one net position (`B3-live-runner` AC-17). **[P]** The engine spec covers live runs too: each simulated position maps to one MT5 position.
 - **9.8** An M1 bar that reaches both E50 and MZ0 stays as 6.2: 0 of D's 163 orders were ambiguous.
 - **9.9** Later: the holdout check, partial close with break-even, blocking a zone after its first stop loss (3.34), and the counterfactual report (9.5).
+
+## 10. Revision 3: open questions
+
+- **10.1** Type or config: revision 3 changes only the exit, so it is configs of this type, not a new type (1.4 of the strategies README). **[P]** The type's version 3, which adds the exit as parameters; with their defaults, v1, v2, D and B trade as before.
+- **10.2** [NEEDS CLARIFICATION] Parameters. **[P]** `take_profit` gains `mz75`; a new `mz50_timer_hours` (number 0–720, default 0 = off, category `Exit`): above 0, a position whose price first reaches `MZ50` closes at market that many hours later. A config with `mz50_timer_hours` above 0 and `take_profit` `mz0` or `mz50` is refused, since the take profit comes first.
+- **10.3** Engine: nothing new. Each position carries its own stop loss and take profit from the order (`B1-independent-positions`), and `close` names one position (its AC-9). The type now closes positions itself, which changes `B1-atr-zone-e50` AC-20 and `B1-atr-zone-e50-variant-d` AC-14 (5.4 notes).
+- **10.4** [NEEDS CLARIFICATION] Timer clock. The shared time stop (`B1-shared-parts` AC-21) counts bars from the fill, skipping weekends; the source counts calendar hours from the touch. **[P]** The type's own rule in calendar time, as the source; a shared part only when a second type needs it.
+- **10.5** [NEEDS CLARIFICATION] Touch price. **[P]** As the source: a short touches when the bar's ask low (bid low + the bar's spread) is at or below `MZ50`; a long when the bid high is at or above it. The touch bar may be the fill's own bar.
+- **10.6** [NEEDS CLARIFICATION] Timer exit. A strategy sees a bar only after the broker has processed it, so the close fills at the next M1 bar's open with slippage, not at the expiry bar's ask close; like 7.4, a cents-level difference. **[P]** Accept it. The trade's exit reason is `signal`, with a signal `timer: 24 h after MZ50`; a signal `MZ50 touched` records the start.
+- **10.7** [NEEDS CLARIFICATION] Floating drawdown (3.41). Our metrics hold the closed-trade drawdown only (`B1-run-store` D-6), and intrabar equity is `B5.6`. **[P]** Later, with `B5.6`; the replay compares closed-trade figures only.
+- **10.8** [NEEDS CLARIFICATION] Chart. **[P]** Add the level `MZ75`, and a marker at each touch whose text names the timer's end time. The founder's per-trade playback with a countdown is later (10.11).
+- **10.9** [NEEDS CLARIFICATION] Configs. **[P]** `xauusd_d_mz75.json` (D1) and `xauusd_d_no_first4_mz75.json` (D2): the D configs with `take_profit` `mz75` and `mz50_timer_hours` 24.
+- **10.10** [NEEDS CLARIFICATION] Replay. **[P]** Signals and orders as `B1-atr-zone-e50-variant-d` AC-17, AC-18 (the CSVs are identical, 2.7). Trades: at least 113 of 121 (D1) and 45 of 49 (D2) with the same entry time, exit time and reason (`MZ75` as `take_profit`, `SL` as `stop_loss`, `TIME_24H` as `signal` within one M1 bar), and the net in price units within 2 % of 2,258.92 and 2,103.49.
+- **10.11** Later: the floating drawdowns (10.7), the per-trade playback with the timer, the monthly table by exit month, MZ75 / 24 h with a position limit (variant B) or with long trades (possible by config, not tuned).

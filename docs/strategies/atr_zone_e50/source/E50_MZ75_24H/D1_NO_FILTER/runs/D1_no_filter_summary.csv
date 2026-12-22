@@ -1,0 +1,2 @@
+signals,blocked_first4,orders_placed,filled,unfilled_orders,MZ75,SL,TIME_24H,EOD,wins,losses,win_rate,gross_wins_usd,gross_losses_usd,net_usd,profit_factor,max_closed_trade_equity_dd_usd,max_concurrent_positions,peak_open_risk_model_usd,max_floating_dd_close_usd,max_floating_dd_adverse_m1_usd
+163,0,163,121,42,77,43,1,0,78,43,0.6446280991735537,420665.1825684371,194773.51968062387,225891.6628878132,2.1597657795485485,-34297.85117656083,9,31570.69932843442,-54832.343362608255,-54033.34336260799
