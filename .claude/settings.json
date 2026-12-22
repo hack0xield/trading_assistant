@@ -11,7 +11,8 @@
       "source": {
         "source": "git",
         "url": "https://github.com/hack0xield/claude-sdd-marketplace.git"
-      }
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
