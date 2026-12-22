@@ -4,6 +4,7 @@
 - Stage: `B3.10` — Done when: "a strategy started from the UI trades on demo for a week unattended and its live view matches its log; a signal run's signals for that week match a backtest over the same week."
 - Supersedes: —
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-26
+- Changed later: B5-trade-breakdown (2026-12-22, after this spec was done): AC-1
 
 ## 1. Problem and motivation
 
@@ -39,7 +40,7 @@
 
 ### The Drift tab (B3.10)
 
-- **AC-1** WHEN `/runs/<run_id>` opens a live or signal run, the run viewer shall show the tabs Trades · Orders · Signals · Log · Drift · Run details; a backtest's viewer shall show no Drift tab. (covers `B3.10`)
+- **AC-1** WHEN `/runs/<run_id>` opens a live or signal run, the run viewer shall show the tabs Trades · Orders · Signals · Log · Drift · Run details; a backtest's viewer shall show no Drift tab. (covers `B3.10`) *Changed after this spec was done, by B5-trade-breakdown AC-14, 2026-12-22: the tabs are Trades · Orders · Signals · Log · Breakdown · Drift · Run details.*
 - **AC-2** WHILE the run has no replay, the Drift tab shall say that no drift check has been run and what one does (replays the run's period as a backtest and compares trade by trade). (covers `B3.10`)
 - **AC-3** WHILE writes are allowed (`GET /api/v1/access`) and the run has stored a bar after its start, the Drift tab shall show a `Check drift` button, or `Check again` once the run has a replay, whether the run is running or ended. (covers `B3.10`)
 - **AC-4** WHILE the run has stored no bar after its start, the Drift tab shall show the button of AC-3 disabled, with a note that there is nothing to compare yet. (covers `B3.10`)
