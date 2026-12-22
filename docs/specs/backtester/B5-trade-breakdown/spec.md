@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `B5.11` — Done when: deployed and running on the server (ARCH-2.5); B5 has no stage-wide "Done when".
-- Sources: `roadmap-backtester.md` B5.11 (split from B5.5); BTS-1.1, BTS-1.8, BTS-1.29, BTS-1.35, BTS-1.37, BTS-1.43; `B1-shared-parts` AC-8 (session hours); the founder's interview, 2026-12-22.
+- Sources: `roadmap-backtester.md` B5.11 (split from B5.5); BTS-1.1, BTS-1.8, BTS-1.29, BTS-1.35, BTS-1.37, BTS-1.43; `B1-shared-parts` AC-8 (session hours); `roadmap-backtester.md` B4.15 (the v1 contract: `B4-api` AC-31–AC-33, `B4-mcp` D-1, AC-19); the founder's interview, 2026-12-22.
 - Supersedes: —
 
 ## 1. Problem and motivation
@@ -36,7 +36,7 @@
 
 ### API
 
-- **AC-1** WHEN `GET /api/v1/runs/{run_id}/breakdown` names a stored run, the API shall answer 200 with `run_id`, `time_zone` (`zone`, the broker profile's server-time IANA zone, and `shift_hours`), `trades` (the number of the run's trades it counted) and the lists `by_hour`, `by_weekday`, `by_session` and `by_direction`, each entry holding its group key and the group's figures of AC-3. (covers `B5.11`, `BTS-1.29`)
+- **AC-1** WHEN `GET /api/v1/runs/{run_id}/breakdown` names a stored run, the API shall answer 200 with `run_id`, `time_zone` (`zone`, the broker profile's server-time IANA zone, and `shift_hours`; null when the run's record names no broker profile), `trades` (the number of the run's trades it counted) and the lists `by_hour`, `by_weekday`, `by_session` and `by_direction`, each entry holding its group key and the group's figures of AC-3. (covers `B5.11`, `BTS-1.29`)
 - **AC-2** The breakdown shall count every trade of the run's stored trades, the same set the run's key stats count, each trade in its groups by its entry time, never its exit time (D-4). (covers `B5.11`, `BTS-1.8`)
 - **AC-3** The breakdown shall give each group the figures `trades`; `wins` (trades with P&L above 0 USD); `win_rate` (wins over trades, rounded to 4 decimals, null with no trade); `net_usd` (the sum of the trades' P&L in USD, rounded to 2 decimals, 0 with no trade); and `profit_factor` (the sum of winning P&L over the sum of losing P&L as a positive number, rounded to 2 decimals, null with no losing trade), as `metrics.json` computes the run's own. (covers `B5.11`, `BTS-1.8`)
 - **AC-4** The breakdown's `by_hour` shall hold 24 entries with `hour` 0 to 23 in that order, each trade counted in the hour of its entry time in broker server time: the wall time of `time_zone.zone` plus `shift_hours` (D-2). (covers `B5.11`)
@@ -46,8 +46,9 @@
 - **AC-8** The breakdown's `by_hour`, `by_weekday` and `by_direction` groups shall each sum to the answer's `trades`, and the sum of their `net_usd`, rounded to 2 decimals, shall equal the run's `metrics.json` `net_usd`. (covers `B5.11`, `BTS-1.8`)
 - **AC-9** IF the named run has no trades, THEN the API shall answer 200 with `trades` 0 and every entry of AC-4–AC-7, each with 0 trades, 0 wins, 0 `net_usd` and null `win_rate` and `profit_factor`. (covers `B5.11`)
 - **AC-10** IF the `run_id` is not a run ID or names no stored run, THEN the API shall answer 404, as the other run endpoints do (`B2-run-panels` AC-8). (covers `B5.11`)
-- **AC-11** IF the run's broker profile is not among the known profiles, THEN the API shall answer 503 with a `detail` that names the missing profile, as the chart endpoint does. (covers `B5.11`)
+- **AC-11** IF the run's record names a broker profile that is not among the known profiles, THEN the API shall answer 503 with a `detail` that names the missing profile, as the chart endpoint does. (covers `B5.11`)
 - **AC-12** The breakdown shall change no file of the run folder, its result or its `record_sha256` (D-1). (covers `B5.11`, `B1.27`)
+- **AC-23** The file `backtester/contract/v1.json` shall also hold `GET /api/v1/runs/{run_id}/breakdown`, under the rules of `B4-api` AC-32, AC-33. (covers `B5.11`, `B4.15`)
 
 ### MCP
 
@@ -57,7 +58,7 @@
 
 - **AC-14** The run viewer shall show a Breakdown tab right after the Log tab, for a backtest, a live run and a signal run. (covers `B5.11`, `BTS-1.35`)
 - **AC-15** WHEN the Breakdown tab is open, the run viewer shall show four tables in this order: By session, By direction, By weekday, By hour, each with the columns group, trades, win rate, net P&L (USD) and profit factor, from the run's breakdown. (covers `B5.11`, `BTS-1.8`)
-- **AC-16** The Breakdown tab shall show win rate as a percentage with 2 decimals, net P&L in USD signed with its `profit` or `loss` colour and sign, profit factor with 2 decimals, and `—` for a null figure, as `DESIGN.md` formats the key stats. (covers `B5.11`)
+- **AC-16** The Breakdown tab shall show win rate as a percentage with 1 decimal, net P&L in USD signed with its `profit` or `loss` colour and sign, profit factor with 2 decimals, and `—` for a null figure, as `DESIGN.md` formats the key stats. (covers `B5.11`)
 - **AC-17** The By hour table shall show all 24 hours, and the By weekday table Monday to Friday, plus Saturday and Sunday only when they hold a trade. (covers `B5.11`)
 - **AC-18** The Breakdown tab shall name above its tables the zone the hours and weekdays are in (the broker's server-time zone), and under By session each session's hours as `B1-shared-parts` AC-8 gives them, with a note that a trade in two sessions counts in both. (covers `B5.11`)
 - **AC-19** IF the run has no trades, THEN the Breakdown tab shall show `No trades in this run.` and no tables. (covers `B5.11`)
@@ -74,6 +75,7 @@
 - 6.5 A run stored before this spec → has its breakdown, since it is worked out from its stored trades (D-1).
 - 6.6 A live run that has trades but is still running → only its closed trades count (AC-2, 3.6).
 - 6.7 A trade with P&L exactly 0 USD → counted in `trades`, neither a win nor a loss (AC-3).
+- 6.8 A live run refused before its broker profile resolved (live-start AC-6) → answers AC-9 with `time_zone` null; the tab shows AC-19.
 
 ## 7. Non-functional requirements
 
