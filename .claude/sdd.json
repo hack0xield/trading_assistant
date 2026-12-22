@@ -5,19 +5,6 @@
     "root": "docs",
     "overlay": "docs/README.md",
     "specs": "docs/specs",
-    "numbered": {
-      "BTS": "product-backtester.md",
-      "BIZ": "product.md",
-      "DEV": "roadmap.md",
-      "ARCH": "architecture.md"
-    },
-    "requirements": ["BTS", "BIZ"],
-    "roadmaps": ["roadmap-backtester.md", "roadmap-agents.md"],
-    "stage_letters": "AB",
-    "stageless": [
-      "\\bbugs_\\d{4}-\\d{2}-\\d{2}\\.md",
-      "^\\s*—.*main-spec`?\\s+8\\.8\\s+row\\s+\\d+"
-    ],
     "tooling_folder": "agent-workflow",
     "max_steps": 8,
     "readme_limit_kb": 25
