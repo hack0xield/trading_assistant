@@ -47,6 +47,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | Launch form, job page, Save as config | [B4-launcher](../docs/specs/backtester/B4-launcher/spec.md) |
 | `check.sh` tiers | [test-time-budgets](../docs/specs/agent-workflow/test-time-budgets/spec.md) |
 | Faster, leaner test suite | [B6-test-speed](../docs/specs/backtester/B6-test-speed/spec.md) |
+| Trade breakdown: Breakdown tab, `get_run_breakdown` | [B5-trade-breakdown](../docs/specs/backtester/B5-trade-breakdown/spec.md) |
 
 How the project is built and its building blocks: [main-spec](../docs/specs/backtester/main-spec.md).
 

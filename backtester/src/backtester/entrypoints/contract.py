@@ -29,6 +29,7 @@ OPERATIONS: tuple[tuple[str, str], ...] = (
     ("get", "/api/v1/runs"),
     ("get", "/api/v1/runs/{run_id}/summary"),
     ("get", "/api/v1/runs/{run_id}/trades"),
+    ("get", "/api/v1/runs/{run_id}/breakdown"),
     ("get", "/api/v1/runs/compare"),
     ("get", "/api/v1/jobs"),
     ("get", "/api/v1/jobs/{job_id}"),

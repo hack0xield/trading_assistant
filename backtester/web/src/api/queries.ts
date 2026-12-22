@@ -24,6 +24,7 @@ export type PriceSymbol = components["schemas"]["SymbolOut"];
 export type StrategyType = components["schemas"]["StrategyTypeOut"];
 export type Job = components["schemas"]["JobOut"];
 export type Drift = components["schemas"]["DriftOut"];
+export type Breakdown = components["schemas"]["BreakdownOut"];
 export type DriftRow = components["schemas"]["DriftRowOut"];
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 export type MtAccount = {
@@ -247,6 +248,19 @@ export function refreshTables(client: QueryClient, runId: string): void {
     });
     void client.invalidateQueries({ queryKey: [name, runId], predicate: isFirstNewest });
   }
+  // One answer, no pages: it loads again when the tab is open (B5-trade-breakdown AC-21).
+  void client.invalidateQueries({ queryKey: ["breakdown", runId] });
+}
+
+/** The run's trades by entry hour, weekday, session and direction (B5-trade-breakdown AC-1). */
+export function useBreakdown(runId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["breakdown", runId],
+    staleTime: Number.POSITIVE_INFINITY,
+    ...HELD_PAGE,
+    enabled,
+    queryFn: () => answer(() => api.GET("/api/v1/runs/{run_id}/breakdown", path(runId))),
+  });
 }
 
 /** One page of the log at `level` or above; its `counts` cover the whole log (AC-6, AC-16). */
