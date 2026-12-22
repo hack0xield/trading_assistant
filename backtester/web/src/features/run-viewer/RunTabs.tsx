@@ -15,6 +15,7 @@ import {
 } from "@/api/queries";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n";
+import { BreakdownTab } from "./BreakdownTab";
 import { DriftTab } from "./DriftTab";
 import { type LogRow, LogTab } from "./LogTab";
 import { type OrderRow, OrdersTable } from "./OrdersTable";
@@ -23,7 +24,7 @@ import { RunDetails } from "./RunDetails";
 import { SignalsTable } from "./SignalsTable";
 import { TradesTable } from "./TradesTable";
 
-export type TabId = "trades" | "orders" | "signals" | "log" | "drift" | "details";
+export type TabId = "trades" | "orders" | "signals" | "log" | "breakdown" | "drift" | "details";
 
 /** True below 768 px, where tables become two-line rows (AC-37). */
 export function useNarrow(): boolean {
@@ -51,7 +52,7 @@ export type LiveTables = { version: number; counts: RunStream["counts"] };
 
 const muted = "font-normal text-muted-foreground tabular-nums";
 
-/** Trades · Orders · Signals · Log · Drift (live and signal runs) · Run details under the chart (AC-20). Trades open first; the
+/** Trades · Orders · Signals · Log · Breakdown · Drift (live and signal runs) · Run details under the chart (AC-20). Trades open first; the
  * selected row's key highlights its row in the tab that has it (AC-26, AC-27). */
 export function RunTabs({
   runId,
@@ -163,6 +164,7 @@ export function RunTabs({
     ["orders", t("tab_orders"), total("orders")],
     ["signals", t("tab_signals"), total("signals")],
     ["log", t("tab_log"), logPage.data?.recorded === false ? undefined : logTotal],
+    ["breakdown", t("tab_breakdown"), undefined],
     ...(drifts ? [["drift", t("tab_drift"), undefined] as [TabId, string, undefined]] : []),
     ["details", t("tab_details"), undefined],
   ];
@@ -249,6 +251,9 @@ export function RunTabs({
           sort={first}
           counts={live?.counts.log}
         />
+      </TabsContent>
+      <TabsContent value="breakdown">
+        <BreakdownTab runId={runId} />
       </TabsContent>
       {drifts && (
         <TabsContent value="drift">

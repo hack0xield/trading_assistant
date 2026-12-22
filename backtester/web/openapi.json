@@ -291,6 +291,46 @@
         }
       }
     },
+    "/api/v1/runs/{run_id}/breakdown": {
+      "get": {
+        "summary": "Get Breakdown",
+        "description": "The trades' figures by entry hour, weekday, session and direction, computed from the\nstored trades on each request and never written (B5-trade-breakdown AC-1, D-1, D-2).",
+        "operationId": "get_breakdown_api_v1_runs__run_id__breakdown_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs/{run_id}/orders": {
       "get": {
         "summary": "Get Orders",
@@ -2694,6 +2734,318 @@
           "sha256"
         ],
         "title": "BarsInfoOut"
+      },
+      "BreakdownDirectionOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins",
+            "description": "trades with P&L above 0 USD"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate",
+            "description": "wins over trades, 4 decimals; null with no trade"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd",
+            "description": "the trades' P&L summed, USD, 2 decimals"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor",
+            "description": "winning P&L over losing P&L, 2 decimals; null with no losing trade"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Direction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "net_usd",
+          "profit_factor",
+          "direction"
+        ],
+        "title": "BreakdownDirectionOut"
+      },
+      "BreakdownHourOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins",
+            "description": "trades with P&L above 0 USD"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate",
+            "description": "wins over trades, 4 decimals; null with no trade"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd",
+            "description": "the trades' P&L summed, USD, 2 decimals"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor",
+            "description": "winning P&L over losing P&L, 2 decimals; null with no losing trade"
+          },
+          "hour": {
+            "type": "integer",
+            "title": "Hour",
+            "description": "0-23, broker server time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "net_usd",
+          "profit_factor",
+          "hour"
+        ],
+        "title": "BreakdownHourOut"
+      },
+      "BreakdownOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimeZoneOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the zone of hours and weekdays: broker server time; null when the run's record names no broker profile"
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades",
+            "description": "the run's trades counted"
+          },
+          "by_hour": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownHourOut"
+            },
+            "type": "array",
+            "title": "By Hour",
+            "description": "24 entries, hour 0 to 23"
+          },
+          "by_weekday": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownWeekdayOut"
+            },
+            "type": "array",
+            "title": "By Weekday",
+            "description": "7 entries, mon to sun"
+          },
+          "by_session": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownSessionOut"
+            },
+            "type": "array",
+            "title": "By Session",
+            "description": "asia, london, new_york, outside; sessions overlap"
+          },
+          "by_direction": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownDirectionOut"
+            },
+            "type": "array",
+            "title": "By Direction",
+            "description": "long, then short"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "time_zone",
+          "trades",
+          "by_hour",
+          "by_weekday",
+          "by_session",
+          "by_direction"
+        ],
+        "title": "BreakdownOut",
+        "description": "A run's trades grouped by entry hour, weekday, session and direction (B5-trade-breakdown\nAC-1); a trade counts in every session holding its entry, `outside` in none (D-3)."
+      },
+      "BreakdownSessionOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins",
+            "description": "trades with P&L above 0 USD"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate",
+            "description": "wins over trades, 4 decimals; null with no trade"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd",
+            "description": "the trades' P&L summed, USD, 2 decimals"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor",
+            "description": "winning P&L over losing P&L, 2 decimals; null with no losing trade"
+          },
+          "session": {
+            "type": "string",
+            "enum": [
+              "asia",
+              "london",
+              "new_york",
+              "outside"
+            ],
+            "title": "Session"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "net_usd",
+          "profit_factor",
+          "session"
+        ],
+        "title": "BreakdownSessionOut"
+      },
+      "BreakdownWeekdayOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins",
+            "description": "trades with P&L above 0 USD"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate",
+            "description": "wins over trades, 4 decimals; null with no trade"
+          },
+          "net_usd": {
+            "type": "number",
+            "title": "Net Usd",
+            "description": "the trades' P&L summed, USD, 2 decimals"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor",
+            "description": "winning P&L over losing P&L, 2 decimals; null with no losing trade"
+          },
+          "weekday": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ],
+            "title": "Weekday"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "net_usd",
+          "profit_factor",
+          "weekday"
+        ],
+        "title": "BreakdownWeekdayOut"
       },
       "BrokerProfileOut": {
         "properties": {
@@ -8097,6 +8449,26 @@
           "outliers"
         ],
         "title": "SymbolOut"
+      },
+      "TimeZoneOut": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "title": "Zone",
+            "description": "the broker profile's server-time IANA zone"
+          },
+          "shift_hours": {
+            "type": "integer",
+            "title": "Shift Hours",
+            "description": "hours added to the zone's wall time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "shift_hours"
+        ],
+        "title": "TimeZoneOut"
       },
       "Timeframe": {
         "type": "string",

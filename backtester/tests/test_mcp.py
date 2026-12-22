@@ -48,6 +48,7 @@ READ_TOOLS = [
     "get_run_summary",
     "compare_runs",
     "get_trades",
+    "get_run_breakdown",
     "list_datasets",
     "get_dataset_versions",
 ]

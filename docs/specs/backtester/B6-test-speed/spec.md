@@ -3,6 +3,7 @@
 - Status: done
 - Stage: — (no stage item and no roadmap row, founder 2026-12-18; `backtester/main-spec` 8.8 row 41) — Done when: the criteria hold on `main`; nothing to deploy.
 - Supersedes: —
+- Changed later: agent-workflow/sdd-plugin (2026-12-22, after this spec was done): AC-5, 8.2
 
 ## 1. Problem and motivation
 
@@ -48,7 +49,7 @@ Time (local 12-core machine, warm caches, nothing else running):
 
 Coverage kept:
 
-- **AC-5** WHEN `python3 .claude/hooks/ac-citations.py backtester/tests --base <base>` runs after the change, it shall report no missing citation and exit 0. (covers 2.5)
+- **AC-5** WHEN `python3 .claude/hooks/ac-citations.py backtester/tests --base <base>` runs after the change, it shall report no missing citation and exit 0. (covers 2.5) *Changed after this spec was done, by agent-workflow/sdd-plugin 7.2, 2026-12-22: the script is now the `sdd` plugin's `sdd-ac-citations` command, same arguments.*
 - **AC-6** WHEN the suite passes after the change, `git diff <base> -- backtester/tests/golden backtester/contract backtester/web/openapi.json` shall be empty. (covers 2.5)
 - **AC-7** The suite shall keep at least one `slow` end-to-end test for each entrypoint and ops script that has one on the base commit (`bt` subcommands, REST API, MCP, `mt5ctl`, `deploy.sh`, `check.sh` and the other scripts), as `test-time-budgets` AC-14 defines. (covers 2.5)
 - **AC-8** IF the change edits product code, THEN every API, MCP and CLI response shall stay as on the base commit, and the edit shall only make building or starting the app cheaper. (covers 2.1, 3.5)
@@ -91,7 +92,7 @@ Record and rules:
 ## 8. Inputs (provenance)
 
 - 8.1 Tier times and per-file test times — [deterministic: `check.sh` output and pytest `--durations`/`--junitxml` at `0ca6fa1`, 2026-12-18]
-- 8.2 Acceptance-criterion citations before and after — [reused: `.claude/hooks/ac-citations.py`, `test-time-budgets` AC-12]
+- 8.2 Acceptance-criterion citations before and after — [reused: `.claude/hooks/ac-citations.py`, `test-time-budgets` AC-12] *Changed after this spec was done, by agent-workflow/sdd-plugin 7.2, 2026-12-22: the script is now the `sdd` plugin's `sdd-ac-citations` command, same arguments.*
 - 8.3 Tier rules, `slow` marker and budgets — [reused: `test-time-budgets` AC-1–AC-14, D-1–D-4; `onion-architecture` Testing]
 - 8.4 Golden results and contract files — [reused: `backtester/tests/golden`, `backtester/contract/*.json`, `backtester/web/openapi.json`]
 

@@ -303,6 +303,29 @@
             "description": "The run's ID, a 26-character ULID.",
             "title": "Run Id",
             "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "get_run_breakdownArguments",
+        "type": "object"
+      },
+      "name": "get_run_breakdown"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "description": "The run's ID, a 26-character ULID.",
+            "title": "Run Id",
+            "type": "string"
           },
           "since": {
             "anyOf": [

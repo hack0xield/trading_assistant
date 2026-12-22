@@ -177,7 +177,8 @@ Improvements to finished stages, found in use; each item gets its own spec (foun
 - **B5.3** Tick-level backtests.
 - **B5.4** Monitoring and alerting for the service, including terminal health and demo account expiry.
 - **B5.10** Errors and warnings log in the web UI for the whole service: one list of recent errors and warnings from every source (failed runs, MT5 terminal and bridge, data fetches, backups and disk, live order rejects and reconnects), each with time, level, source and a link to its run, filterable to errors only. The service records these events where the API can read them (founder, 2026-12-11).
-- **B5.5** Extended analysis: P&L and win rate by hour, weekday, session and direction, Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison beyond B4.18 (equity overlay, trade by trade), portfolio view, image cards for chat, notebook export.
+- **B5.5** Extended analysis: Monte Carlo trade reshuffle, parameter sensitivity, baselines (random entry, buy-and-hold), run-vs-run comparison beyond B4.18 (equity overlay, trade by trade), portfolio view, image cards for chat, notebook export. P&L and win rate by hour, weekday, session and direction moved to B5.11 (founder, 2026-12-22).
+- **B5.11** Trade breakdown: P&L and win rate of a run's trades by entry hour, weekday, trading session and direction, in the run viewer and through the API and MCP (BTS-1.8, BTS-1.29) (founder, 2026-12-22).
 - **B5.6** Prop-challenge check: whether a strategy would pass a given firm's challenge rules. Skipped for now (BTS-1.17).
 - **B5.7** Login for more users: `user` and `admin` roles, per-user limits and per-user run visibility (BTS-1.22, ARCH-7.1).
 - **B5.8** Multi-symbol strategies: several instruments in one run on one account, with data aligned so no bar sees a later bar. Moved from B1.15 (founder, 2026-12-08): no known strategy needs it yet (`B1-strategy-sdk` D-1).

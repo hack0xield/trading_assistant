@@ -611,6 +611,18 @@ class RunReader:
             rows.append(row)
         return rows, total
 
+    def breakdown_trades(self, run_id: str) -> list[tuple[datetime, str, float]]:
+        """`(entry_time, direction, usd)` of every trade, read from only those columns of
+        `trades.parquet` (B5-trade-breakdown AC-2, plan 2.2); entry times are aware UTC."""
+        path = self._folder(run_id) / "trades.parquet"
+        rows: list[tuple[datetime, str, float]] = []
+        if not path.is_file():
+            return rows
+        for batch in _scan(path, ["entry_time", "direction", "usd"], None):
+            columns = (batch.column(i).to_pylist() for i in range(3))
+            rows.extend(zip(*columns, strict=True))
+        return rows
+
     def has_chart(self, run_id: str) -> bool:
         return (self._folder(run_id) / "bars.parquet").is_file()
 

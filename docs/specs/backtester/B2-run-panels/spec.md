@@ -12,6 +12,7 @@
 - Changed later: B3-live-view (2026-12-14, after this spec was done): AC-6, AC-17, AC-24
 - Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-20
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-17, AC-21, AC-22
+- Changed later: B5-trade-breakdown (2026-12-22, after this spec was done): AC-20
 
 ## 1. Problem and motivation
 
@@ -77,7 +78,7 @@
 
 ### Tabs and tables
 
-- **AC-20** The run viewer shall show tabs Trades · Orders · Signals · Log · Run details under the chart, each of the first four with its row count in muted text, the Log tab also with `⚠ <n>` for warnings and `✕ <n>` for errors when not 0; Trades shall be open first. (covers `B2.8`, `B2.13`, `BTS-1.35`) *Changed after this spec was done, by B3-drift-check AC-1, 2026-12-15: a live or signal run's viewer shows Trades · Orders · Signals · Log · Drift · Run details.*
+- **AC-20** The run viewer shall show tabs Trades · Orders · Signals · Log · Run details under the chart, each of the first four with its row count in muted text, the Log tab also with `⚠ <n>` for warnings and `✕ <n>` for errors when not 0; Trades shall be open first. (covers `B2.8`, `B2.13`, `BTS-1.35`) *Changed after this spec was done, by B3-drift-check AC-1, 2026-12-15: a live or signal run's viewer shows Trades · Orders · Signals · Log · Drift · Run details.* *Changed after this spec was done, by B5-trade-breakdown AC-14, 2026-12-22: a Breakdown tab follows the Log tab.*
 - **AC-21** WHEN the Trades tab is open, the run viewer shall show 50 trades a page with columns #, direction (`▲ Long` or `▼ Short`), entry time, entry, exit time, exit, volume, points, P&L USD, R and exit reason, with `⚠ ambiguous` after the reason of a flagged trade. (covers `B2.8`, `BTS-1.35`) *Changed after this spec was done, by B1-independent-positions AC-33, 2026-12-17: Position and Tag columns follow the exit reason where any trade has a value.*
 - **AC-22** WHEN the Orders tab is open, the run viewer shall show 50 order rows a page with columns order ID, time, event, type, side (`▲ Buy` or `▼ Sell`), volume, price, SL, TP, expires, fill price and reason. (covers `B2.8`, `BTS-1.35`) *Changed after this spec was done, by B1-independent-positions AC-33, 2026-12-17: Position and Tag columns follow the reason where any order row has a value.*
 - **AC-23** WHEN the Signals tab is open, the run viewer shall show 50 signals a page with columns #, time, name, price and text. (covers `B2.8`, `BTS-1.35`)

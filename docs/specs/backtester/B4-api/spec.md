@@ -11,6 +11,7 @@
 - Changed later: B3-live-view (2026-12-14, after this spec was done): D-3
 - Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-1
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-10
+- Changed later: B5-trade-breakdown (2026-12-22, after this spec was done): AC-31
 
 ## 1. Problem and motivation
 
@@ -98,7 +99,7 @@
 
 ### Contract v1 (B4.15)
 
-- **AC-31** The file `backtester/contract/v1.json` shall hold the OpenAPI schema of exactly these operations: `GET` `/api/v1/health`, `/api/v1/strategy-types`, `/api/v1/strategies`, `/api/v1/strategies/{type}/{name}`, `/api/v1/runs`, `/api/v1/runs/{run_id}/summary`, `/api/v1/runs/{run_id}/trades`, `/api/v1/runs/compare`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/events`; `POST` `/api/v1/jobs`, `/api/v1/jobs/{job_id}/cancel`; and, under `webhooks`, the event envelope of AC-24. (covers `B4.15`) *Changed after this spec was done, by `B4-mcp` AC-19 (D-4), 2026-12-13: `v1.json` also holds `GET /api/v1/data/datasets` and `GET /api/v1/data/datasets/{name}/{scope}`.*
+- **AC-31** The file `backtester/contract/v1.json` shall hold the OpenAPI schema of exactly these operations: `GET` `/api/v1/health`, `/api/v1/strategy-types`, `/api/v1/strategies`, `/api/v1/strategies/{type}/{name}`, `/api/v1/runs`, `/api/v1/runs/{run_id}/summary`, `/api/v1/runs/{run_id}/trades`, `/api/v1/runs/compare`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/events`; `POST` `/api/v1/jobs`, `/api/v1/jobs/{job_id}/cancel`; and, under `webhooks`, the event envelope of AC-24. (covers `B4.15`) *Changed after this spec was done, by `B4-mcp` AC-19 (D-4), 2026-12-13: `v1.json` also holds `GET /api/v1/data/datasets` and `GET /api/v1/data/datasets/{name}/{scope}`.* *Changed after this spec was done, by `B5-trade-breakdown` AC-23, 2026-12-22: `v1.json` also holds `GET /api/v1/runs/{run_id}/breakdown`.*
 - **AC-32** IF the API's generated schema, compared with `contract/v1.json`, removes or renames a path, operation, parameter or response field, makes a request field or parameter required that was not, changes a field's type, or drops an enum value, THEN `./check.sh` shall fail naming the path and the field. (covers `B4.15`)
 - **AC-33** IF the generated schema differs from `contract/v1.json` only by additions, THEN `./check.sh` shall fail saying the contract file is stale and naming the command that rewrites it; that command shall refuse to rewrite on a difference of AC-32. (covers `B4.15`)
 - **AC-34** WHEN an operation outside AC-31 changes (chart, orders, signals, log, full run, data, delete, MT5 spikes), the contract check shall not fail. (covers `B4.15`) *Changed after this spec was done, by `B4-mcp` AC-19, 2026-12-13: the two dataset reads of AC-31 are no longer outside it.*

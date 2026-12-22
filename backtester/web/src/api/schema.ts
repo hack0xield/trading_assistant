@@ -91,6 +91,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Breakdown
+         * @description The trades' figures by entry hour, weekday, session and direction, computed from the
+         *     stored trades on each request and never written (B5-trade-breakdown AC-1, D-1, D-2).
+         */
+        get: operations["get_breakdown_api_v1_runs__run_id__breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/orders": {
         parameters: {
             query?: never;
@@ -822,6 +843,162 @@ export interface components {
             last_utc: string | null;
             /** Sha256 */
             sha256: string;
+        };
+        /** BreakdownDirectionOut */
+        BreakdownDirectionOut: {
+            /** Trades */
+            trades: number;
+            /**
+             * Wins
+             * @description trades with P&L above 0 USD
+             */
+            wins: number;
+            /**
+             * Win Rate
+             * @description wins over trades, 4 decimals; null with no trade
+             */
+            win_rate: number | null;
+            /**
+             * Net Usd
+             * @description the trades' P&L summed, USD, 2 decimals
+             */
+            net_usd: number;
+            /**
+             * Profit Factor
+             * @description winning P&L over losing P&L, 2 decimals; null with no losing trade
+             */
+            profit_factor: number | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "long" | "short";
+        };
+        /** BreakdownHourOut */
+        BreakdownHourOut: {
+            /** Trades */
+            trades: number;
+            /**
+             * Wins
+             * @description trades with P&L above 0 USD
+             */
+            wins: number;
+            /**
+             * Win Rate
+             * @description wins over trades, 4 decimals; null with no trade
+             */
+            win_rate: number | null;
+            /**
+             * Net Usd
+             * @description the trades' P&L summed, USD, 2 decimals
+             */
+            net_usd: number;
+            /**
+             * Profit Factor
+             * @description winning P&L over losing P&L, 2 decimals; null with no losing trade
+             */
+            profit_factor: number | null;
+            /**
+             * Hour
+             * @description 0-23, broker server time
+             */
+            hour: number;
+        };
+        /**
+         * BreakdownOut
+         * @description A run's trades grouped by entry hour, weekday, session and direction (B5-trade-breakdown
+         *     AC-1); a trade counts in every session holding its entry, `outside` in none (D-3).
+         */
+        BreakdownOut: {
+            /** Run Id */
+            run_id: string;
+            /** @description the zone of hours and weekdays: broker server time; null when the run's record names no broker profile */
+            time_zone: components["schemas"]["TimeZoneOut"] | null;
+            /**
+             * Trades
+             * @description the run's trades counted
+             */
+            trades: number;
+            /**
+             * By Hour
+             * @description 24 entries, hour 0 to 23
+             */
+            by_hour: components["schemas"]["BreakdownHourOut"][];
+            /**
+             * By Weekday
+             * @description 7 entries, mon to sun
+             */
+            by_weekday: components["schemas"]["BreakdownWeekdayOut"][];
+            /**
+             * By Session
+             * @description asia, london, new_york, outside; sessions overlap
+             */
+            by_session: components["schemas"]["BreakdownSessionOut"][];
+            /**
+             * By Direction
+             * @description long, then short
+             */
+            by_direction: components["schemas"]["BreakdownDirectionOut"][];
+        };
+        /** BreakdownSessionOut */
+        BreakdownSessionOut: {
+            /** Trades */
+            trades: number;
+            /**
+             * Wins
+             * @description trades with P&L above 0 USD
+             */
+            wins: number;
+            /**
+             * Win Rate
+             * @description wins over trades, 4 decimals; null with no trade
+             */
+            win_rate: number | null;
+            /**
+             * Net Usd
+             * @description the trades' P&L summed, USD, 2 decimals
+             */
+            net_usd: number;
+            /**
+             * Profit Factor
+             * @description winning P&L over losing P&L, 2 decimals; null with no losing trade
+             */
+            profit_factor: number | null;
+            /**
+             * Session
+             * @enum {string}
+             */
+            session: "asia" | "london" | "new_york" | "outside";
+        };
+        /** BreakdownWeekdayOut */
+        BreakdownWeekdayOut: {
+            /** Trades */
+            trades: number;
+            /**
+             * Wins
+             * @description trades with P&L above 0 USD
+             */
+            wins: number;
+            /**
+             * Win Rate
+             * @description wins over trades, 4 decimals; null with no trade
+             */
+            win_rate: number | null;
+            /**
+             * Net Usd
+             * @description the trades' P&L summed, USD, 2 decimals
+             */
+            net_usd: number;
+            /**
+             * Profit Factor
+             * @description winning P&L over losing P&L, 2 decimals; null with no losing trade
+             */
+            profit_factor: number | null;
+            /**
+             * Weekday
+             * @enum {string}
+             */
+            weekday: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
         };
         /** BrokerProfileOut */
         BrokerProfileOut: {
@@ -2926,6 +3103,19 @@ export interface components {
             /** Outliers */
             outliers: number | null;
         };
+        /** TimeZoneOut */
+        TimeZoneOut: {
+            /**
+             * Zone
+             * @description the broker profile's server-time IANA zone
+             */
+            zone: string;
+            /**
+             * Shift Hours
+             * @description hours added to the zone's wall time
+             */
+            shift_hours: number;
+        };
         /**
          * Timeframe
          * @enum {string}
@@ -3361,6 +3551,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_breakdown_api_v1_runs__run_id__breakdown_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BreakdownOut"];
                 };
             };
             /** @description Validation Error */

@@ -228,6 +228,9 @@ def build_mcp(
             ctx, "GET", API + "/runs/{run_id}/trades", segments={"run_id": run_id}, params=params
         )
 
+    async def get_run_breakdown(ctx: Context, run_id: RunId) -> CallToolResult:
+        return await go(ctx, "GET", API + "/runs/{run_id}/breakdown", segments={"run_id": run_id})
+
     async def run_backtest(
         ctx: Context,
         strategy: Annotated[
@@ -350,6 +353,12 @@ def build_mcp(
         (get_run_summary, "One run's numbers and what they came from, with its link."),
         (compare_runs, "Summaries of 2 to 10 runs side by side and the config values that differ."),
         (get_trades, "One page of a run's trades, with the total count."),
+        (
+            get_run_breakdown,
+            "One run's trades, P&L and win rate by entry hour and weekday in broker server time, "
+            "by trading session (a trade counts in every session holding its entry) and by "
+            "direction.",
+        ),
         (list_datasets, "Every stored reference dataset with its latest version."),
         (get_dataset_versions, "Every version of one reference dataset, newest first."),
         (get_job, "One job's state; it can wait for the job to end."),

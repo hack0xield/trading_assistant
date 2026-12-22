@@ -55,7 +55,7 @@ B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 | B3 | done | [B3-live-runner](specs/backtester/B3-live-runner/spec.md) (B3.1, B3.2, B3.3, B3.5), [B3-live-events](specs/backtester/B3-live-events/spec.md) (B3.6, B3.7, B3.8), [B3-live-view](specs/backtester/B3-live-view/spec.md) (B3.9), [B3-live-launcher](specs/backtester/B3-live-launcher/spec.md) (B3.4, B3.11), [B3-drift-check](specs/backtester/B3-drift-check/spec.md) (B3.10) |
 | B4 | done | [B4-jobs](specs/backtester/B4-jobs/spec.md) (B4.6, B4.8, B4.9, B4.10, B4.12), [B4-api](specs/backtester/B4-api/spec.md) (B4.1, B4.3, B4.7, B4.11, B4.13, B4.15, B4.18, B4.19), [B4-mcp](specs/backtester/B4-mcp/spec.md) (B4.5, B4.14), [B4-launcher](specs/backtester/B4-launcher/spec.md) (B4.16, B4.17) |
 | B6 | done | [B6-crowded-markers](specs/backtester/B6-crowded-markers/spec.md) (B6.1), [B6-chart-jumps](specs/backtester/B6-chart-jumps/spec.md) (B6.2), [B6-table-navigation](specs/backtester/B6-table-navigation/spec.md) (B6.3, B6.4, B6.5), [B6-one-paint](specs/backtester/B6-one-paint/spec.md) (B6.6, B6.7), [B6-open-access](specs/backtester/B6-open-access/spec.md) (B6.8, B6.9) |
-| B5 | later | — |
+| B5 | in progress | [B5-trade-breakdown](specs/backtester/B5-trade-breakdown/spec.md) (B5.11) |
 | A0 | not started | — |
 | A1 | not started | — |
 | A2 | not started | — |

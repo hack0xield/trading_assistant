@@ -31,6 +31,7 @@ from backtester.adapters.storage.run_index import ReadOnlyRunIndex
 from backtester.adapters.storage.ulid import is_run_id
 from backtester.domain.jobs.jobs import escape_controls
 from backtester.domain.market.broker import BrokerProfile
+from backtester.domain.metrics.breakdown import breakdown
 from backtester.domain.metrics.metrics import metrics
 from backtester.domain.runs.index import DEFAULT_TIER_N, tier
 from backtester.domain.runs.origin import type_defaults
@@ -575,6 +576,57 @@ class CompareOut(_Out):
     )
 
 
+class TimeZoneOut(_Out):
+    zone: str = Field(description="the broker profile's server-time IANA zone")
+    shift_hours: int = Field(description="hours added to the zone's wall time")
+
+
+class BreakdownGroupOut(_Out):
+    """One group's figures, rounded as `metrics.json` rounds the run's own (AC-3)."""
+
+    trades: int
+    wins: int = Field(description="trades with P&L above 0 USD")
+    win_rate: float | None = Field(description="wins over trades, 4 decimals; null with no trade")
+    net_usd: float = Field(description="the trades' P&L summed, USD, 2 decimals")
+    profit_factor: float | None = Field(
+        description="winning P&L over losing P&L, 2 decimals; null with no losing trade"
+    )
+
+
+class BreakdownHourOut(BreakdownGroupOut):
+    hour: int = Field(description="0-23, broker server time")
+
+
+class BreakdownWeekdayOut(BreakdownGroupOut):
+    weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+class BreakdownSessionOut(BreakdownGroupOut):
+    session: Literal["asia", "london", "new_york", "outside"]
+
+
+class BreakdownDirectionOut(BreakdownGroupOut):
+    direction: Literal["long", "short"]
+
+
+class BreakdownOut(_Out):
+    """A run's trades grouped by entry hour, weekday, session and direction (B5-trade-breakdown
+    AC-1); a trade counts in every session holding its entry, `outside` in none (D-3)."""
+
+    run_id: str
+    time_zone: TimeZoneOut | None = Field(
+        description="the zone of hours and weekdays: broker server time; null when the run's "
+        "record names no broker profile"
+    )
+    trades: int = Field(description="the run's trades counted")
+    by_hour: list[BreakdownHourOut] = Field(description="24 entries, hour 0 to 23")
+    by_weekday: list[BreakdownWeekdayOut] = Field(description="7 entries, mon to sun")
+    by_session: list[BreakdownSessionOut] = Field(
+        description="asia, london, new_york, outside; sessions overlap"
+    )
+    by_direction: list[BreakdownDirectionOut] = Field(description="long, then short")
+
+
 def _iso(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -782,6 +834,23 @@ def runs_router(
         except NoBrokerProfile as e:
             raise HTTPException(503, clean(str(e))) from None
         return Response(body, media_type="application/json")
+
+    @router.get("/{run_id}/breakdown", response_model=BreakdownOut)
+    def get_breakdown(run_id: str) -> dict:
+        """The trades' figures by entry hour, weekday, session and direction, computed from the
+        stored trades on each request and never written (B5-trade-breakdown AC-1, D-1, D-2)."""
+        run_id = stored(run_id)
+        wanted = (reader.record(run_id).get("broker_profile") or {}).get("id")
+        rule = None
+        if wanted is not None:  # none for a live run refused before it resolved (6.8)
+            profile = next((p for p in profiles if p.id == wanted), None)
+            if profile is None:
+                raise HTTPException(503, clean(f"no broker profile {wanted}"))  # AC-11
+            rule = profile.server_time
+        zone = None if rule is None else {"zone": rule.zone, "shift_hours": rule.shift_hours}
+        return {"run_id": run_id, "time_zone": zone} | breakdown(
+            reader.breakdown_trades(run_id), rule
+        )
 
     @router.get("/{run_id}/orders", response_model=OrdersOut)
     def get_orders(

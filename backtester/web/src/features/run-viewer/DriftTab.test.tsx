@@ -167,7 +167,7 @@ function show(
 
 describe("Drift tab", () => {
   // AC-1
-  it("AC-1: live and signal runs show Drift between Log and Run details, a backtest does not", () => {
+  it("AC-1: live and signal runs show Drift between Breakdown and Run details, a backtest does not", () => {
     const tabsOf = (mode: string) => {
       const client = new QueryClient();
       const run = {
@@ -189,7 +189,15 @@ describe("Drift tab", () => {
       return names;
     };
     for (const mode of ["live", "signal"])
-      expect(tabsOf(mode)).toEqual(["Trades", "Orders", "Signals", "Log", "Drift", "Run details"]);
+      expect(tabsOf(mode)).toEqual([
+        "Trades",
+        "Orders",
+        "Signals",
+        "Log",
+        "Breakdown",
+        "Drift",
+        "Run details",
+      ]);
     expect(tabsOf("backtest")).not.toContain("Drift");
   });
 

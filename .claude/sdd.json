@@ -1,0 +1,31 @@
+{
+  "owner_term": "founder",
+  "timezone": "Europe/Kyiv",
+  "docs": {
+    "root": "docs",
+    "overlay": "docs/README.md",
+    "specs": "docs/specs",
+    "tooling_folder": "agent-workflow",
+    "max_steps": 8,
+    "readme_limit_kb": 25
+  },
+  "projects": {
+    "backtester": {
+      "adapter": "python-uv",
+      "check": "./check.sh",
+      "check_full": "./check.sh --full",
+      "parts": {
+        "web": {"adapter": "node-biome-vitest"}
+      }
+    },
+    "agents": {
+      "adapter": "python-uv"
+    }
+  },
+  "git": {
+    "guard": true,
+    "branch_prefix": "feature/",
+    "exempt_agents": ["sdd:spec-editor"],
+    "never_stage": ["**/deploy/targets/*.env", ".claude/settings.local.json"]
+  }
+}
