@@ -2,7 +2,7 @@
 
 Findings about both projects or the API/MCP contract between them, the server host, or repo tooling. A finding about one project, including its deploy, goes in that project's `INSIGHTS.md`. Routing: the `engineering-insights` skill, step 2.
 
-Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`). Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
+Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
 
 ```
 - **YYYY-MM-DD**: <specific fact and what to do>. Why: <cause>. Ref: `path:line`
@@ -15,7 +15,7 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## What Doesn't Work
 
-- **2026-12-12**: A plan Verification `-k` filter can select a weak test and miss the one that proves the criterion, yet `verify-plan.py` prints `ok (ran in check.sh)`: B2-data-view AC-3's `-k "columns or stretch"` skipped the Hypothesis golden test. Check the selection with `pytest --collect-only -k …` when writing the plan. Ref: `.claude/hooks/verify-plan.py`
+- **2026-12-12**: A plan Verification `-k` filter can select a weak test and miss the one that proves the criterion, yet `sdd-verify-plan` prints `ok (ran in check.sh)`: B2-data-view AC-3's `-k "columns or stretch"` skipped the Hypothesis golden test. Check the selection with `pytest --collect-only -k …` when writing the plan. Ref: plugin `lib/sdd/verify_plan.py`
 - **2026-12-09**: Don't wait for a background check with `pgrep -f <pattern>` or stop it with `pkill -f`: both match the waiting shell, whose command line holds the pattern, so `while pgrep -f check.sh` never ends and `pkill -f` kills the caller (exit 144). Wait on a log file the command ends with `echo "exit $?"`, or on the job itself. Ref: review-b1-costs-margin 9.1, test-time-budgets D-7
 - **2026-12-13**: A plan step can't change the Design canvas or wait for the founder's approval: every step sits in a `Chunks:` range, run by an `implementer` with no artifact tools and no founder contact. A "design first" spec runs its canvas round (`ui-design`, `design-sync`) in its own session before `implement`. Ref: fixes-2026-12-13 D-2, `check-spec.py` `check_chunks`
 
@@ -25,10 +25,10 @@ Rules: the `engineering-insights` skill (`.claude/skills/engineering-insights/`)
 
 ## Tool & Library Notes
 
-- **2026-12-01**: after editing `.claude/agents/*.md`, test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. A new agent file isn't a usable `subagent_type` until the harness reloads agents (minutes later on 2026-12-13): start a registered read-only type told to follow the new file. Ref: `.claude/agents/reviewer.md`
-- **2026-12-15**: A `PreToolUse` hook's stdin JSON carries `agent_type` (the agent's `name:`) and `agent_id` for a tool call inside a subagent; for a call in the main session both keys are absent. Under `claude -p`, a hook `ask` inside a subagent prompts no one: the call is denied, and the agent sees the reason as the tool's error. Neither a new `settings.local.json` hook nor a new agent file loads mid-session: probe them with `claude -p` in a fresh session. A plugin agent's `agent_type` is namespaced, `sdd:spec-editor` (probed with `--plugin-dir`, 2026-12-22). Ref: `.claude/hooks/git-guard.py`
-- **2026-12-12**: `.claude/hooks/verify-plan.py` parses only `AC-n` Verification lines, so a plan line such as `7.1 — <command>` is never run or listed; B6-table-navigation's 7.1 was covered only because its slow test runs in `check.sh --full`. Ref: `verify-plan.py`
-- **2026-12-14**: `npm run test -- <file> -t AC-n` exits 0 when no test title matches, so `verify-plan.py` prints `ok` for a criterion with no test (B3-live-view AC-20); pytest `-k` exits 5 and is caught. Check each `-t` criterion's title exists before trusting its `ok`. Ref: `verify-plan.py`, B3-live-view R1.3
+- **2026-12-01**: after editing an agent file (now the `sdd` plugin's `agents/*.md`), test the agent in a new session. Why: runs in the same session used the old tools list, then an intermediate version of the prompt; skills did reload at once. A new agent file isn't a usable `subagent_type` until the harness reloads agents (minutes later on 2026-12-13): start a registered read-only type told to follow the new file. Ref: plugin `agents/reviewer.md`
+- **2026-12-15**: A `PreToolUse` hook's stdin JSON carries `agent_type` (the agent's `name:`) and `agent_id` for a tool call inside a subagent; for a call in the main session both keys are absent. Under `claude -p`, a hook `ask` inside a subagent prompts no one: the call is denied, and the agent sees the reason as the tool's error. Neither a new `settings.local.json` hook nor a new agent file loads mid-session: probe them with `claude -p` in a fresh session. A plugin agent's `agent_type` is namespaced, `sdd:spec-editor` (probed with `--plugin-dir`, 2026-12-22). Ref: plugin `lib/sdd/git_guard.py`
+- **2026-12-12**: `sdd-verify-plan` parses only `AC-n` Verification lines, so a plan line such as `7.1 — <command>` is never run or listed; B6-table-navigation's 7.1 was covered only because its slow test runs in `check.sh --full`. Ref: plugin `lib/sdd/verify_plan.py`
+- **2026-12-14**: `npm run test -- <file> -t AC-n` exits 0 when no test title matches, so `sdd-verify-plan` prints `ok` for a criterion with no test (B3-live-view AC-20); pytest `-k` exits 5 and is caught. Since sdd 0.1.0 the `node-biome-vitest` adapter fails such a run (`no_tests_ran`). Ref: plugin `lib/sdd/adapters/node_biome_vitest.py`, B3-live-view R1.3
 
 ## Recurring Errors & Fixes
 

@@ -1,20 +1,12 @@
 # Project skills
 
-Skills checked into this repo. Claude Code loads each skill's `description` at startup and the body only when a task matches it. These tables are the one place that says when a skill applies. `spec-creator`, `implementation-planner`, plan steps, `reviewer` and `code-reviewer` all use them.
+Skills checked into this repo, beside the `sdd` plugin's flow skills. Claude Code loads each skill's `description` at startup and the body only when a task matches it. These tables are the one place that says when a skill applies. `spec-creator`, `implementation-planner`, plan steps, `reviewer` and `code-reviewer` all use them.
 
 Claude Code finds skills only one folder deep (`.claude/skills/<name>/SKILL.md`), so the groups live here, not in subfolders.
 
 ## Flow
 
-Skills that run the feature-spec flow (`.claude/agents/README.md`).
-
-| Skill | What it does | Load when |
-|---|---|---|
-| [spec-creator](spec-creator/SKILL.md) | Interviews the founder in six categories and writes one feature spec: EARS criteria, input provenance, untrusted inputs; checks it and stops | The founder asks to spec or define a stage item, or to change a spec's scope or requirements |
-| [implementation-planner](implementation-planner/SKILL.md) | Reviews a spec's requirements, asks what is unclear, recommends improvements, asks about parallel steps only when they are worth it, writes the plan, checks it and stops; no spec work | The founder says to plan a spec ("plan it"), or a spec in progress changed and its plan must follow |
-| [implement](implement/SKILL.md) | Carries out a spec's plan: code, checks, review, fixes, result docs, then deletes the plan | The founder says to implement, continue or fix a spec; new session |
-| [session-review](session-review/SKILL.md) | Measures a finished implement run from its transcripts (`session_metrics.py`): time, tokens and cost per agent, agent quality, workflow issues, against earlier runs (`baselines.md`) and open tooling targets; writes a report with proposals | The founder asks to review or measure an implement run, or whether a tooling change paid off; new session after implement's Finish |
-| [engineering-insights](engineering-insights/SKILL.md) | Records short findings in the right `INSIGHTS.md` (`backtester/`, `agents/` or root, by its Route step) and cleans the files up ([PRUNE.md](engineering-insights/PRUNE.md)) | After a confirmed finding, at the end of a code task; clean-up when a stage is done or a file passes 30 entries; or "remember this", "wrap up", "clean up insights" |
+The feature-spec flow comes from the `sdd` plugin (`sdd@claude-sdd`, installed at project scope): `/sdd:spec-creator`, `/sdd:implementation-planner`, `/sdd:implement`, `/sdd:engineering-insights`, `/sdd:session-review`, `/sdd:init`, and the agents `sdd:implementer`, `sdd:reviewer`, `sdd:code-reviewer`, `sdd:spec-editor`. When each applies and who does what: the plugin's `docs/flow.md`. This repo's settings: `.claude/sdd.json`; its overlay: `docs/README.md`.
 
 ## Project rules
 

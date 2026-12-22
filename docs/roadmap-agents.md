@@ -73,6 +73,6 @@ A0 ─► A1 ─► A2 ─► A3 ─► A4 ...
 
 ## 3. Not planned
 
-Requirements no stage covers, by founder decision. `check-spec.py --coverage` reads this section.
+Requirements no stage covers, by founder decision. `sdd-check-spec --coverage` reads this section.
 
 - **3.1** `BIZ-4.4`, `BIZ-5.5`, `BIZ-7.5`, `BIZ-8.2`, `BIZ-9.4`, `BIZ-9.5` — founder decision 2026-12-01

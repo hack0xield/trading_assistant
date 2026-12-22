@@ -38,7 +38,7 @@
   "git": {
     "guard": true,
     "branch_prefix": "feature/",
-    "exempt_agents": ["sdd:spec-editor", "spec-editor"],
+    "exempt_agents": ["sdd:spec-editor"],
     "never_stage": ["**/deploy/targets/*.env", ".claude/settings.local.json"]
   }
 }
