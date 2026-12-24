@@ -41,6 +41,32 @@ Generic guides to tools and practices the model mostly knows. A plan step names 
 | [web-design-guidelines](web-design-guidelines/SKILL.md) | Vercel's Web Interface Guidelines (accessibility, focus, forms, typography, mobile) as a `file:line` review | A step that built or changed a screen, before it reports |
 | [comment-slop](comment-slop/SKILL.md) | Removes comments that restate code; keeps the ones that carry the why | The founder asks for a comment clean-up, or calls a comment useless or unclear |
 
+## Agent systems (assistant)
+
+Development guides for building `assistant`: its agent harness, chat UI and evals. Same rule as References: a plan step names one only when the step's main work is that skill's subject.
+
+| Skill | What it does | Load when |
+|---|---|---|
+| [agents-best-practices](agents-best-practices/SKILL.md) | Provider-neutral agent harness design: the harness validates, authorizes and records what the model proposes; tools and permissions, tenant-scoped records, user memory, always-on agents (scheduled wakeups, delivery), prompt injection, evals, caching | Designing or reviewing the assistant's agent loop, tools, memory, permissions, trader isolation or proactive messages; specifying or planning A0.2 or A0.7 |
+| [assistant-ui](assistant-ui/SKILL.md) | Router for the assistant-ui chat library: components, runtime, backend | Choosing how the chat UI's parts fit, when no `aui-*` skill clearly fits |
+| [aui-setup](aui-setup/SKILL.md) | Installing assistant-ui in a Vite app and wiring a runtime (custom backend, Claude Managed Agents) | Creating the chat UI or changing its runtime |
+| [aui-streaming](aui-streaming/SKILL.md) | Streaming from a Python backend (`assistant-stream`, FastAPI), wire formats, resumable streams | Writing the chat stream endpoint or its client side |
+| [aui-runtime](aui-runtime/SKILL.md) | Connecting the chat to our backend or store; chat state from code; testing a chat | Wiring chat state, adapters (attachments, feedback, history) or chat tests |
+| [aui-thread-list](aui-thread-list/SKILL.md) | Chat list: new, switch, rename, archive, delete, threads stored in our DB | Building the chat sidebar or thread storage |
+| [aui-tools](aui-tools/SKILL.md) | Tool-call rendering, approvals, server-side MCP | Showing tool calls in the chat or asking the trader to approve an action |
+| [aui-generative-ui](aui-generative-ui/SKILL.md) | UI the model or backend composes inside a message | Rich cards in messages (backtest results, alerts) |
+| [aui-elements](aui-elements/SKILL.md) | Styled chat components (shadcn based) and their customization | Adding or restyling chat components |
+| [aui-primitives](aui-primitives/SKILL.md) | Unstyled primitives: thread, message, composer, reasoning and tool-call grouping | Building a chat part the elements can't give |
+| [aui-markdown](aui-markdown/SKILL.md) | Markdown, code and math rendering in replies | Changing how reply text renders |
+| [evals-start](evals-start/SKILL.md) | Entry point of the evals set; routes to the skills below | Starting or planning behaviour evals (A1.4) |
+| [error-discovery](error-discovery/SKILL.md) | Error analysis on traces: sample, annotate, group failure modes | Finding what the assistant gets wrong before writing evals |
+| [generate-synthetic-data](generate-synthetic-data/SKILL.md) | Synthetic test inputs by dimensions | Building an eval dataset without enough real conversations |
+| [write-code-eval](write-code-eval/SKILL.md) | Code checks for objective failure modes | An eval rule code can check (e.g. every stat comes from a backtest result) |
+| [write-judge-prompt](write-judge-prompt/SKILL.md) | LLM-as-judge prompts, one failure mode each | An eval rule that needs interpretation (e.g. tone) |
+| [validate-evaluator](validate-evaluator/SKILL.md) | Calibrating a judge against human labels | Before trusting a judge's results |
+| [eval-audit](eval-audit/SKILL.md) | Audit of an eval pipeline | Reviewing whether the evals are trustworthy |
+| [build-review-interface](build-review-interface/SKILL.md) | A browser UI for labelling traces | Labelling conversations by hand |
+
 ## Notes on vendored skills
 
 - **codebase-design**: where it says `GLOSSARY.md`, use `docs/glossary.md`. Skip `DESIGN-IT-TWICE.md` (3+ parallel subagents) unless the founder asks for it.
@@ -50,6 +76,9 @@ Generic guides to tools and practices the model mostly knows. A plan step names 
 - **react-best-practices**: the UI is a Vite SPA with no server rendering, so skip the `server-*` rules and Next.js-only advice (`next/dynamic` → `React.lazy`, SWR → TanStack Query). `AGENTS.md`, a compiled copy of `rules/`, is not vendored. Its frontmatter name is `vercel-react-best-practices`.
 - **shadcn**: local change: its load-time `npx shadcn@latest info --json` ran at the repo root, so it became an instruction with `--cwd backtester/web`. `evals/`, `agents/` and the PNG assets are not vendored. Skip `rules/chat.md` (no chat UI). Its design-system flow scaffolds a new app; here it applies to the existing `backtester/web` (`ui-design`).
 - **web-design-guidelines**: the rules are pinned in `references/command.md`, with the SHA-256 in its `SKILL.md`; to update, follow that file's "Updating" section.
+- **agents-best-practices**: local changes: the "Freshness and self-update" section (check GitHub `main` before each task and fast-forward the copy) is removed, and so is the illustration in `references/workflow-orchestration.md` (`assets/` not vendored). Update only by the "Third-party sources" rule. Claude-specific API details: the `claude-api` skill wins.
+- **assistant-ui, aui-\***: local change: the sibling skills are renamed `aui-<name>` (frontmatter and `../<name>/` links), so a sibling named in the text, such as `setup` or `tools`, means `aui-setup`, `aui-tools`. Not vendored: `cloud` and `memory` (third-party storage that would hold trader data), `observability`, `copilots`, `react-mcp`, `update`, and the Vue, Solid, Svelte, React Native and Ink skills; links to them point nowhere. Examples default to Next.js and the AI SDK; here the UI is a Vite SPA with a Python backend (`aui-streaming` → `references/python.md`).
+- **evals skills**: the `agents/openai.yaml` metadata and `evaluate-rag` (no RAG here) are not vendored.
 - **modern-python**: add only the tools the root `CLAUDE.md` stack or the spec names. ty, prek, Dependabot and the security tools it suggests need a spec item first.
 
 ## Third-party sources
@@ -67,3 +96,6 @@ Vendored copies, reviewed before adding. To update, re-download from the source 
 | lightweight-charts, lightweight-charts-plugin-authoring | `tradingview/lightweight-charts` `.github/skills/` | 5d84360 |
 | shadcn | `shadcn-ui/ui` `skills/shadcn/` | 28ec0d7 |
 | react-best-practices, web-design-guidelines | `vercel-labs/agent-skills` `skills/` (rules from `vercel-labs/web-interface-guidelines` 434b7f9) | 5a37a63 |
+| agents-best-practices | `DenisSergeevitch/agents-best-practices` (root, v1.18.0) | da245f8 |
+| assistant-ui, aui-\* | `assistant-ui/skills` `assistant-ui/skills/` (MIT per frontmatter; no LICENSE file upstream) | 224a598 |
+| evals-start, error-discovery, write-code-eval, write-judge-prompt, validate-evaluator, generate-synthetic-data, eval-audit, build-review-interface | `ai-evals-course/evals-skills` `skills/` | 80d5f7b |
