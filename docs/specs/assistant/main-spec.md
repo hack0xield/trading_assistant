@@ -84,7 +84,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `adapters/store` | adapters | SQLite | satisfies `Store` |
 | `entrypoints/*` | entrypoints | chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root | processes (4.2) |
 
-- 4.1.3 Outside the Python package **[P]**: `assistant/web/` holds the chat app (`A0-runtime` D-9) and its `DESIGN.md` (D-11); `assistant/instructions/` holds the assistant instructions and its own skills (3.5.6, A0.7.2); `assistant/evals/` holds the A1.4 conversations (4.8.3).
+- 4.1.3 Outside the Python package **[P]**: `assistant/web/` holds the chat app (`A0-runtime` D-9) and, from the design round on, its `DESIGN.md` (D-11); `assistant/instructions/` holds the assistant instructions and its own skills (3.5.6, A0.7.2); `assistant/evals/` holds the A1.4 conversations (4.8.3).
 
 ### 4.2 Runtime processes
 
@@ -157,7 +157,7 @@ flowchart LR
 
 ### 4.8 Cross-cutting
 
-- 4.8.1 **Logs**: structured JSON lines with trader ID, chat ID and provider request ID; never credentials, passwords, message text or thinking (`A0-runtime` 7.2). `health` reports the model provider settings, the `backtester` link, the event cursor lag, the last account poll and the last calendar fetch.
+- 4.8.1 **Logs**: structured JSON lines with trader ID, chat ID and provider request ID; never credentials, passwords, message text or thinking (`A0-runtime` 7.2). `health` reports the `backtester` link, the event cursor lag, the last account poll and the last calendar fetch.
 - 4.8.2 **Untrusted inputs**:
   - trader chat text: it may try to make the model act for another trader or invent numbers. Defended by 2.2 and 2.4, not by prompt wording.
   - the trader's free-text instructions: only the trader writes them, on the Settings page; no tool writes them, so text in a tool result can't plant them (D-10). They change only that trader's chats.
@@ -167,7 +167,7 @@ flowchart LR
 - 4.8.3 **Tests**:
   - domain: unit tests for discipline rules, guard math and news windows on fixed trades and events;
   - contract tests against `backtester/contract/v1.json` and `mcp-v1.json` (ARCH-5.1);
-  - isolation check: two test traders, from block 1 (`A0-runtime` AC-13), run on every deploy;
+  - isolation check: two test traders, from block 1 (`A0-runtime` AC-13), run by `./deploy.sh <target>` on every deploy (`A0-runtime` AC-41);
   - behaviour evals (A1.4) in `assistant/evals/`: fixed conversations run against a target, checking that numbers match tool results, that the tone matches the profile and that no other trader's data appears. They test the default behaviour only, never a trader's own instructions (D-10), and run on the production model (`A0-runtime` D-6). **[P]** They run after `./deploy.sh <target>` and before a stage is marked done.
 
 ## 5. Decisions
@@ -182,7 +182,7 @@ flowchart LR
 - **D-8** **[P]** SQLite only, with no Parquet or file stores (4.3.1). Why: the data is small rows per trader and is queried by trader and time.
 - **D-9** **[P]** Credentials for trading accounts are entered outside chat, on a one-time link `assistant` serves, or held by the account source (4.3.3). Why: chat history and model context are not places for passwords, even read-only ones. Rejected: typing the investor password in chat, which BIZ-2.3 does not require. Settled in block 7.
 - **D-10** A trader can customize their assistant on the chat app's Settings page: the profile fields of 3.2.1 and free-text instructions, which follow the assistant instructions in each request (`A0-runtime` AC-31). The trader may change the default behaviour entirely; that is the trader's choice and risk, and evals test only our default (founder, 2026-12-24). Only the trader writes the free-text instructions: no tool, `update_profile` included, changes them. **[P]** They are capped at 1,500 characters. Why: traders want their own tone and behaviour; the account risk of a misused instruction is limited to that trader by user profiles (3.1.5, `A0-runtime` D-5), which every trader but the founder has before using the assistant. Rejected: fixed tone options only — too narrow for the founder's aim; instructions the model can write — text in a tool result could then plant lasting instructions. Built in block 5.
-- **D-11** The chat app's look is made in Claude Design, a Design artifact in Claude, before block 1 builds the chat, by the flow of skill `ui-design`; on the founder's approval it is written to `assistant/web/DESIGN.md` and the shadcn theme (founder, 2026-12-24). **[P]** The design starts from the colours and type of `backtester/web/DESIGN.md`, so both apps read as one product. Why: the chat is the screen traders use every day, and its parts (thinking summaries, tool-call activity, backtest result cards, Settings) are domain screens, not only the library's default layout. Rejected: assistant-ui's standard layout with `backtester`'s tokens and no design round (`A0-runtime` D-9 as first written).
+- **D-11** The chat app's look is made in Claude Design, a Design artifact in Claude, after block 1 (`A0-runtime`) and before block 5 (`A1-backtests-in-chat`), by the flow of skill `ui-design`; on the founder's approval it is written to `assistant/web/DESIGN.md` and the shadcn theme (founder, 2026-12-24). The round designs the backtest result cards and Settings that block 5 adds against the running chat, and may restyle block 1's screens. Until then the chat has assistant-ui's standard layout with the colours and type of `backtester/web/DESIGN.md` (`A0-runtime` D-9). **[P]** The design starts from those colours and type, so both apps read as one product. Why: the chat is the screen traders use every day, and its distinctive parts (backtest result cards, Settings) are domain screens, not the library's default layout. Accepted cost: some chat screens may be restyled in block 5. Rejected: a design round before block 1 — little to design then, and the distinctive screens are in block 5; no design round at all — the block 5 screens have no library default. *Changed 2026-12-24 (founder): the round was before block 1.*
 
 ## 6. Gaps
 
@@ -213,20 +213,20 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 3 | `A0-skeleton` | A0.6, A0.7 | — | `assistant/` package with layers and import-linter; compose with one `assistant` service on `trading`; public HTTPS address for the chat; `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` for `local` and `server` (skill `deploy-ops`); health; SQLite and backup; project skill (A0.7.1: Claude API, assistant-ui) |
-| — | design (activity, not a spec) | — | — | Design artifact in Claude (Claude Design) and `assistant/web/DESIGN.md` for the chat app: login, chat with a streamed reply, thinking summary, tool-call activity and a backtest result card, chat list, Settings page; desktop and phone (390 px), light and dark (skill `ui-design`, D-11) |
-| 1 | `A0-runtime` | A0.1, A0.2, A0.3 | 3, design | login and `asst` trader commands; web chat app with streamed replies, thinking summaries, tool-call activity, chat list and history; agent loop with `current_time`; model port (Anthropic, OpenRouter on `local`, fake); usage ledger and `asst usage`; user profile ID stored and sent; isolation check on two test traders run on every deploy |
+| 1 | `A0-runtime` | A0.1, A0.2, A0.3 | 3 | login and `asst` trader commands; web chat app in assistant-ui's standard layout (`A0-runtime` D-9) with streamed replies, thinking summaries, tool-call activity, chat list and history; agent loop with `current_time`; model port (Anthropic, OpenRouter on `local`, fake); usage ledger and `asst usage`; user profile ID stored and sent; isolation check on two test traders run on every deploy |
 | 2 | `A0-account-source` | A0.4 | — | source chosen; a test account's positions, closed trades, balance and equity read through its investor password; limits, latency and cost measured; how credentials are held (D-9); guide `docs/guides/account-source.md` |
 | 4 | `A0-calendar` | A0.5 | 3 | source chosen; calendar events fetched daily and stored in `assistant`; market dates (3.4.2); guide entry for the source |
 
 - 8.1.1 Block 2 is a source-choice spike; block 1 stopped being one when the runtime was decided (1.5). The spike spec writes its decision rule and the places its results go before testing starts: decisions in the spec's Decisions; measured facts in `assistant/INSIGHTS.md`; how-tos in `docs/guides/`; the runtime choice in ARCH-1.3 (conventions 5.6). A criterion records a result; it does not require a pass, so a negative result still closes the spike.
-- 8.1.2 Block 3 comes first since 2026-12-24: the runtime is our own code, so block 1 needs the package and the deploy. Block 2 and the design (D-11) can run beside block 3. Block 4's source research can start before block 3 is done. A0 is done when its "Done when" holds on the server.
+- 8.1.2 Block 3 comes first since 2026-12-24: the runtime is our own code, so block 1 needs the package and the deploy. Block 2 can run beside block 3. Block 4's source research can start before block 3 is done. A0 is done when its "Done when" holds on the server.
 - 8.1.3 *Dropped 2026-12-24: block 1 builds our own chat (`A0-runtime`), so A0's "Done when" is met by its isolation check.*
 
 ### 8.2 Stage A1: assistant and backtests
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
-| 5 | `A1-backtests-in-chat` | A1.1, A1.2, A1.3 | 3 | the founder's profile and Settings page with free-text instructions (6.3, D-10); backtest tools of 4.5.1 in chat with backtest result cards; event cursor with catch-up and webhook, contract tests; report-back on `job.finished` with the run link in the trader's language; `get_profile`, `update_profile`; settles 6.1, 6.5 and 6.7 |
+| — | design (activity, not a spec) | — | 1 | Design artifact in Claude (Claude Design) and `assistant/web/DESIGN.md` for the chat app, made against the running chat: backtest result card, Settings page, and the block 1 screens it restyles (login, chat with a streamed reply, thinking summary and tool-call activity, chat list); desktop and phone (390 px), light and dark (skill `ui-design`, D-11) |
+| 5 | `A1-backtests-in-chat` | A1.1, A1.2, A1.3 | 1, design | the founder's profile and Settings page with free-text instructions (6.3, D-10); backtest tools of 4.5.1 in chat with backtest result cards; the chat screens the design restyles (D-11); event cursor with catch-up and webhook, contract tests; report-back on `job.finished` with the run link in the trader's language; `get_profile`, `update_profile`; settles 6.1, 6.5 and 6.7 |
 | 6 | `A1-evals` | A1.4 | 5 | `assistant/evals/`: fixed conversations for numbers, tone and isolation, run against a target, and part of the stage check |
 
 ### 8.3 Stage A2: accounts and discipline
@@ -261,7 +261,7 @@ Not specified now. What the design keeps open for each:
 ```mermaid
 flowchart LR
     b3[3 skeleton] --> b1[1 runtime]
-    design[design] --> b1 --> b5[5 backtests-in-chat] --> b6[6 evals]
+    b1 --> design[design] --> b5[5 backtests-in-chat] --> b6[6 evals]
     b3 --> b4[4 calendar]
     b2[2 account-source]
     b1 --> b12[12 push]
@@ -271,4 +271,4 @@ flowchart LR
 ```
 
 - 8.6.1 Stage order stays as in `roadmap-assistant.md` §2 (A0 → A1 → A2 → A3 → A4). `backtester` already meets A1's need for B4 (`roadmap.md` 6.2).
-- 8.6.2 Next step: `spec-creator` for block 3, `A0-skeleton`, so block 1 (`A0-runtime`, specified 2026-12-24) can be built on it; the chat app's design (D-11) and block 2, `A0-account-source`, in parallel.
+- 8.6.2 Next step: `spec-creator` for block 3, `A0-skeleton`, so block 1 (`A0-runtime`, specified 2026-12-24) can be built on it; block 2, `A0-account-source`, in parallel. The chat app's design (D-11) follows block 1.
