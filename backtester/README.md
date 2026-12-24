@@ -76,7 +76,7 @@ flowchart LR
   backup["backup: daily restic"] --> vols
   worker["worker: jobs, one child per job"] -->|"JSON over HTTP"| bridge
   worker --> vols
-  worker -->|"event webhook"| agents["AGENTS_WEBHOOK_URL"]
+  worker -->|"event webhook"| assistant["AGENTS_WEBHOOK_URL"]
   live["live: live and signal runs,<br/>one child per run"] -->|"JSON over HTTP: bars, demo orders"| bridge
   live --> vols
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
@@ -84,7 +84,7 @@ flowchart LR
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
   public["browser, phone, MCP client"] -->|"HTTPS :443"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
   proxy -->|"open: every request;<br/>read-only: GET and HEAD on allowlisted paths"| api
-  agentsc["agents containers"] -->|"trading network: backtester:8000"| api
+  assistantc["assistant containers"] -->|"trading network: backtester:8000"| api
 ```
 
 - `mt5`: the one MT5 terminal, logged in to a demo account from the target file. The bridge answers only on the compose network, never published; debug VNC on `127.0.0.1:5900`. Reading full history depth (`MaxBars=11000000`) costs about 2.5 GiB of memory while it runs.
@@ -145,7 +145,7 @@ flowchart LR
 - `data import <dataset> <file or -> [--profile ID]`, `data list [<dataset>]`, `data snapshot-specs`, `data infer-calendar`, `data refetch <symbol> --from YYYY-MM --to YYYY-MM`. `-` reads stdin, so `./bt.sh server data import vix - < vix.csv` imports a file from your machine. Run `refetch` after a fresh terminal volume (`docs/guides/data-sources.md` 1.3). The first `infer-calendar` on an empty cache takes about an hour on the server.
 - `data convert cme-margins <pdf>…`: prints the `cme_margins` CSV from CME's margin PDFs. They are downloaded by hand into `data/sources/cme/margins/` (`docs/guides/data-sources.md` 4.2), so run it on your machine: `uv run bt data convert cme-margins data/sources/cme/margins/*.pdf | ./bt.sh server data import cme_margins -`.
 - `new-type <name>`: development command, in a source checkout only (`uv run bt new-type <name>`, not `bt.sh`): writes a type built from the shared parts, `strategies/<name>/example.json` and a golden case, and prints the command that writes its golden result.
-- `live start <config> --mode live|signal [--from YYYY-MM-DD] [--signals]`, `live stop <run_id> [--keep-positions]`, `live list`: start a live run (orders on the demo account only) or a signal run (simulated fills on live bars), stop one, list them; `--from` sets the warm-up start. `--signals` makes a live run send its trade and strategy signals to `agents` too (a signal run always does). The `live` service must be up. Example: `./bt.sh server live start strategies/sample_ma_cross/eurusd_m1.json --mode signal`.
+- `live start <config> --mode live|signal [--from YYYY-MM-DD] [--signals]`, `live stop <run_id> [--keep-positions]`, `live list`: start a live run (orders on the demo account only) or a signal run (simulated fills on live bars), stop one, list them; `--from` sets the warm-up start. `--signals` makes a live run send its trade and strategy signals to `assistant` too (a signal run always does). The `live` service must be up. Example: `./bt.sh server live start strategies/sample_ma_cross/eurusd_m1.json --mode signal`.
 - `mt5 smoke [--symbol EURUSD]`: proves the path end to end, including one demo order of minimum volume that it opens and closes (magic `990001`). `mt5 info`: account, profile symbols and a server-time check. `mt5 depth`: history depth per symbol and timeframe; run it twice after a start, a full read takes 6–9 min.
 
 Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/targets/<target>.env run --rm --no-deps --entrypoint sha256sum app runs/<id1>/metrics.json runs/<id2>/metrics.json`.

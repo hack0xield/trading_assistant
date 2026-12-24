@@ -40,7 +40,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B1.9** Import: `bt data import <dataset> <file>` (CSV or Parquet), validated against the dataset's schema. Each import creates a new version (BTS-1.15).
 - **B1.10** **[P]** Daily snapshot of current MT5 instrument specs into the specs dataset, so specs history builds up on its own from now on.
 - **B1.11** A strategy config lists the datasets it needs. The engine gives the strategy only values available at the current bar time (BTS-1.15).
-- **B1.12** *Moved to A0.5, 2026-12-08: `agents` owns the economic calendar (ARCH-5.5).*
+- **B1.12** *Moved to A0.5, 2026-12-08: `assistant` owns the economic calendar (ARCH-5.5).*
 
 #### Strategies
 
@@ -119,7 +119,7 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B3.1** The same strategy class and config run live in two modes: `--mode live` trades on the demo account; `--mode signal` emits signals and places no orders (BTS-1.3).
 - **B3.2** Hard safety check: live mode refuses to start on a non-demo account (BTS-1.26).
 - **B3.3** Several strategies can run at once on the demo account; each strategy's orders carry its own ID.
-- **B3.4** Live and signal runs are started and stopped from the UI and the CLI, never through the `agents` MCP access (BTS-1.12, ARCH-5.2).
+- **B3.4** Live and signal runs are started and stopped from the UI and the CLI, never through the `assistant` MCP access (BTS-1.12, ARCH-5.2).
 - **B3.5** Runs survive restarts: run state (strategy, mode, status, started by, start time) is kept in the database. After a restart the runner catches up on missed bars without acting on past signals.
 - **B3.6** Live mode handles rejected orders, requotes and terminal reconnects, and logs each one.
 - **B3.7** Live run log: signals, orders, fills, P&L.
@@ -138,19 +138,19 @@ Stages for project 1, `backtester`. Requirements are in [product-backtester.md](
 - **B4.4** *Moved to B5.7.*
 - **B4.5** MCP server as a thin layer over the same API. Tools carry each strategy type's schema, with parameter descriptions and allowed ranges. Starting and stopping live and signal runs is not exposed (ARCH-5.2).
 - **B4.6** Job queue with limits on parallel runs. Jobs and their status are kept in the database, so they survive restarts (BTS-1.13, BTS-1.14).
-- **B4.7** Each request carries the trader ID that `agents` got from the channel; the run records it. All runs are visible to all users (BTS-1.22).
+- **B4.7** Each request carries the trader ID that `assistant` got from the channel; the run records it. All runs are visible to all users (BTS-1.22).
 - **B4.8** Run reuse: a request matching an existing run's record (B1.27) returns that run instead of computing it again.
 - **B4.9** Limits: parallel jobs, max run size (bars × instruments), timeout. Jobs can be cancelled. Per-user limits come with B5.7.
 - **B4.10** Idempotency key on run requests, so a retried call does not start a second job.
 - **B4.11** Short history: the API returns a warning with the available range; the caller repeats the request with confirmation (B1.5) (BTS-1.16).
-- **B4.12** **[P]** Notifications: a webhook to `agents` when a job finishes and when a signal fires. The job status endpoint stays as a fallback (BTS-1.13).
+- **B4.12** **[P]** Notifications: a webhook to `assistant` when a job finishes and when a signal fires. The job status endpoint stays as a fallback (BTS-1.13).
 - **B4.13** Compact analysis endpoints: metrics and a paged trade list as small JSON, so the assistant quotes numbers without opening the UI (BTS-1.1, BTS-1.29).
 - **B4.14** Reference data read endpoints: datasets with their versions and ranges.
 - **B4.15** Versioned OpenAPI schema, with contract tests in both projects.
 - **B4.16** Backtest launcher in the UI: pick a strategy type, set its parameters by category with defaults, run, see the result in the viewer (BTS-1.23, BTS-1.24, BTS-1.38).
 - **B4.17** Save a run's parameters as a named config, and rerun a run with the same parameters, from the UI and the API (BTS-1.40). *Changed 2026-12-10 (founder, `B1-run-store` D-3): `bt rerun` on the CLI comes in B1; B4.17 adds it to the UI and the API.*
 - **B4.18** Compare runs: 2 to 10 runs side by side, their key metrics and the config values that differ, so the assistant answers "which is better and why" from results. Deeper comparison stays in B5.5 (BTS-1.1, BTS-1.29) (founder, 2026-12-13).
-- **B4.19** Event feed: every event `backtester` sends to `agents` (a job finished now; trade signals and live run status and problems with B3) is stored, read in order from a cursor and pushed through the B4.12 webhook, so the assistant catches up after downtime and the morning brief reads what happened since the last one (BTS-1.13, BIZ-4.1) (founder, 2026-12-13).
+- **B4.19** Event feed: every event `backtester` sends to `assistant` (a job finished now; trade signals and live run status and problems with B3) is stored, read in order from a cursor and pushed through the B4.12 webhook, so the assistant catches up after downtime and the morning brief reads what happened since the last one (BTS-1.13, BIZ-4.1) (founder, 2026-12-13).
 
 **Done when:** the founder runs a backtest from the UI and sees its result; Claude/OpenClaw can run a backtest through MCP and return the run link; two sessions asking for the same run get one job.
 
@@ -190,6 +190,6 @@ Improvements to finished stages, found in use; each item gets its own spec (foun
 B0 ─► B1 ─► B2 ─► B4 ─► B3 ─► B6 ─► B5 ...
 ```
 
-- **2.1** B4 (API and MCP) unblocks `agents` stage A1. It comes before B3, so the UI can start backtests before live modes exist. See [roadmap.md](roadmap.md) §6.
-- **2.2** B3 signal mode plus B4.12 unblock pattern alerts in `agents` (A4.1).
+- **2.1** B4 (API and MCP) unblocks `assistant` stage A1. It comes before B3, so the UI can start backtests before live modes exist. See [roadmap.md](roadmap.md) §6.
+- **2.2** B3 signal mode plus B4.12 unblock pattern alerts in `assistant` (A4.1).
 - **2.3** A B6 item may be taken up any time after the stage it refines is done.

@@ -1,6 +1,6 @@
-# Insights: agents
+# Insights: assistant
 
-Findings about `agents` only, including its deploy. Findings about both projects, the server host or repo tooling go in `../INSIGHTS.md`.
+Findings about `assistant` only, including its deploy. Findings about both projects, the server host or repo tooling go in `../INSIGHTS.md`.
 
 Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 lines; edit or delete them when they go stale. Entry format:
 

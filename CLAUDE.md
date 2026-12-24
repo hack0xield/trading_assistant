@@ -1,6 +1,6 @@
 # Trading Assistant v2: agent map
 
-A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `agents` on OpenClaw.
+A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `assistant` on OpenClaw.
 
 ## Stack
 Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · SQLite · Docker Compose · MetaTrader 5 (under Wine) · OpenClaw.
@@ -9,17 +9,17 @@ Pin versions in each project's `pyproject.toml`, not here.
 ## Where things live
 - `backtester/`: MT5 access, strategy runner (historical backtests and live demo), web UI (the main interface), REST API and MCP.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
-- `agents/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
+- `assistant/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
-- `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-agents.md` (stage items, "Done when"). `guides/`: how-to guides. Conventions: the `sdd` plugin's `docs/conventions.md` (`conventions <n.n>`), and this repo's overlay `docs/README.md` (layout and project specifics).
-- `docs/specs/<project>/`: one folder per project (`backtester`, `agents`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates come from the `sdd` plugin.
+- `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-assistant.md` (stage items, "Done when"). `guides/`: how-to guides. Conventions: the `sdd` plugin's `docs/conventions.md` (`conventions <n.n>`), and this repo's overlay `docs/README.md` (layout and project specifics).
+- `docs/specs/<project>/`: one folder per project (`backtester`, `assistant`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates come from the `sdd` plugin.
 - `docs/original_context/promt.txt`: the founder's original brief, in Russian.
 - `docs/strategies/<type>/`: the founder's strategy descriptions, one folder per strategy type; `source/` holds the originals.
 - The flow per feature spec is the `sdd` plugin (`sdd@claude-sdd`, enabled in `.claude/settings.json`; who does what: its `docs/flow.md`): skills `/sdd:spec-creator`, `/sdd:implementation-planner`, `/sdd:implement`, `/sdd:engineering-insights`, `/sdd:session-review`; agents `sdd:implementer`, the read-only `sdd:reviewer` (spec alignment) and `sdd:code-reviewer` (code), `sdd:spec-editor`; `/sdd:commit-main`, which the founder alone starts; commands `sdd-check-spec`, `sdd-verify-plan`, `sdd-lint`, `sdd-test` on the Bash PATH. Its settings: `.claude/sdd.json`. The **owner** in the plugin's docs is the founder. Plugin changes are made in its own repo, `../claude-sdd-marketplace`, and tried here with `claude --plugin-dir ../claude-sdd-marketplace/plugins/sdd`.
 - `.claude/skills/`: project skills and when each applies (`README.md`).
 
 ## Commands
-There is no root workspace, so `cd backtester` or `cd agents` first.
+There is no root workspace, so `cd backtester` or `cd assistant` first.
 - Install: `uv sync` · test: `uv run pytest` · lint and format: `uv run ruff check --fix . && uv run ruff format .`, plus `uv run lint-imports` in `backtester`
 - Check: `./check.sh` is the fast gate, `./check.sh --full` the full tier; run single tests while iterating
 - Deploy and ops: `./deploy.sh <target>` · `./status.sh <target>` · `./logs.sh <target>` · `./stop.sh <target>` (`<target>` is `local` or `server`)
@@ -42,9 +42,9 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Read history from the local Parquet cache and fetch only what's missing. Don't overload the single MT5 instance.
 - The official `MetaTrader5` package is Windows-only. It runs inside Wine, and Linux code reaches it through a bridge, so never import it directly in Linux-side code.
 - Live mode must refuse to start on a non-demo account. Never place orders on traders' accounts: investor-password access is read-only.
-- No login for now: anyone using the web UI can do everything. Starting or stopping live runs is never exposed through the `agents` MCP access.
+- No login for now: anyone using the web UI can do everything. Starting or stopping live runs is never exposed through the `assistant` MCP access.
 - **Single user first, multi-user by design** (ARCH-7.1). Only the founder uses the product for now. Multi-user needs shape only overall architecture; don't build login, roles or per-user limits yet.
-- `agents` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
+- `assistant` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
 - Every stat the assistant shows must come from a backtest result. Never estimate or make up numbers.
 - The web UI and MCP go through the same REST API (ARCH-4.7). Every run opens from a UI link with its run ID in the path; the assistant sends that link.
 - Secrets live only in `deploy/targets/*.env` (git-ignored). Commit `*.env.example` with placeholders instead.
@@ -58,7 +58,7 @@ There is no root workspace, so `cd backtester` or `cd agents` first.
 - Runtime output (price cache, run results): don't edit it by hand.
 
 ## Read when
-- Starting or planning any task → `docs/roadmap.md`, to find the stage (B0–B6, A0–A4) and its status, then `roadmap-backtester.md` or `roadmap-agents.md` for its items and "Done when". Then follow the `sdd` flow (its `docs/flow.md`).
+- Starting or planning any task → `docs/roadmap.md`, to find the stage (B0–B6, A0–A4) and its status, then `roadmap-backtester.md` or `roadmap-assistant.md` for its items and "Done when". Then follow the `sdd` flow (its `docs/flow.md`).
 - Working on `backtester` → `docs/product-backtester.md` for requirements; any code → `docs/architecture.md`.
 - Deciding product or user-facing behaviour → `docs/product.md`; terms → `docs/glossary.md`.
 - Making, changing or questioning a significant decision → the spec's Decisions and `docs/architecture.md`, per conventions §5.

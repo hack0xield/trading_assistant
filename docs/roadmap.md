@@ -20,9 +20,9 @@ Requirements are in [product-backtester.md](product-backtester.md) (BTS). The fu
 
 ---
 
-## 5. Project 2: `agents`
+## 5. Project 2: `assistant`
 
-Requirements are in [product.md](product.md) (BIZ). The full stage lists are in [roadmap-agents.md](roadmap-agents.md).
+Requirements are in [product.md](product.md) (BIZ). The full stage lists are in [roadmap-assistant.md](roadmap-assistant.md).
 
 - **A0** Spikes and preparation: OpenClaw, trader-isolation decision gate (picks the agent runtime), chat app, account monitoring source, calendar source, skeleton and deploy, agent skills.
 - **A1** Assistant reachable in chat, running backtests through `backtester` MCP; founder-only first rollout; behaviour evals.

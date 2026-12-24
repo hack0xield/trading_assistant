@@ -99,7 +99,7 @@ def add_parser(groups: argparse._SubParsersAction) -> None:
     start.add_argument(
         "--signals",
         action="store_true",
-        help="send signal events to agents (a signal run always does)",
+        help="send signal events to assistant (a signal run always does)",
     )
     stop = commands.add_parser("stop", help="stop a running run")
     stop.add_argument("run_id")
