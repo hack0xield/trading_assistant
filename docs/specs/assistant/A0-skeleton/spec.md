@@ -1,8 +1,8 @@
 # A0: `assistant` skeleton: package, deploy, store, backup, and a shared HTTPS proxy
 
-- Status: draft
+- Status: in progress
 - Stage: `A0.6`, `A0.7` (`assistant/main-spec` block 3)
-- Sources: founder's interview (2026-12-24: the `chat.<server-ip>.sslip.io` address, every other item at its **[P]** answer; 2026-12-25: a shared proxy project for both apps, no project skill for the runtime); `roadmap-assistant.md` A0.6, A0.7; `assistant/main-spec` 4.1.1, 4.1.3, 4.2.1, 4.3.1, 4.3.5, 4.8.1, D-5, D-7, D-8, block 3; ARCH-6, ARCH-6.10, ARCH-6.11; `A0-runtime` 3.2, D-9; `B0-deploy-skeleton` (the deploy contract this spec repeats); `B1-run-store` AC-41–AC-52 (backups); `B2-run-viewer` D-2, AC-45–AC-49, AC-57 and `B6-open-access` D-1 (the proxy); skill `deploy-ops`; root `INSIGHTS.md` 2026-12-13 (service names on `trading`)
+- Sources: founder's interview (2026-12-24: the `chat.<server-ip>.sslip.io` address, every other item at its **[P]** answer; 2026-12-25: a shared proxy project for both apps, no project skill for the runtime; 2026-12-25, during implementing: AC-60 and D-6 at their **[P]**); `roadmap-assistant.md` A0.6, A0.7; `assistant/main-spec` 4.1.1, 4.1.3, 4.2.1, 4.3.1, 4.3.5, 4.8.1, D-5, D-7, D-8, block 3; ARCH-6, ARCH-6.10, ARCH-6.11; `A0-runtime` 3.2, D-9; `B0-deploy-skeleton` (the deploy contract this spec repeats); `B1-run-store` AC-41–AC-52 (backups); `B2-run-viewer` D-2, AC-45–AC-49, AC-57 and `B6-open-access` D-1 (the proxy); skill `deploy-ops`; root `INSIGHTS.md` 2026-12-13 (service names on `trading`)
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)
 
 ## 1. Problem and motivation
@@ -18,6 +18,7 @@
 - 2.4 A shared proxy project, `proxy/`, owns 80 and 443 and serves `backtester`'s public address and the chat's, with the same rules for `backtester` as today (D-1).
 - 2.5 The chat app's placeholder opens over public HTTPS at `chat.<server-ip>.sslip.io` (D-2).
 - 2.6 An `assistant` section in the `onion-architecture` skill, so `A0-runtime` builds on stated layer rules.
+- 2.7 `backtester`'s daily backups keep `B1-run-store` AC-43's retention, which its snapshots from recreated containers escaped; the same flaw was found in `assistant`'s backup job and fixed in review (D-6). Besides the proxy move, this is the only change to `backtester`.
 
 ## 3. Non-goals
 
@@ -93,6 +94,7 @@
 - **AC-41** IF a scheduled backup fails, THEN it shall log one JSON line with the error, and the next day's backup shall still run. (covers `A0.6`)
 - **AC-42** WHEN `./status.sh <target>` runs on a target with `BACKUP_DIR`, it shall print `backup: last <time in the caller's zone with UTC offset>, snapshot <id>, repository <size>`, or `backup: none`. (covers `A0.6`)
 - **AC-43** IF the last successful backup is older than 26 h, or there is none on a target with `BACKUP_DIR`, THEN `./status.sh` shall print a line starting `WARNING backup`. (covers `A0.6`)
+- **AC-60** WHEN `backtester`'s backup job removes old snapshots, it shall apply `B1-run-store` AC-43's retention (7 daily, 4 weekly, 6 monthly) to all of its snapshots, whichever container took them, those already in its repository included (D-6) **[P]**. (covers `A0.6`)
 
 ### Shared proxy
 
@@ -165,6 +167,7 @@
 - **D-3** **[P]** On `trading`, the `assistant` service answers at `http://assistant:8000`; on the host it publishes only `ASSISTANT_PORT` (default 8100) on `127.0.0.1`. The name and port are a contract for the proxy and, from block 5, `backtester`'s `AGENTS_WEBHOOK_URL`. Why: `api` and `worker` are taken on `trading` (root `INSIGHTS.md`, 2026-12-13), and 8000 is `backtester`'s host port. Rejected: publishing on `0.0.0.0` — Docker's rules bypass ufw (`deploy-ops` 4.1).
 - **D-4** **[P]** `assistant` has its own `backup` service and its own `restic` repository at its own `BACKUP_DIR`, with its own password, at 03:30 Kyiv time. Why: each project deploys and restores alone (ARCH-1.6), and 03:30 keeps it off `backtester`'s 03:00 run. Rejected: one repository for both projects — couples their passwords and deploys.
 - **D-5** **[P]** The `deploy.sh` of `assistant` and of `proxy/` creates the external network `trading` when it is missing and never changes it, as `backtester`'s does. `implement` updates ARCH-6.11. Why: each project can then be deployed alone and in any order, on `local` too. Rejected: failing until `backtester` is deployed — a dependency the skeleton does not need.
+- **D-6** **[P]** restic records the container's ID as a snapshot's host, and `forget` groups snapshots by host and paths by default, so each recreated `backup` container and each `./backup.sh` one-off container formed its own group, and retention never pruned across them: `B1-run-store` AC-43 has not held on the server. `backtester`'s job passes a fixed `--host backtester` to `restic backup` and groups `forget` by paths only (`--group-by paths`), so the snapshots older containers took are pruned on the first backup after the deploy (AC-60). `assistant`'s job, whose repository is new, passes `--host assistant` to both `backup` and `forget` (AC-35). Found in review round 1 (code-reviewer probe with restic 0.18.1). Why: one retention group per project's repository is what AC-43 and AC-35 mean. Rejected: `--host backtester` on `forget` — it would never prune the snapshots already taken under container IDs.
 
 ## 11. Open questions
 
