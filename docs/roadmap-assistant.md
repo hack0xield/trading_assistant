@@ -6,31 +6,31 @@ Stages for project 2, `assistant`. Requirements are in [product.md](product.md) 
 
 ### Stage A0: Spikes and preparation
 
-- **A0.1** OpenClaw: install, run, connect a custom tool or MCP server (BIZ-10.1).
-- **A0.2** Trader isolation. Decision gate: choose the agent runtime before A0.6 (BIZ-1.2, BIZ-10.5).
-  - **A0.2.1** Known from OpenClaw docs (2026-11-25):
+- **A0.1** Own agent loop on the Claude API inside `assistant`: a model interface (Anthropic, OpenRouter for development and evals, a fake for tests), tool calls and a usage ledger per trader (BIZ-10.1). Decided 2026-12-24, OpenClaw dropped (`A0-runtime` D-2, D-4–D-7).
+- **A0.2** Trader isolation: a minimal login gives the trader ID, and each trader reaches only their own chats, memory and data; two test traders check it on every deploy (BIZ-1.2, BIZ-10.5; `A0-runtime` D-2, D-3).
+  - **A0.2.1** Known from OpenClaw docs (2026-11-25), the reason OpenClaw was dropped (`A0-runtime` D-2):
     - default `session.dmScope: main` puts all DM senders in one conversation; `per-channel-peer` separates conversations only;
     - memory, workspace, skills and auth are per agent, so traders sharing one agent share them;
     - full separation needs one agent per trader (`agents add --bind`); automatic per-user agents are documented only for Feishu;
     - an agent workspace is not a sandbox unless sandboxing is on; cross-agent session access is on by default (`tools.agentToAgent`, `tools.sessions.visibility`);
     - the docs state that one shared agent is not a security boundary.
-  - **A0.2.2** Spike: one agent per trader, sandboxing on, cross-agent access off, agent created automatically at onboarding. Two test traders each try to read the other's history, memory and files through chat. `openclaw security audit` passes.
-  - **A0.2.3** Spike: our MCP/plugin tools receive the sender identity from the channel, not from the model.
-  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile) lives in the `assistant` store and is reached only through our tools, keyed by the trusted sender identity from A0.2.3. Runtime memory holds nothing that must stay private.
+  - **A0.2.2** *Dropped 2026-12-24: OpenClaw spike, moot after `A0-runtime` D-2.*
+  - **A0.2.3** *Dropped 2026-12-24: OpenClaw spike, moot after `A0-runtime` D-2; the trader ID comes from the login session.*
+  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile, chats) lives in the `assistant` store and is reached only through our tools, keyed by the trader ID of the login session.
   - **A0.2.5** Options:
     - **a** OpenClaw, one agent per trader, one gateway;
     - **b** OpenClaw, one gateway container per trader (host boundary; ops cost grows per trader);
     - **c** own Python bot: chat-app SDK + Claude API tool runner, isolation in our code; OpenClaw dropped.
-  - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in the A0.2 spec's Decisions and in [architecture.md](architecture.md) (ARCH-1.3); update `CLAUDE.md` and BIZ-1.3 if OpenClaw is dropped.
-- **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup (BIZ-9.1, BIZ-10.2, BIZ-10.3).
+  - **A0.2.6** *Decided 2026-12-24: option **c**, with our own web chat app instead of a chat-app SDK (`A0-runtime` D-1, D-2).*
+- **A0.3** Chat app: our own web chat app, like a modern AI chat (streamed replies, thinking summaries, tool-call activity, chat list and history, rich cards), on desktop and mobile; the assistant can write first into a trader's chat (BIZ-9.1, BIZ-10.2, BIZ-10.3; `A0-runtime` D-1).
 - **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, ARCH-3), so it needs another approach, e.g. a third-party MT5 cloud API (BIZ-1.4).
 - **A0.5** Economic calendar: pick the data source, then fetch and store the calendar in `assistant` for the morning brief and news warnings. `assistant` owns it; `backtester` holds none (ARCH-5.5).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
-- **A0.7** **[P]** Agent skills, after the A0.2 decision:
-  - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.
-  - **A0.7.2** Reuse installed skills: `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (OpenClaw uses the same `SKILL.md` format); `claude-api` if the model is Claude. No third-party skills in the assistant itself; the vendored skills in `.claude/skills/` are for development only.
+- **A0.7** **[P]** Agent skills:
+  - **A0.7.1** Project skill for the runtime: the agent loop on the Claude API (streaming, thinking, prompt caching, user profiles), the model interface, the assistant-ui chat app, proactive messages.
+  - **A0.7.2** Reuse installed skills: `claude-api`; the `assistant-ui` and `aui-*` skills for the chat app; `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (`SKILL.md` format). No third-party skills in the assistant itself; the vendored skills in `.claude/skills/` are for development only.
 
-**Done when:** the runtime is chosen with A0.2.2–A0.2.3 results recorded, and a test trader cannot see another trader's data through chat.
+**Done when:** **[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats.
 
 ### Stage A1: Assistant + backtests
 

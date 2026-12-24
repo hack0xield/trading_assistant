@@ -6,11 +6,11 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 
 - **1.1** AI trading assistant for prop traders.
 - **1.2** Serves many traders. Each trader has a private assistant with their own accounts, rules and memory.
-- **1.3** Runs on OpenClaw. See §10.
+- **1.3** Runs on our own agent loop on the Claude API, with our own web chat app. See §10.
 - **1.4** Connects to the trader's MT5 accounts read-only, via the investor password.
 - **1.5** Never trades on the trader's accounts. Trades only on demo accounts, for live strategy testing (§6, BTS-1.3).
 - **1.6** Core skills: pattern alerts, market context, discipline coaching, backtests.
-- **1.7** Single user first: at first only the founder uses the product. More users come later. Until then, multi-user needs (1.2) shape only the overall architecture (ARCH-7.1), not features such as login, roles or per-user limits.
+- **1.7** Single user first: at first only the founder uses the product. More users come later. Until then, multi-user needs (1.2) shape only the overall architecture (ARCH-7.1), not features such as roles or per-user limits. The assistant has a minimal login from the start, so no one else spends its model credits (founder, 2026-12-24).
 
 ## 2. Setup
 
@@ -35,6 +35,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
   - **2.2.10** At the end, the assistant shows a profile summary and the trader confirms it.
   - **2.2.11** The trader can change any setting later, in conversation.
   - **2.2.12** The trader can skip a question; the assistant uses a sensible default and says which.
+  - **2.2.13** The trader can customize their assistant on a Settings page in the chat app: the settings above and their own free-text instructions, up to replacing the default behaviour. That is the trader's choice; the default behaviour is ours and is the one we test (founder, 2026-12-24).
 - **2.3** Connect MT5 accounts: server, login, investor password.
 - **2.4** Set challenge rules for each account: prop firm, daily drawdown, max drawdown, profit target, news restrictions.
 - **2.5** Assistant starts working proactively.
@@ -92,10 +93,10 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 - **9.4** **[P]** No duplicate alerts.
 - **9.5** **[P]** Feedback buttons (👍/👎) on every alert.
 
-## 10. Agent runtime: OpenClaw
+## 10. Agent runtime and chat app
 
-- **10.1** The assistant runs on OpenClaw, to be confirmed in a separate spike.
-- **10.2** The spike also decides which chat app traders use to talk to the assistant through OpenClaw.
+- **10.1** The assistant runs on our own agent loop on the Claude API (founder, 2026-12-24; OpenClaw dropped).
+- **10.2** Traders talk to the assistant in our own web chat app, like a modern AI chat: streamed replies, readable thinking, tool activity, chat history and rich cards for backtests and alerts (founder, 2026-12-24).
 - **10.3** **[P]** Works on desktop and mobile, with push notifications.
 - **10.4** Connects to our data: MT5, backtest framework, calendar.
 - **10.5** Serves many traders, each with private data.
