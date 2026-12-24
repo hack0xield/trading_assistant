@@ -213,7 +213,7 @@ def create_app(
         return cached["profile"]
 
     mcp = build_mcp(self_url)
-    # The SDK's default host check knows only loopback names; `agents` calls by the
+    # The SDK's default host check knows only loopback names; `assistant` calls by the
     # `trading` network alias (B4-mcp D-6), so that name is allowed too.
     local = ["127.0.0.1:*", "localhost:*", "[::1]:*", "backtester:*"]
     public = (public_host if public_host is not None else os.environ.get("PUBLIC_HOST", "")).strip()

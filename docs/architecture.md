@@ -6,7 +6,7 @@ The product and its overall structure: projects and module boundaries, contracts
 
 ```mermaid
 flowchart LR
-    TR["Trader"] -- chat app --> AG["agents<br/>OpenClaw (A0.2)"]
+    TR["Trader"] -- chat app --> AG["assistant<br/>OpenClaw (A0.2)"]
     AD["Founder"] -- "web UI, bt CLI" --> BT
     AG -- "REST API / MCP" --> BT["backtester"]
     BT -- bridge --> MT5["MT5 terminal under Wine<br/>one demo account"]
@@ -17,17 +17,17 @@ flowchart LR
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
 - **1.2** **`backtester`**: runs MT5 on the server, executes strategies (historical backtests and live demo trading), holds strategy configs, serves the web UI, exposes an API and MCP.
-- **1.3** **`agents`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP.
-- **1.4** `backtester` is built first and works fully on its own, before `agents` exists.
+- **1.3** **`assistant`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP. Named `agents` until 2026-12-24; `done` specs and the `AGENTS_WEBHOOK_URL` setting keep that name.
+- **1.4** `backtester` is built first and works fully on its own, before `assistant` exists.
 - **1.5** More projects may be added later (e.g. website/billing).
-- **1.6** `agents` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests and run links, not MT5 or the engine.
+- **1.6** `assistant` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests and run links, not MT5 or the engine.
 - **1.7** Repo layout:
 
 ```
 v2/
 ├── docs/                architectural spec, roadmaps, feature specs (docs/README.md §1)
 ├── backtester/          project 1
-└── agents/              project 2
+└── assistant/           project 2
 ```
 
 ## 2. Tech stack and common rules
@@ -79,12 +79,12 @@ flowchart LR
 
 ## 5. Contracts
 
-- **5.1** The contract between `agents` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The contract file `backtester/contract/v1.json` holds only the agent-facing subset of that schema, its operations and the event envelope; additions rewrite it, anything else needs `/api/v2` beside v1 (`B4-api` D-6). The MCP server is a thin layer over the same API (B4.5): each tool answers from one REST endpoint. Its tool set (names, input schemas, annotations) is frozen as `backtester/contract/mcp-v1.json` under the same rules; anything but an addition or a description change needs an `mcp-v2` tool set beside v1 (`B4-mcp` D-1, D-4).
-- **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `agents` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
-- **5.3** Each request carries the trader ID that `agents` got from the channel, and the run records it (B4.7).
+- **5.1** The contract between `assistant` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The contract file `backtester/contract/v1.json` holds only the agent-facing subset of that schema, its operations and the event envelope; additions rewrite it, anything else needs `/api/v2` beside v1 (`B4-api` D-6). The MCP server is a thin layer over the same API (B4.5): each tool answers from one REST endpoint. Its tool set (names, input schemas, annotations) is frozen as `backtester/contract/mcp-v1.json` under the same rules; anything but an addition or a description change needs an `mcp-v2` tool set beside v1 (`B4-mcp` D-1, D-4).
+- **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `assistant` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
+- **5.3** Each request carries the trader ID that `assistant` got from the channel, and the run records it (B4.7).
 - **5.4** Every run, historical or live, opens in the web UI from a link with its run ID in the path and no login. The assistant sends that link (B2.1, BTS-1.11).
-- **5.5** `agents` owns the economic calendar: it picks the source, fetches it and stores it for the morning brief and news warnings (A0.5). `backtester` holds no economic calendar; a strategy that needs past events imports them as an events dataset (B1.7.2, B1.9), and its spec picks their source (`B1-reference-data` D-1).
-- **5.6** Every message from `backtester` to `agents` is an event: stored in SQLite with an integer ID in the order it becomes readable, kept 30 days (`trade_signal` and `strategy_signal` 24 h: a run folder's orders, signals and log are their lasting record, `B3-live-events` D-3), read with `GET /api/v1/events?after=` and pushed as the same JSON to the `agents` webhook; `agents` keeps the last ID it handled and drops repeats. Event types are open: a new type is not a breaking change, and consumers ignore types they don't know (B4.12, B4.19, `B4-api` D-2, `B3-live-events` D-3).
+- **5.5** `assistant` owns the economic calendar: it picks the source, fetches it and stores it for the morning brief and news warnings (A0.5). `backtester` holds no economic calendar; a strategy that needs past events imports them as an events dataset (B1.7.2, B1.9), and its spec picks their source (`B1-reference-data` D-1).
+- **5.6** Every message from `backtester` to `assistant` is an event: stored in SQLite with an integer ID in the order it becomes readable, kept 30 days (`trade_signal` and `strategy_signal` 24 h: a run folder's orders, signals and log are their lasting record, `B3-live-events` D-3), read with `GET /api/v1/events?after=` and pushed as the same JSON to the `assistant` webhook; `assistant` keeps the last ID it handled and drops repeats. Event types are open: a new type is not a breaking change, and consumers ignore types they don't know (B4.12, B4.19, `B4-api` D-2, `B3-live-events` D-3).
 
 ## 6. Deploy and run
 
@@ -98,7 +98,7 @@ flowchart LR
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
 - **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1), and the long-running `refdata` service: the daily instrument specs snapshot, healthy only after a snapshot within 25 h (B1-reference-data D-7, D-13), then the `trading_calendar` rebuild once the last ended month is not covered (B1-market-data D-10), the long-running `worker` service, which computes historical jobs from the SQLite `jobs` table, one child process per job (B4-jobs D-1), and the long-running `live` service, which runs every live and signal run from the SQLite `live_runs` table, one child process per run, and resumes them after a restart (B3-live-runner D-2). When the target file sets `BACKUP_DIR`, the same image also runs the long-running `backup` service (compose profile `backup`, uid 10001): a daily `restic` backup at 03:00 `Europe/Kyiv` into a repository at `BACKUP_DIR` on the host, outside the Docker volumes (B1-run-store D-7, D-10).
 - **6.10** **[P]** Published ports bind to `127.0.0.1` on every target, except the `proxy` service's 80 and 443 where the target file sets `PUBLIC_HOST` (`B2-run-viewer` D-2). The proxy (Caddy, a Let's Encrypt certificate for `PUBLIC_HOST`) has two modes, picked by `PUBLIC_ACCESS` in the target file at deploy (`B6-open-access` D-1). `open` passes every request to `api` unchanged, so every endpoint, writes and MCP included, is public. `read-only`, empty or absent passes only `GET` and `HEAD` for an allowlist of paths: the web UI, the run and strategy read endpoints (with a running run's update stream, `GET /api/v1/runs/{run_id}/stream`, passed unbuffered, `B3-live-view` D-2), `strategy-types` and the data endpoints `/api/v1/data` and `/api/v1/data/*` (`B2-data-view` D-2). In `read-only`, every write, MCP, health and the `mt5` endpoints stay private, so an endpoint a later spec adds stays private until that spec opens it. The founder reaches them through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Run links take their base from `WEB_BASE_URL` in the target file: `https://<PUBLIC_HOST>` where it is set, else `http://localhost:8000` (B1-minimal-chart D-5, `B2-run-viewer` D-2).
-- **6.11** `backtester` and `agents` meet on the external Docker network `trading`, which `backtester`'s `deploy.sh` creates when missing and never changes, and `agents`' deploy joins (A1.2). `backtester`'s `api` joins it as `backtester` (`http://backtester:8000`, REST and MCP), and `worker`, which sends the webhook, joins it so `AGENTS_WEBHOOK_URL` can name an `agents` container. Nothing is published on the host for it (`B4-mcp` D-6).
+- **6.11** `backtester` and `assistant` meet on the external Docker network `trading`, which `backtester`'s `deploy.sh` creates when missing and never changes, and `assistant`'s deploy joins (A1.2). `backtester`'s `api` joins it as `backtester` (`http://backtester:8000`, REST and MCP), and `worker`, which sends the webhook, joins it so `AGENTS_WEBHOOK_URL` can name an `assistant` container. Nothing is published on the host for it (`B4-mcp` D-6).
 
 ## 7. Invariants
 

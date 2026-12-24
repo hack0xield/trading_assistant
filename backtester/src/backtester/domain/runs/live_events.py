@@ -1,4 +1,4 @@
-"""The `data` of the events a live or signal run stores for `agents`: trade signals, strategy
+"""The `data` of the events a live or signal run stores for `assistant`: trade signals, strategy
 signals and problems (B3-live-events AC-17–AC-19, AC-25, AC-26, D-1, D-6). Each event goes in the
 envelope of `B4-api` AC-24."""
 

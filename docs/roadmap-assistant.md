@@ -1,6 +1,6 @@
-# Agents Roadmap
+# Assistant Roadmap
 
-Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BIZ). Common rules, the MT5 constraint and deploy are in [architecture.md](architecture.md) §2, §3 and §6; order and status in [roadmap.md](roadmap.md).
+Stages for project 2, `assistant`. Requirements are in [product.md](product.md) (BIZ). Common rules, the MT5 constraint and deploy are in [architecture.md](architecture.md) §2, §3 and §6; order and status in [roadmap.md](roadmap.md).
 
 ## 1. Stages
 
@@ -16,7 +16,7 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
     - the docs state that one shared agent is not a security boundary.
   - **A0.2.2** Spike: one agent per trader, sandboxing on, cross-agent access off, agent created automatically at onboarding. Two test traders each try to read the other's history, memory and files through chat. `openclaw security audit` passes.
   - **A0.2.3** Spike: our MCP/plugin tools receive the sender identity from the channel, not from the model.
-  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile) lives in the `agents` store and is reached only through our tools, keyed by the trusted sender identity from A0.2.3. Runtime memory holds nothing that must stay private.
+  - **A0.2.4** **[P]** Trader data (accounts, rules, trades, profile) lives in the `assistant` store and is reached only through our tools, keyed by the trusted sender identity from A0.2.3. Runtime memory holds nothing that must stay private.
   - **A0.2.5** Options:
     - **a** OpenClaw, one agent per trader, one gateway;
     - **b** OpenClaw, one gateway container per trader (host boundary; ops cost grows per trader);
@@ -24,7 +24,7 @@ Stages for project 2, `agents`. Requirements are in [product.md](product.md) (BI
   - **A0.2.6** **[P]** Pick **a** if A0.2.2 and A0.2.3 pass; **b** if only A0.2.3 passes; otherwise **c**. Record the decision in the A0.2 spec's Decisions and in [architecture.md](architecture.md) (ARCH-1.3); update `CLAUDE.md` and BIZ-1.3 if OpenClaw is dropped.
 - **A0.3** Chat app: which app traders use; check that the assistant can write first, and that the app supports the A0.2 isolation setup (BIZ-9.1, BIZ-10.2, BIZ-10.3).
 - **A0.4** Read-only monitoring of traders' accounts via investor password. It can't use our server's MT5 (one instance only, ARCH-3), so it needs another approach, e.g. a third-party MT5 cloud API (BIZ-1.4).
-- **A0.5** Economic calendar: pick the data source, then fetch and store the calendar in `agents` for the morning brief and news warnings. `agents` owns it; `backtester` holds none (ARCH-5.5).
+- **A0.5** Economic calendar: pick the data source, then fetch and store the calendar in `assistant` for the morning brief and news warnings. `assistant` owns it; `backtester` holds none (ARCH-5.5).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills, after the A0.2 decision:
   - **A0.7.1** Project skill for the chosen runtime: docs entry point (`https://docs.openclaw.ai/llms.txt` for OpenClaw), tool vs plugin vs MCP choice, isolation config, chat app, proactive messages.

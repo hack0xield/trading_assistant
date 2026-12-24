@@ -129,7 +129,7 @@ The web UI adds a Node stage before the final one (`react-spa`, "Serving and dep
 
 ## `deploy.sh` outline
 
-`backtester/deploy.sh` is the working shape: it reads the target file with `deploy/lib.sh` (`KEY=VALUE` lines, never `source`), prints every `docker` command before it runs it, tags `backtester-app` with the commit SHA and `backtester-mt5` with the tree hash of `mt5bridge/` (1.4), reuses tags already on the target, runs `up --wait`, prunes, and ends with `status.sh`. Copy its structure for `agents`. Rollback with `--ref <sha>` (6.3) is not built yet.
+`backtester/deploy.sh` is the working shape: it reads the target file with `deploy/lib.sh` (`KEY=VALUE` lines, never `source`), prints every `docker` command before it runs it, tags `backtester-app` with the commit SHA and `backtester-mt5` with the tree hash of `mt5bridge/` (1.4), reuses tags already on the target, runs `up --wait`, prunes, and ends with `status.sh`. Copy its structure for `assistant`. Rollback with `--ref <sha>` (6.3) is not built yet.
 
 ## Backup job (5.3, 5.4)
 

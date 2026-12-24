@@ -102,7 +102,7 @@ services:
       - type: volume
         source: saved-strategies
         target: /app/data/saved-strategies
-    networks: # `trading` is the network the agents project joins (B4-mcp AC-23–AC-27, D-6)
+    networks: # `trading` is the network the assistant project joins (B4-mcp AC-23–AC-27, D-6)
       default:
       trading:
         aliases: [backtester] # the MCP endpoint is http://backtester:8000/mcp
@@ -383,7 +383,7 @@ services:
       start_period: 120s
       start_interval: 5s
 
-# `trading` is created by deploy.sh and shared with the agents project, so compose never creates,
+# `trading` is created by deploy.sh and shared with the assistant project, so compose never creates,
 # removes or renames it (B4-mcp D-6).
 networks:
   default: {}

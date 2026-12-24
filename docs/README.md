@@ -15,8 +15,8 @@ Sections 2–8 of this file moved to the plugin's `conventions.md` with the same
 | `glossary.md` | Product and domain terms | — |
 | `architecture.md` | Overall structure: projects and module boundaries, contracts, data flow, tech stack, deploy, invariants. Diagrams in Mermaid | `ARCH` |
 | `roadmap.md` | Order of work and stage status | `DEV` |
-| `roadmap-backtester.md`, `roadmap-agents.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
-| `specs/<project>/main-spec.md` | How one project (`backtester`, `agents`) is built: concepts, module map, decisions and the building blocks that become its feature specs. Permanent | `D-1` |
+| `roadmap-backtester.md`, `roadmap-assistant.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
+| `specs/<project>/main-spec.md` | How one project (`backtester`, `assistant`) is built: concepts, module map, decisions and the building blocks that become its feature specs. Permanent | `D-1` |
 | `specs/<project>/<stage-id>-<slug>/spec.md` | Feature spec for one stage item or a tight group (conventions §7). Permanent | `AC-1`, `D-1` |
 | `specs/<project>/<stage-id>-<slug>/plan.md` | Implementation plan for that spec (conventions §8). Temporary: deleted when the spec is `done` | — |
 | `specs/agent-workflow/<slug>/` | One piece of repo tooling work (conventions 6.4): a temporary `plan.md`, and a permanent `spec.md` when the founder asks for one | `AC-1`, `D-1` |
@@ -31,9 +31,9 @@ Sections 2–8 of this file moved to the plugin's `conventions.md` with the same
 
 Each item fills one slot of conventions 1.3.
 
-- **9.1** IDs and extra docs (slot 1). Prefixes: `BIZ` (`product.md`), `BTS` (`product-backtester.md`), `ARCH`, `DEV` (`roadmap.md`, whose §7 is the stage status table). Stage items are `B<n>.<m>` (`roadmap-backtester.md`) and `A<n>.<m>` (`roadmap-agents.md`); the spikes are B0 and A0 (conventions 5.6, 6.2). IDs are stable from 2026-11-28. The extra doc kinds are the strategy descriptions, the bug lists and the founder's brief (the table above). A fix spec for bugs found in use is a folder directly under its project, `specs/<project>/<slug>-<date>/` (`backtester/main-spec` 8.8).
+- **9.1** IDs and extra docs (slot 1). Prefixes: `BIZ` (`product.md`), `BTS` (`product-backtester.md`), `ARCH`, `DEV` (`roadmap.md`, whose §7 is the stage status table). Stage items are `B<n>.<m>` (`roadmap-backtester.md`) and `A<n>.<m>` (`roadmap-assistant.md`); the spikes are B0 and A0 (conventions 5.6, 6.2). IDs are stable from 2026-11-28. The extra doc kinds are the strategy descriptions, the bug lists and the founder's brief (the table above). A fix spec for bugs found in use is a folder directly under its project, `specs/<project>/<slug>-<date>/` (`backtester/main-spec` 8.8).
 - **9.2** Contract (slot 2, conventions 7.12).
-  - Contract: the `agents` project and MCP clients; the versioned REST API from B4.15 on (before it, only an endpoint a spec's decision names as contract); CLI commands, options, exit codes and any output a script or the founder's procedure parses; files and config formats that people write or that outlast a code version (strategy configs, `runs/<run_id>/`, the Parquet cache layout, `.env.example` variables); what the trader or admin sees and does, at the level of what they see, not how it is drawn.
+  - Contract: the `assistant` project and MCP clients; the versioned REST API from B4.15 on (before it, only an endpoint a spec's decision names as contract); CLI commands, options, exit codes and any output a script or the founder's procedure parses; files and config formats that people write or that outlast a code version (strategy configs, `runs/<run_id>/`, the Parquet cache layout, `.env.example` variables); what the trader or admin sees and does, at the level of what they see, not how it is drawn.
   - Not contract: process and thread model, module placement, function and class names; SQLite tables and columns no other service reads; algorithms, hashes and timers the founder set no number for; endpoints only our web UI calls (before B4.15); test data and fixtures; the wording of a human-readable message.
 - **9.3** Input cost (slot 3, conventions 7.11): what costs most here is LLM tokens and load on the single MT5 terminal, so an input that reads MT5 says how many requests, and only for bars the Parquet cache lacks.
 - **9.4** Interview, "In this project, check" (slot 4):
@@ -42,7 +42,7 @@ Each item fills one slot of conventions 1.3.
   |---|---|
   | **Data & loading** | MT5 through the bridge (one terminal, so fetch only what the Parquet cache lacks), the cache, SQLite, backtest results, trader text; volume, time range, time zone, symbol and timeframe |
   | **Display & sorting** | Report, API or MCP response, chat message, CLI output; units, rounding, sort order; every number comes from a backtest result |
-  | **Interactions** | The users are the trader, the admin, and the assistant acting for a trader. Starting or stopping live runs never reaches the `agents` MCP access; one trader never sees another's data |
+  | **Interactions** | The users are the trader, the admin, and the assistant acting for a trader. Starting or stopping live runs never reaches the `assistant` MCP access; one trader never sees another's data |
   | **State & persistence** | `runs/<run_id>/` is never rewritten; SQLite indexes runs; per-trader isolation; what survives a restart or redeploy |
   | **Feedback** | What the trader or admin reads |
   | **Edge cases** | No data or gaps, weekends and holidays, DST, MT5 or bridge down, non-demo account, huge range, concurrent runs, bad config, untrusted text |

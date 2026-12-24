@@ -1,6 +1,6 @@
-"""`GET /api/v1/events`: the event feed `agents` reads and the webhook pushes (B4-api AC-24–AC-27,
-D-2). IDs grow in the order events become readable, so a reader that keeps its last ID never skips
-one."""
+"""`GET /api/v1/events`: the event feed `assistant` reads and the webhook pushes (B4-api
+AC-24–AC-27, D-2). IDs grow in the order events become readable, so a reader that keeps its last
+ID never skips one."""
 
 from __future__ import annotations
 

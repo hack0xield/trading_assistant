@@ -62,4 +62,4 @@ run_backtest(strategy, ParquetCache(data_dir, Mt5Bridge(url)), period)
 
 ## Scope
 
-`agents/` stays simple layered code. Apply these rules there only where a port has two real implementations.
+`assistant/` stays simple layered code. Apply these rules there only where a port has two real implementations.

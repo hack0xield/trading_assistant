@@ -1,4 +1,4 @@
-"""The v1 contract with `agents` (B4-api AC-31–AC-34, D-6; B4-mcp AC-19–AC-22, D-4):
+"""The v1 contract with `assistant` (B4-api AC-31–AC-34, D-6; B4-mcp AC-19–AC-22, D-4):
 `contract/v1.json` holds the agent-facing operations and the webhooks of the API's schema, every
 `$ref` resolved inline; `contract/mcp-v1.json` holds the name, input schema and annotations of
 each MCP tool.

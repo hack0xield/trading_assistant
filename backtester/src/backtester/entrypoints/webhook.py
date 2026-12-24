@@ -1,4 +1,4 @@
-"""The job webhook to `agents` (B4-jobs AC-34–AC-38, D-6, plan 1.10): three tries per event,
+"""The job webhook to `assistant` (B4-jobs AC-34–AC-38, D-6, plan 1.10): three tries per event,
 10 s after the first failure and 60 s after the second, each with a 5 s timeout, sent from a
 thread of its own so the worker loop never waits on it. Only the status code is read (9.4)."""
 

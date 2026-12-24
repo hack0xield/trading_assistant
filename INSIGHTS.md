@@ -11,7 +11,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 ## What Works
 
 - **2026-12-12**: A subagent waits for its own background job by running it as `<cmd>; echo "exit $?"` and then looping a foreground `timeout 170 bash -c 'until grep -q "^exit " <output file>; do sleep 5; done'` until it finds the line. Why: a completion notice reaches a subagent only when one of its own tool calls returns, and the harness moves any foreground call to the background after 180 s, whatever its timeout. Ref: review-round-time 3.2
-- **2026-12-13**: On the external `trading` network, backtester's `api` answers to `backtester`, `api` and `backtester-api-1`, and `worker` to `worker` too, so an `agents` service must not be named `api` or `worker`. Ref: `backtester/compose.yaml`, B4-mcp D-6
+- **2026-12-13**: On the external `trading` network, backtester's `api` answers to `backtester`, `api` and `backtester-api-1`, and `worker` to `worker` too, so an `assistant` service must not be named `api` or `worker`. Ref: `backtester/compose.yaml`, B4-mcp D-6
 
 ## What Doesn't Work
 
