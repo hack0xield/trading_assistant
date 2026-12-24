@@ -7,6 +7,15 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Trader**: a prop-firm trader who uses the assistant. Each trader's accounts, rules and memory are private (BIZ-1.2).
 - **Admin**: the founder, for now the only user (BIZ-1.7). Adds strategies and data, runs backtests, starts and stops live runs (BTS-1.23).
 - **Requester**: the trader or admin a run was started for. Every run records it (B4.7).
+- **Trader ID**: a trader's stable ID, matching `^[a-z0-9_-]{1,64}$`, assigned by the admin; sent to `backtester` as the requester (`assistant/main-spec` 3.1.2).
+- **Login session**: a trader's signed-in browser session in the chat app; the only source of the trader ID for chats and tools (`A0-runtime` D-3).
+- **User profile**: an Anthropic user profile (`uprof_` ID) per trader, sent with that trader's requests so a restriction applies to that trader only (`A0-runtime` D-5).
+
+## Assistant
+
+- **Chat**: one conversation of one trader in the chat app: messages, replies, thinking summaries and tool calls (`A0-runtime` D-8).
+- **Usage ledger**: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`), model, tokens, cost, request ID and time (`A0-runtime` D-7).
+- **Assistant instructions**: our default instructions, the same for every trader and first in every model request; a trader's own instructions follow them (`A0-runtime` D-10, `assistant/main-spec` D-10).
 
 ## Trading
 

@@ -1,15 +1,15 @@
 # Trading Assistant v2: agent map
 
-A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `assistant` on OpenClaw.
+A multi-user AI assistant for prop-firm traders, offering pattern alerts, market context, discipline coaching and backtests. It is built as standalone Python projects: `backtester` comes first, then `assistant`, our own agent loop on the Claude API with a web chat app.
 
 ## Stack
-Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · SQLite · Docker Compose · MetaTrader 5 (under Wine) · OpenClaw.
+Python 3.12 · uv · ruff · pytest · pydantic · FastAPI · MCP · SQLite · Docker Compose · MetaTrader 5 (under Wine) · Claude API · React.
 Pin versions in each project's `pyproject.toml`, not here.
 
 ## Where things live
 - `backtester/`: MT5 access, strategy runner (historical backtests and live demo), web UI (the main interface), REST API and MCP.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
-- `assistant/`: the OpenClaw assistant. It reaches `backtester` only through the API/MCP.
+- `assistant/`: the assistant: agent loop, login, web chat app. It reaches `backtester` only through the API/MCP.
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
 - `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-assistant.md` (stage items, "Done when"). `guides/`: how-to guides. Conventions: the `sdd` plugin's `docs/conventions.md` (`conventions <n.n>`), and this repo's overlay `docs/README.md` (layout and project specifics).
 - `docs/specs/<project>/`: one folder per project (`backtester`, `assistant`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates come from the `sdd` plugin.
@@ -42,13 +42,14 @@ There is no root workspace, so `cd backtester` or `cd assistant` first.
 - Read history from the local Parquet cache and fetch only what's missing. Don't overload the single MT5 instance.
 - The official `MetaTrader5` package is Windows-only. It runs inside Wine, and Linux code reaches it through a bridge, so never import it directly in Linux-side code.
 - Live mode must refuse to start on a non-demo account. Never place orders on traders' accounts: investor-password access is read-only.
-- No login for now: anyone using the web UI can do everything. Starting or stopping live runs is never exposed through the `assistant` MCP access.
+- No login for now in `backtester`: anyone using its web UI can do everything. `assistant` has a minimal login (`A0-runtime` D-3). Starting or stopping live runs is never exposed through the `assistant` MCP access.
 - **Single user first, multi-user by design** (ARCH-7.1). Only the founder uses the product for now. Multi-user needs shape only overall architecture; don't build login, roles or per-user limits yet.
 - `assistant` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
 - Every stat the assistant shows must come from a backtest result. Never estimate or make up numbers.
 - The web UI and MCP go through the same REST API (ARCH-4.7). Every run opens from a UI link with its run ID in the path; the assistant sends that link.
 - Secrets live only in `deploy/targets/*.env` (git-ignored). Commit `*.env.example` with placeholders instead.
-- "Clawd" in the founder's notes means OpenClaw.
+- "Clawd" in the founder's older notes means OpenClaw, dropped on 2026-12-24 (`A0-runtime` D-2).
+- No OpenRouter or other gateway in production: Anthropic only, so a misuse restriction hits one trader's user profile, not our whole account (`A0-runtime` D-5).
 - A stage is done only when it's deployed and running on the server, not just locally.
 
 ## Do not touch
