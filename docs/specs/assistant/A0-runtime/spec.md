@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
-- Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; Anthropic docs "Create user profiles and attribute requests" (read 2026-12-24)
+- Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, D-11, 2.2, 2.6, 2.8, 3.1.2, 4.8; Anthropic docs "Create user profiles and attribute requests" (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
 
 ## 1. Problem and motivation
@@ -128,7 +128,7 @@
 - 8.6 Trader IDs, passwords and user profile IDs — [deterministic: `asst` CLI input by the admin]
 - 8.7 Provider, model and keys — [deterministic: `deploy/targets/<target>.env`]
 - 8.8 `current_time` — [deterministic: system clock]
-- 8.9 Chat look — [reused: `backtester/web/DESIGN.md` colours and type]
+- 8.9 Chat look — [reused: `assistant/web/DESIGN.md`, from the Claude Design round of `assistant/main-spec` D-11]
 - 8.10 User profile facts (header name, `uprof_` IDs, creation needs a Workload Identity Federation or OAuth credential with `workspace:developer`, own usage needs no profile) — [reused: Anthropic docs, 2026-12-24]
 
 ## 9. Untrusted inputs
@@ -148,7 +148,7 @@
 - **D-6** OpenRouter is allowed as a second implementation, for (a) a temporary model choice during development, such as a cheap DeepSeek model, and (b) other needs, such as running evals across models; with made-up data only, never real trader data (founder, 2026-12-24). Evals that gate a deploy always run on the production model. Unit tests use a scripted fake model. Why: cheap iteration without the account risk of D-5. Enforced by AC-34.
 - **D-7** We pay the model provider. From day one, every model call is recorded in our database: trader, purpose (`chat`, `alert`, `brief`, `eval`), model, input and output tokens, cache tokens, cost, request ID and time (founder, 2026-12-24). Subscription plans, per-trader caps and payment come later. Why: traders will pay us, and alerts and drawdown warnings must not stop when a trader's credit runs out. Rejected: traders paying the provider directly (their own key, OpenRouter login, Anthropic Linked billing) — for that reason.
 - **D-8** **[P]** Chats (messages, thinking summaries, tool calls and results) are stored in the service's SQLite, keyed by trader ID, and each model request is built from that store. Why: isolation and deletion (BIZ-8.4) stay in our code, and the provider can be swapped (D-4). Rejected: provider-side conversation state — ties chats to one provider and one account.
-- **D-9** **[P]** The chat app is a React single-page app built with assistant-ui and shadcn/ui, served by the `assistant` service, with the colours and type of `backtester/web/DESIGN.md` and no separate design-canvas round. Why: the same stack and rules as `backtester`'s web UI (skill `react-spa`), and assistant-ui already has the chat parts D-1 lists. Rejected: Next.js — a second server runtime; a design round first — the chat layout is the library's standard one.
+- **D-9** **[P]** The chat app is a React single-page app built with assistant-ui and shadcn/ui, served by the `assistant` service, with the look of `assistant/web/DESIGN.md`, which a Claude Design round makes before this spec is built (`assistant/main-spec` D-11). Why: the same stack and rules as `backtester`'s web UI (skill `react-spa`), and assistant-ui already has the chat parts D-1 lists. Rejected: Next.js — a second server runtime. *Changed 2026-12-24 (founder): it first said no design round, with `backtester/web/DESIGN.md`'s colours and type.*
 - **D-10** **[P]** The assistant's instructions are version-controlled files in `assistant/`, the same for every trader, and come first in each request (AC-31); a trader's own settings and instructions (block 5, `assistant/main-spec` D-10) follow them. Why: a change to behaviour for every trader goes through review, a deploy and the evals; the shared part stays cacheable (7.3). Rejected: instructions edited at run time in the UI by the admin — an untested change would reach every trader at once.
 
 ## 11. Open questions
