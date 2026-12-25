@@ -98,7 +98,7 @@
 
 ## 7. Non-functional requirements
 
-- 7.1 Load: no request to our MT5 terminal, the bridge or `backtester` (AC-18, `docs/README.md` 9.3); the source is fetched once a day, once more when the stored week ends (AC-5), plus retries, within its rate limits.
+- 7.1 Load: no request to our MT5 terminal, the bridge or `backtester` (AC-18, overlay 9.3); the source is fetched once a day, once more when the stored week ends (AC-5), plus retries, within its rate limits.
 - 7.2 Cost: free sources only (D-1); no LLM calls.
 - 7.3 Security: a source key, if any, lives only in `deploy/targets/<target>.env` (AC-4); no log line carries a request URL with a key, and no output of the ops scripts carries its value (`A0-skeleton` AC-28).
 - 7.4 Observability: the last successful fetch in health and status (AC-19, AC-20); each fetch logs its range, event count or error.

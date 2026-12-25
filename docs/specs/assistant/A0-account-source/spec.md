@@ -87,7 +87,7 @@
 ## 7. Non-functional requirements
 
 - 7.1 Security: the investor passwords never pass through our code; they are entered on Myfxbook's site (D-3). Our Myfxbook login lives only in `deploy/targets/<target>.env` (ARCH-2.4). No command or log prints a credential, a session ID or a request URL that carries one.
-- 7.2 Load: the spike never touches our MT5 terminal or the bridge (`docs/README.md` 9.3). Each `asst account` command sends a handful of requests and keeps within Myfxbook's documented rate limits.
+- 7.2 Load: the spike never touches our MT5 terminal or the bridge (overlay 9.3). Each `asst account` command sends a handful of requests and keeps within Myfxbook's documented rate limits.
 - 7.3 Cost: Myfxbook's free tier only; MetaApi is not used (D-1); nothing in our code can start a billed resource (AC-16).
 
 ## 8. Inputs (provenance)

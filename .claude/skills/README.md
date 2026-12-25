@@ -6,7 +6,7 @@ Claude Code finds skills only one folder deep (`.claude/skills/<name>/SKILL.md`)
 
 ## Flow
 
-The feature-spec flow comes from the `sdd` plugin (`sdd@claude-sdd`, installed at project scope): `/sdd:spec-creator`, `/sdd:implementation-planner`, `/sdd:implement`, `/sdd:engineering-insights`, `/sdd:session-review`, `/sdd:init`, and the agents `sdd:implementer`, `sdd:reviewer`, `sdd:code-reviewer`, `sdd:spec-editor`. When each applies and who does what: the plugin's `docs/flow.md`. This repo's settings: `.claude/sdd.json`; its overlay: `docs/README.md`.
+The feature-spec flow comes from the `sdd` plugin (`sdd@claude-sdd`, installed at project scope): `/sdd:spec-creator`, `/sdd:implementation-planner`, `/sdd:implement`, `/sdd:engineering-insights`, `/sdd:session-review`, `/sdd:init`, and the agents `sdd:implementer`, `sdd:reviewer`, `sdd:code-reviewer`, `sdd:spec-editor`. When each applies and who does what: the plugin's `docs/flow.md`. This repo's settings: `.claude/sdd.json`; its overlay: `.claude/sdd-overlay.md`.
 
 ## Project rules
 

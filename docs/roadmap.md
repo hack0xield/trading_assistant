@@ -1,6 +1,6 @@
 # Roadmap
 
-Stages and their status for both projects. ID prefix: **DEV** (cite as `DEV-6.1`). Stage items (`B1.5`, `A0.2`) are cited by their own IDs. Conventions are in [README.md](README.md); the structure is in [architecture.md](architecture.md).
+Stages and their status for both projects. ID prefix: **DEV** (cite as `DEV-6.1`). Stage items (`B1.5`, `A0.2`) are cited by their own IDs. Docs layout and conventions are in [README.md](README.md); the structure is in [architecture.md](architecture.md).
 
 ## 1–3. *Moved to [architecture.md](architecture.md) on 2026-12-03: DEV-1 → ARCH-1, DEV-2 → ARCH-2, DEV-2a → ARCH-3, DEV-3 → ARCH-6, same item numbers.*
 
