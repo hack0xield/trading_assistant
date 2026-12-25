@@ -15,6 +15,7 @@ _None yet._
 ## What Doesn't Work
 
 - **2026-12-25**: Myfxbook's API docs page (`https://www.myfxbook.com/api`) answers 403 to WebFetch and to `curl` with a browser User-Agent; read a copy the founder saves from a browser. The API itself (`/api/*.json`) answers plain requests, errors as HTTP 200 with `{"error": true, "message": "Invalid session."}`. Ref: `A0-account-source` 8.2
+- **2026-12-25**: `forexfactory.com` (`/calendar`) answers 403 to `curl` with a browser User-Agent, so read its pages from the founder's browser copies; the weekly feed `https://nfs.faireconomy.media/ff_calendar_thisweek.json` answers plain requests. Ref: `A0-calendar` spec 8.2
 
 ## Codebase Patterns
 
