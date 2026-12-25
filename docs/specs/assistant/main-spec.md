@@ -19,7 +19,7 @@
 - 2.3 **Rules in code, words in the model.** Whether a rule was broken, a limit is near or a news window is open is decided in Python from stored data. The model explains and words the result; it never decides it (D-3).
 - 2.4 **Every number comes from a tool.** Every number in a message is quoted from a tool result or a fact bundle (3.5.2): strategy stats from `backtester` (ARCH-7.3, BIZ-3.5), account figures from the account source, events from the calendar. The A1.4 evals check this.
 - 2.5 **Read-only toward traders.** The assistant never places orders (BIZ-1.5). It never starts or stops live runs, and the MCP access cannot either (ARCH-5.2).
-- 2.6 **Single user first, multi-user by design** (ARCH-7.1). Every stored row is keyed by trader ID from the start. A minimal login exists from the start, because a public chat would spend our model credits (`A0-runtime` D-3); roles and per-user limits wait.
+- 2.6 **Single user first, multi-user by design** (ARCH-7.1). Every stored row of trader data is keyed by trader ID from the start; market data shared by all traders, such as the economic calendar, is not (`A0-calendar` D-3). A minimal login exists from the start, because a public chat would spend our model credits (`A0-runtime` D-3); roles and per-user limits wait.
 - 2.7 **Minimal first.** Each block builds the smallest version that meets its "Done when". Extras go to A4 or a later list.
 - 2.8 **Tokens are the main running cost** (`docs/README.md` 9.3). We pay the provider and record every model call per trader and purpose in the usage ledger (`A0-runtime` D-7). Tools return compact answers, requests keep their shared part first so it is cached, and a proactive message starts a model turn only where the wording needs the model (D-6).
 - 2.9 **Our default, the trader's choice.** We ship a default behaviour and test it; a trader may change tone and behaviour in their own settings, up to replacing the default entirely, at their own risk (D-10). What code decides (identity, flags, warnings, the numbers tools return) does not change with it.
@@ -50,7 +50,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 ### 3.4 Market context
 
 - 3.4.1 **Calendar event** *(new)*: one economic calendar entry (time UTC, currency or country, impact, title), stored by `assistant` from the A0.5 source (ARCH-5.5).
-- 3.4.2 **Market date** *(new)*: an expiration, a quarter, half-year or year end, a holiday or a bank holiday (BIZ-4.2). Block 4 decides whether these come from the calendar source or from fixed rules.
+- 3.4.2 **Market date** *(new)*: an expiration, a quarter, half-year or year end, a holiday or a bank holiday (BIZ-4.2). Holidays and bank holidays come from the calendar source; period ends and expirations (monthly CME options and quarterly futures of EUR, GBP and gold) from fixed rules built in block 11 (`A0-calendar` D-2).
 
 ### 3.5 Messages
 
@@ -201,7 +201,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 7.1 *Answered 2026-12-24: our own agent loop on the Claude API; OpenClaw dropped (`A0-runtime` D-2).*
 - 7.2 *Answered 2026-12-24: our own web chat app (`A0-runtime` D-1).*
 - 7.3 Account source and its cost per account (A0.4, block 2).
-- 7.4 Calendar source (A0.5, block 4).
+- 7.4 Calendar source (A0.5, block 4). The rule is set: the first free source that passes `A0-calendar` D-1, Forex Factory's weekly feed tried first, financecalendar.com second; the spike's guide `docs/guides/calendar-source.md` gives the result, and `implement` closes this item with it (`A0-calendar` D-5).
 - 7.5 *Answered 2026-12-24: Anthropic with the founder's key, `claude-sonnet-5-6` **[P]** in production, OpenRouter on `local` only (`A0-runtime` D-4–D-6). Per-trader budgets and caps come with plans (`A0-runtime` D-7).*
 
 ## 8. Building blocks
