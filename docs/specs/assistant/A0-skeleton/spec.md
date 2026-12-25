@@ -6,6 +6,7 @@
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)
 - Changed later: `A0-runtime` (2026-12-25, after this spec was done): AC-12
 - Changed later: `A0-account-source` (2026-12-25, after this spec was done): AC-30
+- Changed later: `A0-calendar` (2026-12-25, after this spec was done): AC-5, AC-6, AC-23
 
 ## 1. Problem and motivation
 
@@ -51,8 +52,8 @@
 
 ### Service
 
-- **AC-5** WHILE the store can be opened and written, `GET /api/health` shall answer 200 with a JSON object holding `status` `ok`, `version` (the deployed image tag), `db` `ok` and `backtester` (`ok` or `unreachable`). (covers `A0.6`)
-- **AC-6** IF the store cannot be opened or written, THEN `GET /api/health` shall answer 503 with `status` `degraded` and `db` `error`, so the service's health check fails. (covers `A0.6`)
+- **AC-5** WHILE the store can be opened and written, `GET /api/health` shall answer 200 with a JSON object holding `status` `ok`, `version` (the deployed image tag), `db` `ok` and `backtester` (`ok` or `unreachable`). (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-19, 2026-12-25: the health body also holds `calendar_fetched`, the UTC time of the last successful calendar fetch or `null`.*
+- **AC-6** IF the store cannot be opened or written, THEN `GET /api/health` shall answer 503 with `status` `degraded` and `db` `error`, so the service's health check fails. (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-19, AC-21, 2026-12-25: the degraded body also holds `calendar_fetched`, `null` when the store can't be read.*
 - **AC-7** IF `backtester` does not answer a read of its API that needs no MT5 within 2 s **[P]**, THEN `GET /api/health` shall report `backtester` `unreachable` and answer as AC-5 or AC-6 say. (covers `A0.6`)
 - **AC-8** IF the store cannot be opened when the service starts, THEN the service shall log a line naming the database path and exit non-zero, so its restart policy starts it again (`deploy-ops` 2.2). (covers `A0.6`)
 - **AC-9** WHEN the service answers a request, it shall write one JSON line to stdout with the UTC time, method, path, status code and duration in milliseconds, and no request body, cookie or header value. (covers `A0.6`)
@@ -72,7 +73,7 @@
 - **AC-20** IF the external Docker network `trading` does not exist on the target, THEN `deploy.sh` shall create it and continue; it shall never change an existing one (D-5). (covers `A0.6`)
 - **AC-21** The `assistant` service shall join `trading` and answer there at `http://assistant:8000` (D-3). (covers `A0.6`)
 - **AC-22** The `assistant` service shall publish only its HTTP port, `ASSISTANT_PORT` (default 8100 **[P]**), bound to `127.0.0.1` on every target (D-3). (covers `A0.6`)
-- **AC-23** WHEN `./status.sh <target>` runs, it shall print the image tag in use, each service's state and health, the body of `GET /api/health`, each container's last start time in the caller's time zone with its UTC offset, and the disk use of each project volume and of `/`. (covers `A0.6`)
+- **AC-23** WHEN `./status.sh <target>` runs, it shall print the image tag in use, each service's state and health, the body of `GET /api/health`, each container's last start time in the caller's time zone with its UTC offset, and the disk use of each project volume and of `/`. (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-20, 2026-12-25: `status.sh` also prints the last calendar fetch in the caller's time zone, with a `WARNING calendar` line when it is more than 26 h old or there is none.*
 - **AC-24** WHEN `./status.sh <target>` finishes, it shall exit 0 if every long-running service is healthy and 1 otherwise. (covers `A0.6`)
 - **AC-25** WHEN `./logs.sh <target> [service] [--since <duration>]` runs, it shall print the last 200 log lines of that service, or of all services, from `--since` if given, and follow new lines. (covers `A0.6`)
 - **AC-26** WHEN `./stop.sh <target>` runs, it shall stop every container of the project and remove no volume. (covers `A0.6`)

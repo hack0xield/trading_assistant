@@ -1,6 +1,6 @@
 # A0: economic calendar: pick a free source, fetch it daily and store it in `assistant`
 
-- Status: in progress
+- Status: done
 - Stage: `A0.5`
 - Sources: founder's interview (2026-12-25); `roadmap-assistant.md` A0.5, A3.1, A3.2; BIZ-2.2.7, BIZ-2.4, BIZ-4.1–4.3, BIZ-10.4; ARCH-5.5, ARCH-7.6; `assistant/main-spec` block 4, 2.4, 2.6, 3.4.1, 3.4.2, 4.3.1, 4.8.1, 4.8.2, D-5, D-8, 7.4; `B1-reference-data` D-1 (no economic calendar in `backtester`); `A0-skeleton` AC-23, AC-24, AC-28–AC-30, AC-33 (`status.sh`, `asst.sh`, target files, backup); `B0-data-sources` D-3, D-4 (spike pattern); Forex Factory forum thread on the feed's limits, financecalendar.com API page, MQL5 calendar docs, Forex Factory's `ff_calendar_thisweek.json` and `ff_calendar_nextweek.json` (read 2026-12-25)
 - Supersedes: —

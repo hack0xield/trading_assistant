@@ -203,7 +203,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 7.1 *Answered 2026-12-24: our own agent loop on the Claude API; OpenClaw dropped (`A0-runtime` D-2).*
 - 7.2 *Answered 2026-12-24: our own web chat app (`A0-runtime` D-1).*
 - 7.3 Account source and its cost per account (A0.4, block 2). Fixed 2026-12-25: Myfxbook, free; MetaApi dropped for now, since it needs payment (`A0-account-source` D-1, 8.5.5); the spike's guide gives the result.
-- 7.4 Calendar source (A0.5, block 4). The rule is set: the first free source that passes `A0-calendar` D-1, Forex Factory's weekly feed tried first, financecalendar.com second; the spike's guide `docs/guides/calendar-source.md` gives the result, and `implement` closes this item with it (`A0-calendar` D-5).
+- 7.4 Calendar source (A0.5, block 4). Fixed 2026-12-25: Forex Factory's weekly feed, free and with no key; financecalendar.com dropped, since it gives no currency and no earlier days of the week (`A0-calendar` D-1, D-5); the spike's guide `docs/guides/calendar-source.md` gives the result.
 - 7.5 *Answered 2026-12-24: Anthropic with the founder's key, `claude-sonnet-5-6` **[P]** in production, OpenRouter on `local` only (`A0-runtime` D-4–D-6). Per-trader budgets and caps come with plans (`A0-runtime` D-7).*
 
 ## 8. Building blocks
