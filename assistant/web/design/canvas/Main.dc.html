@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat app · foundations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;font-size:13px}
+.t th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;height:28px;padding:0 8px;border-bottom:1px solid var(--border)}
+.t td{height:28px;padding:4px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+.t tbody tr:last-child td{border-bottom:none}
+a{color:var(--fg)}
+</style>
+</helmet>
+<div style="{{vars}};width:1440px;min-height:2640px;box-sizing:border-box;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;padding:48px 64px;display:flex;flex-direction:column;gap:40px">
+
+<header style="display:flex;flex-direction:column;gap:6px;max-width:900px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Chat app design · Foundations</h1>
+<p style="margin:0;color:var(--muted)">The trader's daily screen: talk to the assistant, judge a backtest at a glance, open the run. Same tokens and type as <span style="font-family:'Geist Mono',monospace;font-size:12px">backtester/web/DESIGN.md</span>, unchanged, so both apps read as one product. Prose gets more room than the backtester's dense tables. Ink is the only action colour; data colours appear only on numbers they describe.</p>
+</header>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">1 · Colour roles</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:8px 8px 4px">
+<table class="t">
+<thead><tr><th scope="col" style="width:16%">Role</th><th scope="col" style="width:40%">Used for in the chat</th><th scope="col" style="width:22%">Light · contrast</th><th scope="col" style="width:22%">Dark · contrast</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align:left;font-weight:500">background</th><td>Sidebar, the page behind the login card</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #cfd4da;border-radius:4px;background:#f7f8fa"></span>#f7f8fa</span></td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #333941;border-radius:4px;background:#0b0c0e"></span>#0b0c0e</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">surface</th><td>Thread, result cards, composer, inputs, Settings form</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #cfd4da;border-radius:4px;background:#ffffff"></span>#ffffff</span></td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #333941;border-radius:4px;background:#111316"></span>#111316</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">surface-2</th><td>The trader's message, the open chat in the list, hover, opened tool data, skeletons</td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #cfd4da;border-radius:4px;background:#f1f3f5"></span>#f1f3f5</span></td><td><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border:1px solid #333941;border-radius:4px;background:#181b1f"></span>#181b1f</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">border · strong</th><td>Dividers, card edges · inputs, composer, outline buttons</td><td>#e3e6ea · #cfd4da</td><td>#24282e · #333941</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">foreground</th><td>Prose, numbers, titles</td><td>#16181d · 17.8 (16.0 on surface-2)</td><td>#e6e8eb · 15.2 (14.1)</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">muted-foreground</th><td>Labels, thinking and tool rows, captions, trader ID</td><td>#5f6672 · 5.8 (5.2 on surface-2)</td><td>#9aa1ab · 7.1 (6.6)</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">primary</th><td>Send, Log in, Save, focus ring, pressed segment. One primary per view</td><td>#16181d · text #ffffff 17.8</td><td>#e6e8eb · text #111316 15.2</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">+ profit</th><td>A positive Net P&amp;L in a result card, with its + sign. Data only</td><td><span style="color:#0b7285;font-weight:500">#0b7285 · 5.6</span></td><td><span style="display:inline-block;background:#111316;color:#3bc9db;padding:0 6px;border-radius:4px;font-weight:500">#3bc9db · 9.4</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">− loss</th><td>A negative Net P&amp;L, max drawdown, with its − sign. Data only</td><td><span style="color:#c92a2a;font-weight:500">#c92a2a · 5.5</span></td><td><span style="display:inline-block;background:#111316;color:#ff6b6b;padding:0 6px;border-radius:4px;font-weight:500">#ff6b6b · 6.7</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">warning</th><td>Reconnecting, cut off, interrupted, run warnings</td><td><span style="background:#fff6dc;color:#8a6100;padding:0 6px;border-radius:4px">#8a6100 on #fff6dc · 5.1</span></td><td><span style="background:#2a2310;color:#e0b341;padding:0 6px;border-radius:4px">#e0b341 on #2a2310 · 7.9</span></td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:500">error</th><td>Assistant unavailable, failed tool, failed backtest, wrong login, invalid field</td><td><span style="background:#fdecea;color:#b42318;padding:0 6px;border-radius:4px">#b42318 on #fdecea · 5.7</span></td><td><span style="background:#2c1513;color:#f97066;padding:0 6px;border-radius:4px">#f97066 on #2c1513 · 6.2</span></td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin:0;color:var(--muted);font-size:12px">Contrast against surface unless named. Buy, short, exit and the chart element colours stay in the backtester: the chat draws no chart.</p>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px">
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">2 · Type · Geist, Geist Mono, tabular figures</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">20/600</span><span style="font-size:20px;font-weight:600">Settings · +$1,284.50</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">16/600</span><span style="font-size:16px;font-weight:600">Margin zone on EURUSD, H1 2025</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">14/1.55 prose</span><span style="font-size:14px;line-height:1.55">It made +$1,284.50 over 46 trades. Most of the loss came in March, when three stops in a row hit during the London open.</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">14/500 stat</span><span style="font-size:14px;font-weight:500">46 · 41.3% · 1.62 · 0.38R</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">13/400 UI</span><span>New chat · Log out · Stop · Retry</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">12/500 label</span><span style="font-size:12px;font-weight:500;color:var(--muted)">Win rate · Profit factor · Max DD</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">11/400 caption</span><span style="font-size:11px;color:var(--muted)">Times in Europe/Kyiv (UTC+02:00)</span></div>
+<div style="display:flex;gap:16px;align-items:baseline"><span style="width:120px;flex-shrink:0;color:var(--muted);font-size:12px">Mono 12</span><span style="font-family:'Geist Mono',monospace;font-size:12px">run_backtest · margin_zone_e50/eurusd_c</span></div>
+<p style="margin:0;color:var(--muted);font-size:12px">Phone: prose 15/1.5, composer and inputs 16 (no zoom on focus), page title 18/600.</p>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">3 · Sizes and spacing</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px">
+<table class="t">
+<thead><tr><th scope="col" style="width:45%">Thing</th><th scope="col" style="width:25%">Desktop</th><th scope="col" style="width:30%">Phone (below 768)</th></tr></thead>
+<tbody>
+<tr><td>Controls, list rows, tool rows' hit area</td><td>32 px</td><td>44 px</td></tr>
+<tr><td>Sidebar</td><td>260 px, beside</td><td>sheet over the chat, 320 px</td></tr>
+<tr><td>Top bar</td><td>thread title 48 px</td><td>48 px with ☰</td></tr>
+<tr><td>Thread and composer width</td><td>max 720 px, centred</td><td>full width, 12 px sides</td></tr>
+<tr><td>Composer</td><td>1 to 8 lines, then scrolls</td><td>1 to 6 lines</td></tr>
+<tr><td>Result card</td><td>max 560 px</td><td>full thread width</td></tr>
+<tr><td>Gap between messages · inside a reply</td><td>24 · 8 px</td><td>20 · 8 px</td></tr>
+<tr><td>Radius</td><td>4 px everywhere</td><td>4 px</td></tr>
+<tr><td>Shadow</td><td>none · only sheets, menus, dialogs</td><td>same</td></tr>
+<tr><td>Spacing grid</td><td>4 · 8 · 12 · 16 · 24 · 32</td><td>same</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px">
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">4 · Message parts</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Trader's message: right, surface-2, max 80 %</span>
+<div style="align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px;font-size:14px;line-height:1.55">Run margin_zone_e50 with eurusd_c on 2025 H1 and tell me how it did.</div></div>
+
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Activity rows: thinking first, then each tool call in order. No boxes; one row each</span>
+<div style="display:flex;flex-direction:column;color:var(--muted)">
+<button style="all:unset;display:flex;align-items:center;gap:8px;height:28px;cursor:pointer;min-width:0"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span style="color:var(--fg);font-weight:500">Thinking</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">The trader named the config, so I can run it as it is…</span></button>
+<button style="all:unset;display:flex;align-items:center;gap:8px;height:28px;cursor:pointer"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">run_backtest</span><span>finished</span></button>
+<button style="all:unset;display:flex;align-items:center;gap:8px;height:28px;cursor:pointer"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">◌</span><span style="font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">get_job</span><span>running</span></button>
+<button style="all:unset;display:flex;align-items:center;gap:8px;height:28px;cursor:pointer"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true" style="color:var(--err)">✕</span><span style="font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">get_strategy_schema</span><span style="color:var(--err)">failed</span></button>
+</div></div>
+
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Opened tool row: arguments, then result, mono 12 in surface-2, at most 240 px each, then scrolls</span>
+<div style="display:flex;flex-direction:column;color:var(--muted)">
+<button style="all:unset;display:flex;align-items:center;gap:8px;height:28px;cursor:pointer"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">run_backtest</span><span>finished</span></button>
+<div style="margin-left:20px;display:flex;flex-direction:column;gap:8px;padding:4px 0 8px">
+<span style="font-size:12px;font-weight:500">Arguments</span>
+<pre style="margin:0;background:var(--s2);border-radius:4px;padding:8px 10px;font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg);white-space:pre-wrap">{ "strategy": "margin_zone_e50/eurusd_c", "from": "2025-01-01", "to": "2025-06-30" }</pre>
+<span style="font-size:12px;font-weight:500">Result</span>
+<pre style="margin:0;background:var(--s2);border-radius:4px;padding:8px 10px;font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg);white-space:pre-wrap">{ "job_id": "j_7f3a", "status": "queued", "reused": false }</pre>
+</div></div></div>
+
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Reply being written: text grows with a caret; a muted line under it</span>
+<p style="margin:0;font-size:14px;line-height:1.55">Started it with the stop at 30 points. I'll post the results here when it<span style="display:inline-block;width:7px;height:16px;background:var(--fg);vertical-align:-3px;margin-left:2px"></span></p>
+<span style="color:var(--muted)">◌ Writing…</span></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">5 · How a reply ended · one line under it</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:8px;color:var(--muted)"><span aria-hidden="true">■</span>Stopped.</div>
+<div style="display:flex;align-items:center;gap:8px;color:var(--muted)"><span aria-hidden="true">■</span>The model ended this reply.</div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px"><span aria-hidden="true">⚠</span>Cut off: the model reached its output limit.</div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px"><span aria-hidden="true">⚠</span>Stopped at the limit of 20 tool rounds.</div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:4px 4px 4px 10px"><span aria-hidden="true">⚠</span><span style="flex:1">Interrupted by a restart of the service.</span><button style="height:28px;padding:0 10px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);border-radius:4px;font:inherit;cursor:pointer">Retry</button></div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:4px 4px 4px 10px"><span aria-hidden="true">✕</span><span style="flex:1">The assistant is unavailable right now.</span><button style="height:28px;padding:0 10px;border:1px solid var(--border2);background:var(--surface);color:var(--fg);border-radius:4px;font:inherit;cursor:pointer">Retry</button></div>
+<div style="display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px"><span aria-hidden="true">⚠</span><span style="flex:1">This chat is too long for the model.</span><a href="#" style="color:var(--warn);text-decoration:underline;text-underline-offset:2px">Start a new chat</a></div>
+<p style="margin:4px 0 0;color:var(--muted);font-size:12px">Stopping is the trader's own act, so it is neutral (■), as Cancelled is in the backtester. Retry shows only on the chat's last reply (AC-46).</p>
+</div>
+
+<h2 style="margin:16px 0 0;font-size:16px;font-weight:600">6 · Controls</h2>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+<button style="height:32px;padding:0 12px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M3 6l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>Send</button>
+<button style="height:32px;padding:0 12px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><span aria-hidden="true">■</span>Stop</button>
+<button style="height:32px;padding:0 12px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;cursor:pointer">Open run ›</button>
+<button style="height:32px;padding:0 12px;border:none;border-radius:4px;background:transparent;color:var(--fg);font:inherit;cursor:pointer">Log out</button>
+<button style="height:32px;padding:0 12px;border:none;border-radius:4px;background:transparent;color:var(--fg);font:inherit;cursor:pointer">Settings</button>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">
+<div role="group" aria-label="Tone" style="display:inline-flex;border:1px solid var(--border2);border-radius:4px;overflow:hidden"><button aria-pressed="true" style="height:30px;padding:0 14px;border:none;background:var(--primary);color:var(--pf);font:inherit;cursor:pointer">Soft</button><button aria-pressed="false" style="height:30px;padding:0 14px;border:none;border-left:1px solid var(--border2);background:var(--surface);color:var(--fg);font:inherit;cursor:pointer">Strict</button></div>
+<label style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Trader ID</span><input value="founder" style="height:32px;width:200px;box-sizing:border-box;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);padding:0 10px;font:inherit"></label>
+<label style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Focus</span><input value="Message the assistant" style="height:32px;width:200px;box-sizing:border-box;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);padding:0 10px;font:inherit;outline:2px solid var(--primary);outline-offset:2px"></label>
+</div>
+<p style="margin:0;color:var(--muted);font-size:12px">Destructive actions are outline buttons with a confirmation, never red. Action errors stay where the action started; no toasts. Every button shown on a phone is 44 px.</p>
+</div>
+</section>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">7 · Markdown in replies (HTML in a reply shows as text, AC-40)</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px 24px;font-size:14px;line-height:1.55;display:flex;flex-direction:column;gap:10px">
+<h3 style="margin:0;font-size:15px;font-weight:600">March was the weak month</h3>
+<p style="margin:0">Three stops hit in a row during the London open. Without those trades the half-year would read <strong>+$1,710.20</strong>, but they are part of the strategy, so I wouldn't drop them.</p>
+<ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px"><li>Biggest loss: <strong>−$212.40</strong> on 2025-03-11</li><li>Longest losing run: <strong>5</strong> trades</li></ul>
+<p style="margin:0">Inline code reads <code style="font-family:'Geist Mono',monospace;font-size:12.5px;background:var(--s2);padding:1px 4px;border-radius:4px">stop_points</code>; links are underlined ink: <a href="#" style="text-underline-offset:2px">open the run</a>.</p>
+</div>
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px 24px;font-size:14px;line-height:1.55;display:flex;flex-direction:column;gap:10px">
+<p style="margin:0">Tables follow the backtester's table rule: 28 px rows, 12/500 muted headers, numbers right-aligned in tabular figures; a wide table scrolls in its own box.</p>
+<div style="overflow-x:auto;border:1px solid var(--border);border-radius:4px">
+<table class="t">
+<thead><tr><th scope="col" style="width:34%">Month</th><th scope="col" style="width:22%;text-align:right">Trades</th><th scope="col" style="width:22%;text-align:right">Win rate</th><th scope="col" style="width:22%;text-align:right">Net P&amp;L, USD</th></tr></thead>
+<tbody>
+<tr><td>2025-02</td><td style="text-align:right">8</td><td style="text-align:right">50.0%</td><td style="text-align:right">+412.30</td></tr>
+<tr><td>2025-03</td><td style="text-align:right">9</td><td style="text-align:right">22.2%</td><td style="text-align:right">−425.70</td></tr>
+<tr><td>2025-04</td><td style="text-align:right">7</td><td style="text-align:right">57.1%</td><td style="text-align:right">+388.90</td></tr>
+</tbody>
+</table>
+</div>
+<pre style="margin:0;background:var(--s2);border-radius:4px;padding:10px 12px;font-family:'Geist Mono',monospace;font-size:12.5px;white-space:pre-wrap">{ "stop_points": 30, "target_points": 60 }</pre>
+<p style="margin:0;font-size:12px;color:var(--muted)">P&amp;L inside prose and markdown tables stays ink with its sign: colour is kept for the result card, where the number comes straight from the run.</p>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-size:16px;font-weight:600">8 · Do and don't</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px 24px">
+<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px">
+<li>Do show every tool call as its own row with its name and state (AC-16).</li>
+<li>Do keep thinking collapsed, with a one-line preview (AC-15).</li>
+<li>Do pair each state with a glyph: ✓ ◌ ■ ⚠ ✕, never colour alone.</li>
+<li>Do show times in the trader's zone with the offset, named once per view.</li>
+<li>Do show the strategy tier on every result card.</li>
+</ul>
+<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px">
+<li>Don't put a bubble round the assistant's reply, or an avatar on either side.</li>
+<li>Don't use profit or loss colours on buttons, links or chrome.</li>
+<li>Don't use pills, gradients, glass, left-border cards or emoji.</li>
+<li>Don't estimate a number: every figure on a card comes from the run.</li>
+<li>Don't use toasts; a result shows where its action started.</li>
+</ul>
+</div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { vars: '--bg:#f7f8fa;--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea;--profit:#0b7285;--loss:#c92a2a' };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,11 +1,13 @@
 ---
 name: design-sync
-description: Syncs the repo copy of the backtester web UI Design canvas (Claude Design artifact) into backtester/web/design/, the artboards' .dc.html sources and canvas.json in design/canvas/, then renders one PNG per artboard to design/screens/ with npm run design:screens, a local stand-in for the canvas runtime (design/dc-shim.js) under Playwright. Use after the founder approves a change on the canvas, when the founder asks to sync, refresh or re-export the design screens or pictures, when design/screens looks out of date against the canvas, or when an artboard renders wrong and dc-shim.js needs a format feature.
+description: Syncs the repo copy of the backtester web UI Design canvas (Claude Design artifact) into backtester/web/design/, the artboards' .dc.html sources and canvas.json in design/canvas/, then renders one PNG per artboard to design/screens/ with npm run design:screens, a local stand-in for the canvas runtime (design/dc-shim.js) under Playwright. Use after the founder approves a change on the canvas, when the founder asks to sync, refresh or re-export the design screens or pictures, when design/screens looks out of date against the canvas, or when an artboard renders wrong and dc-shim.js needs a format feature. The chat app's canvas syncs the same way into assistant/web/design/.
 ---
 
 # Design sync
 
 The canvas is the design's draft; `backtester/web/DESIGN.md` and the repo copy under `backtester/web/design/` are what agents build from (`ui-design`). Sync only a canvas state the founder approved.
+
+The chat app's canvas (link in `assistant/web/DESIGN.md`) syncs the same way into `assistant/web/design/`, with its own copy of `render.mjs` and `dc-shim.js`; a shim fix goes into both copies.
 
 ## Files
 

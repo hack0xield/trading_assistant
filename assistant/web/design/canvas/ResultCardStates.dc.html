@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backtest result card · states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:1440px;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column">
+<div style="display:flex">
+<header style="width:720px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:40px 64px 8px;display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Backtest result card</h1>
+<p style="margin:0;color:#5f6672">One card per backtest the assistant runs or reads, inside its reply. Every field comes from <span style="font-family:'Geist Mono',monospace;font-size:12px">get_run_summary</span> or <span style="font-family:'Geist Mono',monospace;font-size:12px">get_job</span>; the tier always shows. Net P&amp;L is the only coloured headline; the link opens the run viewer in the trader’s language (<span style="font-family:'Geist Mono',monospace;font-size:12px">?lang=</span>).</p>
+</header>
+<div style="width:720px;background:#0b0c0e"></div>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<div style="display:flex">
+<section style="width:720px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:24px 64px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#5f6672">{{r.label}}</h2>
+<dc-import name="ResultCard" theme="light" state="{{r.key}}" phone="{{r.phone}}" hint-size="560px,280px"></dc-import>
+</section>
+<section style="width:720px;box-sizing:border-box;background:#0b0c0e;color:#e6e8eb;padding:24px 64px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#9aa1ab">{{r.label}} · dark</h2>
+<dc-import name="ResultCard" theme="dark" state="{{r.key}}" phone="{{r.phone}}" hint-size="560px,280px"></dc-import>
+</section>
+</div>
+</sc-for>
+<div style="display:flex">
+<div style="width:720px;height:40px;background:#f7f8fa"></div><div style="width:720px;height:40px;background:#0b0c0e"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { rows: [
+      { key: 'done', phone: false, label: '✓ Done · the run’s summary' },
+      { key: 'loss', phone: false, label: '✓ Done · negative Net P&L: loss colour with its − sign' },
+      { key: 'warnings', phone: false, label: '✓ Done with warnings · the run’s warning rows, counted; the rest in its Log tab' },
+      { key: 'reused', phone: false, label: '✓ Reused · same inputs as an earlier run, which opened instead (neutral note)' },
+      { key: 'queued', phone: false, label: '◌ Queued · place in line from the job' },
+      { key: 'running', phone: false, label: '◌ Running · progress from the job, with its last update time' },
+      { key: 'failed', phone: false, label: '✕ Failed · the job’s error and code; no stats, no run link' },
+      { key: 'warnings', phone: true, label: 'Phone · full thread width, stats in 3 columns, 44 px link' },
+    ] };
+  }
+}
+</script>
+</body>
+</html>

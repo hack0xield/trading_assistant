@@ -4,8 +4,8 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* The chrome tokens of backtester/web/DESIGN.md, so both apps look alike; its data colours are for
-   charts and stay there. The theme follows the device. */
+/* The tokens of assistant/web/DESIGN.md: backtester/web/DESIGN.md's chrome tokens, so both apps look
+   alike, plus profit and loss for the result card's figures. The theme follows the device. */
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
@@ -38,6 +38,9 @@
     --color-warning-bg: var(--warning-bg);
     --color-error: var(--error);
     --color-error-bg: var(--error-bg);
+    /* Data colours: the result card's Net P&L and max drawdown only, never chrome. */
+    --color-profit: var(--profit);
+    --color-loss: var(--loss);
     /* One radius, 4 px, everywhere; no pills (DESIGN.md rounded). */
     --radius-sm: 4px;
     --radius-md: 4px;
@@ -85,6 +88,8 @@
     --warning-bg: #fff6dc;
     --error: #b42318;
     --error-bg: #fdecea;
+    --profit: #0b7285;
+    --loss: #c92a2a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -114,10 +119,12 @@
         --warning-bg: #2a2310;
         --error: #f97066;
         --error-bg: #2c1513;
+        --profit: #3bc9db;
+        --loss: #ff6b6b;
     }
 }
 
-/* Type scale (DESIGN.md Typography): 13 px base on desktop; 15 px and 16 px inputs on phones. */
+/* Base text (DESIGN.md Typography): 13 px on desktop; 15 px and 16 px inputs on phones. */
 @layer base {
     * {
         @apply border-border outline-ring/50;
@@ -136,6 +143,63 @@
             font-size: 15px;
         }
     }
+}
+
+/* Type scale (DESIGN.md Typography): size / weight / line height; phones below 768 px. */
+@utility type-page-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    @media (max-width: 767px) {
+        font-size: 18px;
+    }
+}
+
+@utility type-title {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+/* Messages and replies. */
+@utility type-prose {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.55;
+    @media (max-width: 767px) {
+        font-size: 15px;
+        line-height: 1.5;
+    }
+}
+
+@utility type-stat {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+@utility type-body {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+@utility type-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+@utility type-caption {
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+@utility type-mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 400;
 }
 
 /* Focus: 2 px primary outline, 2 px offset, on actions. Fields keep their ring. */

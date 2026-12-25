@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat · states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.lab{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.btn{height:32px;padding:0 12px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.sk{background:var(--s2);border-radius:4px}
+.row{all:unset;display:flex;align-items:center;gap:8px;height:28px;color:var(--muted);cursor:pointer}
+.mono{font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)}
+</style>
+</helmet>
+<div style="{{vars}};width:1440px;min-height:1620px;box-sizing:border-box;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;padding:40px 64px 48px;display:flex;flex-direction:column;gap:28px">
+<header style="display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Chat states</h1>
+<p style="margin:0;color:var(--muted)">Desktop, light; phones use the same parts at 44 px. Loading uses skeletons in the real layout’s shape, never a spinner on the page.</p>
+</header>
+
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 32px">
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">New chat · nothing sent yet</h2>
+<div class="box" style="height:300px;display:flex;flex-direction:column">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center">
+<p style="margin:0;font-size:16px;font-weight:600">New chat</p>
+<p style="margin:0;color:var(--muted);max-width:380px">Ask about a strategy, a backtest or your trading day. The chat appears in the list when you send the first message.</p>
+</div>
+<div style="padding:0 24px 20px"><div style="display:flex;align-items:flex-end;gap:8px;border:1px solid var(--border2);border-radius:4px;padding:6px 6px 6px 12px"><span style="flex:1;color:var(--muted);font-size:14px;padding:5px 0">Message the assistant</span><button aria-disabled="true" style="height:32px;padding:0 12px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;opacity:.5">Send</button></div></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Chat list · loading · empty · could not load</h2>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;height:300px">
+<div class="box" style="background:var(--bg);padding:12px 8px;display:flex;flex-direction:column;gap:8px" aria-busy="true"><div class="btn" style="justify-content:center;font-weight:500">+ New chat</div><div class="sk" style="height:28px"></div><div class="sk" style="height:28px;width:80%"></div><div class="sk" style="height:28px;width:90%"></div><div class="sk" style="height:28px;width:70%"></div></div>
+<div class="box" style="background:var(--bg);padding:12px 8px;display:flex;flex-direction:column;gap:12px"><div class="btn" style="justify-content:center;font-weight:500">+ New chat</div><p style="margin:0;padding:0 8px;color:var(--muted)">No chats yet. Start one with New chat.</p></div>
+<div class="box" style="background:var(--bg);padding:12px 8px;display:flex;flex-direction:column;gap:12px"><div class="btn" style="justify-content:center;font-weight:500">+ New chat</div><div role="alert" style="display:flex;flex-direction:column;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:8px 10px"><span>✕ Could not load your chats · HTTP 500</span><button class="btn" style="align-self:flex-start">Retry</button></div></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">A message the assistant sends first (report-back, later alerts) · no trader message before it</h2>
+<div class="box" style="padding:20px 24px;display:flex;flex-direction:column;gap:8px">
+<p style="margin:0;font-size:12px;color:var(--muted)">Sent by the assistant · 14:12</p>
+<dc-import name="ResultCard" theme="light" state="done" hint-size="560px,262px"></dc-import>
+<p style="margin:0;font-size:14px;line-height:1.55">The backtest you asked for this morning finished: <strong>+$1,284.50</strong> over <strong>46</strong> trades. Ask me about it here.</p>
+</div>
+<p style="margin:0;font-size:12px;color:var(--muted)">In a chat that is not open, it marks the chat unread in the list: title at 600 and ●, with the word “unread” for screen readers.</p>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Lost the live connection · sidebar foot and phone top bar</h2>
+<div style="display:flex;gap:12px;align-items:flex-start">
+<div class="box" style="width:260px;background:var(--bg);padding:8px;display:flex;flex-direction:column;gap:8px"><p role="status" style="margin:0;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px">⚠ Disconnected, reconnecting…</p><div style="display:flex;align-items:center;gap:4px"><span style="flex:1;padding:0 8px;color:var(--muted)">founder</span><span style="padding:0 10px">Settings</span><span style="padding:0 10px">Log out</span></div></div>
+<div class="box" style="width:390px;height:48px;display:flex;align-items:center;gap:8px;padding:0 12px 0 4px;box-sizing:border-box"><span style="width:44px;text-align:center" aria-hidden="true">☰</span><span style="flex:1;font-weight:600;font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Run margin_zone_e50 with eurusd_c</span><span role="status" style="color:var(--warn);font-size:14px;background:var(--warnbg);padding:2px 8px;border-radius:4px">⚠ Reconnecting</span></div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Composer · refused and invalid messages (the message stays in the box)</h2>
+<div class="box" style="padding:16px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:flex-end;gap:8px;border:1px solid var(--border2);border-radius:4px;padding:6px 6px 6px 12px"><span style="flex:1;font-size:14px;padding:5px 0">And with a 40-point stop?</span><button style="height:32px;padding:0 12px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500">Send</button></div><p role="alert" style="margin:0;color:var(--warn);font-size:12px">⚠ A reply is still being written in this chat, maybe in another tab. Send again when it ends.</p></div>
+<div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:flex-end;gap:8px;border:1px solid var(--err);border-radius:4px;padding:6px 6px 6px 12px"><span style="flex:1;font-size:14px;padding:5px 0;color:var(--muted)">2025-01-02 09:00, EURUSD, buy, 1.0342 …</span><button aria-disabled="true" style="height:32px;padding:0 12px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;opacity:.5">Send</button></div><div style="display:flex;gap:12px"><p role="alert" style="margin:0;flex:1;color:var(--err);font-size:12px">✕ Too long to send: 412 characters over the limit.</p><span style="font-size:12px;font-weight:600;color:var(--err)">20,412 / 20,000</span></div></div>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Chat not found · its own page (same for a chat that is not yours) · could not load</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+<div class="box" style="height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:20px;text-align:center"><p style="margin:0;font-size:16px;font-weight:600">This chat was not found</p><p style="margin:0;color:var(--muted)">The link may be wrong or cut off.</p><a href="#" class="btn" style="margin-top:4px">Open your chats</a></div>
+<div class="box" style="height:220px;display:flex;flex-direction:column;gap:12px;padding:20px"><p role="alert" style="margin:0;display:flex;align-items:center;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:4px 4px 4px 10px"><span style="flex:1">✕ Could not load the chat · HTTP 500</span><button class="btn">Retry</button></p><div class="sk" style="height:40px;width:60%;align-self:flex-end"></div><div class="sk" style="height:14px;width:90%"></div><div class="sk" style="height:14px;width:75%"></div></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Chat loading · skeletons in message shapes</h2>
+<div class="box" style="height:220px;padding:24px;display:flex;flex-direction:column;gap:12px" aria-busy="true">
+<div class="sk" style="height:40px;width:55%;align-self:flex-end"></div>
+<div class="sk" style="height:14px;width:30%"></div>
+<div class="sk" style="height:14px;width:95%"></div>
+<div class="sk" style="height:14px;width:88%"></div>
+<div class="sk" style="height:14px;width:60%"></div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">A tool call failed · the model gets the error and the reply goes on</h2>
+<div class="box" style="padding:16px 24px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-direction:column">
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true" style="color:var(--err)">✕</span><span class="mono">get_strategy_config</span><span style="color:var(--err)">failed</span></button>
+<div style="margin-left:20px;display:flex;flex-direction:column;gap:6px;padding:4px 0 8px;color:var(--muted)"><span style="font-size:12px;font-weight:500">Arguments</span><pre style="margin:0;background:var(--s2);border-radius:4px;padding:6px 10px;font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">{ "strategy": "margin_zone_e50/eurusd_d" }</pre><span style="font-size:12px;font-weight:500">Result</span><pre style="margin:0;background:var(--s2);border-radius:4px;padding:6px 10px;font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg);white-space:pre-wrap">{ "code": "not_found", "message": "no config margin_zone_e50/eurusd_d" }</pre></div>
+</div>
+<p style="margin:0;font-size:14px;line-height:1.55">There is no config called eurusd_d. The EURUSD configs are eurusd_a, eurusd_b and eurusd_c; which one did you mean?</p>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 class="lab">Settings · could not save (the changes stay in the form)</h2>
+<div class="box" style="padding:16px 24px;display:flex;flex-direction:column;gap:12px">
+<p role="alert" style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px"><span aria-hidden="true">✕</span><span>Could not save: the service did not answer · HTTP 503. Your changes are still here.</span></p>
+<div style="display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:12px"><button style="height:32px;padding:0 16px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500">Save</button><button style="height:32px;padding:0 12px;border:none;background:transparent;color:var(--fg);font:inherit">Discard changes</button><span style="color:var(--muted);font-size:12px">Unsaved changes</span></div>
+<div style="display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:12px"><button style="height:32px;padding:0 16px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500">Save</button><span style="color:var(--muted);font-size:12px">✓ Saved at 14:52</span></div>
+</div>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1620}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { vars: '--bg:#f7f8fa;--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea' };
+  }
+}
+</script>
+</body>
+</html>

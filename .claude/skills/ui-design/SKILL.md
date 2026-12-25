@@ -1,11 +1,13 @@
 ---
 name: ui-design
-description: How the backtester web UI looks and how its design is made. Covers the domain design rules (chart first, reserved data colours, never colour alone, used vs final values, number formatting, states), making or changing the design as a Design artifact in Claude (Claude Design), writing the approved design to backtester/web/DESIGN.md and the shadcn theme, and building screens that match it, checked with screenshots. Use when designing or restyling any screen, choosing colours, type or layout, specifying or planning a spec with UI, or building a screen in backtester/web/.
+description: How the backtester web UI looks and how its design is made. Covers the domain design rules (chart first, reserved data colours, never colour alone, used vs final values, number formatting, states), making or changing the design as a Design artifact in Claude (Claude Design), writing the approved design to backtester/web/DESIGN.md and the shadcn theme, and building screens that match it, checked with screenshots. Use when designing or restyling any screen, choosing colours, type or layout, specifying or planning a spec with UI, or building a screen in backtester/web/ or the chat app in assistant/web/.
 ---
 
 # UI design
 
 The approved design is the source of truth: the Design artifact until it is approved, then `backtester/web/DESIGN.md`. The founder approves every design change; `DESIGN.md` changes only after that. Code structure: the `react-spa` skill.
+
+The chat app has its own approved design, `assistant/web/DESIGN.md` (`assistant/main-spec` D-11), with its brief in its Overview; the brief below is the backtester's, and the domain rules apply to the chat where they fit (it draws no chart). Changing or building a chat screen follows the same steps with `assistant/web/` in place of `backtester/web/`.
 
 ## Brief
 
@@ -44,6 +46,6 @@ YAML frontmatter with `colors`, `typography`, `rounded`, `spacing` and `componen
 
 ## Building a screen
 
-1. Read `DESIGN.md` and look at the screen's pictures in `backtester/web/design/screens/` (`<artboard>.png`; `design/canvas/canvas.json` titles each artboard); exact markup and values are in `design/canvas/<artboard>.dc.html`. Use shadcn components and semantic tokens only. The chart takes its colours from the same CSS variables, read with `getComputedStyle` when it is created and when the theme changes.
+1. Read `DESIGN.md` and look at the screen's pictures in `<app>/web/design/screens/` (`<artboard>.png`; `design/canvas/canvas.json` titles each artboard); exact markup and values are in `design/canvas/<artboard>.dc.html`. Use shadcn components and semantic tokens only. The chart takes its colours from the same CSS variables, read with `getComputedStyle` when it is created and when the theme changes.
 2. When the design doesn't cover a need, use the closest existing pattern, add the need to Known Gaps and tell the founder. Don't invent tokens.
 3. Check with Playwright screenshots at 1440×900 and 390×844, in light and dark, against those pictures. Fix the differences, then run the `web-design-guidelines` review on the changed files before the step reports.
