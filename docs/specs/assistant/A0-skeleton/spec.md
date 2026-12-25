@@ -4,6 +4,7 @@
 - Stage: `A0.6`, `A0.7` (`assistant/main-spec` block 3)
 - Sources: founder's interview (2026-12-24: the `chat.<server-ip>.sslip.io` address, every other item at its **[P]** answer; 2026-12-25: a shared proxy project for both apps, no project skill for the runtime; 2026-12-25, during implementing: AC-60 and D-6 at their **[P]**, then D-6's single retention group for both projects at its **[P]**); `roadmap-assistant.md` A0.6, A0.7; `assistant/main-spec` 4.1.1, 4.1.3, 4.2.1, 4.3.1, 4.3.5, 4.8.1, D-5, D-7, D-8, block 3; ARCH-6, ARCH-6.10, ARCH-6.11; `A0-runtime` 3.2, D-9; `B0-deploy-skeleton` (the deploy contract this spec repeats); `B1-run-store` AC-41–AC-52 (backups); `B2-run-viewer` D-2, AC-45–AC-49, AC-57 and `B6-open-access` D-1 (the proxy); skill `deploy-ops`; root `INSIGHTS.md` 2026-12-13 (service names on `trading`)
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)
+- Changed later: `A0-runtime` (2026-12-25, after this spec was done): AC-12
 
 ## 1. Problem and motivation
 
@@ -59,7 +60,7 @@
 
 ### Deploy and ops
 
-- **AC-12** WHEN `./deploy.sh <target>` runs for `local` or `server` and every long-running service becomes healthy within `WAIT_TIMEOUT` seconds of the target file (default 300 **[P]**), `deploy.sh` shall build the image on that target's Docker daemon, start the services, print the output of `./status.sh <target>` and exit 0. (covers `A0.6`)
+- **AC-12** WHEN `./deploy.sh <target>` runs for `local` or `server` and every long-running service becomes healthy within `WAIT_TIMEOUT` seconds of the target file (default 300 **[P]**), `deploy.sh` shall build the image on that target's Docker daemon, start the services, print the output of `./status.sh <target>` and exit 0. (covers `A0.6`) *Changed after this spec was done, by `A0-runtime` AC-41, 2026-12-25: after the services are healthy, `deploy.sh` also runs the isolation check and exits non-zero when it fails, with the new version left up.*
 - **AC-13** IF the target file is missing or readable by anyone but its owner, a variable a service needs is missing or empty, or the target's Docker daemon does not answer, THEN `deploy.sh` shall exit non-zero with a message that names the problem, and change no image or container. (covers `A0.6`)
 - **AC-14** WHERE the target is not `local`, WHEN the Docker context named by the target file's `DOCKER_CONTEXT` does not exist, `deploy.sh` shall create it with host `ssh://<SSH_TARGET>` and continue. (covers `A0.6`)
 - **AC-15** WHERE the target is not `local`, IF the git working tree has uncommitted changes, THEN `deploy.sh` shall exit 1 with a message saying the tree is not clean, and build nothing. (covers `A0.6`)
