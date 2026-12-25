@@ -41,7 +41,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.2.1 **Trader profile** *(new)*: the settings of BIZ-2.2. From A1, the profile holds language, tone, detail level, timezone and the trader's free-text instructions (D-10), which the trader sets on the chat app's Settings page or in conversation (BIZ-2.2.11); onboarding fills the rest later (A4.2). It lives in our database.
 - 3.2.2 **Trading account** *(new)*: one of a trader's MT5 accounts, connected read-only (BIZ-2.3). It is not the demo account (glossary). Each one has **challenge rules** (glossary, BIZ-2.4).
 - 3.2.3 **Account state** *(new)*: balance, equity and open positions of a trading account at a time, and its closed trades, all as the account source reports them (A0.4).
-- 3.2.4 **Account source** *(new)*: the outside service that reads a trading account read-only through its investor password: Myfxbook first, MetaApi when we pay per account, picked per target by `ACCOUNT_SOURCE` (`A0-account-source` D-1, D-2). Never our server's MT5 terminal (ARCH-3.7).
+- 3.2.4 **Account source** *(new)*: the outside service that reads a trading account read-only through its investor password: Myfxbook (`A0-account-source` D-1); a paid source such as MetaApi is a later feature (8.5.5). Never our server's MT5 terminal (ARCH-3.7).
 
 ### 3.3 Coaching
 
@@ -77,10 +77,10 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `domain/context` | domain | calendar events, market dates, news windows | `window(events, t, rules)` |
 | `domain/messages` | domain | chat, message, proactive message, dedupe, fact bundle | value types |
 | `domain/usage` | domain | usage ledger entry, purpose, price table | `cost(usage, prices)` |
-| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `AccountSource`, `CalendarSource`, `Store` | one function per use case |
+| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `CalendarSource`, `Store` | one function per use case |
 | `adapters/model` | adapters | Anthropic, OpenRouter and the scripted fake | satisfies `Model` |
 | `adapters/backtester` | adapters | REST client from `backtester/contract/v1.json`, MCP client from `mcp-v1.json` | satisfies `Backtester` |
-| `adapters/accounts` | adapters | Myfxbook and MetaApi clients of the account source, one picked per target (`A0-account-source` D-2) | satisfies `AccountSource` |
+| `adapters/accounts` | adapters | Myfxbook client of the account source (`A0-account-source` D-1) | plain client; an `AccountSource` port only when a second source is added (8.5.5, ARCH-4.3) |
 | `adapters/calendar` | adapters | client of the A0.5 source | satisfies `CalendarSource` |
 | `adapters/store` | adapters | SQLite | satisfies `Store` |
 | `entrypoints/*` | entrypoints | chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root | processes (4.2) |
@@ -153,7 +153,7 @@ flowchart LR
 
 ### 4.7 Account monitoring
 
-- 4.7.1 The account source is never our server's MT5 terminal (ARCH-3.7, A0.4). Block 2 tries Myfxbook first and MetaApi second, switchable per target (`A0-account-source` D-1, D-2), and measures what it gives: positions, closed trades, balance and equity history, latency, polling limits and cost per account.
+- 4.7.1 The account source is never our server's MT5 terminal (ARCH-3.7, A0.4). Block 2 tries Myfxbook (`A0-account-source` D-1) and measures what it gives: positions, closed trades, balance and equity history, latency, polling limits and cost per account. MetaApi, which needs payment, is a later feature (8.5.5).
 - 4.7.2 **[P]** `assistant` polls each connected account on an interval that block 7 sets from the rate limits and refresh delay block 2 measures (`A0-account-source` AC-17, AC-19). Discipline and guard checks run on each new state (2.3).
 
 ### 4.8 Cross-cutting
@@ -201,7 +201,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 
 - 7.1 *Answered 2026-12-24: our own agent loop on the Claude API; OpenClaw dropped (`A0-runtime` D-2).*
 - 7.2 *Answered 2026-12-24: our own web chat app (`A0-runtime` D-1).*
-- 7.3 Account source and its cost per account (A0.4, block 2). Candidates fixed 2026-12-25: Myfxbook first, MetaApi when we pay (`A0-account-source` D-1); the spike's guide gives the result.
+- 7.3 Account source and its cost per account (A0.4, block 2). Fixed 2026-12-25: Myfxbook, free; MetaApi dropped for now, since it needs payment (`A0-account-source` D-1, 8.5.5); the spike's guide gives the result.
 - 7.4 Calendar source (A0.5, block 4).
 - 7.5 *Answered 2026-12-24: Anthropic with the founder's key, `claude-sonnet-5-6` **[P]** in production, OpenRouter on `local` only (`A0-runtime` D-4–D-6). Per-trader budgets and caps come with plans (`A0-runtime` D-7).*
 
@@ -215,7 +215,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 3 | `A0-skeleton` | A0.6, A0.7 | — | `assistant/` package with layers and import-linter; compose with one `assistant` service on `trading`; shared proxy project `proxy/` with the chat's public HTTPS address (`A0-skeleton` D-1); `deploy.sh`, `status.sh`, `logs.sh`, `stop.sh` for `local` and `server` (skill `deploy-ops`); health; SQLite and backup; `assistant` section in skill `onion-architecture` (A0.7.1 dropped 2026-12-25) |
 | 1 | `A0-runtime` | A0.1, A0.2, A0.3 | 3 | login and `asst` trader commands; web chat app in assistant-ui's standard layout (`A0-runtime` D-9) with streamed replies, thinking summaries, tool-call activity, chat list and history; agent loop with `current_time`; model port (Anthropic, OpenRouter on `local`, fake); usage ledger and `asst usage`; user profile ID stored and sent; isolation check on two test traders run on every deploy |
-| 2 | `A0-account-source` | A0.4 | — | Myfxbook first and MetaApi second on free tiers, switchable per target by `ACCOUNT_SOURCE` (`A0-account-source` D-1, D-2); `asst account list` and `asst account probe`, read-only; a test account's positions, closed trades, balance and equity read through its investor password; refresh delay, limits and MetaApi's price per account measured; the investor password held by the source (D-9, `A0-account-source` D-3); guide `docs/guides/account-source.md` |
+| 2 | `A0-account-source` | A0.4 | — | Myfxbook on its free tier (`A0-account-source` D-1); `asst account list` and `asst account probe`, read-only; a test account's positions, closed trades, balance and equity read through its investor password; refresh delay and limits measured; MetaApi's prices recorded as the paid alternative, not built; the investor password held by the source (D-9, `A0-account-source` D-3); guide `docs/guides/account-source.md` |
 | 4 | `A0-calendar` | A0.5 | 3 | source chosen; calendar events fetched daily and stored in `assistant`; market dates (3.4.2); guide entry for the source |
 
 - 8.1.1 Block 2 is a source-choice spike; block 1 stopped being one when the runtime was decided (1.5). The spike spec writes its decision rule and the places its results go before testing starts: decisions in the spec's Decisions; measured facts in `assistant/INSIGHTS.md`; how-tos in `docs/guides/`; the runtime choice in ARCH-1.3 (conventions 5.6). A criterion records a result; it does not require a pass, so a negative result still closes the spike.
@@ -256,6 +256,7 @@ Not specified now. What the design keeps open for each:
 - 8.5.2 A4.2 onboarding: a conversation that fills the same profile the admin sets in A1 (6.3).
 - 8.5.3 A4.3 memory and notification controls: memory is in `assistant` (4.3.4); quiet hours and mutes plug into `send_message` (4.4.3).
 - 8.5.4 A4.4 more traders: close 6.2 first, create each trader's user profile before their first request (3.1.5), then let traders connect themselves instead of the admin's CLI (6.4).
+- 8.5.5 Paid account source (no stage item yet): MetaApi as a second account source, for when paying per account is accepted. Block 2 dropped it because it needs payment and can't be checked without paying (`A0-account-source` D-1); the guide `docs/guides/account-source.md` holds its prices and terms. Adding it brings a source choice and the `AccountSource` port (ARCH-4.3); A2-accounts or a later spec decides.
 
 ### 8.6 Order at a glance
 

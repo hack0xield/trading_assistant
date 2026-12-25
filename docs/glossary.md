@@ -22,7 +22,7 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Prop firm**: a firm that funds traders who pass its challenge.
 - **Challenge rules**: per-account limits set by the prop firm: daily drawdown, max drawdown, profit target, news restrictions (BIZ-2.4).
 - **Investor password**: read-only MT5 access to a trader's account. Never used to place orders (BIZ-1.4).
-- **Account source**: the outside service that reads a trader's MT5 account read-only through its investor password: Myfxbook first, MetaApi when we pay per account, picked per target by `ACCOUNT_SOURCE`. Never our MT5 terminal (ARCH-3.7, `A0-account-source` D-1, D-2).
+- **Account source**: the outside service that reads a trader's MT5 account read-only through its investor password: Myfxbook for now; a paid source such as MetaApi later (`assistant/main-spec` 8.5.5). Never our MT5 terminal (ARCH-3.7, `A0-account-source` D-1).
 - **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
 - **Run account**: the simulated USD account of a historical run, with the balance and leverage from the run's config; it pays the run's costs and limits entries by margin. Not the demo account (`B1-costs-margin` D-5).
 - **Broker profile**: the settings of one broker, in `backtester/brokers/<id>.json`: its MT5 server, server time rule, symbol names, demo expiry rule and daily close time. Each MT5 account (login, server) is stored with its profile, so `bt run` finds it without the terminal; a new account gets the profile whose MT5 server matches. Every run records it (B0-mt5-bridge D-3, B1-walking-skeleton D-3, B1.27, B1-mz-e50-core D-2).
