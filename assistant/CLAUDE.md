@@ -9,8 +9,8 @@ Python 3.12 · uv · ruff · pytest · import-linter · FastAPI · SQLite · Doc
 
 ## Commands
 - Install: `uv sync` · `npm ci` in `web/`
-- Test: `uv run pytest` · tests that need a Docker daemon: `uv run pytest -m docker`
-- Never pass a bare `-m "not slow"`: it replaces `addopts`' `-m "not docker"`. Write `-m "not slow and not docker"`.
+- Test: `uv run pytest` · tests that need a Docker daemon: `uv run pytest -m docker` · the paid smoke test (spends money, needs `ANTHROPIC_API_KEY` in the shell): `uv run pytest -m paid`
+- Never pass a bare `-m "not slow"`: it replaces `addopts`' `-m "not docker and not paid"`. Write `-m "not slow and not docker and not paid"`.
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
 - All checks, check-only: `./check.sh` (fast tier, 30 s) or `./check.sh --full` (adds `slow`)
 - Chat app (`web/`): `npm run dev` (proxies `/api` to port 8000) · `npm run check` · `npm run build`
@@ -19,7 +19,7 @@ Python 3.12 · uv · ruff · pytest · import-linter · FastAPI · SQLite · Doc
 ## Conventions
 - **Onion Architecture**: `entrypoints`, `adapters`, `app`, `domain` in `src/assistant/`, dependencies pointing inward, ports only where two real implementations exist. Skill `onion-architecture`, module map `assistant/main-spec` 4.1.2.
 - The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
-- Tests that need a real Docker daemon carry `@pytest.mark.docker`; slow ones `@pytest.mark.slow`.
+- Tests that need a real Docker daemon carry `@pytest.mark.docker`; slow ones `@pytest.mark.slow`, ones that call a paid provider `@pytest.mark.paid`.
 
 ## Gotchas
 - Never import `backtester` code. Reach it only through its REST API and MCP (ARCH-1.6).

@@ -40,7 +40,18 @@ class Stack:
         self.project = project
         self.backups = work / "backups"
         self.restored = work / "restored"
-        ours = ("DOCKER_", "APP_TAG", "COMPOSE_", "ASSISTANT_", "BACKUP_", "RESTIC_", "WAIT_")
+        ours = (
+            "DOCKER_",
+            "APP_TAG",
+            "COMPOSE_",
+            "ASSISTANT_",
+            "BACKUP_",
+            "RESTIC_",
+            "WAIT_",
+            "MODEL",
+            "ANTHROPIC_",
+            "OPENROUTER_",
+        )
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(ours)}
         self.env["COMPOSE_PROJECT_NAME"] = NAME
 
@@ -80,6 +91,9 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
         ASSISTANT_PORT=str(free_port()),
         BACKUP_DIR=str(stack.backups),
         RESTIC_PASSWORD="test-only",
+        MODEL_PROVIDER="anthropic",
+        MODEL="claude-sonnet-5-6",
+        ANTHROPIC_API_KEY="dummy-key",
     )
     try:
         stack.run("./deploy.sh", "local")

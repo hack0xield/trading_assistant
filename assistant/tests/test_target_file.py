@@ -1,12 +1,13 @@
 """`deploy/lib.sh`: the target file, `run`, `dc` and `local_time` (A0-skeleton AC-13, AC-28)."""
 
+import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts import PASSWORD, PROJECT, SKIP, TARGETS, run_script, write_target
+from scripts import API_KEY, PASSWORD, PROJECT, SKIP, TARGETS, run_script, write_target
 
 pytestmark = pytest.mark.slow
 
@@ -141,6 +142,35 @@ def test_secret_is_not_set_in_the_shell(project: Path) -> None:
     result = lib(project, 'load_target local; echo "[${RESTIC_PASSWORD:-}]"; env; set')
     assert result.returncode == 0, result.stderr
     assert PASSWORD not in result.stdout + result.stderr
+    assert API_KEY not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
+def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
+    project: Path,
+) -> None:
+    shutil.copy(PROJECT / "compose.yaml", project / "compose.yaml")
+    exported = {
+        "MODEL_PROVIDER": "openrouter",
+        "MODEL": "shell-model",
+        "CHAT_BASE_URL": "https://shell.example",
+        "ANTHROPIC_API_KEY": "shell-anthropic-key",
+        "OPENROUTER_API_KEY": "shell-openrouter-key",
+        "DOCKER_HOST": "unix:///nonexistent-docker.sock",
+    }
+    script = 'load_target local; docker compose --env-file "$ENV_FILE" config --format json'
+
+    result = lib(project, script, env=exported)
+
+    assert result.returncode == 0, result.stderr
+    environment = json.loads(result.stdout)["services"]["assistant"]["environment"]
+    assert {k: v for k, v in environment.items() if k != "TZ"} == {
+        "MODEL_PROVIDER": "anthropic",
+        "MODEL": "claude-sonnet-5-6",
+        "CHAT_BASE_URL": "http://localhost:8100",
+        "ANTHROPIC_API_KEY": API_KEY,
+        "OPENROUTER_API_KEY": "",
+    }
 
 
 def test_dc_runs_compose_on_the_context_with_the_target_file(project: Path) -> None:
@@ -166,3 +196,15 @@ def test_local_time_in_the_callers_zone(project: Path, zone: str, utc: str, loca
     result = lib(project, f"local_time {utc}", env={"TZ": zone})
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == local
+
+
+@pytest.mark.parametrize("name", ["local", "server"])
+def test_rt_ac32_the_target_examples_list_the_model_settings_with_placeholders(name: str) -> None:
+    text = (PROJECT / "deploy" / "targets" / f"{name}.env.example").read_text()
+    values = dict(x.split("=", 1) for x in text.splitlines() if x and not x.startswith("#"))
+
+    assert values["MODEL_PROVIDER"] == "anthropic"
+    assert values["MODEL"] == "claude-sonnet-5-6"
+    # Secrets are left empty (A0-skeleton AC-29): a copied placeholder would pass as a key
+    assert values["ANTHROPIC_API_KEY"] == ""
+    assert values["OPENROUTER_API_KEY"] == ""

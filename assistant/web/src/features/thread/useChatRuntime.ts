@@ -1,0 +1,201 @@
+// The open chat as an assistant-ui thread: the history from the query cache, the reply being
+// written from its stream, and sending, stopping and retrying over the API.
+
+import {
+  type AppendMessage,
+  MessageNotSentError,
+  type ThreadMessageLike,
+  useExternalStoreRuntime,
+} from "@assistant-ui/react";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { ApiError, keys, request } from "../../api/client";
+import { useReplyStream } from "../../api/stream";
+import type { Chat, Message, OpenChat } from "../../api/types";
+
+const MAX_TEXT = 20_000; // characters of one message (AC-21)
+const IN_PROGRESS = "A reply is still being written.";
+
+/** Why the message can't be sent, or `null` (AC-21). Characters are code points, as the service
+ * counts them. */
+export function refusal(text: string): string | null {
+  if (!text.trim()) return "Write a message first.";
+  if ([...text].length > MAX_TEXT)
+    return "The message is too long: the limit is 20,000 characters.";
+  return null;
+}
+
+function explain(error: unknown, otherwise: string): string {
+  const code = error instanceof ApiError ? error.code : "";
+  if (code === "reply_in_progress") return IN_PROGRESS;
+  if (code === "empty") return "Write a message first.";
+  if (code === "too_long") return "The message is too long: the limit is 20,000 characters.";
+  return otherwise;
+}
+
+function convert(message: Message): ThreadMessageLike {
+  return {
+    id: message.id,
+    role: message.role === "user" ? "user" : "assistant",
+    createdAt: new Date(message.created_at),
+    content: message.parts.map((part) => {
+      if (part.type === "text") return { type: "text", text: part.text };
+      if (part.type === "thinking") return { type: "reasoning", text: part.text };
+      return {
+        type: "tool-call",
+        toolCallId: part.id,
+        toolName: part.name,
+        argsText: JSON.stringify(part.args, null, 2),
+        result: part.status === "running" ? undefined : part.result,
+        isError: part.status === "failed",
+      };
+    }),
+    ...(message.role !== "user" && {
+      status:
+        message.status === "writing" ? { type: "running" } : { type: "complete", reason: "stop" },
+    }),
+    metadata: { custom: { status: message.status, notice: message.role === "notice" } },
+  };
+}
+
+const writingReply = (chatId: string, id: string): Message => ({
+  id,
+  chat_id: chatId,
+  role: "assistant",
+  parts: [],
+  status: "writing",
+  created_at: new Date().toISOString(),
+});
+
+/** Adds to the cached chat what an answer says it now holds; `without` is a replaced reply. */
+async function addToChat(client: QueryClient, chatId: string, added: Message[], without?: string) {
+  const key = keys.chat(chatId);
+  await client.cancelQueries({ queryKey: key }); // a read begun before the change is stale
+  client.setQueryData<OpenChat>(key, (chat) => {
+    if (!chat) return chat;
+    const messages = chat.messages.filter((m) => m.id !== without);
+    const known = new Set(messages.map((m) => m.id));
+    return { ...chat, messages: [...messages, ...added.filter((m) => !known.has(m.id))] };
+  });
+  void client.invalidateQueries({ queryKey: key });
+}
+
+type NewChat = { chat: Chat; message: Message; reply_id: string };
+type Sent = { message: Message; reply_id: string };
+
+export function useChatRuntime(chatId: string | undefined, chat: OpenChat | undefined) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const history = chat?.messages;
+  const writing = history?.findLast((m) => m.role === "assistant" && m.status === "writing");
+  const onEnd = useCallback(() => setNotice((n) => (n === IN_PROGRESS ? null : n)), []);
+  const live = useReplyStream(chatId, writing?.id, onEnd);
+  const messages = useMemo(
+    () => history?.map((m) => (m.id === live?.id && m.status === "writing" ? live : m)) ?? [],
+    [history, live],
+  );
+  // Only the chat's last reply can be retried (AC-46); notices after it don't count.
+  const last = messages.findLast((m) => m.role === "assistant");
+  const retryId =
+    last && (last.status === "failed" || last.status === "interrupted") ? last.id : undefined;
+
+  const fail = (error: unknown, otherwise: string) => {
+    setNotice(explain(error, otherwise));
+    // The chat here may be behind: another tab, or a reply that has ended.
+    if (chatId !== undefined) void client.invalidateQueries({ queryKey: keys.chat(chatId) });
+  };
+
+  const send = useMutation({
+    mutationFn: async (text: string) => {
+      if (chatId !== undefined) {
+        const response = await request(`/api/chats/${encodeURIComponent(chatId)}/messages`, {
+          method: "POST",
+          body: { text },
+        });
+        const sent: Sent = await response.json();
+        await addToChat(client, chatId, [sent.message, writingReply(chatId, sent.reply_id)]);
+        return;
+      }
+      const response = await request("/api/chats", { method: "POST", body: { text } });
+      const sent: NewChat = await response.json();
+      const { id, title } = sent.chat;
+      client.setQueryData<Chat[]>(keys.chats, (chats) =>
+        chats && !chats.some((c) => c.id === id) ? [sent.chat, ...chats] : chats,
+      );
+      client.setQueryData<OpenChat>(keys.chat(id), {
+        id,
+        title,
+        messages: [sent.message, writingReply(id, sent.reply_id)],
+      });
+      if (mounted.current) await navigate(`/chats/${encodeURIComponent(id)}`);
+    },
+  });
+
+  const stop = useMutation({
+    mutationFn: async (replyId: string) => {
+      await request(
+        `/api/chats/${encodeURIComponent(chatId ?? "")}/replies/${encodeURIComponent(replyId)}/stop`,
+        { method: "POST" },
+      );
+    },
+    onSuccess: () => setNotice(null),
+    onError: (error) => fail(error, "Could not stop the reply. Try again."),
+  });
+
+  const retry = useMutation({
+    mutationFn: async (replyId: string) => {
+      const id = chatId ?? "";
+      const response = await request(
+        `/api/chats/${encodeURIComponent(id)}/replies/${encodeURIComponent(replyId)}/retry`,
+        { method: "POST" },
+      );
+      const { reply_id }: { reply_id: string } = await response.json();
+      await addToChat(client, id, [writingReply(id, reply_id)], replyId);
+    },
+    onMutate: () => setNotice(null),
+    onError: (error) => fail(error, "Could not retry. Try again."),
+  });
+
+  const onNew = async (message: AppendMessage) => {
+    const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    setNotice(null);
+    try {
+      await send.mutateAsync(text);
+    } catch (error) {
+      fail(error, "Could not send the message. Try again.");
+      throw new MessageNotSentError(); // the text goes back into the composer
+    }
+  };
+
+  const isRunning = writing !== undefined || send.isPending;
+  const runtime = useExternalStoreRuntime({
+    messages,
+    convertMessage: convert,
+    isRunning,
+    onNew,
+  });
+
+  return {
+    runtime,
+    notice,
+    setNotice,
+    isRunning,
+    replyId: writing?.id,
+    stopping: stop.isPending,
+    stop: (replyId: string) => stop.mutate(replyId),
+    retryId,
+    retry: (replyId: string) => {
+      if (!retry.isPending) retry.mutate(replyId);
+    },
+  };
+}

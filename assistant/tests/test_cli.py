@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from fakes import ScriptedModel
 from fastapi.testclient import TestClient
 
 from assistant.entrypoints.api import create_app
@@ -20,7 +21,11 @@ def test_version_prints_what_health_reports(
     monkeypatch.delenv("APP_VERSION", raising=False)
     if env is not None:
         monkeypatch.setenv("APP_VERSION", env)
-    app = create_app(db_path=tmp_path / "db.sqlite3", backtester_url="http://127.0.0.1:1")
+    app = create_app(
+        db_path=tmp_path / "db.sqlite3",
+        backtester_url="http://127.0.0.1:1",
+        model=ScriptedModel(),
+    )
     reported = TestClient(app).get("/api/version").json()["version"]
     capsys.readouterr()
 

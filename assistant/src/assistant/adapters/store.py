@@ -1,13 +1,23 @@
 """The SQLite store: one file in WAL mode (`assistant/main-spec` 4.3.1, D-8).
 
-It holds only the table of the health write probe; later blocks add theirs.
+Tables are created on open and only ever added (forward-only). Times are stored as UTC ISO 8601
+text of one width, so they compare as text; costs as decimal text.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
+
+from assistant.app.ports import StoreError
+from assistant.domain.chats import Chat, Message, ModelTurn
+from assistant.domain.traders import Session, Trader
+from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
 BUSY_TIMEOUT = 2.0  # seconds a write waits for another writer
 
@@ -17,9 +27,113 @@ PROBE_WRITE = (
     "ON CONFLICT (id) DO UPDATE SET beats = beats + 1"
 )
 
+# `trader_id` is on every table with trader data (`assistant/main-spec` 4.3.2).
+TABLES = (
+    PROBE_TABLE,
+    """CREATE TABLE IF NOT EXISTS traders (
+        id TEXT PRIMARY KEY, password_hash TEXT NOT NULL, user_profile_id TEXT,
+        created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, trader_id TEXT NOT NULL, created_at TEXT NOT NULL)""",
+    "CREATE TABLE IF NOT EXISTS failed_logins (trader_id TEXT NOT NULL, at TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS failed_logins_by_trader ON failed_logins (trader_id, at)",
+    """CREATE TABLE IF NOT EXISTS chats (
+        id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, title TEXT NOT NULL,
+        updated_at TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0)""",
+    "CREATE INDEX IF NOT EXISTS chats_by_trader ON chats (trader_id, updated_at)",
+    """CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, trader_id TEXT NOT NULL, role TEXT NOT NULL,
+        parts TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (chat_id)",
+    """CREATE TABLE IF NOT EXISTS model_turns (
+        message_id TEXT NOT NULL, chat_id TEXT NOT NULL, trader_id TEXT NOT NULL,
+        provider TEXT NOT NULL, fingerprint TEXT NOT NULL, raw_content TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS model_turns_by_chat ON model_turns (chat_id)",
+    """CREATE TABLE IF NOT EXISTS ledger (
+        trader_id TEXT NOT NULL, purpose TEXT NOT NULL, provider TEXT NOT NULL,
+        model TEXT NOT NULL, input INTEGER, output INTEGER, cache_read INTEGER,
+        cache_write INTEGER, cost_usd TEXT, request_id TEXT, started_at TEXT NOT NULL,
+        ended_at TEXT NOT NULL, complete INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS ledger_by_start ON ledger (started_at)",
+    # A model call in progress, moved to the ledger when it ends or after a restart (AC-43)
+    """CREATE TABLE IF NOT EXISTS open_calls (
+        id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, purpose TEXT NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL, input INTEGER, output INTEGER,
+        cache_read INTEGER, cache_write INTEGER, cost_usd TEXT, request_id TEXT,
+        started_at TEXT NOT NULL, ended_at TEXT NOT NULL, complete INTEGER NOT NULL)""",
+)
 
-class StoreError(Exception):
-    """The store cannot be opened or written."""
+USAGE_COLUMNS = (
+    "trader_id, purpose, provider, model, input, output, cache_read, cache_write, cost_usd, "
+    "request_id, started_at, ended_at, complete"
+)
+ADD_USAGE = f"INSERT INTO ledger ({USAGE_COLUMNS}) VALUES ({', '.join('?' * 13)})"
+
+CHATS = """SELECT id, title, updated_at, unread, EXISTS (
+    SELECT 1 FROM messages WHERE chat_id = chats.id AND status = 'writing') AS writing
+    FROM chats WHERE trader_id = ?"""
+
+
+def _text(t: datetime) -> str:
+    return t.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _chat(row: sqlite3.Row) -> Chat:
+    return Chat(
+        id=row["id"],
+        title=row["title"],
+        updated_at=datetime.fromisoformat(row["updated_at"]),
+        unread=bool(row["unread"]),
+        writing=bool(row["writing"]),
+    )
+
+
+def _message(row: sqlite3.Row) -> Message:
+    return Message(
+        id=row["id"],
+        chat_id=row["chat_id"],
+        role=row["role"],
+        parts=json.loads(row["parts"]),
+        status=row["status"],
+        created_at=datetime.fromisoformat(row["created_at"]),
+    )
+
+
+def _usage_values(entry: UsageEntry) -> tuple:
+    return (
+        entry.trader_id,
+        entry.purpose,
+        entry.provider,
+        entry.model,
+        entry.tokens.input,
+        entry.tokens.output,
+        entry.tokens.cache_read,
+        entry.tokens.cache_write,
+        None if entry.cost_usd is None else str(entry.cost_usd),
+        entry.request_id,
+        _text(entry.started_at),
+        _text(entry.ended_at),
+        entry.complete,
+    )
+
+
+def _usage(row: sqlite3.Row) -> UsageEntry:
+    return UsageEntry(
+        trader_id=row["trader_id"],
+        purpose=Purpose(row["purpose"]),
+        provider=row["provider"],
+        model=row["model"],
+        tokens=Tokens(row["input"], row["output"], row["cache_read"], row["cache_write"]),
+        cost_usd=None if row["cost_usd"] is None else Decimal(row["cost_usd"]),
+        request_id=row["request_id"],
+        started_at=datetime.fromisoformat(row["started_at"]),
+        ended_at=datetime.fromisoformat(row["ended_at"]),
+        complete=bool(row["complete"]),
+    )
 
 
 class Store:
@@ -34,7 +148,8 @@ class Store:
             with closing(store._connect("rwc")) as db:
                 db.execute("PRAGMA journal_mode = WAL")
                 with db:
-                    db.execute(PROBE_TABLE)
+                    for table in TABLES:
+                        db.execute(table)
             store._probe()
         except (sqlite3.Error, OSError) as e:
             raise StoreError(f"cannot open the database {path}: {e}") from e
@@ -47,6 +162,245 @@ class Store:
             return False
         return True
 
+    # Traders, sessions and failed logins
+
+    def add_trader(self, trader_id: str, password_hash: str, now: datetime) -> bool:
+        return self._write(
+            "INSERT INTO traders (id, password_hash, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (id) DO NOTHING",
+            (trader_id, password_hash, _text(now)),
+        )
+
+    def trader(self, trader_id: str) -> Trader | None:
+        rows = self._read("SELECT id, user_profile_id FROM traders WHERE id = ?", (trader_id,))
+        return Trader(rows[0]["id"], rows[0]["user_profile_id"]) if rows else None
+
+    def password_hash(self, trader_id: str) -> str | None:
+        rows = self._read("SELECT password_hash FROM traders WHERE id = ?", (trader_id,))
+        return rows[0]["password_hash"] if rows else None
+
+    def set_password(self, trader_id: str, password_hash: str) -> bool:
+        return self._write(
+            "UPDATE traders SET password_hash = ? WHERE id = ?", (password_hash, trader_id)
+        )
+
+    def set_user_profile(self, trader_id: str, user_profile_id: str) -> bool:
+        return self._write(
+            "UPDATE traders SET user_profile_id = ? WHERE id = ?", (user_profile_id, trader_id)
+        )
+
+    def add_session(self, token_hash: str, trader_id: str, now: datetime) -> None:
+        self._write(
+            "INSERT INTO sessions (token_hash, trader_id, created_at) VALUES (?, ?, ?)",
+            (token_hash, trader_id, _text(now)),
+        )
+
+    def session(self, token_hash: str) -> Session | None:
+        rows = self._read(
+            "SELECT trader_id, created_at FROM sessions WHERE token_hash = ?", (token_hash,)
+        )
+        if not rows:
+            return None
+        return Session(rows[0]["trader_id"], datetime.fromisoformat(rows[0]["created_at"]))
+
+    def delete_session(self, token_hash: str) -> None:
+        self._write("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_sessions(self, trader_id: str) -> None:
+        self._write("DELETE FROM sessions WHERE trader_id = ?", (trader_id,))
+
+    def add_failed_login(self, trader_id: str, now: datetime) -> None:
+        self._write(
+            "INSERT INTO failed_logins (trader_id, at) VALUES (?, ?)", (trader_id, _text(now))
+        )
+
+    def failed_logins(self, trader_id: str, since: datetime) -> list[datetime]:
+        rows = self._read(
+            "SELECT at FROM failed_logins WHERE trader_id = ? AND at >= ? ORDER BY at",
+            (trader_id, _text(since)),
+        )
+        return [datetime.fromisoformat(row["at"]) for row in rows]
+
+    def clear_failed_logins(self, trader_id: str) -> None:
+        self._write("DELETE FROM failed_logins WHERE trader_id = ?", (trader_id,))
+
+    # Chats, messages and model turns: each filters by the trader (AC-12)
+
+    def add_chat(self, trader_id: str, chat_id: str, title: str, now: datetime) -> None:
+        self._write(
+            "INSERT INTO chats (id, trader_id, title, updated_at) VALUES (?, ?, ?, ?)",
+            (chat_id, trader_id, title, _text(now)),
+        )
+
+    def chats(self, trader_id: str) -> list[Chat]:
+        rows = self._read(f"{CHATS} ORDER BY updated_at DESC, rowid DESC", (trader_id,))
+        return [_chat(row) for row in rows]
+
+    def chat(self, trader_id: str, chat_id: str) -> Chat | None:
+        rows = self._read(f"{CHATS} AND id = ?", (trader_id, chat_id))
+        return _chat(rows[0]) if rows else None
+
+    def set_unread(self, trader_id: str, chat_id: str, unread: bool) -> bool:
+        return self._write(
+            "UPDATE chats SET unread = ? WHERE trader_id = ? AND id = ?",
+            (unread, trader_id, chat_id),
+        )
+
+    def add_message(self, trader_id: str, message: Message) -> bool:
+        at = _text(message.created_at)
+        with self._transaction() as db:
+            owned = db.execute(
+                "UPDATE chats SET updated_at = max(updated_at, ?) WHERE trader_id = ? AND id = ?",
+                (at, trader_id, message.chat_id),
+            ).rowcount
+            if not owned:
+                return False
+            db.execute(
+                "INSERT INTO messages (id, chat_id, trader_id, role, parts, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    message.id,
+                    message.chat_id,
+                    trader_id,
+                    message.role,
+                    _json(message.parts),
+                    message.status,
+                    at,
+                ),
+            )
+        return True
+
+    def update_message(self, trader_id: str, message: Message) -> bool:
+        return self._write(
+            "UPDATE messages SET parts = ?, status = ? "
+            "WHERE trader_id = ? AND chat_id = ? AND id = ?",
+            (_json(message.parts), message.status, trader_id, message.chat_id, message.id),
+        )
+
+    def messages(self, trader_id: str, chat_id: str) -> list[Message]:
+        rows = self._read(
+            "SELECT * FROM messages WHERE trader_id = ? AND chat_id = ? ORDER BY rowid",
+            (trader_id, chat_id),
+        )
+        return [_message(row) for row in rows]
+
+    def message(self, trader_id: str, chat_id: str, message_id: str) -> Message | None:
+        rows = self._read(
+            "SELECT * FROM messages WHERE trader_id = ? AND chat_id = ? AND id = ?",
+            (trader_id, chat_id, message_id),
+        )
+        return _message(rows[0]) if rows else None
+
+    def delete_message(self, trader_id: str, chat_id: str, message_id: str) -> bool:
+        key = (trader_id, chat_id, message_id)
+        with self._transaction() as db:
+            db.execute(
+                "DELETE FROM model_turns WHERE trader_id = ? AND chat_id = ? AND message_id = ?",
+                key,
+            )
+            deleted = db.execute(
+                "DELETE FROM messages WHERE trader_id = ? AND chat_id = ? AND id = ?", key
+            ).rowcount
+        return deleted > 0
+
+    def writing_replies(self) -> list[tuple[str, Message]]:
+        rows = self._read("SELECT * FROM messages WHERE status = 'writing' ORDER BY rowid", ())
+        return [(row["trader_id"], _message(row)) for row in rows]
+
+    # A notice's rowid is its place: notices are never deleted, so a later one gets a higher one.
+
+    def last_notice_seq(self) -> int:
+        rows = self._read("SELECT max(rowid) AS seq FROM messages WHERE role = 'notice'", ())
+        return rows[0]["seq"] or 0
+
+    def notices_after(self, seq: int) -> list[tuple[int, str, Message]]:
+        rows = self._read(
+            "SELECT rowid AS seq, * FROM messages WHERE rowid > ? AND role = 'notice' "
+            "ORDER BY rowid",
+            (seq,),
+        )
+        return [(row["seq"], row["trader_id"], _message(row)) for row in rows]
+
+    def add_turn(self, trader_id: str, chat_id: str, turn: ModelTurn) -> bool:
+        return self._write(
+            "INSERT INTO model_turns "
+            "(message_id, chat_id, trader_id, provider, fingerprint, raw_content) "
+            "SELECT id, chat_id, trader_id, ?, ?, ? FROM messages "
+            "WHERE trader_id = ? AND chat_id = ? AND id = ?",
+            (
+                turn.provider,
+                turn.fingerprint,
+                _json(turn.raw_content),
+                trader_id,
+                chat_id,
+                turn.message_id,
+            ),
+        )
+
+    def turns(self, trader_id: str, chat_id: str) -> list[ModelTurn]:
+        rows = self._read(
+            "SELECT * FROM model_turns WHERE trader_id = ? AND chat_id = ? ORDER BY rowid",
+            (trader_id, chat_id),
+        )
+        return [
+            ModelTurn(
+                message_id=row["message_id"],
+                provider=row["provider"],
+                fingerprint=row["fingerprint"],
+                raw_content=json.loads(row["raw_content"]),
+            )
+            for row in rows
+        ]
+
+    # The usage ledger
+
+    def add_usage(self, entry: UsageEntry) -> None:
+        self._write(ADD_USAGE, _usage_values(entry))
+
+    def save_open_call(self, call_id: str, entry: UsageEntry) -> None:
+        self._write(
+            f"INSERT OR REPLACE INTO open_calls (id, {USAGE_COLUMNS}) "
+            f"VALUES (?, {', '.join('?' * 13)})",
+            (call_id, *_usage_values(entry)),
+        )
+
+    def close_call(self, call_id: str, entry: UsageEntry | None) -> None:
+        with self._transaction() as db:
+            if entry is not None:
+                db.execute(ADD_USAGE, _usage_values(entry))
+            db.execute("DELETE FROM open_calls WHERE id = ?", (call_id,))
+
+    def open_calls(self) -> list[tuple[str, UsageEntry]]:
+        rows = self._read("SELECT * FROM open_calls ORDER BY started_at", ())
+        return [(row["id"], _usage(row)) for row in rows]
+
+    def usage(self, since: datetime, until: datetime) -> list[UsageEntry]:
+        rows = self._read(
+            "SELECT * FROM ledger WHERE started_at >= ? AND started_at < ? ORDER BY started_at",
+            (_text(since), _text(until)),
+        )
+        return [_usage(row) for row in rows]
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        """One connection per call, committed on success; any failure is a `StoreError`."""
+        try:
+            with closing(self._connect("rw")) as db:
+                db.row_factory = sqlite3.Row
+                with db:
+                    yield db
+        except (sqlite3.Error, OSError) as e:
+            raise StoreError(f"the database {self.path} failed: {e}") from e
+
+    def _read(self, sql: str, params: tuple) -> list[sqlite3.Row]:
+        with self._transaction() as db:
+            return db.execute(sql, params).fetchall()
+
+    def _write(self, sql: str, params: tuple) -> bool:
+        """True when a row changed."""
+        with self._transaction() as db:
+            return db.execute(sql, params).rowcount > 0
+
     def _probe(self) -> None:
         # A new connection each time, `rw` so a removed file is an error and not a new database.
         with closing(self._connect("rw")) as db, db:
@@ -54,4 +408,10 @@ class Store:
 
     def _connect(self, mode: str) -> sqlite3.Connection:
         uri = f"{self.path.resolve().as_uri()}?mode={mode}"
-        return sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)
+        db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)
+        # A write then waits for no fsync and closing checkpoints nothing: 0.6 ms, not 7 to 17 ms
+        # on the event loop for each write of a streamed reply. WAL keeps the file consistent and
+        # checkpoints it as it grows; a power loss may undo the last commits.
+        db.execute("PRAGMA synchronous = NORMAL")
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        return db

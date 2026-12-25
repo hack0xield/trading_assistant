@@ -1,0 +1,690 @@
+"""Chats and the agent loop that writes each reply (`A0-runtime` AC-17–AC-27, AC-31, AC-43–AC-47,
+spec 6.2–6.6).
+
+A reply is one or more model calls (rounds): each call streams into the reply, a call that asks
+for tools gets their results in the next one, up to `MAX_ROUNDS` tool rounds (AC-22). Each call
+gets one ledger entry (AC-26, AC-43). The request is the instructions, then the chat as stored
+(AC-31, AC-44–AC-46, plan 1.3), never shortened (AC-23).
+
+The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
+composition root gives.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from hashlib import sha256
+from typing import Any, Literal
+
+from assistant.app.ports import (
+    CallStarted,
+    Model,
+    ModelFailed,
+    ModelRequest,
+    Store,
+    StoreError,
+    TextDelta,
+    ThinkingDone,
+    ToolUse,
+    TurnEnd,
+    Usage,
+)
+from assistant.app.replies import Feed, ReplyHub, Subscription, ToolEvent, TraderEvent
+from assistant.app.tools import TOOLS, Tool, ToolContext, definitions, run_tool
+from assistant.domain.chats import Chat, Message, ModelTurn, Part, Status, ToolPart, chat_title
+from assistant.domain.usage import Price, Purpose, Tokens, UsageEntry, cost
+
+log = logging.getLogger("assistant.chat")
+
+MAX_ROUNDS = 20  # tool rounds in one reply (AC-22)
+MAX_TEXT = 20_000  # characters of one message (AC-21)
+FLUSH_EVERY = timedelta(seconds=1)  # a streamed reply is stored at least this often (spec 6.2)
+RAW_REPLAY = frozenset({"anthropic"})  # providers whose turns are replayed unchanged (plan 1.3)
+THINKING = frozenset({"thinking", "redacted_thinking"})
+RETRYABLE = frozenset({"failed", "interrupted"})  # AC-46
+END_STATUS: dict[str, Status] = {
+    "end_turn": "complete",
+    "max_tokens": "cut_off",  # spec 6.3
+    "refusal": "refused",  # spec 6.4
+}
+NOT_RUN = {"error": "the reply ended before the tool ran"}
+
+ErrorCode = Literal[
+    "not_found", "unknown_trader", "reply_in_progress", "not_retryable", "empty", "too_long"
+]
+Clock = Callable[[], datetime]
+
+
+class ChatError(Exception):
+    """A request about a chat is refused; `code` says why."""
+
+    def __init__(self, code: ErrorCode) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Sent:
+    chat: Chat
+    message: Message  # the trader's
+    reply: Message  # `writing`; `ChatService.start` writes it
+
+
+def fingerprint(instructions: str, tools: list[dict[str, Any]]) -> str:
+    """Of what precedes a chat's messages in every request (plan 1.3)."""
+    tool_text = json.dumps(tools, sort_keys=True, ensure_ascii=False)
+    return sha256(f"{instructions}\n{tool_text}".encode()).hexdigest()
+
+
+def check_text(text: str) -> None:
+    if not text.strip():
+        raise ChatError("empty")
+    if len(text) > MAX_TEXT:
+        raise ChatError("too_long")
+
+
+def add_notice(
+    store: Store, trader_id: str, text: str, now: datetime, new_id: Callable[[], str]
+) -> tuple[str, Message]:
+    """Adds a notice to the trader's most recent chat, or to a new one, and marks the chat unread
+    (AC-25). An unknown trader is refused with nothing stored (spec 6.7).
+
+    It only stores, so `asst`, a process of its own, can call it; the service announces the
+    notice (`ChatService.relay_notices`).
+    """
+    check_text(text)
+    if store.trader(trader_id) is None:
+        raise ChatError("unknown_trader")
+    chats = store.chats(trader_id)
+    if chats:
+        chat_id = chats[0].id
+    else:
+        chat_id = new_id()
+        store.add_chat(trader_id, chat_id, chat_title(text), now)
+    notice = Message(new_id(), chat_id, "notice", [{"type": "text", "text": text}], "complete", now)
+    store.set_unread(trader_id, chat_id, True)  # first: the notice is announced once it is there
+    store.add_message(trader_id, notice)
+    return chat_id, notice
+
+
+def _dumps(value: Any) -> str:
+    """One text for one value, so a replayed tool result is the same bytes each time."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _tool_result(tool_id: str, part: ToolPart | None) -> dict[str, Any]:
+    done = part is not None and part["status"] == "done"
+    result = part["result"] if part is not None and part["status"] != "running" else NOT_RUN
+    block: dict[str, Any] = {
+        "type": "tool_result",
+        "tool_use_id": tool_id,
+        "content": _dumps(result),
+    }
+    if not done:
+        block["is_error"] = True
+    return block
+
+
+def _append(messages: list[dict[str, Any]], role: str, content: list[dict[str, Any]]) -> None:
+    """Adds a turn, joined to the last one when it has the same role (roles alternate)."""
+    if not content:
+        return
+    if messages and messages[-1]["role"] == role:
+        messages[-1] = {"role": role, "content": [*messages[-1]["content"], *content]}
+    else:
+        messages.append({"role": role, "content": list(content)})
+
+
+def _texts(parts: Sequence[Part]) -> list[dict[str, Any]]:
+    return [{"type": "text", "text": p["text"]} for p in parts if p["type"] == "text"]
+
+
+@dataclass
+class _Call:
+    id: str
+    purpose: Purpose
+    started_at: datetime
+    usage: Usage | None = None
+    request_id: str | None = None
+
+
+@dataclass
+class _Reply:
+    """A reply being written."""
+
+    trader_id: str
+    chat_id: str
+    message: Message  # as created; `parts` is the live list
+    parts: list[Part] = field(default_factory=list)
+    flushed_at: datetime | None = None
+    call: _Call | None = None
+    request_id: str | None = None  # the provider's, of the last call that reported one
+
+    def snapshot(self, status: Status = "writing") -> Message:
+        return replace(self.message, parts=[dict(p) for p in self.parts], status=status)
+
+
+class ChatService:
+    """Chats, replies and notices of every trader; each method takes the trader's ID and treats
+    another trader's chat as a missing one (plan 1.2)."""
+
+    def __init__(
+        self,
+        store: Store,
+        model: Model,
+        instructions: str,
+        prices: dict[str, Price],
+        clock: Clock,
+        new_id: Callable[[], str],
+        tools: Sequence[Tool] = TOOLS,
+    ) -> None:
+        self.store = store
+        self.model = model
+        self.instructions = instructions
+        self.prices = prices
+        self.clock = clock
+        self.new_id = new_id
+        self.tools = tuple(tools)
+        self.tool_definitions = definitions(self.tools)
+        self.fingerprint = fingerprint(instructions, self.tool_definitions)
+        self.replies = ReplyHub()
+        self._traders = Feed()
+        self._writing: dict[str, _Reply] = {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._stopping: set[str] = set()
+        self._announced = store.last_notice_seq()
+
+    # What the trader does
+
+    def send(self, trader_id: str, chat_id: str | None, text: str, now: datetime) -> Sent:
+        """Adds the trader's message and a `writing` reply, to a new chat when `chat_id` is None
+        (AC-9). Refused while the chat has a reply being written (AC-47). `start` writes it."""
+        check_text(text)
+        if chat_id is None:
+            chat_id = self.new_id()
+            self.store.add_chat(trader_id, chat_id, chat_title(text), now)
+        else:
+            self._open_chat(trader_id, chat_id)
+        message = Message(
+            self.new_id(), chat_id, "user", [{"type": "text", "text": text}], "complete", now
+        )
+        self.store.add_message(trader_id, message)
+        reply = self._add_reply(trader_id, chat_id, now)
+        chat = self._chat(trader_id, chat_id)
+        self._emit(trader_id, {"type": "chat", "chat": chat})
+        self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": message})
+        self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
+        return Sent(chat, message, reply)
+
+    def retry(self, trader_id: str, chat_id: str, reply_id: str, now: datetime) -> Message:
+        """Replaces the chat's last reply, when it failed or was interrupted, with a new
+        `writing` one (AC-46). The ledger keeps the old reply's calls. `start` writes it."""
+        old = self.store.message(trader_id, chat_id, reply_id)
+        if old is None or old.role != "assistant":
+            raise ChatError("not_found")
+        self._open_chat(trader_id, chat_id)
+        replies = [m for m in self.store.messages(trader_id, chat_id) if m.role == "assistant"]
+        if replies[-1].id != reply_id or old.status not in RETRYABLE:
+            raise ChatError("not_retryable")
+        self.store.delete_message(trader_id, chat_id, reply_id)
+        reply = self._add_reply(trader_id, chat_id, now)
+        self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
+        self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
+        return reply
+
+    def start(self, reply_id: str, purpose: str = Purpose.CHAT) -> None:
+        """Writes the reply in a task the service owns, not the caller (plan 1.14)."""
+        task = asyncio.create_task(self.run_reply(reply_id, purpose))
+        self._tasks[reply_id] = task
+        task.add_done_callback(lambda _: self._cancelled_before_start(reply_id))
+
+    def stop(self, trader_id: str, chat_id: str, reply_id: str) -> None:
+        """Ends the reply's model call and keeps the reply as stopped (AC-19). A reply no longer
+        being written stays as it is."""
+        if self.store.message(trader_id, chat_id, reply_id) is None:
+            raise ChatError("not_found")
+        task = self._tasks.get(reply_id)
+        if task is not None and not task.done():
+            self._stopping.add(reply_id)
+            task.cancel()
+
+    def read(self, trader_id: str, chat_id: str) -> tuple[Chat, list[Message]]:
+        """The chat and its messages (AC-11), marked as read (AC-25)."""
+        chat = self._chat(trader_id, chat_id)
+        if chat.unread:
+            self.store.set_unread(trader_id, chat_id, False)
+            chat = replace(chat, unread=False)
+            self._emit(trader_id, {"type": "chat", "chat": chat})
+        return chat, self.store.messages(trader_id, chat_id)
+
+    def follow(self, trader_id: str, chat_id: str, reply_id: str) -> Subscription:
+        """The reply as it is now (`snapshot`), then its events up to its end (AC-14, AC-48)."""
+        message = self.store.message(trader_id, chat_id, reply_id)
+        if message is None or message.role != "assistant":
+            raise ChatError("not_found")
+        return self.replies.subscribe(reply_id) or Subscription.ended(message)
+
+    def trader_events(self, trader_id: str) -> Subscription:
+        """`TraderEvent`s of the trader from now on (AC-25)."""
+        return self._traders.subscribe(trader_id)
+
+    def notify(self, trader_id: str, text: str) -> tuple[Chat, Message]:
+        """`add_notice`, announced at once."""
+        chat_id, notice = add_notice(self.store, trader_id, text, self.clock(), self.new_id)
+        self.relay_notices()
+        return self._chat(trader_id, chat_id), notice
+
+    def relay_notices(self) -> None:
+        """Sends each notice stored since the last call to its trader's open event streams,
+        whichever process stored it (AC-25)."""
+        for seq, trader_id, notice in self.store.notices_after(self._announced):
+            chat = self._chat(trader_id, notice.chat_id)
+            self._announced = seq
+            self._emit(trader_id, {"type": "chat", "chat": chat})
+            self._emit(trader_id, {"type": "message", "chat_id": notice.chat_id, "message": notice})
+
+    # The service's life
+
+    def recover(self) -> None:
+        """At start, before any reply: replies left `writing` by a restart become interrupted
+        and their calls go to the ledger as incomplete (spec 6.2, AC-43)."""
+        for trader_id, message in self.store.writing_replies():
+            parts = [
+                {**p, "status": "failed", "result": NOT_RUN}
+                if p["type"] == "tool" and p["status"] == "running"
+                else p
+                for p in message.parts
+            ]
+            self.store.update_message(
+                trader_id,
+                replace(message, parts=parts, status="interrupted"),
+            )
+        for call_id, entry in self.store.open_calls():
+            self.store.close_call(call_id, replace(entry, complete=False))
+
+    async def wait(self, reply_id: str) -> None:
+        """Until the reply's task has ended."""
+        task = self._tasks.get(reply_id)
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def shutdown(self) -> None:
+        """Ends every reply being written; each is kept as interrupted."""
+        tasks = [t for t in self._tasks.values() if not t.done()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    # The loop
+
+    async def run_reply(self, reply_id: str, purpose: str = Purpose.CHAT) -> None:
+        """Writes a reply that `send` or `retry` added. `start` runs it as a task."""
+        reply = self._writing.get(reply_id)
+        if reply is None:
+            raise ChatError("not_found")
+        task = asyncio.current_task()
+        if task is not None:
+            self._tasks[reply_id] = task
+        status: Status = "failed"
+        try:
+            status = await self._write(reply, purpose)
+        except asyncio.CancelledError:
+            stopped = reply_id in self._stopping
+            self._close_call(reply, "cancelled")
+            self._finish(reply, "stopped" if stopped else "interrupted")
+            if not stopped:
+                raise
+            return
+        except Exception:
+            log.exception(
+                "reply failed trader=%s chat=%s reply=%s", reply.trader_id, reply.chat_id, reply_id
+            )
+            self._close_call(reply, "failed")
+        finally:
+            self._stopping.discard(reply_id)
+            self._tasks.pop(reply_id, None)
+        self._finish(reply, status)
+
+    async def _write(self, reply: _Reply, purpose: str) -> Status:
+        if purpose not in tuple(Purpose):
+            log.error(
+                "no model call: unknown purpose %r trader=%s chat=%s",
+                purpose,
+                reply.trader_id,
+                reply.chat_id,
+            )  # AC-27
+            return "failed"
+        trader = self.store.trader(reply.trader_id)
+        profile = trader.user_profile_id if trader is not None else None
+        history = self._history(reply)
+        rounds: list[dict[str, Any]] = []
+        for _ in range(MAX_ROUNDS):
+            request = ModelRequest(
+                system=self.instructions,
+                tools=self.tool_definitions,
+                messages=[*history, *rounds],
+                purpose=Purpose(purpose),
+                trader_user_profile_id=profile,
+            )
+            first = len(reply.parts)
+            outcome = await self._call(reply, request)
+            if isinstance(outcome, ModelFailed):
+                return "too_long" if outcome.kind == "too_long" else "failed"
+            self._store_turn(reply, outcome)
+            asked = [
+                p for p in reply.parts[first:] if p["type"] == "tool" and p["status"] == "running"
+            ]
+            if outcome.stop != "tool_use" or not asked:
+                return END_STATUS.get(outcome.stop, "complete")
+            results = [self._run(reply, p) for p in asked]
+            self._flush(reply, force=True)
+            _append(rounds, "assistant", outcome.raw_content)
+            _append(rounds, "user", results)
+        return "limit"
+
+    async def _call(self, reply: _Reply, request: ModelRequest) -> TurnEnd | ModelFailed:
+        """One model call streamed into the reply."""
+        call = _Call(self.new_id(), request.purpose, self.clock())
+        reply.call = call
+        self._save_call(reply)
+        stream = self.model.stream(request)
+        try:
+            async for event in stream:
+                match event:
+                    case CallStarted(request_id=request_id):
+                        call.request_id = request_id
+                        self._save_call(reply)  # a restart books it with its ID (spec 6.2)
+                    case TextDelta(text=text):
+                        last = reply.parts[-1] if reply.parts else None
+                        if last is not None and last["type"] == "text":
+                            last["text"] += text
+                        else:
+                            reply.parts.append({"type": "text", "text": text})
+                        self.replies.publish(reply.message.id, {"type": "text", "delta": text})
+                        self._flush(reply)
+                    case ThinkingDone(text=text):
+                        reply.parts.append({"type": "thinking", "text": text})
+                        self.replies.publish(reply.message.id, {"type": "thinking", "text": text})
+                        self._flush(reply)
+                    case ToolUse(id=tool_id, name=name, args=args):
+                        part: ToolPart = {
+                            "type": "tool",
+                            "id": tool_id,
+                            "name": name,
+                            "status": "running",
+                            "args": args,
+                            "result": None,
+                        }
+                        reply.parts.append(part)
+                        self.replies.publish(reply.message.id, ToolEvent(**part))
+                        self._flush(reply)
+                    case Usage():
+                        call.usage = event
+                        self._save_call(reply)
+                    case TurnEnd() | ModelFailed():
+                        call.request_id = event.request_id or call.request_id
+                        self._close_call(reply, "ended" if isinstance(event, TurnEnd) else "failed")
+                        return event
+        finally:
+            close = getattr(stream, "aclose", None)
+            if close is not None:
+                await close()  # ends the provider's call (AC-19)
+        log.error(
+            "model stream ended without its end trader=%s chat=%s", reply.trader_id, reply.chat_id
+        )
+        self._close_call(reply, "failed")
+        return ModelFailed("unavailable", None)
+
+    def _run(self, reply: _Reply, part: ToolPart) -> dict[str, Any]:
+        context = ToolContext(reply.trader_id, self.clock())
+        part["status"], part["result"] = run_tool(self.tools, part["name"], part["args"], context)
+        self.replies.publish(reply.message.id, ToolEvent(**part))
+        return _tool_result(part["id"], part)
+
+    def _store_turn(self, reply: _Reply, end: TurnEnd) -> None:
+        turn = ModelTurn(reply.message.id, self.model.provider, self.fingerprint, end.raw_content)
+        try:
+            self.store.add_turn(reply.trader_id, reply.chat_id, turn)
+        except StoreError:
+            log.exception(
+                "model turn not stored trader=%s chat=%s request=%s",
+                reply.trader_id,
+                reply.chat_id,
+                end.request_id,
+            )
+
+    def _flush(self, reply: _Reply, force: bool = False) -> None:
+        """Stores the reply as streamed so far, so a restart keeps it (spec 6.2)."""
+        now = self.clock()
+        if not force and reply.flushed_at is not None and now - reply.flushed_at < FLUSH_EVERY:
+            return
+        reply.flushed_at = now
+        try:
+            self.store.update_message(reply.trader_id, reply.snapshot())
+        except StoreError:
+            log.exception("reply not stored trader=%s chat=%s", reply.trader_id, reply.chat_id)
+
+    def _finish(self, reply: _Reply, status: Status) -> None:
+        for part in reply.parts:
+            if part["type"] == "tool" and part["status"] == "running":
+                part["status"], part["result"] = "failed", NOT_RUN
+        final = reply.snapshot(status)
+        self._writing.pop(reply.message.id, None)
+        self.replies.end(reply.message.id, status)
+        try:
+            self.store.update_message(reply.trader_id, final)
+            chat = self._chat(reply.trader_id, reply.chat_id)
+        except (StoreError, ChatError):
+            log.exception("reply not stored trader=%s chat=%s", reply.trader_id, reply.chat_id)
+        else:
+            self._emit(reply.trader_id, {"type": "chat", "chat": chat})
+        self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
+        log.info(
+            "reply ended trader=%s chat=%s reply=%s status=%s request=%s",
+            reply.trader_id,
+            reply.chat_id,
+            reply.message.id,
+            status,
+            reply.request_id,
+        )
+
+    # The ledger (AC-26, AC-28, AC-43)
+
+    def _entry(self, reply: _Reply, call: _Call, ended: bool) -> UsageEntry:
+        usage = call.usage
+        tokens = (
+            Tokens(usage.input, usage.output, usage.cache_read, usage.cache_write)
+            if usage is not None
+            else Tokens()
+        )
+        counted = any(
+            n is not None
+            for n in (tokens.input, tokens.output, tokens.cache_read, tokens.cache_write)
+        )
+        # Only Anthropic calls are priced from the table (AC-28); OpenRouter reports its own cost
+        # or stays unpriced (AC-29).
+        priced = self.model.provider == "anthropic"
+        price = self.prices.get(self.model.model) if priced else None
+        if usage is not None and usage.cost_usd is not None:
+            cost_usd = usage.cost_usd
+        elif counted and price is not None:
+            cost_usd = cost(tokens, price)
+        else:
+            cost_usd = None
+            if counted and priced:
+                log.error("no price for model %s", self.model.model)
+        return UsageEntry(
+            trader_id=reply.trader_id,
+            purpose=call.purpose,
+            provider=self.model.provider,
+            model=self.model.model,
+            tokens=tokens,
+            cost_usd=cost_usd,
+            request_id=call.request_id,
+            started_at=call.started_at,
+            ended_at=self.clock(),
+            complete=ended and usage is not None and usage.complete and cost_usd is not None,
+        )
+
+    def _save_call(self, reply: _Reply) -> None:
+        if reply.call is None:
+            return
+        try:
+            self.store.save_open_call(reply.call.id, self._entry(reply, reply.call, False))
+        except StoreError:
+            self._ledger_failed(reply, reply.call)
+
+    def _close_call(self, reply: _Reply, how: Literal["ended", "failed", "cancelled"]) -> None:
+        """One ledger entry per call; a failed call with nothing reported gets none (AC-43)."""
+        call, reply.call = reply.call, None
+        if call is None:
+            return
+        reply.request_id = call.request_id or reply.request_id
+        reported = call.usage is not None and (
+            call.usage.cost_usd is not None
+            or any(
+                n is not None
+                for n in (
+                    call.usage.input,
+                    call.usage.output,
+                    call.usage.cache_read,
+                    call.usage.cache_write,
+                )
+            )
+        )
+        entry = (
+            None if how == "failed" and not reported else self._entry(reply, call, how == "ended")
+        )
+        try:
+            self.store.close_call(call.id, entry)
+        except StoreError:
+            self._ledger_failed(reply, call)
+
+    def _ledger_failed(self, reply: _Reply, call: _Call) -> None:
+        """Spec 6.6: the reply goes on."""
+        log.exception(
+            "ledger write failed trader=%s chat=%s request=%s",
+            reply.trader_id,
+            reply.chat_id,
+            call.request_id,
+        )
+
+    # The history the model sees
+
+    def _history(self, reply: _Reply) -> list[dict[str, Any]]:
+        """The chat before the reply: refused messages and their replies left out (AC-45), the
+        partial replies' text kept (AC-44), earlier model turns replayed unchanged unless the
+        instructions or tools changed since (plan 1.3)."""
+        messages = self.store.messages(reply.trader_id, reply.chat_id)
+        turns: dict[str, list[ModelTurn]] = {}
+        stale = False
+        for turn in self.store.turns(reply.trader_id, reply.chat_id):
+            turns.setdefault(turn.message_id, []).append(turn)
+            stale = stale or turn.fingerprint != self.fingerprint
+        left_out: set[str] = set()
+        for i, message in enumerate(messages):
+            if message.role == "assistant" and message.status == "refused":
+                left_out.add(message.id)
+                asked = next((m for m in reversed(messages[:i]) if m.role == "user"), None)
+                if asked is not None:
+                    left_out.add(asked.id)
+        history: list[dict[str, Any]] = []
+        for message in messages:
+            if message.id == reply.message.id:
+                break
+            if message.id in left_out:
+                continue
+            if message.role == "user":
+                _append(history, "user", _texts(message.parts))
+            elif message.role == "notice":
+                notices = [
+                    {"type": "text", "text": f"<notice>{b['text']}</notice>"}
+                    for b in _texts(message.parts)
+                ]
+                _append(history, "user", notices)
+            else:
+                for role, content in self._replay(message, turns.get(message.id, []), stale):
+                    _append(history, role, content)
+        return history
+
+    def _replay(
+        self, message: Message, turns: list[ModelTurn], stale: bool
+    ) -> list[tuple[str, list[dict[str, Any]]]]:
+        replay = self._turns(message, turns, stale, text_only=False)
+        # A reply whose replay ends with tool results would leave its tool turn open, and with
+        # the next message joined to them a stale request continues that turn without the
+        # thinking the API needs (R2.2, R3.2): such a reply goes as text only.
+        ends = next((role for role, content in reversed(replay) if content), None)
+        if stale and ends == "user":
+            return self._turns(message, turns, stale, text_only=True)
+        return replay
+
+    def _turns(
+        self, message: Message, turns: list[ModelTurn], stale: bool, text_only: bool
+    ) -> list[tuple[str, list[dict[str, Any]]]]:
+        tools = {p["id"]: p for p in message.parts if p["type"] == "tool"}
+        asked = {b["id"] for t in turns for b in t.raw_content if b.get("type") == "tool_use"}
+        # The reply ended inside a call: the text streamed after its last whole turn
+        cut = not turns or any(b.get("type") == "tool_use" for b in turns[-1].raw_content)
+        last = max(
+            (i for i, p in enumerate(message.parts) if p["type"] == "tool" and p["id"] in asked),
+            default=-1,
+        )
+        after = _joined(message.parts[last + 1 :]) if cut else []
+        out: list[tuple[str, list[dict[str, Any]]]] = []
+        for turn in turns:
+            raw = turn.provider in RAW_REPLAY and turn.provider == self.model.provider
+            if raw and not text_only:
+                blocks = [b for b in turn.raw_content if not (stale and b.get("type") in THINKING)]
+            else:
+                blocks = [b for b in turn.raw_content if b.get("type") == "text"]
+            out.append(("assistant", blocks))
+            uses = [b["id"] for b in blocks if b.get("type") == "tool_use"]
+            out.append(("user", [_tool_result(i, tools.get(i)) for i in uses]))
+        out.append(("assistant", after))
+        return out
+
+    # Helpers
+
+    def _open_chat(self, trader_id: str, chat_id: str) -> Chat:
+        chat = self.store.chat(trader_id, chat_id)
+        if chat is None:
+            raise ChatError("not_found")
+        if chat.writing:
+            raise ChatError("reply_in_progress")  # AC-47
+        return chat
+
+    def _chat(self, trader_id: str, chat_id: str) -> Chat:
+        chat = self.store.chat(trader_id, chat_id)
+        if chat is None:
+            raise ChatError("not_found")
+        return chat
+
+    def _add_reply(self, trader_id: str, chat_id: str, now: datetime) -> Message:
+        message = Message(self.new_id(), chat_id, "assistant", [], "writing", now)
+        self.store.add_message(trader_id, message)
+        reply = _Reply(trader_id, chat_id, message)
+        self._writing[message.id] = reply
+        self.replies.start(message.id, reply.snapshot)
+        return message
+
+    def _cancelled_before_start(self, reply_id: str) -> None:
+        """A task cancelled before it ran never entered `run_reply`: end its reply here."""
+        reply = self._writing.get(reply_id)
+        if reply is not None:
+            self._finish(reply, "stopped" if reply_id in self._stopping else "interrupted")
+            self._stopping.discard(reply_id)
+            self._tasks.pop(reply_id, None)
+
+    def _emit(self, trader_id: str, event: TraderEvent) -> None:
+        self._traders.publish(trader_id, event)
+
+
+def _joined(parts: Sequence[Part]) -> list[dict[str, Any]]:
+    text = "".join(p["text"] for p in parts if p["type"] == "text")
+    return [{"type": "text", "text": text}] if text else []

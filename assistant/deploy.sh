@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ./deploy.sh <target>: builds the image on the target's Docker daemon when it is missing, starts
-# the services, waits until they are healthy, prunes old images and prints the status
-# (A0-skeleton AC-12–AC-20, AC-36).
+# the services, waits until they are healthy, runs the isolation check, prunes old images and
+# prints the status (A0-skeleton AC-12–AC-20, AC-36; A0-runtime AC-34, AC-41).
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=deploy/lib.sh
@@ -11,6 +11,22 @@ load_target "${1:-}"
 [[ $# -eq 1 ]] || die "usage: $(basename "$0") <target>"
 if [[ -n $BACKUP_DIR && $BACKUP_PASSWORD_SET != 1 ]]; then
     die "RESTIC_PASSWORD is empty in deploy/targets/$TARGET.env (BACKUP_DIR is set)"
+fi
+# OpenRouter is for `local` only (A0-runtime AC-34). A part of the value is enough: compose would
+# drop quotes or a comment around it.
+if [[ $TARGET != local && $MODEL_PROVIDER == *openrouter* ]]; then
+    die "MODEL_PROVIDER=openrouter is for the local target only (deploy/targets/$TARGET.env)"
+fi
+# What the service refuses to start without (A0-runtime AC-33), checked before anything changes
+# (A0-skeleton AC-13). The service itself judges a value that is there.
+for name in CHAT_BASE_URL MODEL_PROVIDER MODEL; do
+    [[ -n $(filled "${!name}") ]] || die "deploy/targets/$TARGET.env: $name is missing or empty"
+done
+if [[ $MODEL_PROVIDER == *openrouter* && $OPENROUTER_KEY_SET != 1 ]]; then
+    die "deploy/targets/$TARGET.env: OPENROUTER_API_KEY is missing or empty (MODEL_PROVIDER=openrouter)"
+fi
+if [[ $MODEL_PROVIDER == *anthropic* && $ANTHROPIC_KEY_SET != 1 ]]; then
+    die "deploy/targets/$TARGET.env: ANTHROPIC_API_KEY is missing or empty (MODEL_PROVIDER=anthropic)"
 fi
 unset APP_TAG # set only for `build`, so `up` never changes an unchanged service
 
@@ -99,6 +115,11 @@ not_healthy() {
 
 # Start and wait (AC-12, AC-19).
 dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT" || not_healthy
+
+# Two test traders try each other's chats on the new version; it stays up if that fails
+# (A0-runtime AC-41, spec 6.10).
+dc exec -T assistant asst isolation-check ||
+    die "isolation check failed on $TARGET (asst isolation-check); the new version stays up"
 
 # `backup` of a target whose BACKUP_DIR was emptied: `up --remove-orphans` leaves it running on an
 # old image. Its repository stays.

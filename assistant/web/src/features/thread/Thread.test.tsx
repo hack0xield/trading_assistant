@@ -1,0 +1,337 @@
+import "@testing-library/jest-dom/vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createQueryClient } from "../../api/client";
+import { RETRY_MS } from "../../api/events";
+import type { Chat, Message, MessageStatus, Part } from "../../api/types";
+import { routes } from "../../routes";
+
+class FakeEventSource {
+  static CLOSED = 2;
+  static all: FakeEventSource[] = [];
+  readyState = 1;
+  closed = false;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((frame: { data: string }) => void) | null = null;
+  constructor(readonly url: string) {
+    FakeEventSource.all.push(this);
+  }
+  addEventListener() {}
+  close() {
+    this.closed = true;
+  }
+}
+
+/** The open stream whose URL ends with `tail`. */
+const stream = (tail: string) =>
+  FakeEventSource.all.findLast((s) => !s.closed && s.url.endsWith(tail));
+
+async function opened(tail: string) {
+  await vi.waitFor(() => expect(stream(tail)).toBeDefined());
+  return stream(tail) as FakeEventSource;
+}
+
+function emit(source: FakeEventSource, frame: object) {
+  act(() => source.onmessage?.({ data: JSON.stringify(frame) }));
+}
+
+const gold: Chat = {
+  id: "b",
+  title: "Gold today",
+  updated_at: "2026-12-24T10:00:00Z",
+  unread: false,
+  writing: false,
+};
+
+function message(
+  id: string,
+  role: Message["role"],
+  parts: Part[] | string,
+  status: MessageStatus = "complete",
+): Message {
+  return {
+    id,
+    chat_id: "b",
+    role,
+    parts: typeof parts === "string" ? [{ type: "text", text: parts }] : parts,
+    status,
+    created_at: "2026-12-24T10:00:00Z",
+  };
+}
+
+const question = message("q", "user", "What time is it?");
+
+type Answer = () => Response;
+
+/** The app at `path`, over a chat `b` holding `history`; `posts` answers the POSTs. */
+function open(history: Message[], posts: Record<string, Answer> = {}, path = "/chats/b") {
+  const stored = { messages: history };
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return posts[url]?.() ?? new Response(null, { status: 500 });
+    if (url === "/api/me") return Response.json({ trader_id: "anna" });
+    if (url === "/api/chats") return Response.json([gold]);
+    if (url === "/api/chats/b") return Response.json({ ...gold, messages: stored.messages });
+    return Response.json({ code: "not_found" }, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const posted = () =>
+    fetch.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([url, init]) => [url, init?.body]);
+  return { router, stored, posted };
+}
+
+const input = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+
+async function type(text: string) {
+  const box = await input();
+  fireEvent.change(box, { target: { value: text } });
+  return box;
+}
+
+const send = () => fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+beforeEach(() => {
+  FakeEventSource.all = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const toolPart: Part = {
+  type: "tool",
+  id: "t1",
+  name: "current_time",
+  status: "done",
+  args: { zone: "UTC" },
+  result: { weekday: "Friday" },
+};
+
+test("rt_ac11_ rt_ac15_ rt_ac16_ shows the history as it was written", async () => {
+  open([
+    question,
+    message("r", "assistant", [
+      { type: "thinking", text: "I need the clock." },
+      toolPart,
+      { type: "text", text: "It is **Friday**." },
+    ]),
+  ]);
+
+  expect(await screen.findByText("What time is it?")).toBeInTheDocument();
+  const reply = screen.getByText("Friday").closest<HTMLElement>("[data-role=assistant]");
+  expect(reply).toHaveTextContent(/Thinking.*current_time ✓ finished.*It is Friday\./);
+  const [thinking, tool] = (reply as HTMLElement).querySelectorAll("details");
+  expect(thinking).not.toHaveAttribute("open");
+  expect(thinking).toHaveTextContent("I need the clock.");
+  expect(tool).not.toHaveAttribute("open");
+  expect(tool).toHaveTextContent('"zone": "UTC"');
+  expect(tool).toHaveTextContent('"weekday": "Friday"');
+
+  fireEvent.click(within(thinking as HTMLElement).getByText("Thinking"));
+  expect(thinking).toHaveAttribute("open");
+});
+
+test("rt_ac14_ rt_ac16_ rt_ac48_ rejoins a reply being written and shows it to its end", async () => {
+  const { stored } = open([question, message("r", "assistant", [], "writing")]);
+  const source = await opened("/api/chats/b/replies/r/stream");
+
+  emit(source, {
+    type: "snapshot",
+    message: message("r", "assistant", "It is ", "writing"),
+  });
+  expect(await screen.findByText("It is")).toBeInTheDocument();
+
+  emit(source, { ...toolPart, status: "running", result: null });
+  expect(screen.getByText("… running")).toBeInTheDocument();
+  emit(source, toolPart);
+  expect(screen.getByText("✓ finished")).toBeInTheDocument();
+  emit(source, { type: "text", delta: "Fri" });
+  emit(source, { type: "text", delta: "day." });
+  expect(screen.getByText("Friday.")).toBeInTheDocument();
+
+  stored.messages = [
+    question,
+    message("r", "assistant", [
+      { type: "text", text: "It is " },
+      toolPart,
+      { type: "text", text: "Friday." },
+    ]),
+  ];
+  emit(source, { type: "end", status: "complete" });
+
+  expect(source.closed).toBe(true);
+  expect(await screen.findByRole("button", { name: "Send" })).toBeInTheDocument();
+  expect(screen.getByText("Friday.")).toBeInTheDocument();
+  expect(screen.queryByText("Writing…")).not.toBeInTheDocument();
+});
+
+test("rt_ac48_ opens the reply's stream again when it closes without an end", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  open([question, message("r", "assistant", [], "writing")]);
+  const first = await opened("/replies/r/stream");
+  emit(first, { type: "snapshot", message: message("r", "assistant", "Half", "writing") });
+
+  act(() => first.onerror?.());
+  await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+
+  const second = await opened("/replies/r/stream");
+  expect(second).not.toBe(first);
+  emit(second, { type: "snapshot", message: message("r", "assistant", "Half done", "writing") });
+  expect(await screen.findByText("Half done")).toBeInTheDocument();
+});
+
+test("rt_ac18_ locks the composer and offers stop while a reply is written", async () => {
+  const { posted } = open([question, message("r", "assistant", [], "writing")], {
+    "/api/chats/b/replies/r/stop": () => new Response(null, { status: 202 }),
+  });
+
+  expect(await input()).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+  await vi.waitFor(() => expect(posted()).toEqual([["/api/chats/b/replies/r/stop", undefined]]));
+});
+
+test("rt_ac21_ refuses an empty or too long message with the reason, and sends nothing", async () => {
+  const { posted } = open([]);
+  await input();
+
+  await type("   ");
+  send();
+  expect(screen.getByRole("alert")).toHaveTextContent("Write a message first.");
+
+  const box = await type("x".repeat(20_001));
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(screen.getByRole("alert")).toHaveTextContent("the limit is 20,000 characters");
+  expect(box.value).toHaveLength(20_001);
+  expect(posted()).toEqual([]);
+});
+
+test("rt_ac47_ says a reply is still being written and keeps the message", async () => {
+  const { stored } = open([], {
+    "/api/chats/b/messages": () => {
+      stored.messages = [question, message("r", "assistant", [], "writing")];
+      return Response.json({ code: "reply_in_progress" }, { status: 409 });
+    },
+  });
+  await type("And gold?");
+
+  send();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("A reply is still being written.");
+  await opened("/replies/r/stream"); // the other tab's reply shows here
+  expect((await input()).value).toBe("And gold?");
+});
+
+test("sends a message and follows its reply", async () => {
+  const sent = message("q2", "user", "And gold?");
+  const { stored, posted } = open([question], {
+    "/api/chats/b/messages": () => {
+      stored.messages = [question, sent, message("r2", "assistant", [], "writing")];
+      return Response.json({ message: sent, reply_id: "r2" }, { status: 202 });
+    },
+  });
+  await type("And gold?");
+
+  send();
+
+  await opened("/replies/r2/stream");
+  expect(screen.getByText("And gold?", { selector: "[data-role=user]" })).toBeInTheDocument();
+  expect((await input()).value).toBe("");
+  expect(posted()).toEqual([["/api/chats/b/messages", '{"text":"And gold?"}']]);
+});
+
+test("rt_ac9_ creates the chat on the first message and adds it to the list", async () => {
+  const chat = { ...gold, id: "n", title: "Silver levels?", writing: true };
+  const first = { ...message("q", "user", "Silver levels?"), chat_id: "n" };
+  const { router } = open(
+    [],
+    {
+      "/api/chats": () => Response.json({ chat, message: first, reply_id: "r" }, { status: 201 }),
+    },
+    "/chats",
+  );
+  await screen.findByRole("link", { name: "Gold today" });
+  await type("Silver levels?");
+
+  send();
+
+  await opened("/api/chats/n/replies/r/stream");
+  expect(router.state.location.pathname).toBe("/chats/n");
+  expect(screen.getByRole("link", { name: "Silver levels?" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Silver levels?" })).toBeInTheDocument();
+});
+
+test.each<MessageStatus>(["failed", "interrupted"])(
+  "rt_ac24_ rt_ac46_ replaces a %s last reply on retry",
+  async (status) => {
+    const { stored } = open([question, message("r", "assistant", "Half an ans", status)], {
+      "/api/chats/b/replies/r/retry": () => {
+        stored.messages = [question, message("r2", "assistant", [], "writing")];
+        return Response.json({ reply_id: "r2" }, { status: 202 });
+      },
+    });
+    expect(await screen.findByText("Half an ans")).toBeInTheDocument();
+    if (status === "failed")
+      expect(screen.getByText(/The assistant is unavailable/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await opened("/replies/r2/stream");
+    expect(screen.queryByText("Half an ans")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  },
+);
+
+test("rt_ac46_ offers retry only on the chat's last reply", async () => {
+  open([
+    question,
+    message("r", "assistant", "Lost", "failed"),
+    message("q2", "user", "Again?"),
+    message("r2", "assistant", "Here."),
+  ]);
+
+  expect(await screen.findByText("Here.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+test.each<[string, MessageStatus, string]>([
+  ["marks a stopped reply", "stopped", "Stopped."],
+  ["marks a cut-off reply", "cut_off", "output limit"],
+  ["marks a refused reply", "refused", "The model ended this reply."],
+  ["rt_ac22_ marks a reply ended at the tool limit", "limit", "limit of 20 tool rounds"],
+  ["rt_ac23_ says to start a new chat", "too_long", "Start a new chat"],
+])("%s", async (_name, status, words) => {
+  open([question, message("r", "assistant", [], status)]);
+
+  await screen.findByText("What time is it?");
+  const reply = document.querySelector("[data-role=assistant]");
+  expect(reply).toHaveTextContent(words);
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+test("rt_ac25_ shows a notice that arrives in the open chat", async () => {
+  open([question]);
+  await screen.findByText("What time is it?");
+
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: message("n", "notice", "Gold broke 1900."),
+  });
+
+  expect(await screen.findByText("Gold broke 1900.")).toBeInTheDocument();
+});

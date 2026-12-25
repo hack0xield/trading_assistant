@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from scripts import (
+    API_KEY,
     PASSWORD,
     compose_calls,
     docker_calls,
@@ -250,9 +251,10 @@ def test_ac27_prints_every_docker_command_to_stderr_first(project: Path) -> None
 def test_ac28_secret_in_no_output(project: Path, outcome: list[dict]) -> None:
     set_target(project, BACKUP_DIR=BACKUP_DIR)
     result, calls = deploy(project, "local", [DOCKER_ROOT, *outcome])
-    assert PASSWORD not in result.stdout + result.stderr
+    for secret in (PASSWORD, API_KEY):
+        assert secret not in result.stdout + result.stderr
+        assert all(secret not in " ".join(c) for c in calls)
     assert compose_calls(calls, "config") == []
-    assert all(PASSWORD not in " ".join(c) for c in calls)
 
 
 def test_ac36_empty_password_with_backup_dir(project: Path) -> None:
@@ -296,3 +298,91 @@ def test_without_backup_dir_the_backup_container_is_removed(project: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup"]]
     assert not any(":/backup" in arg for c in docker_calls(calls) for arg in c)
+
+
+ISOLATION = ["exec", "-T", "assistant", "asst", "isolation-check"]
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+def test_rt_ac41_runs_the_isolation_check_once_the_services_are_up(
+    project: Path, target: str
+) -> None:
+    result, calls = deploy(project, target)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert compose_calls(calls, "exec") == [ISOLATION]
+    words = [c[0] for c in compose_calls(calls)]
+    assert words[words.index("up") + 1] == "exec"
+
+
+def test_rt_ac41_a_failing_check_fails_the_deploy_and_keeps_the_new_version(
+    project: Path,
+) -> None:
+    fails = {"match": ["compose", "exec", "isolation-check"], "exit": 1}
+    result, calls = deploy(project, "server", [fails])
+    assert result.returncode == 1
+    assert "isolation check failed on server" in result.stderr
+    assert "status of" not in result.stdout
+    for word in ("stop", "down", "rm", "kill"):
+        assert compose_calls(calls, word) == [], word
+
+
+def test_rt_ac41_no_check_when_the_services_are_not_healthy(project: Path) -> None:
+    result, calls = deploy(project, "local", [UP_FAILS])
+    assert result.returncode == 1
+    assert compose_calls(calls, "exec") == []
+
+
+@pytest.mark.parametrize("value", ["openrouter", '"openrouter"', "openrouter # for now"])
+def test_rt_ac34_server_refuses_openrouter(project: Path, value: str) -> None:
+    set_target(project, "server", MODEL_PROVIDER=value)
+    result, calls = deploy(project, "server")
+    assert result.returncode == 1
+    assert "MODEL_PROVIDER=openrouter" in result.stderr
+    assert calls == []
+
+
+def test_rt_ac34_local_takes_openrouter(project: Path) -> None:
+    set_target(project, MODEL_PROVIDER="openrouter", OPENROUTER_API_KEY="dummy-or-key")
+    result, calls = deploy(project, "local")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert compose_calls(calls, "up")
+
+
+MISSING = [
+    ({"CHAT_BASE_URL": ""}, "CHAT_BASE_URL"),
+    ({"MODEL_PROVIDER": ""}, "MODEL_PROVIDER"),
+    ({"MODEL": '""'}, "MODEL"),
+    ({"ANTHROPIC_API_KEY": ""}, "ANTHROPIC_API_KEY"),
+]
+
+
+@pytest.mark.parametrize(
+    ("target", "values", "missing"),
+    [
+        *(("server", v, m) for v, m in MISSING),
+        *(("local", v, m) for v, m in MISSING),
+        ("local", {"MODEL_PROVIDER": "openrouter"}, "OPENROUTER_API_KEY"),
+    ],
+)
+def test_ac13_a_missing_model_setting_stops_before_anything_changes(
+    project: Path, target: str, values: dict[str, str], missing: str
+) -> None:
+    set_target(project, target, **values)
+
+    result, calls = deploy(project, target)
+
+    assert result.returncode == 1
+    assert f"{missing} is missing or empty" in result.stderr
+    assert calls == []
+
+
+def test_ac13_a_line_left_out_counts_as_missing(project: Path) -> None:
+    text = (project / "deploy/targets/server.env").read_text()
+    lines = [x for x in text.splitlines() if not x.startswith("MODEL=")]
+    (project / "deploy/targets/server.env").write_text("\n".join(lines) + "\n")
+
+    result, calls = deploy(project, "server")
+
+    assert result.returncode == 1
+    assert "MODEL is missing or empty" in result.stderr
+    assert calls == []

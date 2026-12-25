@@ -19,14 +19,19 @@ _None yet._
 ## Codebase Patterns
 
 - **2026-12-25**: Anthropic requests send no server-side `fallbacks`, although the `claude-api` skill adds them by default for `claude-sonnet-5-6` (founder): a refusal ends the reply and the ledger keeps one model per call. Why: rare in trading chat, and a fallback model breaks one-model ledger entries and the price table. Ref: `A0-runtime` 6.4, AC-45, AC-26
+- **2026-12-25**: `.dockerignore` is a whitelist (`*`, then `!` lines), so every new `COPY` source in the `Dockerfile` needs its own `!` line. Why: `./check.sh` builds no image, so only a deploy shows the missing file. Ref: `assistant/.dockerignore`
 
 ## Tool & Library Notes
 
 - **2026-12-25**: Sonnet 5.6 rejects (400) a replayed thinking block once the `system`, tools or any earlier message before it changed, so editing `instructions/` would break old chats. Store raw assistant blocks with a fingerprint of instructions and tools, replay them unchanged, and drop a chat's earlier thinking blocks when the fingerprint differs; remove only trailing turns. Ref: `claude-api` skill (history-editing check), `A0-runtime` AC-31, AC-45, AC-46
+- **2026-12-25**: With one SQLite connection per call in WAL mode, closing the last connection checkpoints with an fsync: 7–17 ms per write on the event loop. `PRAGMA synchronous = NORMAL` alone doesn't help; with `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` it is ~0.6 ms. Ref: `assistant/src/assistant/adapters/store.py` `_connect`
+- **2026-12-25**: For SSE and reply tasks, drive the ASGI app on one event loop, not `TestClient`/`httpx.ASGITransport`. Why: `TestClient` without `with` runs each request on its own loop (a started reply task dies with it), and both buffer the whole response, so an endless SSE stream hangs. Ref: `assistant/tests/test_chat_api.py` `Stream`, `running`
+- **2026-12-25**: `anthropic` 2.x runs on `httpx2`, not `httpx`: fake it with `httpx2.AsyncClient(transport=httpx2.MockTransport(...))`; it sends the key as `Authorization: Bearer`, not `x-api-key`. Ref: `assistant/tests/test_model_anthropic.py`
+- **2026-12-25**: Compose takes a variable exported in the caller's shell over `--env-file`, and re-assigning it in a script keeps the export (with the file's raw quotes); only `unset` makes compose read the target file. Ref: `assistant/deploy/lib.sh` `load_target`
 
 ## Recurring Errors & Fixes
 
-_None yet._
+- **2026-12-25**: `WARN unmarked slow` in the full check (`sdd-verify-plan`, `check.sh --full`) can be false for fast store- or `TestClient`-backed tests (1.3–1.4 s there, 0.01–0.03 s alone, twice). Rerun the test alone with `--durations` before marking it `slow`. Why: load from the web checks running beside pytest. Ref: `assistant/check.sh`
 
 ## Open Questions
 

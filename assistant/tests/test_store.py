@@ -2,11 +2,17 @@
 
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from assistant.adapters.store import Store, StoreError
+from assistant.domain.chats import Message, ModelTurn
+from assistant.domain.usage import Purpose, Tokens, UsageEntry
+
+NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -58,3 +64,77 @@ def test_open_fails_on_a_store_that_cannot_be_opened(tmp_path: Path, content: by
 
     with pytest.raises(StoreError):
         Store.open(path)
+
+
+def reply(message_id: str, chat_id: str = "c1", at: datetime = NOW) -> Message:
+    parts = [
+        {"type": "thinking", "text": "hm"},
+        {"type": "tool", "id": "t1", "name": "current_time", "status": "done",
+         "args": {}, "result": "12:00"},
+        {"type": "text", "text": "полдень"},
+    ]  # fmt: skip
+    return Message(message_id, chat_id, "assistant", parts, "writing", at)
+
+
+def test_a_chat_reads_back_as_written_and_lists_the_latest_activity_first(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    store.add_chat("anna", "c2", "second", NOW + timedelta(seconds=1))
+    message = reply("m1", at=NOW + timedelta(seconds=2))
+    turn = ModelTurn("m1", "anthropic", "f1", [{"type": "thinking", "signature": "s", "n": 1}])
+
+    assert store.add_message("anna", message)
+    assert store.add_turn("anna", "c1", turn)
+
+    assert store.messages("anna", "c1") == [message]
+    assert store.turns("anna", "c1") == [turn]
+    assert [(c.id, c.writing) for c in store.chats("anna")] == [("c1", True), ("c2", False)]
+    assert store.delete_message("anna", "c1", "m1")
+    assert store.messages("anna", "c1") == []
+    assert store.turns("anna", "c1") == []
+
+
+def test_rt_ac12_another_traders_chat_reads_as_missing_and_takes_no_write(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "hers", NOW)
+    message = reply("m1")
+    store.add_message("anna", message)
+    store.add_turn("anna", "c1", ModelTurn("m1", "anthropic", "f1", []))
+    before = store.chats("anna")
+
+    assert store.chats("boris") == []
+    assert store.chat("boris", "c1") is None
+    assert store.messages("boris", "c1") == []
+    assert store.message("boris", "c1", "m1") is None
+    assert store.turns("boris", "c1") == []
+    assert not store.add_message("boris", reply("m2"))
+    assert not store.update_message("boris", Message("m1", "c1", "assistant", [], "failed", NOW))
+    assert not store.set_unread("boris", "c1", True)
+    assert not store.add_turn("boris", "c1", ModelTurn("m1", "anthropic", "f2", []))
+    assert not store.delete_message("boris", "c1", "m1")
+
+    assert store.chats("anna") == before
+    assert store.messages("anna", "c1") == [message]
+    assert len(store.turns("anna", "c1")) == 1
+
+
+def test_the_ledger_keeps_an_entry_exactly_with_its_empty_fields(path: Path) -> None:
+    store = Store.open(path)
+    full = UsageEntry("anna", Purpose.CHAT, "anthropic", "m", Tokens(1, 2, 3, 4),
+                      Decimal("0.0000061"), "req_1", NOW, NOW, True)  # fmt: skip
+    later = NOW + timedelta(hours=1)
+    partial = UsageEntry("boris", Purpose.EVAL, "openrouter", "m", Tokens(input=1),
+                         None, None, later, later, False)  # fmt: skip
+    store.add_usage(partial)
+    store.add_usage(full)
+
+    assert store.usage(NOW, NOW + timedelta(hours=2)) == [full, partial]
+    assert store.usage(NOW, NOW + timedelta(hours=1)) == [full]
+
+
+def test_a_failed_read_or_write_is_a_store_error(path: Path) -> None:
+    store = Store.open(path)
+    path.unlink()
+
+    with pytest.raises(StoreError):
+        store.chats("anna")

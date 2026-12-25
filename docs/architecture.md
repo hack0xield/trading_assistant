@@ -7,7 +7,7 @@ The product and its overall structure: projects and module boundaries, contracts
 ```mermaid
 flowchart LR
     TR["Trader"] -- "chat app, HTTPS" --> PX["proxy<br/>Caddy, 80 and 443"]
-    PX -- CHAT_HOST --> AG["assistant<br/>OpenClaw (A0.2)"]
+    PX -- CHAT_HOST --> AG["assistant<br/>own agent loop on the Claude API"]
     AD["Founder"] -- "web UI, bt CLI" --> BT
     AG -- "REST API / MCP" --> BT["backtester"]
     BT -- bridge --> MT5["MT5 terminal under Wine<br/>one demo account"]
@@ -19,7 +19,7 @@ flowchart LR
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
 - **1.2** **`backtester`**: runs MT5 on the server, executes strategies (historical backtests and live demo trading), holds strategy configs, serves the web UI, exposes an API and MCP.
-- **1.3** **`assistant`**: the assistant, on OpenClaw unless A0.2 picks another runtime. Uses `backtester` only through its API/MCP. Named `agents` until 2026-12-24; `done` specs and the `AGENTS_WEBHOOK_URL` setting keep that name.
+- **1.3** **`assistant`**: the assistant: our own agent loop on the Claude API, with a login and a web chat app, in one Python service; OpenClaw is dropped (`A0-runtime` D-1, D-2). Traders are kept apart in its code: every chat, message and usage record is keyed by the logged-in trader's ID, and chats live in its SQLite (D-2, D-8). Production model calls go straight to Anthropic, never through a gateway such as OpenRouter (D-5), and every model call is recorded in its usage ledger (D-7). Uses `backtester` only through its API/MCP. Named `agents` until 2026-12-24; `done` specs and the `AGENTS_WEBHOOK_URL` setting keep that name.
 - **1.4** `backtester` is built first and works fully on its own, before `assistant` exists.
 - **1.5** More projects may be added later (e.g. website/billing).
 - **1.6** `assistant` never imports `backtester` code; the only link is the contract in §5. Why: the founder validates strategies before the assistant exists (BTS-1.25), and the assistant needs backtests and run links, not MT5 or the engine.
@@ -84,7 +84,7 @@ flowchart LR
 ## 5. Contracts
 
 - **5.1** The contract between `assistant` and `backtester` is the versioned OpenAPI schema, with contract tests in both projects (B4.15). The contract file `backtester/contract/v1.json` holds only the agent-facing subset of that schema, its operations and the event envelope; additions rewrite it, anything else needs `/api/v2` beside v1 (`B4-api` D-6). The MCP server is a thin layer over the same API (B4.5): each tool answers from one REST endpoint. Its tool set (names, input schemas, annotations) is frozen as `backtester/contract/mcp-v1.json` under the same rules; anything but an addition or a description change needs an `mcp-v2` tool set beside v1 (`B4-mcp` D-1, D-4).
-- **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `assistant` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7).
+- **5.2** No authentication for now (7.1, BTS-1.30): every UI and API caller can do everything. Starting and stopping live and signal runs is never exposed through the `assistant` MCP access (B3.4, B4.5). Login with `user` and `admin` roles comes with more users (B5.7). Exception: `assistant` has a minimal login from the start, trader ID and password, with traders created by the admin through `asst`, since a public chat would let anyone spend model credits and isolation needs the trader ID (`A0-runtime` D-3).
 - **5.3** Each request carries the trader ID that `assistant` got from the channel, and the run records it (B4.7).
 - **5.4** Every run, historical or live, opens in the web UI from a link with its run ID in the path and no login. The assistant sends that link (B2.1, BTS-1.11).
 - **5.5** `assistant` owns the economic calendar: it picks the source, fetches it and stores it for the morning brief and news warnings (A0.5). `backtester` holds no economic calendar; a strategy that needs past events imports them as an events dataset (B1.7.2, B1.9), and its spec picks their source (`B1-reference-data` D-1).
@@ -106,7 +106,7 @@ flowchart LR
 
 ## 7. Invariants
 
-- **7.1** Single user first, multi-user by design (BIZ-1.7). At first only the founder uses the product. Multi-user needs shape only overall architectural decisions, so more users can be added without a rewrite: module boundaries, contracts, the requester recorded with each run (5.3), and trader isolation as a gate on choosing the agent runtime (A0.2). Features skip login, roles, per-user limits and per-user visibility until then (5.2, BTS-1.22, B5.7).
+- **7.1** Single user first, multi-user by design (BIZ-1.7). At first only the founder uses the product. Multi-user needs shape only overall architectural decisions, so more users can be added without a rewrite: module boundaries, contracts, the requester recorded with each run (5.3), and trader isolation in the assistant's own code (`A0-runtime` D-2). Features skip login, roles, per-user limits and per-user visibility until then (5.2, BTS-1.22, B5.7).
 - **7.2** Orders are placed only on our demo account. Live mode refuses to start on a non-demo account (B3.2). Investor-password access to traders' accounts is read-only (BIZ-1.4, BIZ-1.5).
 - **7.3** Every stat the assistant shows comes from a backtest result, never from the model (BIZ-3.5, BTS-1.1).
 - **7.4** Runs are reproducible and deterministic: each records the versions it ran on, and any randomness uses a stored seed (B1.25, B1.27). Lint fails when `domain` or `app` reads the clock or global randomness; time and seeds are passed in (B1-walking-skeleton D-8).

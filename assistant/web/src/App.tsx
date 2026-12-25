@@ -1,26 +1,15 @@
-import { useEffect, useState } from "react";
-
-async function readVersion(): Promise<string> {
-  const response = await fetch("/api/version");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const body: { version: string } = await response.json();
-  return body.version;
-}
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { createBrowserRouter, RouterProvider } from "react-router";
+import { createQueryClient } from "./api/client";
+import { routes } from "./routes";
 
 export function App() {
-  const [line, setLine] = useState("");
-
-  useEffect(() => {
-    readVersion().then(
-      (version) => setLine(`Version ${version}`),
-      () => setLine("Version unavailable"),
-    );
-  }, []);
-
+  const [queryClient] = useState(createQueryClient);
+  const [router] = useState(() => createBrowserRouter(routes));
   return (
-    <main>
-      <h1>Trading Assistant</h1>
-      <p>{line}</p>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   );
 }

@@ -22,6 +22,10 @@ VARIABLES = {
     "BACKUP_DIR",
     "RESTIC_PASSWORD",
     "CHAT_BASE_URL",
+    "MODEL_PROVIDER",
+    "MODEL",
+    "ANTHROPIC_API_KEY",
+    "OPENROUTER_API_KEY",
 }
 
 needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
@@ -53,7 +57,14 @@ def test_assistant_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert service["build"]["labels"] == {"assistant.image": "app"}
     assert service["restart"] == "unless-stopped" and service["init"] is True
     assert int(service["mem_limit"]) == 512 * 1024 * 1024
-    assert service["environment"] == {"TZ": "UTC", "CHAT_BASE_URL": "https://chat.example"}
+    assert service["environment"] == {
+        "TZ": "UTC",
+        "CHAT_BASE_URL": "https://chat.example",
+        "MODEL_PROVIDER": "",
+        "MODEL": "",
+        "ANTHROPIC_API_KEY": "",
+        "OPENROUTER_API_KEY": "",
+    }
     assert service["networks"]["trading"]["aliases"] == ["assistant"]
     assert "default" in service["networks"]
     trading = resolved["networks"]["trading"]
@@ -112,7 +123,8 @@ def test_example_names_every_variable_and_no_secret(name: str) -> None:
     interpolated = set(re.findall(r"(?<!\$)\$\{(\w+)", compose)) - {"APP_TAG"}
 
     assert set(example(name)) == VARIABLES >= interpolated
-    assert example(name)["RESTIC_PASSWORD"] == ""
+    for secret in ("RESTIC_PASSWORD", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        assert example(name)[secret] == "", secret
 
 
 def test_server_example_holds_the_chat_address_placeholder() -> None:
