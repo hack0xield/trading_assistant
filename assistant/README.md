@@ -11,6 +11,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Skeleton: package, deploy, store, backup | [A0-skeleton](../docs/specs/assistant/A0-skeleton/spec.md) |
 | Runtime: login, web chat, model calls, usage ledger | [A0-runtime](../docs/specs/assistant/A0-runtime/spec.md) |
 | Account source spike: traders' MT5 accounts read through Myfxbook | [A0-account-source](../docs/specs/assistant/A0-account-source/spec.md) |
+| Economic calendar: Forex Factory's weekly feed, fetched daily | [A0-calendar](../docs/specs/assistant/A0-calendar/spec.md) |
 
 ## API
 
@@ -34,6 +35,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
   - `asst usage --from YYYY-MM-DD --to YYYY-MM-DD` sums the usage ledger per trader and purpose
   - `asst notify <trader-id> <text>` adds a notice to the trader's latest chat
   - `asst account list` lists the MT5 accounts on our Myfxbook login; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only ([guide](../docs/guides/account-source.md))
+  - `asst calendar fetch` fetches the economic calendar now; `asst calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--impact <level>]` prints the stored events; the service also fetches it daily ([guide](../docs/guides/calendar-source.md))
   - `asst isolation-check` checks that one trader cannot reach another's chats; `deploy.sh` runs it on every deploy
 
 ## Ops scripts
@@ -43,7 +45,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
 | Script | What it does |
 |---|---|
 | `./deploy.sh <target>` | Builds the image on the target's daemon, starts the services, waits until they are healthy, runs `asst isolation-check`, prunes old images and prints the status. A failed isolation check exits non-zero and leaves the new version up. A target other than `local` needs a clean git tree. It refuses, before any change, a target file without `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL` or the provider's key, and `MODEL_PROVIDER=openrouter` on any target but `local`. |
-| `./status.sh <target>` | Image tag, service state and health, `/api/health`, start times, disk use, last backup. Exits 1 unless every service is healthy. |
+| `./status.sh <target>` | Image tag, service state and health, `/api/health`, start times, disk use, last backup, last calendar fetch. Exits 1 unless every service is healthy. |
 | `./logs.sh <target> [service] [--since 1h]` | The last 200 log lines, then follows. |
 | `./stop.sh <target>` | Stops every container of the project. Data stays. |
 | `./asst.sh <target> <arguments>` | Runs `asst <arguments>` in the running `assistant` service. |

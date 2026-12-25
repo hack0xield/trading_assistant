@@ -9,7 +9,7 @@ import secrets
 import sys
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +40,7 @@ from assistant.entrypoints.auth import (
     origin_of,
     trader_dependency,
 )
+from assistant.entrypoints.calendar import MakeSource, build_source, fetch_daily
 from assistant.entrypoints.chat_api import (
     chat_error,
     chat_router,
@@ -74,6 +75,16 @@ async def bad_request(request: Request, error: Exception) -> JSONResponse:
 
 def _utc_iso(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _calendar_fetched(store: Store) -> str | None:
+    """The last successful calendar fetch (AC-19). `None` when there is none, or the store cannot
+    be read: the health status says that itself (AC-21)."""
+    try:
+        fetched = store.calendar_state().fetched
+    except StoreError:
+        return None
+    return None if fetched is None else _utc_iso(fetched)
 
 
 class RequestLog:
@@ -188,6 +199,8 @@ def create_app(
     ping_every: float = 15.0,
     notice_every: float = 1.0,
     exiting: Callable[[], bool] = uvicorn_exiting,
+    make_calendar: MakeSource | None = None,
+    calendar_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
@@ -220,12 +233,18 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        relay = asyncio.create_task(relay_notices(chats, notice_every))
+        tasks = [
+            asyncio.create_task(relay_notices(chats, notice_every)),
+            asyncio.create_task(
+                fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
+            ),
+        ]
         try:
             yield
         finally:
-            relay.cancel()
-            await asyncio.gather(relay, return_exceptions=True)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             await chats.shutdown()
 
     app = FastAPI(title="assistant", version=version, docs_url=None, redoc_url=None,
@@ -252,9 +271,10 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        writable, answers = await asyncio.gather(
+        writable, answers, fetched = await asyncio.gather(
             asyncio.to_thread(store.writable),
             reachable(backtester_url, backtester_transport),
+            asyncio.to_thread(_calendar_fetched, store),
         )
         return JSONResponse(
             {
@@ -262,6 +282,7 @@ def create_app(
                 "version": version,
                 "db": "ok" if writable else "error",
                 "backtester": "ok" if answers else "unreachable",
+                "calendar_fetched": fetched,
             },
             status_code=200 if writable else 503,
         )

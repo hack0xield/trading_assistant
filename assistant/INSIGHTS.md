@@ -33,6 +33,8 @@ _None yet._
 - **2026-12-25**: Myfxbook's `get-my-accounts.json` gives the broker name (`MetaQuotes`, `Admiral Markets`) as `server.name`, not the MT5 server, and has no leverage field; a deposit is a history row with `action: "Deposit"`, empty `symbol`, amount in `profit`, dates `%m/%d/%Y %H:%M`. Ref: `assistant/src/assistant/adapters/myfxbook.py`, `docs/guides/account-source.md` 4
 - **2026-12-25**: Myfxbook refresh delay (Auto Update, free; target `local`): 3 h 35 min to 4 h 23 min from close to the first `asst account probe` showing the trade, 4 trades on an Admirals demo; updates came 12:40 and 17:06 UTC. Never assume a fresh account view. Ref: `docs/guides/account-source.md` 4.2
 - **2026-12-25**: Myfxbook's `lastUpdateDate` is UTC, while trade and transfer times are the broker's server time cut to the minute; the history drops the symbol's suffix (`BTCUSD-T` → `BTCUSD`). Ref: `assistant/src/assistant/adapters/myfxbook.py` `_update_time`
+- **2026-12-25**: The Forex Factory feed allows about 2 downloads per 5 minutes per file (else a "Request Denied" HTML page, HTTP status unknown), and the service fetches at startup when due, so a deploy plus `asst calendar fetch` uses both; wait 5 minutes before another deploy or fetch. Ref: `assistant/src/assistant/entrypoints/calendar.py` `fetch_daily`, `docs/guides/calendar-source.md` 2.5
+- **2026-12-25**: The Forex Factory feed gives every time in New York time, holidays too, so a far-east holiday lands on the day before (NZD Christmas: `2026-12-24T15:00:00-05:00`), and `assistant` stores it all-day on that New York date (AC-25). Mind this in holiday reminders. Ref: `assistant/tests/data/calendar/ff_calendar_thisweek.json`, `A0-calendar` AC-25
 
 ## Recurring Errors & Fixes
 

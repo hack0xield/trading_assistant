@@ -16,10 +16,12 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import uvicorn
 from fakes import ScriptedModel
 
+from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
 from assistant.domain.passwords import Scrypt
 from assistant.entrypoints.api import create_app
@@ -47,6 +49,9 @@ class Service:
             model=self.model,
             notice_every=0.01,
             exiting=lambda: self.server is not None and self.server.should_exit,
+            make_calendar=lambda _: ForexFactory(  # the daily fetch never reaches the network
+                transport=httpx.MockTransport(lambda _: httpx.Response(503))
+            ),
         )
         self.url = ""
 

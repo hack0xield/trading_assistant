@@ -20,6 +20,7 @@ import httpx
 import pytest
 from fakes import Gate, ScriptedModel
 
+from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
 from assistant.app.ports import ModelFailed, TextDelta, TurnEnd
 from assistant.app.traders import add_trader, set_password
@@ -189,6 +190,9 @@ def running(
         now=lambda: NOW + timedelta(seconds=next(ticks)),
         new_id=lambda: f"id{next(ids)}",
         notice_every=0.01,
+        make_calendar=lambda _: ForexFactory(  # the daily fetch never reaches the network
+            transport=httpx.MockTransport(lambda _: httpx.Response(503))
+        ),
         **settings,
     )
 

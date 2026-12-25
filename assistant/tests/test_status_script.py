@@ -1,7 +1,9 @@
-"""`status.sh` against the fake `docker` (A0-skeleton AC-23, AC-24, AC-27, AC-28, AC-42, AC-43)."""
+"""`status.sh` against the fake `docker` (A0-skeleton AC-23, AC-24, AC-27, AC-28, AC-42, AC-43;
+`A0-calendar` AC-20, AC-21)."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from scripts import (
@@ -18,7 +20,26 @@ pytestmark = pytest.mark.slow
 ZONE = {"TZ": "America/New_York"}
 STARTED = "2026-12-07T10:02:11.123456789Z"  # 05:02:11 -05:00 in New York
 BACKUP_STARTED = "2026-07-07T10:02:11Z"  # 06:02:11 -04:00
-HEALTH = '{"status":"ok","version":"1a2b3c4","db":"ok","backtester":"unreachable"}'
+FETCHED = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+
+
+def health(calendar: str) -> str:
+    return (
+        '{"status":"ok","version":"1a2b3c4","db":"ok","backtester":"unreachable",'
+        f'"calendar_fetched":{calendar}}}'
+    )
+
+
+def fetched_at(when: datetime) -> str:
+    return health(f'"{when:%Y-%m-%dT%H:%M:%S}.000Z"')
+
+
+def in_new_york(when: datetime) -> str:
+    local = when.astimezone(ZoneInfo(ZONE["TZ"]))
+    return f"{local:%Y-%m-%d %H:%M:%S %:z}"
+
+
+HEALTH = fetched_at(FETCHED)
 ROOT_DF = (
     "Filesystem      Size  Used Avail Use% Mounted on\n"
     "/dev/vda1       120G   31G   84G  27% /host\n"
@@ -52,11 +73,12 @@ def scenario(
     backup_status: str = "none",
     body_exit: int = 0,
     used: str = "27%",
+    body: str = HEALTH,
 ) -> list[dict]:
     return [
         {"match": ["run", "df"], "stdout": ROOT_DF.replace("27%", used)},
         {"match": ["system", "df"], "stdout": SYSTEM_DF},
-        {"match": ["exec", "assistant"], "stdout": HEALTH + "\n", "exit": body_exit},
+        {"match": ["exec", "assistant"], "stdout": body + "\n", "exit": body_exit},
         {"match": ["exec", "backup"], "stdout": backup_status + "\n"},
         {
             "match": ["image", "inspect", "sha256:app"],
@@ -99,6 +121,7 @@ def test_ac23_prints_tag_state_health_start_time_and_disk(project: Path) -> None
         "images: app 1a2b3c4",
         "assistant running healthy started 2026-12-07 05:02:11 -05:00",
         f"health: {HEALTH}",
+        f"calendar: last fetch {in_new_york(FETCHED)}",
         "disk: volume assistant_db 4.2MB",
         "disk: / size 120G used 31G (27%) avail 84G",
     ]
@@ -170,6 +193,48 @@ def test_ac43_warning_when_the_backup_service_is_down(backup_on: Path) -> None:
     result, calls = status(backup_on, scenario(backup=("exited", "unhealthy")))
     assert "WARNING backup" in result.stdout
     assert not [c for c in compose_calls(calls, "exec") if "backup" in c]
+
+
+def calendar_lines(out: str) -> list[str]:
+    return [x for x in out.splitlines() if x.startswith(("calendar:", "WARNING calendar"))]
+
+
+@pytest.mark.parametrize(("hours", "warns"), [(25, False), (27, True)])
+def test_ac20_calendar_warning_past_26_h(project: Path, hours: int, warns: bool) -> None:
+    when = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=hours)
+    result, _ = status(project, scenario(backup=None, body=fetched_at(when)))
+    warning = [f"WARNING calendar last fetch is {hours} h old"] if warns else []
+    assert calendar_lines(result.stdout) == [
+        f"calendar: last fetch {in_new_york(when)}",
+        *warning,
+    ]
+    assert result.returncode == 0  # AC-21
+
+
+def test_ac20_calendar_warning_before_the_first_fetch(project: Path) -> None:
+    result, _ = status(project, scenario(backup=None, body=health("null")))
+    assert calendar_lines(result.stdout) == ["calendar: none", "WARNING calendar no fetch yet"]
+    assert result.returncode == 0  # AC-21
+
+
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        (scenario(backup=None, body=""), 0),
+        (scenario(backup=None, body='{"status":"ok","db":"ok"}'), 0),
+        (scenario(backup=None, assistant=("running", "unhealthy"), body="", body_exit=1), 1),
+        ([], 1),
+    ],
+)
+def test_ac20_calendar_unknown_without_a_health_field(
+    project: Path, answers: list[dict], code: int
+) -> None:
+    result, _ = status(project, answers)
+    assert calendar_lines(result.stdout) == [
+        "calendar: unknown",
+        "WARNING calendar last fetch unknown",
+    ]
+    assert result.returncode == code  # AC-21: as without the calendar
 
 
 def test_no_backup_lines_without_backup_dir(project: Path) -> None:

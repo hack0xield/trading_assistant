@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ./status.sh <target>: the image tag, state and health of each long-running service, the health
-# endpoint's body, start times in the caller's time zone, disk use and the last backup
-# (A0-skeleton AC-23, AC-42, AC-43). Exits 0 only when every long-running service is running and
+# endpoint's body, the last calendar fetch, start times in the caller's time zone, disk use and
+# the last backup (A0-skeleton AC-23, AC-42, AC-43; A0-calendar AC-20). Exits 0 only when every long-running service is running and
 # healthy (AC-24).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -61,6 +61,22 @@ if [[ ${line[assistant]} == "assistant running "* ]]; then
     body=$(dc exec -T assistant python -c "$HEALTH_PY") || true
 fi
 echo "health: ${body:-unavailable}"
+
+# The last calendar fetch, from the health body; it never changes the exit code (AC-21).
+if [[ $body =~ \"calendar_fetched\":\"([0-9T:.Z+-]+)\" ]]; then
+    when=${BASH_REMATCH[1]}
+    echo "calendar: last fetch $(local_time "$when")"
+    age=$(($(date +%s) - $(date -d "$when" +%s)))
+    if ((age > 26 * 3600)); then
+        echo "WARNING calendar last fetch is $((age / 3600)) h old"
+    fi
+elif [[ $body == *'"calendar_fetched":null'* ]]; then
+    echo "calendar: none"
+    echo "WARNING calendar no fetch yet"
+else
+    echo "calendar: unknown"
+    echo "WARNING calendar last fetch unknown"
+fi
 
 volumes=$(d system df -v |
     awk '/^Local Volumes space usage:/ { v = 1; next }
