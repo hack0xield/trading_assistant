@@ -155,6 +155,7 @@ flowchart LR
 
 - 4.7.1 The account source is never our server's MT5 terminal (ARCH-3.7, A0.4). Block 2 tries Myfxbook (`A0-account-source` D-1) and measures what it gives: positions, closed trades, balance and equity history, latency, polling limits and cost per account. MetaApi, which needs payment, is a later feature (8.5.5).
 - 4.7.2 **[P]** `assistant` polls each connected account on an interval that block 7 sets from the rate limits and refresh delay block 2 measures (`A0-account-source` AC-17, AC-19). Discipline and guard checks run on each new state (2.3).
+- 4.7.3 **[P]** The assistant instructions (3.5.6) state the account source's known limits, so the assistant never presents what it reads as the trader's full or current account state, and says so when a question needs what the source can't give (founder, 2026-12-25). For Myfxbook these are the limits the guide `docs/guides/account-source.md` records: updates hours apart (3.5–4.5 h measured, `A0-account-source` AC-19), no leverage, open positions not confirmed, at most the last 50 history entries (AC-23), and broker-time stamps without a zone (D-4). An answer built on account data names when the source last updated the account (AC-7). Block 7 writes the limits into the instructions from the guide and keeps them in step when the guide changes.
 
 ### 4.8 Cross-cutting
 
@@ -234,7 +235,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
-| 7 | `A2-accounts` | A2.1 | 2, 5 | connecting a trading account outside chat (D-9); polling account state into `assistant`; `get_account_state`, `get_trades` |
+| 7 | `A2-accounts` | A2.1 | 2, 5 | connecting a trading account outside chat (D-9); polling account state into `assistant`; `get_account_state`, `get_trades`; the account source's known limits in the assistant instructions (4.7.3) |
 | 8 | `A2-discipline` | A2.2 | 7 | discipline rules with defaults and trader overrides; a trade review message after each closed trade; flags stored and messaged |
 | 9 | `A2-challenge-guard` | A2.3 | 7 | challenge rules per account (BIZ-2.4); warnings as daily and max drawdown near their limits, once per level |
 
