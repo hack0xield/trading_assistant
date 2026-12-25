@@ -1,6 +1,6 @@
 # A0: account source spike: read traders' MT5 accounts through Myfxbook or MetaApi
 
-- Status: approved
+- Status: in progress
 - Stage: `A0.4`
 - Sources: founder's interview (2026-12-25); `roadmap-assistant.md` A0.4; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4; ARCH-3.1, ARCH-3.7, ARCH-3.8, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 2, 2.4, 3.2.2, 3.2.3, 4.3.3, 4.7, D-9, 7.3; `B0-data-sources` D-3, D-4 (spike pattern); `A0-skeleton` AC-23, AC-30 (`asst.sh`, time display); MetaApi docs and Myfxbook API pages (read 2026-12-25)
 - Supersedes: —
@@ -16,7 +16,7 @@
 - 2.1 Read an MT5 account through its investor password from `assistant`, through Myfxbook first and MetaApi second, picked per target by one setting (D-1, D-2).
 - 2.2 `asst account list` and `asst account probe` *(new commands)* that show what the configured source holds, kept for A2-accounts and for any later source change (D-5).
 - 2.3 One admin guide, `docs/guides/account-source.md`, that compares the sources and gives the steps to connect an account and switch sources; measured facts in `assistant/INSIGHTS.md`, and the time-zone rule per source in `assistant/config/account-time-zones.json` (D-4).
-- 2.4 MetaApi's price for each account beyond its free tier, so the founder knows what switching costs.
+- 2.4 MetaApi's price per account, one-time and running, so the founder knows what switching costs.
 
 ## 3. Non-goals
 
@@ -63,7 +63,7 @@
 
 ### Guide and facts
 
-- **AC-17** The guide `docs/guides/account-source.md` shall have a comparison table with one column each for Myfxbook and MetaApi and one row each for: works with the investor password alone; each field of AC-7–AC-9 given or not; refresh delay measured (AC-19); oldest closed trade returned; time zone of its times, as the IANA zone name `assistant/config/account-time-zones.json` holds for it, or that it depends on the broker server (D-4); rate limits, documented and met; free tier limits; price per account per month beyond the free tier, with the date it was read; how it holds the investor password (encrypted or not, deletable through its API, where it is hosted); and what its terms say about adding other people's accounts to one login. (covers `A0.4`)
+- **AC-17** The guide `docs/guides/account-source.md` shall have a comparison table with one column each for Myfxbook and MetaApi and one row each for: works with the investor password alone; each field of AC-7–AC-9 given or not; refresh delay measured (AC-19); oldest closed trade returned; time zone of its times, as the IANA zone name `assistant/config/account-time-zones.json` holds for it, or that it depends on the broker server (D-4); rate limits, documented and met; free tier limits (what works without a payment method); price per account, one-time and running, with the date it was read; how it holds the investor password (encrypted or not, deletable through its API, where it is hosted); and what its terms say about adding other people's accounts to one login. (covers `A0.4`)
 - **AC-18** The guide shall give the steps to connect an MT5 account in each source with its investor password, to find its ID with `asst account list`, and to switch a target's source with `ACCOUNT_SOURCE` (D-2). (covers `A0.4`)
 - **AC-19** The file `assistant/INSIGHTS.md` shall hold, per source, with its date and the target it was measured on, the refresh delay: for at least 3 trades **[P]** closed by hand on the second test account (6.1), the time from the close to the first `asst account probe` run on that target that shows it. (covers `A0.4`)
 - **AC-20** The guide shall state, for each of the two test accounts (8.5) and each source, whether `asst account probe` read every field of AC-7–AC-9 from the investor password alone, and for each field it could not read, what the source returned instead. (covers `A0.4`)
@@ -76,7 +76,7 @@
 - 6.2 Weekend or market closed → the probe still reads the last state; the source's update time (AC-7) shows how old it is.
 - 6.3 Myfxbook refreshes on its own schedule, possibly minutes apart → accepted (founder, 2026-12-25); AC-19 measures it and AC-7 shows the update time on every probe.
 - 6.4 Wrong investor password, or a broker server the source does not know → the source's account state shows it, and the probe exits 1 by AC-14; the guide records what each source shows for it.
-- 6.5 MetaApi free tier allows one account → the spike connects one account at a time there; switching needs the founder to remove one and add the other on MetaApi's site.
+- 6.5 MetaApi without a payment method: one account at a time → the spike connects one account at a time there; switching needs the founder to remove one and add the other on MetaApi's site.
 - 6.6 A closed trade split into several deals (partial closes) → printed as the source reports it; the guide notes whether each source joins deals into trades.
 - 6.7 A trade comment or account name with control characters → cleaned before printing (9.1).
 - 6.8 The Myfxbook session expires between commands → the command logs in again; the guide records the login limits found.
@@ -92,7 +92,7 @@
 
 - 8.1 `asst` CLI, `./asst.sh <target>`, target files and the caller's-zone time display — [reused: `A0-skeleton` AC-23, AC-30, AC-32]
 - 8.2 Myfxbook API — [external: Myfxbook, per command 1 login plus at most 3 reads **[P]**; a few dozen commands during the spike, mostly for AC-19]
-- 8.3 MetaApi API — [external: MetaApi, per command a few reads on the free tier's one account **[P]**; a few dozen commands during the spike]
+- 8.3 MetaApi API — [external: MetaApi, per command a few reads on the one account it runs without a payment method **[P]**; a few dozen commands during the spike]
 - 8.4 Price, terms, credential handling and rate limits of the sources and of the options in AC-22 — [external: their web pages, read once during the spike]
 - 8.5 Test accounts — [external: MetaQuotes-Demo through its investor password, and a second test account on another MT5 server: ask the founder for it when the spike starts; both connected by the founder on the source's site (D-3)]
 - 8.6 Time-zone rule per source — [deterministic: `assistant/config/account-time-zones.json`, filled in by the spike (D-4)]
@@ -106,7 +106,7 @@ No LLM calls.
 
 ## 10. Decisions
 
-- **D-1** Myfxbook is the first account source and MetaApi the second, both on free tiers (founder, 2026-12-25). Myfxbook is free at any number of accounts; MetaApi is free for one account and paid per account beyond it, and the founder switches to it when ready to pay. Slow refresh is accepted. Why: a fee per account is not an option for now, and Myfxbook reads an MT5 account from its investor password with no terminal of ours. Rejected: paid per-account sources such as FiveSocket, mtapi.io and MetaRpc — not free; MetaApi alone — free only while the founder is the only trader (BIZ-1.7); a second MT5 terminal of our own cycling investor logins — a second host and Wine setup, and staler data as accounts grow (ARCH-3.1); unofficial MT5 protocol libraries — reverse-engineered and fragile, possibly against MetaQuotes' terms; MQL5 Signals — no API, only scraping.
+- **D-1** Myfxbook is the first account source and MetaApi the second, both on free tiers (founder, 2026-12-25). Myfxbook is free at any number of accounts. MetaApi charges per account: USD 2.10 once plus USD 0.0126 per hour while deployed (checkout, 2026-12-25). The spike runs one account there without a payment method. The founder switches to it when ready to pay. Slow refresh is accepted. Why: a fee per account is not an option for now, and Myfxbook reads an MT5 account from its investor password with no terminal of ours. Rejected: paid per-account sources such as FiveSocket, mtapi.io and MetaRpc — not free; MetaApi alone — a fee per account from the first one; a second MT5 terminal of our own cycling investor logins — a second host and Wine setup, and staler data as accounts grow (ARCH-3.1); unofficial MT5 protocol libraries — reverse-engineered and fragile, possibly against MetaQuotes' terms; MQL5 Signals — no API, only scraping.
 - **D-2** The source is picked per target by `ACCOUNT_SOURCE` (`myfxbook` or `metaapi`), and our code reads the same account fields whichever is set (founder, 2026-12-25). `implement` adds this to ARCH-3.7 (conventions 5.3). Why: start free on Myfxbook, switch to MetaApi without a code change. Rejected: hard-wiring one source — a switch would mean new code; **[P]** a source per account — no need while one source holds every account; A2-accounts can add it.
 - **D-3** **[P]** The source holds the investor password; `assistant` holds only our own login to the source (target file) and the source's account ID. In this spike the founder connects each test account on the source's own site. It refines `assistant/main-spec` D-9 for the spike; the trader-facing connect flow stays in block 7. Why: the password never enters our code, chat or logs (main-spec 4.3.3). Rejected: our code sending the investor password to the source's API — not needed to measure the sources, and block 7 decides it with the guide's facts.
 - **D-4** **[P]** The spike writes the comparison, the connect steps and the switch to the guide `docs/guides/account-source.md`, and measured facts to `assistant/INSIGHTS.md`. The time-zone rule per source also goes to `assistant/config/account-time-zones.json`, which the probe reads at run time (AC-12, conventions 5.6): one IANA zone name per source, keys `myfxbook` and `metaapi`, or `null` while unknown; the guide's time-zone row (AC-17) records the same rule and cites the file. If the spike finds a source's zone depends on the broker server, the guide says so, the value stays `null`, and A2-accounts settles it. The founder confirms the default source when reviewing the guide; `implement` closes `assistant/main-spec` 7.3 with the result. Why: as `B0-data-sources` D-3, no second spec round after the spike. Rejected: `implement` reporting and `spec-creator` writing the choice — one more round trip.
