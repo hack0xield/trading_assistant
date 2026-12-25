@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
+from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn
 from assistant.domain.traders import Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
@@ -16,6 +17,15 @@ from assistant.domain.usage import Purpose, UsageEntry
 
 class StoreError(Exception):
     """The store cannot be opened, read or written."""
+
+
+@dataclass(frozen=True)
+class CalendarState:
+    """The last successful calendar fetch and the end of the range it covered; `None` before
+    the first one."""
+
+    fetched: datetime | None
+    covered_until: datetime | None
 
 
 class Store(Protocol):
@@ -119,6 +129,23 @@ class Store(Protocol):
         ...
 
     def open_calls(self) -> list[tuple[str, UsageEntry]]: ...
+
+    # The economic calendar: market data every trader shares, so no trader ID
+    # (`A0-calendar` D-3)
+
+    def replace_calendar(self, weeks: list[SourceWeek], fetched_at: datetime) -> None:
+        """In one write, replaces the stored events of each week's range with the week's, and
+        records `fetched_at` and the last week's end (AC-6). `weeks` is not empty, oldest
+        first."""
+        ...
+
+    def calendar_events(self, since: datetime, until: datetime) -> list[CalendarEvent]:
+        """The events timed in `[since, until)`, and those without a time whose day has a part
+        in it, both as days of `since`'s zone. Oldest first; on a day, those without a time
+        come first."""
+        ...
+
+    def calendar_state(self) -> CalendarState: ...
 
 
 # The model port (`A0-runtime` 1.4 of the plan). A provider streams one model call as events.

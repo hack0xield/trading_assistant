@@ -10,11 +10,12 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from assistant.app.ports import StoreError
+from assistant.app.ports import CalendarState, StoreError
+from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn
 from assistant.domain.traders import Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
@@ -61,6 +62,14 @@ TABLES = (
         provider TEXT NOT NULL, model TEXT NOT NULL, input INTEGER, output INTEGER,
         cache_read INTEGER, cache_write INTEGER, cost_usd TEXT, request_id TEXT,
         started_at TEXT NOT NULL, ended_at TEXT NOT NULL, complete INTEGER NOT NULL)""",
+    # Market data shared by every trader, so no `trader_id` (`A0-calendar` D-3)
+    """CREATE TABLE IF NOT EXISTS calendar_events (
+        day TEXT NOT NULL, at TEXT, mark TEXT, currency TEXT, impact TEXT NOT NULL,
+        title TEXT NOT NULL, forecast TEXT, previous TEXT)""",
+    "CREATE INDEX IF NOT EXISTS calendar_events_by_time ON calendar_events (at)",
+    "CREATE INDEX IF NOT EXISTS calendar_events_by_day ON calendar_events (day)",
+    """CREATE TABLE IF NOT EXISTS calendar_state (
+        id INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, covered_until TEXT NOT NULL)""",
 )
 
 USAGE_COLUMNS = (
@@ -133,6 +142,19 @@ def _usage(row: sqlite3.Row) -> UsageEntry:
         started_at=datetime.fromisoformat(row["started_at"]),
         ended_at=datetime.fromisoformat(row["ended_at"]),
         complete=bool(row["complete"]),
+    )
+
+
+def _event(row: sqlite3.Row) -> CalendarEvent:
+    return CalendarEvent(
+        day=date.fromisoformat(row["day"]),
+        at=None if row["at"] is None else datetime.fromisoformat(row["at"]),
+        mark=row["mark"],
+        currency=row["currency"],
+        impact=row["impact"],
+        title=row["title"],
+        forecast=row["forecast"],
+        previous=row["previous"],
     )
 
 
@@ -380,6 +402,75 @@ class Store:
             (_text(since), _text(until)),
         )
         return [_usage(row) for row in rows]
+
+    # The economic calendar
+
+    def replace_calendar(self, weeks: list[SourceWeek], fetched_at: datetime) -> None:
+        with self._transaction() as db:
+            # Every range is cleared before any event is added: weeks cannot delete each other's
+            for week in weeks:
+                db.execute(
+                    "DELETE FROM calendar_events WHERE (at >= ? AND at < ?) "
+                    "OR (at IS NULL AND day >= ? AND day < ?)",
+                    (
+                        _text(week.start),
+                        _text(week.end),
+                        week.start.date().isoformat(),
+                        week.end.date().isoformat(),
+                    ),
+                )
+            db.executemany(
+                "INSERT INTO calendar_events "
+                "(day, at, mark, currency, impact, title, forecast, previous) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        e.day.isoformat(),
+                        None if e.at is None else _text(e.at),
+                        e.mark,
+                        e.currency,
+                        e.impact,
+                        e.title,
+                        e.forecast,
+                        e.previous,
+                    )
+                    for week in weeks
+                    for e in week.events
+                ],
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO calendar_state (id, fetched_at, covered_until) "
+                "VALUES (1, ?, ?)",
+                (_text(fetched_at), _text(weeks[-1].end)),
+            )
+
+    def calendar_events(self, since: datetime, until: datetime) -> list[CalendarEvent]:
+        if until <= since:
+            return []
+        zone = since.tzinfo
+        last_day = (until.astimezone(zone) - timedelta.resolution).date()
+        rows = self._read(
+            "SELECT * FROM calendar_events WHERE (at >= ? AND at < ?) "
+            "OR (at IS NULL AND day >= ? AND day <= ?) ORDER BY at, rowid",
+            (_text(since), _text(until), since.date().isoformat(), last_day.isoformat()),
+        )
+
+        def place(event: CalendarEvent) -> tuple[date, bool]:
+            if event.at is None:
+                return event.day, False
+            return event.at.astimezone(zone).date(), True
+
+        # A stable sort: the timed events of a day stay in the order of their times
+        return sorted((_event(row) for row in rows), key=place)
+
+    def calendar_state(self) -> CalendarState:
+        rows = self._read("SELECT fetched_at, covered_until FROM calendar_state", ())
+        if not rows:
+            return CalendarState(None, None)
+        return CalendarState(
+            datetime.fromisoformat(rows[0]["fetched_at"]),
+            datetime.fromisoformat(rows[0]["covered_until"]),
+        )
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

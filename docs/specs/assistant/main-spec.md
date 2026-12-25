@@ -77,11 +77,11 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `domain/context` | domain | calendar events, market dates, news windows | `window(events, t, rules)` |
 | `domain/messages` | domain | chat, message, proactive message, dedupe, fact bundle | value types |
 | `domain/usage` | domain | usage ledger entry, purpose, price table | `cost(usage, prices)` |
-| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `CalendarSource`, `Store` | one function per use case |
+| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `Store` | one function per use case |
 | `adapters/model` | adapters | Anthropic, OpenRouter and the scripted fake | satisfies `Model` |
 | `adapters/backtester` | adapters | REST client from `backtester/contract/v1.json`, MCP client from `mcp-v1.json` | satisfies `Backtester` |
 | `adapters/accounts` | adapters | Myfxbook client of the account source (`A0-account-source` D-1) | plain client; an `AccountSource` port only when a second source is added (8.5.5, ARCH-4.3) |
-| `adapters/calendar` | adapters | client of the A0.5 source | satisfies `CalendarSource` |
+| `adapters/calendar` | adapters | client of the A0.5 source (`A0-calendar` D-1) | plain client; a `CalendarSource` port only when a second source is added (ARCH-4.3) |
 | `adapters/store` | adapters | SQLite | satisfies `Store` |
 | `entrypoints/*` | entrypoints | chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root | processes (4.2) |
 
@@ -203,7 +203,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 7.1 *Answered 2026-12-24: our own agent loop on the Claude API; OpenClaw dropped (`A0-runtime` D-2).*
 - 7.2 *Answered 2026-12-24: our own web chat app (`A0-runtime` D-1).*
 - 7.3 Account source and its cost per account (A0.4, block 2). Fixed 2026-12-25: Myfxbook, free; MetaApi dropped for now, since it needs payment (`A0-account-source` D-1, 8.5.5); the spike's guide gives the result.
-- 7.4 Calendar source (A0.5, block 4). The rule is set: the first free source that passes `A0-calendar` D-1, Forex Factory's weekly feed tried first, financecalendar.com second; the spike's guide `docs/guides/calendar-source.md` gives the result, and `implement` closes this item with it (`A0-calendar` D-5).
+- 7.4 Calendar source (A0.5, block 4). Fixed 2026-12-25: Forex Factory's weekly feed, free and with no key; financecalendar.com dropped, since it gives no currency and no earlier days of the week (`A0-calendar` D-1, D-5); the spike's guide `docs/guides/calendar-source.md` gives the result.
 - 7.5 *Answered 2026-12-24: Anthropic with the founder's key, `claude-sonnet-5-6` **[P]** in production, OpenRouter on `local` only (`A0-runtime` D-4–D-6). Per-trader budgets and caps come with plans (`A0-runtime` D-7).*
 
 ## 8. Building blocks

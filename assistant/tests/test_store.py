@@ -2,13 +2,15 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from assistant.adapters.store import Store, StoreError
+from assistant.app.ports import CalendarState
+from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Message, ModelTurn
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
@@ -138,3 +140,76 @@ def test_a_failed_read_or_write_is_a_store_error(path: Path) -> None:
 
     with pytest.raises(StoreError):
         store.chats("anna")
+
+
+SUNDAY = datetime(2026, 12, 20, 5, 0, tzinfo=UTC)
+WEEK = timedelta(days=7)
+
+
+def timed(title: str, at: datetime) -> CalendarEvent:
+    return CalendarEvent(at.date(), at, None, "USD", "high", title, "1%", None)
+
+
+def untimed(title: str, day: date, mark: str = "all_day") -> CalendarEvent:
+    return CalendarEvent(day, None, mark, None, "holiday", title, None, None)
+
+
+def all_titles(store: Store) -> list[str]:
+    events = store.calendar_events(SUNDAY - 4 * WEEK, SUNDAY + 4 * WEEK)
+    return [e.title for e in events]
+
+
+def test_a_reopened_store_keeps_the_calendar_events_and_state(path: Path) -> None:
+    store = Store.open(path)
+    assert store.calendar_state() == CalendarState(None, None)
+    events = [
+        untimed("holiday", date(2026, 12, 23)),
+        untimed("speech", date(2026, 12, 23), "tentative"),
+        timed("cpi", datetime(2026, 12, 23, 13, 30, tzinfo=UTC)),
+    ]
+
+    store.replace_calendar([SourceWeek(SUNDAY, SUNDAY + WEEK, events)], NOW)
+    store = Store.open(path)
+
+    assert store.calendar_events(SUNDAY, SUNDAY + WEEK) == events
+    assert store.calendar_state() == CalendarState(NOW, SUNDAY + WEEK)
+
+
+def test_a_calendar_replace_covers_only_the_fetched_weeks(path: Path) -> None:
+    store = Store.open(path)
+    earlier = [
+        timed("old cpi", SUNDAY - timedelta(minutes=1)),
+        untimed("old holiday", date(2026, 12, 19)),
+    ]
+    first = [
+        timed("moved", SUNDAY),
+        timed("dropped", SUNDAY + WEEK - timedelta(minutes=1)),
+        untimed("dropped holiday", date(2026, 12, 26)),
+    ]
+    store.replace_calendar([SourceWeek(SUNDAY - WEEK, SUNDAY, earlier)], NOW - WEEK)
+    store.replace_calendar([SourceWeek(SUNDAY, SUNDAY + WEEK, first)], NOW)
+
+    moved = [timed("moved", SUNDAY + timedelta(days=1))]
+    store.replace_calendar([SourceWeek(SUNDAY, SUNDAY + WEEK, moved)], NOW)
+
+    assert all_titles(store) == ["old holiday", "old cpi", "moved"]
+
+
+def test_calendar_events_go_by_the_callers_days(path: Path) -> None:
+    store = Store.open(path)
+    events = [
+        timed("late", datetime(2026, 12, 22, 23, 0, tzinfo=UTC)),  # the 23rd in Kyiv
+        timed("next", datetime(2026, 12, 23, 22, 0, tzinfo=UTC)),  # the 24th in Kyiv
+        untimed("the 22nd", date(2026, 12, 22)),
+        untimed("the 23rd", date(2026, 12, 23)),
+        untimed("the 24th", date(2026, 12, 24)),
+    ]
+    store.replace_calendar([SourceWeek(SUNDAY, SUNDAY + WEEK, events)], NOW)
+    kyiv = timezone(timedelta(hours=2))
+    since = datetime(2026, 12, 23, tzinfo=kyiv)
+
+    day = store.calendar_events(since, since + timedelta(days=1))
+    from_noon = store.calendar_events(since + timedelta(hours=12), since + timedelta(hours=36))
+
+    assert [e.title for e in day] == ["the 23rd", "late"]
+    assert [e.title for e in from_noon] == ["the 23rd", "the 24th", "next"]

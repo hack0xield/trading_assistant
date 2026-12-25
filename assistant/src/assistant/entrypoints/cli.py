@@ -8,6 +8,7 @@ import secrets
 import sys
 import uuid
 from datetime import UTC, date, datetime
+from typing import get_args
 
 from assistant.adapters.store import Store
 from assistant.app.chat import MAX_TEXT, ChatError, add_notice
@@ -22,8 +23,10 @@ from assistant.app.traders import (
     set_user_profile,
     usage_report,
 )
+from assistant.domain.calendar import Impact
 from assistant.domain.passwords import SALT_BYTES, Scrypt
 from assistant.entrypoints import account_cli
+from assistant.entrypoints import calendar as calendar_cli
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.isolation import IsolationError, check_isolation
 from assistant.entrypoints.settings import Settings
@@ -65,6 +68,14 @@ def _parser() -> argparse.ArgumentParser:
         probe.add_argument(
             flag, dest=dest, type=date.fromisoformat, help="UTC day; by default the last 30 days"
         )
+
+    calendar = commands.add_parser("calendar", help="the stored economic calendar")
+    uses = calendar.add_subparsers(dest="action", required=True)
+    uses.add_parser("fetch", help="fetch the calendar from its source now")
+    events = uses.add_parser("list", help="the stored events, by default of the next 7 days")
+    for flag, dest in [("--from", "first_day"), ("--to", "last_day")]:
+        events.add_argument(flag, dest=dest, help="day in your time zone, YYYY-MM-DD")
+    events.add_argument("--impact", choices=get_args(Impact))
 
     notify = commands.add_parser(
         "notify", help="add a message to the trader's most recent chat, or to a new one"
@@ -154,6 +165,7 @@ def main(
     *,
     passwords: Scrypt | None = None,
     make_source: account_cli.MakeSource | None = None,
+    make_calendar: calendar_cli.MakeSource | None = None,
 ) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -164,6 +176,10 @@ def main(
     if args.command == "account":
         build = make_source or account_cli.build_source
         return account_cli.run(args, settings, build, datetime.now(UTC).date(), sys.stdout)
+    if args.command == "calendar":
+        make = make_calendar or calendar_cli.build_source
+        now = datetime.now(UTC)
+        return calendar_cli.run(args, settings, make, settings.db_path, now, sys.stdout)
     if args.command == "usage" and args.last_day < args.first_day:
         print("asst: --to is before --from", file=sys.stderr)
         return 1

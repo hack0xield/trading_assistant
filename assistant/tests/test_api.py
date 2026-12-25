@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -15,6 +15,9 @@ import pytest
 from fakes import ScriptedModel
 from fastapi.testclient import TestClient
 
+from assistant.adapters.calendar import ForexFactory
+from assistant.adapters.store import Store
+from assistant.domain.calendar import SourceWeek
 from assistant.entrypoints.api import create_app
 
 NOW = datetime(2026, 1, 10, 12, 30, 5, 250_000, tzinfo=UTC)
@@ -62,6 +65,7 @@ def test_health_is_ok_and_reads_the_backtester_without_mt5(client) -> None:
         "version": "abc1234",
         "db": "ok",
         "backtester": "ok",
+        "calendar_fetched": None,
     }
     assert asked == ["GET http://backtester:8000/api/v1/strategy-types"]
 
@@ -85,6 +89,7 @@ def test_health_is_degraded_when_the_store_cannot_be_written(
         "version": "abc1234",
         "db": "error",
         "backtester": "ok",
+        "calendar_fetched": None,
     }
 
 
@@ -107,6 +112,53 @@ def test_a_backtester_slower_than_2_s_is_unreachable(client) -> None:
 
     assert response.json()["backtester"] == "unreachable"
     assert 2 <= time.monotonic() - started < 4
+
+
+def test_ac19_ac21_health_gives_the_last_calendar_fetch(client, tmp_path: Path) -> None:
+    api = client()
+    fetched = datetime(2020, 1, 1, 3, 0, 5, tzinfo=UTC)  # long stale: the status stays ok
+    week = SourceWeek(fetched, fetched + timedelta(days=7), [])
+    Store.open(tmp_path / "assistant.sqlite3").replace_calendar([week], fetched)
+
+    response = api.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["calendar_fetched"] == "2020-01-01T03:00:05.000Z"
+
+
+def test_the_service_runs_the_calendar_fetch_until_it_stops(tmp_path: Path) -> None:
+    asked: list[str] = []
+    ended: list[str] = []
+
+    def feed(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(503)
+
+    async def main() -> None:
+        sleeping = asyncio.Event()
+
+        async def sleep(seconds: float) -> None:
+            sleeping.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append("cancelled")
+
+        app = create_app(
+            db_path=tmp_path / "db.sqlite3",
+            model=ScriptedModel(),
+            web_dist=tmp_path / "dist",
+            make_calendar=lambda settings: ForexFactory(transport=httpx.MockTransport(feed)),
+            calendar_sleep=sleep,
+        )
+        async with app.router.lifespan_context(app):
+            await asyncio.wait_for(sleeping.wait(), 5)
+
+    asyncio.run(main())
+
+    assert len(asked) == 1
+    assert ended == ["cancelled"]
 
 
 def test_version(client) -> None:
