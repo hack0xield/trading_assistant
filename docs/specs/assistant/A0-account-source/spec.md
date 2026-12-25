@@ -1,6 +1,6 @@
 # A0: account source spike: read traders' MT5 accounts through Myfxbook or MetaApi
 
-- Status: draft
+- Status: approved
 - Stage: `A0.4`
 - Sources: founder's interview (2026-12-25); `roadmap-assistant.md` A0.4; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4; ARCH-3.1, ARCH-3.7, ARCH-3.8, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 2, 2.4, 3.2.2, 3.2.3, 4.3.3, 4.7, D-9, 7.3; `B0-data-sources` D-3, D-4 (spike pattern); `A0-skeleton` AC-23, AC-30 (`asst.sh`, time display); MetaApi docs and Myfxbook API pages (read 2026-12-25)
 - Supersedes: —

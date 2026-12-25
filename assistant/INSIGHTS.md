@@ -14,7 +14,7 @@ _None yet._
 
 ## What Doesn't Work
 
-_None yet._
+- **2026-12-25**: Myfxbook's API docs page (`https://www.myfxbook.com/api`) answers 403 to WebFetch and to `curl` with a browser User-Agent; read a copy the founder saves from a browser. The API itself (`/api/*.json`) answers plain requests, errors as HTTP 200 with `{"error": true, "message": "Invalid session."}`. Ref: `A0-account-source` 8.2
 
 ## Codebase Patterns
 
