@@ -1,6 +1,6 @@
 # Architecture
 
-The product and its overall structure: projects and module boundaries, contracts, data flow, tech stack and invariants. ID prefix: **ARCH** (cite as `ARCH-3.1`). Feature details live in `specs/`; requirements in [product.md](product.md) (BIZ) and [product-backtester.md](product-backtester.md) (BTS). Conventions: [README.md](README.md).
+The product and its overall structure: projects and module boundaries, contracts, data flow, tech stack and invariants. ID prefix: **ARCH** (cite as `ARCH-3.1`). Feature details live in `specs/`; requirements in [product.md](product.md) (BIZ) and [product-backtester.md](product-backtester.md) (BTS). Docs layout and conventions: [README.md](README.md).
 
 ## 1. Projects and boundaries
 

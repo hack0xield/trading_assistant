@@ -3,7 +3,7 @@
   "timezone": "Europe/Kyiv",
   "docs": {
     "root": "docs",
-    "overlay": "docs/README.md",
+    "overlay": ".claude/sdd-overlay.md",
     "specs": "docs/specs",
     "tooling_folder": "agent-workflow",
     "max_steps": 8,

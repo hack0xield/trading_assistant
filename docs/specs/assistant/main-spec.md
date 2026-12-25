@@ -21,7 +21,7 @@
 - 2.5 **Read-only toward traders.** The assistant never places orders (BIZ-1.5). It never starts or stops live runs, and the MCP access cannot either (ARCH-5.2).
 - 2.6 **Single user first, multi-user by design** (ARCH-7.1). Every stored row of trader data is keyed by trader ID from the start; market data shared by all traders, such as the economic calendar, is not (`A0-calendar` D-3). A minimal login exists from the start, because a public chat would spend our model credits (`A0-runtime` D-3); roles and per-user limits wait.
 - 2.7 **Minimal first.** Each block builds the smallest version that meets its "Done when". Extras go to A4 or a later list.
-- 2.8 **Tokens are the main running cost** (`docs/README.md` 9.3). We pay the provider and record every model call per trader and purpose in the usage ledger (`A0-runtime` D-7). Tools return compact answers, requests keep their shared part first so it is cached, and a proactive message starts a model turn only where the wording needs the model (D-6).
+- 2.8 **Tokens are the main running cost** (overlay 9.3). We pay the provider and record every model call per trader and purpose in the usage ledger (`A0-runtime` D-7). Tools return compact answers, requests keep their shared part first so it is cached, and a proactive message starts a model turn only where the wording needs the model (D-6).
 - 2.9 **Our default, the trader's choice.** We ship a default behaviour and test it; a trader may change tone and behaviour in their own settings, up to replacing the default entirely, at their own risk (D-10). What code decides (identity, flags, warnings, the numbers tools return) does not change with it.
 
 ## 3. Core concepts
