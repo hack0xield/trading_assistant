@@ -141,7 +141,7 @@ flowchart LR
 
 ### 4.5 Tools the model sees
 
-- 4.5.1 **`backtester` MCP** (`backtester/contract/mcp-v1.json`), called by our agent loop as an MCP client (D-4). **[P]** The loop offers a subset per stage: in A1, listing strategies and types, reading a schema, running a backtest, reading a job, finding runs, run summaries, trades, breakdowns and comparisons, and listing live runs. `cancel_job` and `list_jobs` stay off until the gap in 6.2 is closed.
+- 4.5.1 **`backtester` MCP** (`backtester/contract/mcp-v1.json`), called by our agent loop as an MCP client (D-4). **[P]** The loop offers a subset per stage: in A1, listing strategies and types, reading a schema and a strategy config (`get_strategy_config`), listing datasets and their versions (`list_datasets`, `get_dataset_versions`), running a backtest, reading a job, finding runs, run summaries, trades, breakdowns and comparisons, and listing live runs. `cancel_job` and `list_jobs` stay off until the gap in 6.2 is closed.
 - 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and from A2 `get_account_state`, `get_trades`, `get_flags`; from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
 - 4.5.3 Run links carry `?lang=` from the trader's profile (BTS-1.45).
 
