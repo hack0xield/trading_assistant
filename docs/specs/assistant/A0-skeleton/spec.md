@@ -1,6 +1,6 @@
 # A0: `assistant` skeleton: package, deploy, store, backup, and a shared HTTPS proxy
 
-- Status: in progress
+- Status: done
 - Stage: `A0.6`, `A0.7` (`assistant/main-spec` block 3)
 - Sources: founder's interview (2026-12-24: the `chat.<server-ip>.sslip.io` address, every other item at its **[P]** answer; 2026-12-25: a shared proxy project for both apps, no project skill for the runtime; 2026-12-25, during implementing: AC-60 and D-6 at their **[P]**, then D-6's single retention group for both projects at its **[P]**); `roadmap-assistant.md` A0.6, A0.7; `assistant/main-spec` 4.1.1, 4.1.3, 4.2.1, 4.3.1, 4.3.5, 4.8.1, D-5, D-7, D-8, block 3; ARCH-6, ARCH-6.10, ARCH-6.11; `A0-runtime` 3.2, D-9; `B0-deploy-skeleton` (the deploy contract this spec repeats); `B1-run-store` AC-41–AC-52 (backups); `B2-run-viewer` D-2, AC-45–AC-49, AC-57 and `B6-open-access` D-1 (the proxy); skill `deploy-ops`; root `INSIGHTS.md` 2026-12-13 (service names on `trading`)
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)

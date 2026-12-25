@@ -4,7 +4,7 @@
 - Stage: `B6.8`, `B6.9` — Done when: "each item is deployed and running on the server."
 - Supersedes: `B2-run-viewer` D-2, in part (D-1)
 - Changed later: `B3-live-runner` (2026-12-14, after this spec was done): AC-9
-- Changed later: `A0-skeleton` (2026-12-25, after this spec was done): AC-1, AC-4, AC-5, AC-6, AC-7, AC-8, D-1
+- Changed later: `A0-skeleton` (2026-12-25, after this spec was done): AC-1, AC-4, AC-5, AC-6, AC-7, AC-8, 6.1, D-1
 
 ## 1. Problem and motivation
 
@@ -71,7 +71,7 @@
 
 ## 6. Edge cases
 
-- 6.1 `PUBLIC_HOST` empty → no proxy runs and `PUBLIC_ACCESS` changes nothing; `./deploy.sh` and `./status.sh` print no `public:` line.
+- 6.1 `PUBLIC_HOST` empty → no proxy runs and `PUBLIC_ACCESS` changes nothing; `./deploy.sh` and `./status.sh` print no `public:` line. *Changed after this spec was done, by `A0-skeleton` AC-44, AC-50 (D-1), 2026-12-25: `PUBLIC_HOST` empty in `proxy/`'s target file → no `PUBLIC_HOST` site and no `public:` line; the proxy still runs when `CHAT_HOST` is set.*
 - 6.2 Either mode → the proxy keeps the Let's Encrypt certificate and redirects HTTP to HTTPS (`B2-run-viewer` AC-45); run links keep their `WEB_BASE_URL` base.
 - 6.3 `open` → the API's own checks still apply (422, 404, 409 answers, MCP argument checks); the proxy adds none and removes none.
 - 6.4 `open` → `/api/v1/mt5/*`, `/api/v1/health`, `/api/v1/events`, `/docs` and `/openapi.json` are public; accepted by the founder (1.2).

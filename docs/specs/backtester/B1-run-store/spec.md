@@ -9,6 +9,7 @@
 - Changed later: B3-live-launcher (2026-12-15, after this spec was done): AC-16, AC-25
 - Changed later: B3-drift-check (2026-12-15, after this spec was done): AC-37
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-1
+- Changed later: A0-skeleton (2026-12-25, after this spec was done): AC-43
 
 ## 1. Problem and motivation
 
@@ -110,7 +111,7 @@
 
 - **AC-41** WHERE a target file sets `BACKUP_DIR`, the deployed stack shall take a backup once a day at 03:00 Kyiv time (`Europe/Kyiv`) into a `restic` repository at `BACKUP_DIR` on the host, outside every Docker volume, also after a reboot or a redeploy **[P]**. (covers `B1.30`)
 - **AC-42** WHEN a backup runs, it shall store one snapshot holding the run folders, a consistent copy of the SQLite database made with SQLite's backup API, the dataset versions and the price cache, and no `.partial/` folder or temporary file. (covers `B1.30`)
-- **AC-43** WHEN a backup succeeds, it shall keep 7 daily, 4 weekly and 6 monthly snapshots and remove older ones **[P]**. (covers `B1.30`)
+- **AC-43** WHEN a backup succeeds, it shall keep 7 daily, 4 weekly and 6 monthly snapshots and remove older ones **[P]**. (covers `B1.30`) *Changed after this spec was done, by `A0-skeleton` AC-60 (D-6), 2026-12-25: the retention applies to all of the repository's snapshots, whichever container took them; snapshots carry the fixed host `backtester`, and `forget` no longer groups them by host.*
 - **AC-44** WHEN `./backup.sh <target>` runs, it shall take one backup now, print the snapshot ID and the repository size, and exit 0. (covers `B1.30`)
 - **AC-45** WHEN `./restore.sh <target> <snapshot|latest> <dir>` runs, it shall restore that snapshot into `<dir>` on the target's host, and the restored database shall pass `PRAGMA integrity_check` and the restored run folders shall equal the snapshot's; B1.30 counts as met only after this has worked once on `server` (skill `deploy-ops` 5.4). (covers `B1.30`)
 - **AC-46** IF `<dir>` is not empty or lies inside a Docker volume, THEN `./restore.sh` shall exit 2 with `restore needs an empty folder outside the volumes` and change nothing. (covers `B1.30`)

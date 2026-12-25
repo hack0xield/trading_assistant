@@ -12,7 +12,7 @@
 - Changed later: B6-open-access (2026-12-14, after this spec was done): D-2, AC-46, AC-47, AC-57
 - Changed later: B3-live-view (2026-12-14, after this spec was done): AC-2, AC-24, AC-26
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-5
-- Changed later: A0-skeleton (2026-12-25, after this spec was done): AC-45, AC-46, AC-47, AC-57, D-2
+- Changed later: A0-skeleton (2026-12-25, after this spec was done): AC-45, AC-46, AC-47, AC-57, 6.14, D-2
 
 ## 1. Problem and motivation
 
@@ -203,7 +203,7 @@
 - 6.11 A run of runs stored before `B1-execution` or `B1-run-store` → no orders, no initial stops, no equity panes (AC-5, AC-7, AC-36).
 - 6.12 `?lang=de` → ignored; AC-17 goes on to the saved choice.
 - 6.13 More than 5 elements → colours wrap from `element 1` (AC-33).
-- 6.14 Let's Encrypt can't issue (port 80 blocked, sslip.io down) → Caddy keeps retrying and `./status.sh server` shows `proxy` unhealthy; the tunnel still works.
+- 6.14 Let's Encrypt can't issue (port 80 blocked, sslip.io down) → Caddy keeps retrying and `./status.sh server` shows `proxy` unhealthy; the tunnel still works. *Changed after this spec was done, by `A0-skeleton` AC-50, AC-51 (D-1), 2026-12-25: `proxy/`'s `./status.sh server` shows the proxy unhealthy; `backtester`'s `status.sh` lists no proxy.*
 - 6.15 A run stored before this spec → its `bars.parquet` and `elements.parquet` have pyarrow's default 1 M-row row groups, so its chart ranges are slower and use more memory until it is re-run; the 5-year run of AC-51 is re-run on the server before AC-51 is checked. New runs use 50,000-row groups.
 - 6.16 A loaded range with no bars → a pan or zoom inside it loads nothing (no `[0, 0]` request); ‹, ›, −, + and Whole run still move the view and load its range.
 - 6.17 A trade whose entry or exit is outside the loaded bars → its entry-to-exit line (keeping its slope) and its stop loss and take profit lines are clipped at the first or last loaded bar; a trade wholly outside them draws nothing.
