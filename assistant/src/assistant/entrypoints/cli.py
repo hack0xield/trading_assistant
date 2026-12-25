@@ -3,14 +3,168 @@
 from __future__ import annotations
 
 import argparse
+import getpass
+import secrets
+import sys
+import uuid
+from datetime import UTC, date, datetime
 
+from assistant.adapters.store import Store
+from assistant.app.chat import MAX_TEXT, ChatError, add_notice
+from assistant.app.ports import StoreError
+from assistant.app.traders import (
+    TraderError,
+    UsageSum,
+    add_trader,
+    check_new_trader,
+    check_trader,
+    set_password,
+    set_user_profile,
+    usage_report,
+)
+from assistant.domain.passwords import SALT_BYTES, Scrypt
+from assistant.entrypoints.auth import origin_of
+from assistant.entrypoints.isolation import IsolationError, check_isolation
 from assistant.entrypoints.settings import Settings
 
+USAGE_COLUMNS = (
+    "trader purpose calls incomplete input output cache_read cache_write cost_usd".split()
+)
 
-def main(argv: list[str] | None = None) -> int:
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="asst")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("version", help="the deployed version")
-    parser.parse_args(argv)
-    print(Settings.from_env().version)
+
+    trader = commands.add_parser("trader", help="create and change traders")
+    actions = trader.add_subparsers(dest="action", required=True)
+    for name, help_text in [
+        ("add", "create a trader; asks for the password"),
+        ("set-password", "replace the password and end the trader's sessions"),
+        ("set-user-profile", "store the trader's Anthropic user profile ID"),
+    ]:
+        action = actions.add_parser(name, help=help_text)
+        action.add_argument("trader_id")
+        if name == "set-user-profile":
+            action.add_argument("user_profile_id")
+
+    usage = commands.add_parser("usage", help="model calls and cost per trader and purpose")
+    for flag, dest in [("--from", "first_day"), ("--to", "last_day")]:
+        usage.add_argument(
+            flag, dest=dest, type=date.fromisoformat, required=True, help="UTC day, YYYY-MM-DD"
+        )
+
+    notify = commands.add_parser(
+        "notify", help="add a message to the trader's most recent chat, or to a new one"
+    )
+    notify.add_argument("trader_id")
+    notify.add_argument("text")
+
+    isolation = commands.add_parser(
+        "isolation-check", help="try each of two test traders on the other's chat"
+    )
+    isolation.add_argument("--url", default="http://127.0.0.1:8000", help="the running service")
+    return parser
+
+
+def _new_password() -> str:
+    """Asked twice, without echo."""
+    password = getpass.getpass("Password: ")
+    if getpass.getpass("Repeat password: ") != password:
+        raise TraderError("the two passwords differ")
+    return password
+
+
+def _trader(args: argparse.Namespace, store: Store, passwords: Scrypt) -> None:
+    # The ID is checked before the prompts, so nobody types a password for nothing.
+    if args.action == "add":
+        check_new_trader(store, args.trader_id)
+        add_trader(store, passwords, args.trader_id, _new_password(), _salt(), datetime.now(UTC))
+    elif args.action == "set-password":
+        check_trader(store, args.trader_id)
+        set_password(store, passwords, args.trader_id, _new_password(), _salt())
+    else:
+        set_user_profile(store, args.trader_id, args.user_profile_id)
+
+
+def _salt() -> bytes:
+    return secrets.token_bytes(SALT_BYTES)
+
+
+def _notify(args: argparse.Namespace, store: Store) -> None:
+    """Stores only: the running service sees it and shows it in open chat apps (AC-25)."""
+    try:
+        add_notice(store, args.trader_id, args.text, datetime.now(UTC), lambda: uuid.uuid4().hex)
+    except ChatError as e:
+        why = {
+            "unknown_trader": f"no trader {args.trader_id!r}",
+            "empty": "the text is empty",
+            "too_long": f"the text is longer than {MAX_TEXT} characters",
+        }.get(e.code, e.code)
+        raise TraderError(why) from e
+
+
+def _isolation_check(url: str, settings: Settings, store: Store, passwords: Scrypt) -> None:
+    origin = origin_of(settings.chat_base_url)
+    if origin is None:
+        raise IsolationError("CHAT_BASE_URL is not set to an HTTP address")
+    check_isolation(store, passwords, url, origin)
+
+
+def _usage_row(trader: str, purpose: str, total: UsageSum) -> list[str]:
+    cost = f"{total.cost_usd:.4f}"
+    return [
+        trader,
+        purpose,
+        str(total.calls),
+        str(total.incomplete),
+        str(total.input),
+        str(total.output),
+        str(total.cache_read),
+        str(total.cache_write),
+        f">={cost}" if total.incomplete else cost,  # not exact
+    ]
+
+
+def _usage(args: argparse.Namespace, store: Store) -> None:
+    lines, total = usage_report(store, args.first_day, args.last_day)
+    rows = [USAGE_COLUMNS, *(_usage_row(*line) for line in lines)]
+    rows.append(_usage_row("total", "-", total))
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    for row in rows:
+        names = [cell.ljust(w) for cell, w in zip(row[:2], widths[:2], strict=True)]
+        numbers = [cell.rjust(w) for cell, w in zip(row[2:], widths[2:], strict=True)]
+        print("  ".join(names + numbers))
+
+
+def main(argv: list[str] | None = None, *, passwords: Scrypt | None = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    settings = Settings.from_env()
+    if args.command == "version":
+        print(settings.version)
+        return 0
+    if args.command == "usage" and args.last_day < args.first_day:
+        print("asst: --to is before --from", file=sys.stderr)
+        return 1
+    try:
+        store = Store.open(settings.db_path)
+        if args.command == "usage":
+            _usage(args, store)
+        elif args.command == "notify":
+            _notify(args, store)
+        elif args.command == "isolation-check":
+            _isolation_check(args.url, settings, store, passwords or Scrypt())
+        else:
+            _trader(args, store, passwords or Scrypt())
+    except IsolationError as e:
+        print(f"asst: isolation check failed: {e}", file=sys.stderr)
+        return 1
+    except (TraderError, StoreError) as e:
+        print(f"asst: {e}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nasst: no password given", file=sys.stderr)
+        return 1
     return 0

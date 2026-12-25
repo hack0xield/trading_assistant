@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check-only: changes no tracked file and needs no Docker, model key or network.
 # ./check.sh runs the fast tier; ./check.sh --full adds the tests marked slow. Tests marked
-# docker run in neither.
+# docker or paid run in neither.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export LC_ALL=C  # the host locale prints decimal commas
@@ -80,7 +80,7 @@ fi
 check ruff-check uv run --locked ruff check .
 check ruff-format uv run --locked ruff format --check .
 check lint-imports uv run --locked lint-imports --no-cache
-check pytest uv run --locked pytest -q -m "not slow and not docker" --durations=0
+check pytest uv run --locked pytest -q -m "not slow and not docker and not paid" --durations=0
 collect_durations
 awk '{
     d = $1; sub(/s$/, "", d)
@@ -104,7 +104,7 @@ fi
 echo "ok   web $web_seconds s"
 
 if [[ $tier == full ]]; then
-    check pytest-slow uv run --locked pytest -q -m "slow and not docker" --durations=0
+    check pytest-slow uv run --locked pytest -q -m "slow and not docker and not paid" --durations=0
     collect_durations
 fi
 

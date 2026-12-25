@@ -9,10 +9,17 @@ die() {
     exit 1
 }
 
+# filled <value>: the value as compose reads it for an empty check: without quotes and spaces.
+filled() {
+    local value=${1//[\"\' ]/}
+    echo "${value//$'\t'/}"
+}
+
 # load_target <target>: checks and reads deploy/targets/<target>.env, then sets TARGET, ENV_FILE,
-# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, ASSISTANT_PORT, BACKUP_DIR and BACKUP_PASSWORD_SET
-# (1 when the file gives RESTIC_PASSWORD a value; the value itself is never kept). With
-# BACKUP_DIR set it also exports COMPOSE_PROFILES=backup (D-4). Runs no docker command.
+# DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, ASSISTANT_PORT, MODEL_PROVIDER, MODEL, CHAT_BASE_URL,
+# BACKUP_DIR, and BACKUP_PASSWORD_SET, ANTHROPIC_KEY_SET and OPENROUTER_KEY_SET (1 when the file
+# gives RESTIC_PASSWORD or the key a value; the value itself is never kept). With BACKUP_DIR set
+# it also exports COMPOSE_PROFILES=backup (D-4). Runs no docker command.
 load_target() {
     local target=${1:-}
     [[ $target =~ ^[A-Za-z0-9_-]+$ ]] || die "usage: $(basename "$0") <target>"
@@ -33,8 +40,9 @@ load_target() {
         value=${BASH_REMATCH[2]}
         [[ $value == *[[:cntrl:]]* ]] && die "$rel: $key has a control character"
         case $key in
-        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | ASSISTANT_PORT | BACKUP_DIR) settings[$key]=$value ;;
+        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | ASSISTANT_PORT | BACKUP_DIR | MODEL_PROVIDER | MODEL | CHAT_BASE_URL) settings[$key]=$value ;;
         RESTIC_PASSWORD) [[ -n $value ]] && settings[$key]=1 ;;
+        ANTHROPIC_API_KEY | OPENROUTER_API_KEY) [[ -n $(filled "$value") ]] && settings[$key]=1 ;;
         esac
     done <"$file"
 
@@ -46,6 +54,14 @@ load_target() {
     WAIT_TIMEOUT=${settings[WAIT_TIMEOUT]:-300}
     ASSISTANT_PORT=${settings[ASSISTANT_PORT]:-8100}
     BACKUP_DIR=${settings[BACKUP_DIR]:-}
+    # Compose takes a variable the caller exported over the target file's, so the service's
+    # settings are never exported from here: compose reads them from the file alone.
+    unset MODEL_PROVIDER MODEL CHAT_BASE_URL ANTHROPIC_API_KEY OPENROUTER_API_KEY
+    MODEL_PROVIDER=${settings[MODEL_PROVIDER]:-}
+    MODEL=${settings[MODEL]:-}
+    CHAT_BASE_URL=${settings[CHAT_BASE_URL]:-}
+    ANTHROPIC_KEY_SET=${settings[ANTHROPIC_API_KEY]:-0}
+    OPENROUTER_KEY_SET=${settings[OPENROUTER_API_KEY]:-0}
     BACKUP_PASSWORD_SET=${settings[RESTIC_PASSWORD]:-0}
     if [[ $target == local ]]; then
         DOCKER_CONTEXT=${DOCKER_CONTEXT:-default}

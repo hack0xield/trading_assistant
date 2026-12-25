@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* The chrome tokens of backtester/web/DESIGN.md, so both apps look alike; its data colours are for
+   charts and stay there. The theme follows the device. */
+
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
+    --color-border-strong: var(--border-strong);
+    --color-warning: var(--warning);
+    --color-warning-bg: var(--warning-bg);
+    --color-error: var(--error);
+    --color-error-bg: var(--error-bg);
+    /* One radius, 4 px, everywhere; no pills (DESIGN.md rounded). */
+    --radius-sm: 4px;
+    --radius-md: 4px;
+    --radius-lg: 4px;
+    --radius-xl: 4px;
+    --radius-2xl: 4px;
+    --radius-3xl: 4px;
+    --radius-4xl: 4px;
+}
+
+/* Depth comes from borders; the one shadow is for menus, sheets and dialogs. */
+@theme {
+    --shadow-xs: 0 0 #0000;
+    --shadow-sm: 0 0 #0000;
+    --shadow-md: 0 12px 32px rgb(0 0 0 / 0.24);
+    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.24);
+    --shadow-xl: 0 12px 32px rgb(0 0 0 / 0.24);
+}
+
+:root {
+    color-scheme: light dark;
+    --radius: 4px;
+    --background: #f7f8fa;
+    --foreground: #16181d;
+    --card: #ffffff;
+    --card-foreground: #16181d;
+    --popover: #ffffff;
+    --popover-foreground: #16181d;
+    --primary: #16181d;
+    --primary-foreground: #ffffff;
+    --secondary: #f1f3f5;
+    --secondary-foreground: #16181d;
+    --muted: #f1f3f5;
+    --muted-foreground: #5f6672;
+    --accent: #f1f3f5;
+    --accent-foreground: #16181d;
+    --destructive: #b42318;
+    --border: #e3e6ea;
+    --input: #cfd4da;
+    --ring: #16181d;
+    --surface: #ffffff;
+    --surface-2: #f1f3f5;
+    --border-strong: #cfd4da;
+    --warning: #8a6100;
+    --warning-bg: #fff6dc;
+    --error: #b42318;
+    --error-bg: #fdecea;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --background: #0b0c0e;
+        --foreground: #e6e8eb;
+        --card: #111316;
+        --card-foreground: #e6e8eb;
+        --popover: #111316;
+        --popover-foreground: #e6e8eb;
+        --primary: #e6e8eb;
+        --primary-foreground: #111316;
+        --secondary: #181b1f;
+        --secondary-foreground: #e6e8eb;
+        --muted: #181b1f;
+        --muted-foreground: #9aa1ab;
+        --accent: #181b1f;
+        --accent-foreground: #e6e8eb;
+        --destructive: #f97066;
+        --border: #24282e;
+        --input: #333941;
+        --ring: #e6e8eb;
+        --surface: #111316;
+        --surface-2: #181b1f;
+        --border-strong: #333941;
+        --warning: #e0b341;
+        --warning-bg: #2a2310;
+        --error: #f97066;
+        --error-bg: #2c1513;
+    }
+}
+
+/* Type scale (DESIGN.md Typography): 13 px base on desktop; 15 px and 16 px inputs on phones. */
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+    html {
+        @apply font-sans;
+    }
+    body {
+        @apply bg-background text-foreground;
+        font-size: 13px;
+        line-height: 1.4;
+        font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 767px) {
+        body {
+            font-size: 15px;
+        }
+    }
+}
+
+/* Focus: 2 px primary outline, 2 px offset, on actions. Fields keep their ring. */
+:is(button, a[href], [role="button"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    --tw-ring-shadow: 0 0 #0000;
+}

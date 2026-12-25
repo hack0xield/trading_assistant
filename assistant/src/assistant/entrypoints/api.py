@@ -5,27 +5,71 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import sys
 import time
-from collections.abc import Callable
+import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.types import Scope
 
 from assistant.adapters.backtester import reachable
+from assistant.adapters.model_anthropic import AnthropicModel
+from assistant.adapters.model_openrouter import OpenRouterModel
 from assistant.adapters.store import Store, StoreError
-from assistant.entrypoints.settings import Settings
+from assistant.app.chat import ChatError, ChatService
+from assistant.app.ports import Model
+from assistant.domain.passwords import Scrypt
+from assistant.domain.usage import Price, parse_prices
+from assistant.entrypoints.auth import (
+    ApiError,
+    OriginCheck,
+    api_error,
+    auth_router,
+    origin_of,
+    trader_dependency,
+)
+from assistant.entrypoints.chat_api import (
+    chat_error,
+    chat_router,
+    relay_notices,
+    uvicorn_exiting,
+)
+from assistant.entrypoints.settings import Settings, SettingsError
 
 Now = Callable[[], datetime]
 
 log = logging.getLogger("assistant")
+
+# The folder of `instructions/` and `config/`: /app in the image, the project in a checkout.
+FILES = Path("/app")
+if not (FILES / "instructions").is_dir():
+    FILES = Path(__file__).resolve().parents[3]
+
+
+def build_model(settings: Settings, prices: dict[str, Price]) -> Model:
+    """The provider the settings name (AC-32); `SettingsError` for settings it cannot use."""
+    settings.check_model(prices)
+    if settings.model_provider == "anthropic":
+        return AnthropicModel(settings.api_key, settings.model)
+    return OpenRouterModel(settings.api_key, settings.model)
+
+
+async def bad_request(request: Request, error: Exception) -> JSONResponse:
+    """A body or query the route cannot take. FastAPI's own answer echoes the input, a login's
+    password included (spec 9.3), so none of it is sent back."""
+    return JSONResponse({"code": "bad_request"}, status_code=422)
 
 
 def _utc_iso(t: datetime) -> str:
@@ -108,10 +152,20 @@ def json_logs() -> None:
 
 
 class ChatApp(StaticFiles):
-    """The built chat app. Revalidated on every load, so a redeploy shows at once."""
+    """The built chat app. Revalidated on every load, so a redeploy shows at once.
+
+    A path that is no file, no `/api` path and has no extension is one of the app's own routes
+    (`/login`, `/chats/<id>`), so a reload or a shared link gets `index.html` (spec 6.1).
+    """
 
     async def get_response(self, path: str, scope: Scope) -> Response:
-        response = await super().get_response(path, scope)
+        try:
+            response = await super().get_response(path, scope)
+        except HTTPException as error:
+            last = path.rsplit("/", 1)[-1]
+            if error.status_code != 404 or path.split("/", 1)[0] == "api" or "." in last:
+                raise
+            response = await super().get_response("index.html", scope)
         response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -124,23 +178,77 @@ def create_app(
     web_dist: Path | str | None = None,
     backtester_transport: httpx.AsyncBaseTransport | None = None,
     now: Now | None = None,
+    chat_base_url: str | None = None,
+    passwords: Scrypt | None = None,
+    new_token: Callable[[], str] | None = None,
+    model: Model | None = None,
+    instructions: str | None = None,
+    prices: dict[str, Price] | None = None,
+    new_id: Callable[[], str] | None = None,
+    ping_every: float = 15.0,
+    notice_every: float = 1.0,
+    exiting: Callable[[], bool] = uvicorn_exiting,
 ) -> FastAPI:
-    """The app; each setting left out comes from its env var. Exits 1 when the store cannot be
-    opened, so the restart policy starts the service again (A0-skeleton AC-8)."""
+    """The app; each setting left out comes from its env var or its file. Exits 1 when the store
+    cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
+    with no `model`, when the model settings are refused (AC-33)."""
     env = Settings.from_env()
     version = version or env.version
     backtester_url = backtester_url or env.backtester_url
     dist = Path(web_dist) if web_dist else env.web_dist
+    now = now or (lambda: datetime.now(UTC))
+    origin = origin_of(chat_base_url or env.chat_base_url)
     json_logs()
     try:
         store = Store.open(Path(db_path) if db_path else env.db_path)
-    except StoreError as e:
+        if prices is None:
+            prices = parse_prices(json.loads((FILES / "config" / "prices.json").read_text()))
+        chats = ChatService(
+            store,
+            model or build_model(env, prices),
+            instructions
+            if instructions is not None
+            else (FILES / "instructions" / "assistant.md").read_text(encoding="utf-8"),
+            prices,
+            now,
+            new_id or (lambda: uuid.uuid4().hex),
+        )
+        chats.recover()  # before any request, so before any new reply (spec 6.2)
+    except (StoreError, SettingsError) as e:
         log.error("%s", e)
         raise SystemExit(1) from e
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        relay = asyncio.create_task(relay_notices(chats, notice_every))
+        try:
+            yield
+        finally:
+            relay.cancel()
+            await asyncio.gather(relay, return_exceptions=True)
+            await chats.shutdown()
+
     app = FastAPI(title="assistant", version=version, docs_url=None, redoc_url=None,
-                  openapi_url=None)  # fmt: skip
-    app.add_middleware(RequestLog, now=now or (lambda: datetime.now(UTC)))
+                  openapi_url=None, lifespan=lifespan)  # fmt: skip
+    app.state.chats = chats
+    app.add_middleware(OriginCheck, origin=origin)
+    app.add_middleware(RequestLog, now=now)  # added last, so it also logs what is refused
+    app.add_exception_handler(ApiError, api_error)
+    app.add_exception_handler(RequestValidationError, bad_request)
+    app.add_exception_handler(ChatError, chat_error)
+    app.state.current_trader = trader_dependency(store, now)
+    app.include_router(
+        auth_router(
+            store,
+            passwords or Scrypt(),
+            app.state.current_trader,
+            now,
+            new_token or (lambda: secrets.token_urlsafe(32)),
+            secure=origin is not None and origin.startswith("https://"),
+        )
+    )
+
+    app.include_router(chat_router(chats, app.state.current_trader, ping_every, exiting))
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

@@ -14,6 +14,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parent.parent
 FAKE_BIN = PROJECT / "tests" / "bin"
 PASSWORD = "dummy-pw-7731"
+API_KEY = "dummy-key-5502"
 
 SKIP = shutil.ignore_patterns(
     ".venv",
@@ -26,7 +27,11 @@ SKIP = shutil.ignore_patterns(
     "node_modules",
     "dist",
 )
-COMMON = f"WAIT_TIMEOUT=300\nASSISTANT_PORT=8100\nBACKUP_DIR=\nRESTIC_PASSWORD={PASSWORD}\n"
+COMMON = (
+    "WAIT_TIMEOUT=300\nASSISTANT_PORT=8100\nCHAT_BASE_URL=http://localhost:8100\n"
+    f"MODEL_PROVIDER=anthropic\nMODEL=claude-sonnet-5-6\nANTHROPIC_API_KEY={API_KEY}\n"
+    f"OPENROUTER_API_KEY=\nBACKUP_DIR=\nRESTIC_PASSWORD={PASSWORD}\n"
+)
 TARGETS = {
     "local": "DOCKER_CONTEXT=default\n" + COMMON,
     "server": "DOCKER_CONTEXT=server\nSSH_TARGET=vultr-trading-app\n" + COMMON,
@@ -92,7 +97,17 @@ def run_script(
     (fake_dir / "scenario.json").write_text(json.dumps(scenario or []))
     home = fake_dir / "home"
     home.mkdir()
-    ours = ("DOCKER_", "APP_TAG", "COMPOSE_", "ASSISTANT_", "BACKUP_", "RESTIC_", "WAIT_")
+    ours = (
+        "DOCKER_",
+        "APP_TAG",
+        "COMPOSE_",
+        "ASSISTANT_",
+        "BACKUP_",
+        "RESTIC_",
+        "WAIT_",
+        "MODEL",
+        "CHAT_",
+    )
     child = {k: v for k, v in os.environ.items() if not k.startswith(ours)}
     child |= {
         "PATH": f"{FAKE_BIN}{os.pathsep}{os.environ['PATH']}",

@@ -32,8 +32,13 @@ services:
       - "20"
     environment:
       TZ: UTC
-      # The public address of the chat; nothing reads it until the login exists.
+      # The public address of the chat: the only origin it takes state changes from.
       CHAT_BASE_URL: ${CHAT_BASE_URL:-}
+      # The model the assistant answers with; the service refuses to start without it.
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-}
+      MODEL: ${MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     ports:
       - "127.0.0.1:${ASSISTANT_PORT:-8100}:8000" # the public way in is the proxy, over `trading`
     volumes:

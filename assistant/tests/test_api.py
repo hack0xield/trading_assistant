@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fakes import ScriptedModel
 from fastapi.testclient import TestClient
 
 from assistant.entrypoints.api import create_app
@@ -32,11 +33,13 @@ def client(tmp_path: Path) -> Callable[..., TestClient]:
     def make(handler=None, **settings) -> TestClient:
         settings.setdefault("db_path", tmp_path / "assistant.sqlite3")
         settings.setdefault("web_dist", tmp_path / "dist")
+        settings.setdefault("model", ScriptedModel())
         app = create_app(
             version="abc1234",
             backtester_url="http://backtester:8000",
             backtester_transport=httpx.MockTransport(handler or answering(200)),
             now=lambda: NOW,
+            chat_base_url="http://testserver",
             **settings,
         )
         return TestClient(app)
@@ -148,7 +151,11 @@ def test_each_request_writes_one_json_log_line_without_its_contents(
     api.cookies.set("session", "secret-cookie")
     capsys.readouterr()
 
-    api.post("/api/nothing?q=secret-query", content="secret-body", headers={"X-K": "secret-head"})
+    api.post(
+        "/api/nothing?q=secret-query",
+        content="secret-body",
+        headers={"X-K": "secret-head", "Origin": "http://testserver"},
+    )
 
     out = capsys.readouterr().out
     assert "secret" not in out
@@ -178,3 +185,56 @@ def test_chat_app_is_served_from_its_build_folder(client, tmp_path: Path) -> Non
     assert api.get("/assets/app.js").text == "console.log(1)"
     assert api.get("/%2e%2e/secret.txt").status_code == 404
     assert api.get("/api/version").status_code == 200
+
+
+def test_a_reload_of_a_chat_app_route_gets_the_app(client, tmp_path: Path) -> None:
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("<title>Trading Assistant</title>")
+    api = client()
+
+    for path in ("/login", "/chats", "/chats/abc"):
+        page = api.get(path)
+        assert page.status_code == 200, path
+        assert "Trading Assistant" in page.text
+        assert page.headers["cache-control"] == "no-cache"
+    assert api.get("/assets/missing.js").status_code == 404
+    assert api.get("/api/nothing").status_code == 404
+
+
+def settings_env(monkeypatch: pytest.MonkeyPatch, **values: str) -> None:
+    for name in ("MODEL_PROVIDER", "MODEL", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "key"),
+    [
+        ("anthropic", "claude-sonnet-5-6", "ANTHROPIC_API_KEY"),
+        ("openrouter", "deepseek/deepseek-chat", "OPENROUTER_API_KEY"),
+    ],
+)
+def test_rt_ac32_the_service_builds_the_provider_the_settings_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, model: str, key: str
+) -> None:
+    settings_env(monkeypatch, MODEL_PROVIDER=provider, MODEL=model, **{key: "dummy-key"})
+
+    app = create_app(db_path=tmp_path / "db.sqlite3")
+
+    built = app.state.chats.model
+    assert (built.provider, built.model) == (provider, model)
+
+
+def test_rt_ac33_the_service_does_not_start_and_its_log_names_the_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_env(monkeypatch, MODEL_PROVIDER="anthropic", MODEL="claude-sonnet-5-6")
+
+    with pytest.raises(SystemExit) as stop:
+        create_app(db_path=tmp_path / "db.sqlite3")
+
+    assert stop.value.code == 1
+    line = json.loads(capsys.readouterr().err)
+    assert line["level"] == "ERROR"
+    assert "ANTHROPIC_API_KEY" in line["message"]

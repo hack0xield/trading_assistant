@@ -26,6 +26,9 @@ RUN useradd --system --uid 10001 --create-home app
 WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=web --chown=app:app /web/dist /app/web/dist
+# The price table and the assistant's instructions, read at run time (A0-runtime AC-28, AC-31).
+COPY --chown=app:app config /app/config
+COPY --chown=app:app instructions /app/instructions
 # Mount point of the db volume: a new volume takes its owner.
 RUN install -d -o app -g app /app/data /app/data/db
 # `restic` for the backup service (A0-skeleton D-4), pinned by tag and digest.
