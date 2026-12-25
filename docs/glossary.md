@@ -25,6 +25,9 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
 - **Run account**: the simulated USD account of a historical run, with the balance and leverage from the run's config; it pays the run's costs and limits entries by margin. Not the demo account (`B1-costs-margin` D-5).
 - **Broker profile**: the settings of one broker, in `backtester/brokers/<id>.json`: its MT5 server, server time rule, symbol names, demo expiry rule and daily close time. Each MT5 account (login, server) is stored with its profile, so `bt run` finds it without the terminal; a new account gets the profile whose MT5 server matches. Every run records it (B0-mt5-bridge D-3, B1-walking-skeleton D-3, B1.27, B1-mz-e50-core D-2).
+- **Economic calendar**: scheduled macro releases (such as NFP, CPI, rate decisions) and holidays, owned by `assistant` (ARCH-5.5). Not the trading calendar.
+- **Calendar event**: one economic calendar entry: time UTC (or all-day or tentative), currency, impact (`high`, `medium`, `low`, `holiday`, `unknown`), title, forecast and previous, as the calendar source gives them (`assistant/main-spec` 3.4.1, `A0-calendar` AC-8).
+- **Market date**: an option or futures expiration, a quarter, half-year or year end, a holiday or a bank holiday (BIZ-4.2). Holidays come from the calendar source; the rest from fixed rules (`A0-calendar` D-2).
 
 ## Strategies and runs
 
