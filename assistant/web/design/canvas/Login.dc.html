@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Login</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="{{vars}};width:{{w}};height:{{h}};box-sizing:border-box;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:{{base}};line-height:1.4;display:flex;flex-direction:column;align-items:center;justify-content:{{justify}};padding:{{pad}};gap:12px">
+<main style="width:100%;max-width:360px;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-direction:column;gap:4px">
+<h1 style="margin:0;font-size:{{titleSize}};font-weight:600">Trading Assistant</h1>
+<p style="margin:0;color:var(--muted)">Log in with the trader ID and password your admin gave you.</p>
+</div>
+<form style="display:flex;flex-direction:column;gap:12px">
+<label style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500">Trader ID</span><input value="founder" autocomplete="username" style="height:{{ctl}};box-sizing:border-box;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);padding:0 10px;font:inherit;font-size:{{input}}"></label>
+<label style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:500">Password</span><input type="password" value="correct-horse" autocomplete="current-password" style="height:{{ctl}};box-sizing:border-box;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);padding:0 10px;font:inherit;font-size:{{input}}"></label>
+<sc-if value="{{isError}}" hint-placeholder-val="{{true}}">
+<p role="alert" style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px"><span aria-hidden="true">✕</span><span>Wrong trader ID or password.</span></p>
+</sc-if>
+<sc-if value="{{isLocked}}" hint-placeholder-val="{{false}}">
+<p role="alert" style="margin:0;display:flex;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px"><span aria-hidden="true">⚠</span><span>Too many failed logins for this trader ID. Try again in 15 minutes.</span></p>
+</sc-if>
+<button type="submit" style="height:{{ctl}};border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;cursor:pointer">Log in</button>
+</form>
+</main>
+<p style="margin:0;font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted)">Version 9f71b4a</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["normal","error","locked"],"default":"error"},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513';
+    const phone = !!this.props.phone;
+    const state = this.props.state || 'error';
+    return {
+      vars: this.props.theme === 'dark' ? D : L,
+      isError: state === 'error', isLocked: state === 'locked',
+      w: phone ? '390px' : '1440px', h: phone ? '844px' : '900px',
+      justify: phone ? 'flex-start' : 'center', pad: phone ? '96px 16px 16px' : '0',
+      base: phone ? '15px' : '13px', titleSize: phone ? '18px' : '16px',
+      ctl: phone ? '44px' : '32px', input: phone ? '16px' : '13px',
+    };
+  }
+}
+</script>
+</body>
+</html>

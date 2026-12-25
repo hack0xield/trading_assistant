@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat · phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.row{all:unset;display:flex;align-items:center;gap:8px;height:44px;cursor:pointer;min-width:0;color:var(--muted);font-size:14px}
+.mono{font-family:'Geist Mono',monospace;font-size:13px;color:var(--fg)}
+.prose{margin:0;font-size:15px;line-height:1.5}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</helmet>
+<div style="{{vars}};position:relative;width:390px;height:844px;display:flex;flex-direction:column;background:var(--surface);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums;overflow:hidden">
+
+<header style="height:48px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:0 4px;border-bottom:1px solid var(--border)">
+<button aria-label="Chat list" style="width:44px;height:44px;border:none;border-radius:4px;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+<h1 style="margin:0;flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:12px">Run margin_zone_e50 with eurusd_c on 2025 H1</h1>
+</header>
+
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
+<div style="padding:16px 12px 8px;display:flex;flex-direction:column;gap:20px">
+
+<div style="align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px" class="prose">Run margin_zone_e50 with eurusd_c on 2025 H1 and tell me how it did.</div>
+<div style="display:flex;flex-direction:column">
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span class="mono">get_run_summary</span><span>finished</span></button>
+</div>
+
+<p class="prose">It made <strong>+$1,284.50</strong> over <strong>46</strong> trades, with a win rate of <strong>41.3%</strong> and a profit factor of <strong>1.62</strong>. The deepest drawdown was <strong>−4.8%</strong> (−$486.20).</p>
+
+<div style="align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px" class="prose">Now the same with a 30-point stop.</div>
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-direction:column">
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span style="color:var(--fg);font-weight:500">Thinking</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Same config and period, one override…</span></button>
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span class="mono">run_backtest</span><span>finished</span></button>
+<sc-if value="{{writing}}" hint-placeholder-val="{{false}}">
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">◌</span><span class="mono">get_job</span><span>running</span></button>
+</sc-if>
+<sc-if value="{{done}}" hint-placeholder-val="{{true}}">
+<button class="row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span class="mono">get_run_summary</span><span>finished</span></button>
+</sc-if>
+</div>
+<sc-if value="{{writing}}" hint-placeholder-val="{{false}}">
+<dc-import name="ResultCard" theme="{{theme}}" state="running" phone="{{true}}" hint-size="366px,210px"></dc-import>
+<p class="prose">Started it with the stop at 30 points. It’s 46% through; I’ll post the results in this chat when it<span style="display:inline-block;width:7px;height:17px;background:var(--fg);vertical-align:-3px;margin-left:2px"></span></p>
+<span style="color:var(--muted);font-size:14px">◌ Writing…</span>
+</sc-if>
+<sc-if value="{{done}}" hint-placeholder-val="{{true}}">
+<dc-import name="ResultCard" theme="{{theme}}" state="loss" phone="{{true}}" hint-size="366px,330px"></dc-import>
+<p class="prose">With a 30-point stop it lost <strong>−$318.40</strong> over <strong>52</strong> trades: the win rate fell to <strong>30.8%</strong> and the profit factor to <strong>0.84</strong>. I’d keep the original stop.</p>
+</sc-if>
+</div>
+
+</div>
+</div>
+
+<div style="flex-shrink:0;padding:8px 12px 12px;border-top:1px solid var(--border)">
+<form style="display:flex;align-items:flex-end;gap:8px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);padding:4px 4px 4px 12px">
+<label style="flex:1;display:flex"><span class="sr">Message</span><textarea rows="1" placeholder="{{placeholder}}" disabled="{{writing}}" style="flex:1;resize:none;border:none;outline:none;background:transparent;color:var(--fg);font:inherit;font-size:16px;line-height:1.5;padding:9px 0"></textarea></label>
+<sc-if value="{{writing}}" hint-placeholder-val="{{false}}">
+<button type="button" style="height:44px;padding:0 14px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><span aria-hidden="true">■</span>Stop</button>
+</sc-if>
+<sc-if value="{{done}}" hint-placeholder-val="{{true}}">
+<button type="submit" aria-label="Send" style="width:44px;height:44px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);display:inline-flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M3 6l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+</sc-if>
+</form>
+</div>
+
+<sc-if value="{{sheet}}" hint-placeholder-val="{{false}}">
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(0,0,0,.4)"></div>
+<div role="dialog" aria-label="Chats" style="position:absolute;top:0;left:0;bottom:0;width:320px;display:flex;flex-direction:column;background:var(--bg);box-shadow:0 12px 32px rgba(0,0,0,.24)">
+<div style="height:48px;display:flex;align-items:center;padding:0 4px 0 16px;border-bottom:1px solid var(--border)">
+<h2 style="margin:0;flex:1;font-size:15px;font-weight:600">Trading Assistant</h2>
+<button aria-label="Close" style="width:44px;height:44px;border:none;border-radius:4px;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+</div>
+<nav aria-label="Chats" style="flex:1;display:flex;flex-direction:column;gap:8px;padding:12px 8px;min-height:0">
+<a href="#" style="height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);text-decoration:none;font-weight:500"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6"></path></svg>New chat</a>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px">
+<li><a href="#" aria-current="page" style="height:44px;display:flex;align-items:center;padding:0 10px;border-radius:4px;background:var(--s2);color:var(--fg);text-decoration:none;font-weight:500"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Run margin_zone_e50 with eurusd_c on 2025 H1</span></a></li>
+<li><a href="#" style="height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:4px;color:var(--fg);text-decoration:none;font-weight:600"><span style="flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Backtest finished: margin_zone_e50 on GBPUSD</span><span aria-hidden="true" style="font-size:10px">●</span><span class="sr">unread</span></a></li>
+<li><a href="#" style="height:44px;display:flex;align-items:center;padding:0 10px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">NFP week: which sessions should I skip?</span></a></li>
+<li><a href="#" style="height:44px;display:flex;align-items:center;padding:0 10px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Why did the stop move to break-even on Tuesday?</span></a></li>
+<li><a href="#" style="height:44px;display:flex;align-items:center;padding:0 10px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Compare risk 0.5% and 1% on the same config</span></a></li>
+<li><a href="#" style="height:44px;display:flex;align-items:center;padding:0 10px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Which strategies do you have for gold?</span></a></li>
+</ul>
+</nav>
+<div style="border-top:1px solid var(--border);padding:8px;display:flex;align-items:center;gap:4px">
+<span style="flex:1;min-width:0;padding:0 8px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">founder</span>
+<a href="#" style="height:44px;padding:0 12px;border-radius:4px;color:var(--fg);text-decoration:none;display:inline-flex;align-items:center">Settings</a>
+<button style="height:44px;padding:0 12px;border:none;border-radius:4px;background:transparent;color:var(--fg);font:inherit;cursor:pointer">Log out</button>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"stage":{"editor":"enum","options":["done","writing"],"default":"done"},"sheet":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513';
+    const theme = this.props.theme || 'light';
+    const writing = this.props.stage === 'writing';
+    return { vars: theme === 'dark' ? D : L, theme, writing, done: !writing, sheet: !!this.props.sheet, placeholder: writing ? 'Writing a reply…' : 'Message the assistant' };
+  }
+}
+</script>
+</body>
+</html>

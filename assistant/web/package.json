@@ -12,7 +12,8 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
-    "check": "biome ci . && tsc -p tsconfig.app.json --noEmit && vitest run"
+    "check": "biome ci . && tsc -p tsconfig.app.json --noEmit && vitest run",
+    "design:screens": "node design/render.mjs"
   },
   "dependencies": {
     "@assistant-ui/react": "0.16.0",
@@ -33,6 +34,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

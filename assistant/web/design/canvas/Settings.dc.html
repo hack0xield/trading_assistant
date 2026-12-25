@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.lbl{font-size:13px;font-weight:500;color:var(--fg)}
+.desc{margin:0;font-size:12px;color:var(--muted)}
+.sel{height:var(--ctl);box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;justify-content:space-between;min-width:240px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);padding:0 10px;font:inherit;cursor:pointer}
+.seg{height:calc(var(--ctl) - 2px);padding:0 16px;border:none;font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="{{vars}};width:{{w}};min-height:{{h}};display:flex;background:var(--bg);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:{{base}};line-height:1.4;font-variant-numeric:tabular-nums">
+
+<sc-if value="{{desktop}}" hint-placeholder-val="{{true}}">
+<aside style="width:260px;flex-shrink:0;display:flex;flex-direction:column;border-right:1px solid var(--border);background:var(--bg)">
+<div style="height:48px;display:flex;align-items:center;padding:0 16px;font-size:14px;font-weight:600;border-bottom:1px solid var(--border)">Trading Assistant</div>
+<nav aria-label="Chats" style="flex:1;display:flex;flex-direction:column;gap:8px;padding:12px 8px">
+<a href="#" style="height:32px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);text-decoration:none;font-weight:500"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6"></path></svg>New chat</a>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px">
+<li><a href="#" style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Run margin_zone_e50 with eurusd_c on 2025 H1</span></a></li>
+<li><a href="#" style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Backtest finished: margin_zone_e50 on GBPUSD</span></a></li>
+<li><a href="#" style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">NFP week: which sessions should I skip?</span></a></li>
+<li><a href="#" style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:4px;color:var(--fg);text-decoration:none"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Why did the stop move to break-even on Tuesday?</span></a></li>
+</ul>
+</nav>
+<div style="border-top:1px solid var(--border);padding:8px;display:flex;align-items:center;gap:4px">
+<span style="flex:1;min-width:0;padding:0 8px;color:var(--muted)">founder</span>
+<a href="#" aria-current="page" style="height:32px;padding:0 10px;border-radius:4px;background:var(--s2);color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;font-weight:500">Settings</a>
+<button style="height:32px;padding:0 10px;border:none;border-radius:4px;background:transparent;color:var(--fg);font:inherit;cursor:pointer">Log out</button>
+</div>
+</aside>
+</sc-if>
+
+<main style="flex:1;min-width:0;display:flex;flex-direction:column;background:var(--surface)">
+<header style="height:48px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:{{headPad}};border-bottom:1px solid var(--border)">
+<sc-if value="{{phone}}" hint-placeholder-val="{{false}}">
+<a href="#" style="height:44px;padding:0 8px;border-radius:4px;color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>Chats</a>
+</sc-if>
+<h1 style="margin:0;font-size:{{headSize}};font-weight:600">Settings</h1>
+</header>
+
+<form style="width:100%;max-width:720px;margin:0 auto;box-sizing:border-box;padding:{{formPad}};display:flex;flex-direction:column;gap:24px">
+<p class="desc" style="font-size:{{descBig}}">How the assistant talks to you. Saved for your account; the next reply in any chat uses them.</p>
+
+<section style="display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:4px">
+<h2 style="margin:0;padding:12px 16px;font-size:14px;font-weight:600;border-bottom:1px solid var(--border)">Assistant</h2>
+<div style="display:grid;grid-template-columns:{{cols}};gap:8px 24px;padding:14px 16px;border-bottom:1px solid var(--border);align-items:center">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="lbl" id="lang">Language</span><p class="desc">The language it writes in, and of the run viewer it links to.</p></div>
+<button type="button" class="sel" aria-labelledby="lang"><span>English</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg></button>
+</div>
+<div style="display:grid;grid-template-columns:{{cols}};gap:8px 24px;padding:14px 16px;border-bottom:1px solid var(--border);align-items:center">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="lbl">Tone</span><p class="desc">How plainly it points out mistakes and broken rules.</p></div>
+<div role="group" aria-label="Tone" style="display:inline-flex;justify-self:start;border:1px solid var(--border2);border-radius:4px;overflow:hidden"><button type="button" class="seg" aria-pressed="false" style="background:var(--surface);color:var(--fg)">Soft</button><button type="button" class="seg" aria-pressed="true" style="background:var(--primary);color:var(--pf);border-left:1px solid var(--border2)">Strict</button></div>
+</div>
+<div style="display:grid;grid-template-columns:{{cols}};gap:8px 24px;padding:14px 16px;border-bottom:1px solid var(--border);align-items:center">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="lbl">Detail</span><p class="desc">How long its replies are unless you ask otherwise.</p></div>
+<div role="group" aria-label="Detail" style="display:inline-flex;justify-self:start;border:1px solid var(--border2);border-radius:4px;overflow:hidden"><button type="button" class="seg" aria-pressed="true" style="background:var(--primary);color:var(--pf)">Short</button><button type="button" class="seg" aria-pressed="false" style="background:var(--surface);color:var(--fg);border-left:1px solid var(--border2)">Detailed</button></div>
+</div>
+<div style="display:grid;grid-template-columns:{{cols}};gap:8px 24px;padding:14px 16px;align-items:center">
+<div style="display:flex;flex-direction:column;gap:2px"><span class="lbl" id="tz">Time zone</span><p class="desc">Times in the chat and in messages it sends first.</p></div>
+<button type="button" class="sel" aria-labelledby="tz"><span>Europe/Kyiv · UTC+02:00</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg></button>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<label for="instr" style="font-size:14px;font-weight:600">Your instructions</label>
+<p class="desc">They come after our default instructions in every chat and can change how the assistant behaves, even replace the default. That is your choice: we test only the default. Only you can change them, here; the assistant can’t.</p>
+<textarea id="instr" rows="{{rows}}" aria-describedby="count" style="resize:vertical;box-sizing:border-box;width:100%;border:1px solid {{taBorder}};border-radius:4px;background:var(--surface);color:var(--fg);padding:10px 12px;font:inherit;font-size:{{input}};line-height:1.5">{{instructions}}</textarea>
+<div style="display:flex;align-items:flex-start;gap:12px">
+<sc-if value="{{over}}" hint-placeholder-val="{{false}}"><p role="alert" style="margin:0;flex:1;color:var(--err);font-size:12px">✕ 112 characters over the limit. Shorten them to save.</p></sc-if>
+<span id="count" style="margin-left:auto;font-size:12px;color:{{countColor}};font-weight:{{countWeight}}">{{count}}</span>
+</div>
+</section>
+
+<sc-if value="{{error}}" hint-placeholder-val="{{false}}">
+<p role="alert" style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px"><span aria-hidden="true">✕</span><span>Could not save: the service did not answer · HTTP 503. Your changes are still here.</span></p>
+</sc-if>
+
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:16px">
+<button type="submit" aria-disabled="{{over}}" style="height:var(--ctl);padding:0 16px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;cursor:pointer;opacity:{{saveOpacity}}">Save</button>
+<button type="button" style="height:var(--ctl);padding:0 12px;border:none;border-radius:4px;background:transparent;color:var(--fg);font:inherit;cursor:pointer">Discard changes</button>
+<span style="color:var(--muted);font-size:12px">{{status}}</span>
+</div>
+</form>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["unsaved","saved","over","error"],"default":"unsaved"},"phone":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--err:#b42318;--errbg:#fdecea';
+    const D = '--bg:#0b0c0e;--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316;--err:#f97066;--errbg:#2c1513';
+    const phone = !!this.props.phone;
+    const state = this.props.state || 'unsaved';
+    const over = state === 'over';
+    const base = 'Talk to me like a trading desk lead: short and direct, no motivational phrases. When I ask about a backtest, start with net P&L and max drawdown, then one sentence on what to change. If I trade inside a high-impact news window, say so first.';
+    const more = ' Before London opens, remind me of my daily loss limit and how much of it is left. When I break one of my rules, name the rule and the trade, then stop: no lecture. On Fridays, ask whether I want a weekly review of my trades, and keep it to five lines unless I ask for more. Never suggest a new strategy unless I ask. If I ask for a backtest without a period, use the last six months and say so. When a result looks too good, say what could be wrong with it before anything else. Keep replies under 120 words by default. Use the same terms as the run viewer.';
+    return {
+      vars: (this.props.theme === 'dark' ? D : L) + ';--ctl:' + (phone ? '44px' : '32px'),
+      phone, desktop: !phone, over, error: state === 'error',
+      w: phone ? '390px' : '1440px', h: phone ? '1300px' : '1000px',
+      base: phone ? '15px' : '13px', input: phone ? '16px' : '14px', descBig: phone ? '14px' : '13px',
+      headPad: phone ? '0 4px' : '0 24px', headSize: phone ? '16px' : '14px',
+      formPad: phone ? '16px 16px 24px' : '32px 0 40px',
+      cols: phone ? 'minmax(0,1fr)' : '280px minmax(0,1fr)',
+      rows: phone ? 12 : 7,
+      instructions: over ? base + more : base,
+      count: over ? '1,612 / 1,500' : '263 / 1,500',
+      countColor: over ? 'var(--err)' : 'var(--muted)', countWeight: over ? 600 : 400,
+      taBorder: over ? 'var(--err)' : 'var(--border2)',
+      saveOpacity: over ? 0.5 : 1,
+      status: { unsaved: 'Unsaved changes', saved: '✓ Saved at 14:52', over: 'Unsaved changes', error: 'Unsaved changes' }[state],
+    };
+  }
+}
+</script>
+</body>
+</html>

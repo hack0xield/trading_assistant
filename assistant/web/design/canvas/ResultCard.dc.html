@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backtest result card</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<article aria-label="Backtest result" style="{{vars}};width:{{w}};box-sizing:border-box;background:var(--surface);color:var(--fg);border:1px solid var(--border2);border-radius:4px;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column">
+
+<div style="padding:12px 16px 10px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;color:{{c.statusColor}}"><span aria-hidden="true">{{c.glyph}}</span><span style="flex:1">{{c.status}}</span><span style="font-weight:400;font-size:11px;color:var(--muted)">{{c.time}}</span></div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span style="font-family:'Geist Mono',monospace;font-size:13px;font-weight:500;overflow-wrap:anywhere">{{c.strategy}}</span><span style="font-size:11px;line-height:18px;padding:0 6px;border:1px solid var(--border2);border-radius:4px;color:var(--fg)">{{c.tier}}</span></div>
+<div style="color:var(--muted);font-size:12px">{{c.meta}}</div>
+</div>
+
+<sc-if value="{{c.isDone}}" hint-placeholder-val="{{true}}">
+<div style="border-top:1px solid var(--border);padding:12px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:500;color:var(--muted)">Net P&amp;L, USD</span><span style="font-size:20px;font-weight:600;color:{{c.netColor}}">{{c.net}}</span></div>
+<dl style="margin:0;display:grid;grid-template-columns:repeat({{cols}},minmax(0,1fr));gap:10px 12px">
+<sc-for list="{{c.stats}}" as="s" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><dt style="font-size:12px;font-weight:500;color:var(--muted)">{{s.label}}</dt><dd style="margin:0;font-size:14px;font-weight:500;color:{{s.color}}">{{s.value}}</dd><sc-if value="{{s.sub}}" hint-placeholder-val="{{false}}"><dd style="margin:0;font-size:11px;color:var(--muted)">{{s.sub}}</dd></sc-if></div>
+</sc-for>
+</dl>
+<sc-if value="{{c.warnings}}" hint-placeholder-val="{{false}}">
+<p style="margin:0;display:flex;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">⚠</span><span>{{c.warnings}}</span></p>
+</sc-if>
+<sc-if value="{{c.reused}}" hint-placeholder-val="{{false}}">
+<p style="margin:0;background:var(--s2);border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-size:12px">{{c.reused}}</p>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{c.isRunning}}" hint-placeholder-val="{{false}}">
+<div style="border-top:1px solid var(--border);padding:12px 16px;display:flex;flex-direction:column;gap:8px">
+<div role="progressbar" aria-label="Backtest progress" aria-valuenow="{{c.pct}}" aria-valuemin="0" aria-valuemax="100" style="height:4px;background:var(--s2);border-radius:4px;overflow:hidden"><div style="height:4px;width:{{c.pctCss}};background:var(--fg)"></div></div>
+<span style="color:var(--muted);font-size:12px">{{c.progressNote}}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{c.isFailed}}" hint-placeholder-val="{{false}}">
+<div style="border-top:1px solid var(--border);padding:12px 16px">
+<p style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">✕</span><span>No price data for XAUUSD before 2025-03-01; the period starts 2025-01-02. <span style="font-family:'Geist Mono',monospace">no_price_data</span></span></p>
+</div>
+</sc-if>
+
+<div style="border-top:1px solid var(--border);padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<span style="flex:1;min-width:0;font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted);overflow-wrap:anywhere">{{c.id}}</span>
+<sc-if value="{{c.link}}" hint-placeholder-val="{{true}}">
+<a href="#" style="height:{{btnH}};padding:0 12px;box-sizing:border-box;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;font-weight:500">Open run ›</a>
+</sc-if>
+</div>
+</article>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["done","warnings","loss","reused","queued","running","failed"],"default":"done"},"phone":{"editor":"boolean","default":false},"$preview":{"width":600,"height":340}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea;--profit:#0b7285;--loss:#c92a2a';
+    const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513;--profit:#3bc9db;--loss:#ff6b6b';
+    const state = this.props.state || 'done';
+    const phone = !!this.props.phone;
+    const base = { strategy: 'margin_zone_e50/eurusd_c', tier: 'rare · 3', meta: 'EURUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:12', id: 'run 20261225-121204-a3f9', link: true, statusColor: 'var(--fg)', glyph: '✓', status: 'Backtest done', isDone: true, isRunning: false, isFailed: false, warnings: '', reused: '' };
+    const stats = (t, w, pf, r, dd, ddu) => [
+      { label: 'Trades', value: t, color: 'var(--fg)', sub: '' },
+      { label: 'Win rate', value: w, color: 'var(--fg)', sub: '' },
+      { label: 'Profit factor', value: pf, color: 'var(--fg)', sub: '' },
+      { label: 'Avg R', value: r, color: 'var(--fg)', sub: '' },
+      { label: 'Max DD', value: dd, color: 'var(--loss)', sub: ddu },
+    ];
+    const good = { net: '+1,284.50', netColor: 'var(--profit)', stats: stats('46', '41.3%', '1.62', '0.38R', '−4.8%', '−486.20 USD') };
+    const C = {
+      done: { ...base, ...good },
+      warnings: { ...base, ...good, warnings: '2 warnings: H4 history starts 2025-01-15, after the period starts; 1 more in the run’s Log.' },
+      loss: { ...base, strategy: 'margin_zone_e50/eurusd_c · stop_points 30', meta: 'EURUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:31', id: 'run 20261225-122915-7c1e', net: '−318.40', netColor: 'var(--loss)', stats: stats('52', '30.8%', '0.84', '−0.09R', '−7.9%', '−812.60 USD') },
+      reused: { ...base, ...good, time: '14:40', reused: 'Same inputs as the run of 2026-12-25 14:12 (UTC+02:00), so it opened that run instead of running again.' },
+      queued: { ...base, glyph: '◌', status: 'Queued · 2nd in line', statusColor: 'var(--fg)', strategy: 'margin_zone_e50/eurusd_c · stop_points 30', time: '14:29', isDone: false, isRunning: true, pct: 0, pctCss: '0%', progressNote: 'Waiting for the backtest ahead of it. Results appear in this chat when it finishes.', id: 'job j_7f3a', link: false },
+      running: { ...base, glyph: '◌', status: 'Running · 46%', statusColor: 'var(--fg)', strategy: 'margin_zone_e50/eurusd_c · stop_points 30', time: '14:29', isDone: false, isRunning: true, pct: 46, pctCss: '46%', progressNote: '3 of 6 months simulated · updated 14:30:12. Results appear in this chat when it finishes.', id: 'job j_7f3a', link: false },
+      failed: { ...base, glyph: '✕', status: 'Backtest failed', statusColor: 'var(--err)', strategy: 'margin_zone_e50/xauusd_a', meta: 'XAUUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:35', isDone: false, isFailed: true, id: 'job j_9c21', link: false },
+    };
+    return { vars: (this.props.theme === 'dark' ? D : L), c: C[state] || C.done, w: phone ? '366px' : '560px', cols: phone ? 3 : 5, btnH: phone ? '44px' : '32px' };
+  }
+}
+</script>
+</body>
+</html>
