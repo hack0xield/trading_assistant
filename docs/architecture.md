@@ -6,13 +6,15 @@ The product and its overall structure: projects and module boundaries, contracts
 
 ```mermaid
 flowchart LR
-    TR["Trader"] -- chat app --> AG["assistant<br/>OpenClaw (A0.2)"]
+    TR["Trader"] -- "chat app, HTTPS" --> PX["proxy<br/>Caddy, 80 and 443"]
+    PX -- CHAT_HOST --> AG["assistant<br/>OpenClaw (A0.2)"]
     AD["Founder"] -- "web UI, bt CLI" --> BT
     AG -- "REST API / MCP" --> BT["backtester"]
     BT -- bridge --> MT5["MT5 terminal under Wine<br/>one demo account"]
     AG -- "read-only, investor password" --> SRC["account monitoring source (A0.4)"]
     BT --> UI["web UI<br/>run links with run ID"]
-    ANY["Anyone with the link"] --> UI
+    ANY["Anyone with the link"] -- PUBLIC_HOST --> PX
+    PX -- PUBLIC_HOST --> UI
 ```
 
 - **1.1** Two standalone Python projects, each with its own dependencies, tests, Docker setup and deploy.
@@ -27,8 +29,10 @@ flowchart LR
 v2/
 ├── docs/                architectural spec, roadmaps, feature specs (docs/README.md §1)
 ├── backtester/          project 1
-└── assistant/           project 2
+├── assistant/           project 2
+└── proxy/               the public HTTPS proxy (1.8)
 ```
+- **1.8** **`proxy`**: a third standalone project, no Python package, that owns ports 80 and 443 on a target: one Caddy that serves `PUBLIC_HOST` for `backtester` and `CHAT_HOST` for `assistant`, with its own compose file, scripts and target file, so neither app's stop or failed deploy takes the other's address down. It imports neither app (`A0-skeleton` D-1).
 
 ## 2. Tech stack and common rules
 
@@ -97,8 +101,8 @@ flowchart LR
 - **6.7** Companion commands: `./status.sh <target>`, `./logs.sh <target>`, `./stop.sh <target>`, `./backup.sh <target>`, `./restore.sh <target> <snapshot|latest> <dir>` (B1-run-store D-8).
 - **6.8** Server bootstrap script for a fresh machine (Docker, firewall, user).
 - **6.9** `bt` runs in the Linux-side `backtester` image as the `app` service, `docker compose run --rm app bt …`, on the compose network, so the bridge stays unpublished (B0-mt5-bridge D-6). The same image runs the long-running `api` service: REST, health and MCP under `uvicorn` (B0-deploy-skeleton D-1), and the long-running `refdata` service: the daily instrument specs snapshot, healthy only after a snapshot within 25 h (B1-reference-data D-7, D-13), then the `trading_calendar` rebuild once the last ended month is not covered (B1-market-data D-10), the long-running `worker` service, which computes historical jobs from the SQLite `jobs` table, one child process per job (B4-jobs D-1), and the long-running `live` service, which runs every live and signal run from the SQLite `live_runs` table, one child process per run, and resumes them after a restart (B3-live-runner D-2). When the target file sets `BACKUP_DIR`, the same image also runs the long-running `backup` service (compose profile `backup`, uid 10001): a daily `restic` backup at 03:00 `Europe/Kyiv` into a repository at `BACKUP_DIR` on the host, outside the Docker volumes (B1-run-store D-7, D-10).
-- **6.10** **[P]** Published ports bind to `127.0.0.1` on every target, except the `proxy` service's 80 and 443 where the target file sets `PUBLIC_HOST` (`B2-run-viewer` D-2). The proxy (Caddy, a Let's Encrypt certificate for `PUBLIC_HOST`) has two modes, picked by `PUBLIC_ACCESS` in the target file at deploy (`B6-open-access` D-1). `open` passes every request to `api` unchanged, so every endpoint, writes and MCP included, is public. `read-only`, empty or absent passes only `GET` and `HEAD` for an allowlist of paths: the web UI, the run and strategy read endpoints (with a running run's update stream, `GET /api/v1/runs/{run_id}/stream`, passed unbuffered, `B3-live-view` D-2), `strategy-types` and the data endpoints `/api/v1/data` and `/api/v1/data/*` (`B2-data-view` D-2). In `read-only`, every write, MCP, health and the `mt5` endpoints stay private, so an endpoint a later spec adds stays private until that spec opens it. The founder reaches them through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Run links take their base from `WEB_BASE_URL` in the target file: `https://<PUBLIC_HOST>` where it is set, else `http://localhost:8000` (B1-minimal-chart D-5, `B2-run-viewer` D-2).
-- **6.11** `backtester` and `assistant` meet on the external Docker network `trading`, which `backtester`'s `deploy.sh` creates when missing and never changes, and `assistant`'s deploy joins (A1.2). `backtester`'s `api` joins it as `backtester` (`http://backtester:8000`, REST and MCP), and `worker`, which sends the webhook, joins it so `AGENTS_WEBHOOK_URL` can name an `assistant` container. Nothing is published on the host for it (`B4-mcp` D-6).
+- **6.10** **[P]** Published ports bind to `127.0.0.1` on every target, except 80 and 443 of the `proxy` project (1.8), which publishes them where its target file sets `PUBLIC_HOST`, `CHAT_HOST` or both, with a Let's Encrypt certificate for each (`B2-run-viewer` D-2, `A0-skeleton` D-1). For `CHAT_HOST` it passes every request to `assistant` but `/api/health`, which gets 404. For `PUBLIC_HOST` it has two modes, picked by `PUBLIC_ACCESS` in `proxy`'s target file at deploy (`B6-open-access` D-1); `backtester`'s target file keeps `PUBLIC_HOST` for `WEB_BASE_URL` and its MCP host check. `open` passes every request to `api` unchanged, so every endpoint, writes and MCP included, is public. `read-only`, empty or absent passes only `GET` and `HEAD` for an allowlist of paths: the web UI, the run and strategy read endpoints (with a running run's update stream, `GET /api/v1/runs/{run_id}/stream`, passed unbuffered, `B3-live-view` D-2), `strategy-types` and the data endpoints `/api/v1/data` and `/api/v1/data/*` (`B2-data-view` D-2). In `read-only`, every write, MCP, health and the `mt5` endpoints stay private, so an endpoint a later spec adds stays private until that spec opens it. The founder reaches them through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <ssh alias>`), since there is no login (5.2). Run links take their base from `WEB_BASE_URL` in the target file: `https://<PUBLIC_HOST>` where it is set, else `http://localhost:8000` (B1-minimal-chart D-5, `B2-run-viewer` D-2).
+- **6.11** `backtester` and `assistant` meet on the external Docker network `trading`, which the `deploy.sh` of `backtester`, `assistant` and `proxy` each creates when missing and never changes, so each deploys alone and in any order (`A0-skeleton` D-5). `assistant` joins it as `assistant` (`http://assistant:8000`, `A0-skeleton` D-3), and `proxy` joins it to reach both apps. `backtester`'s `api` joins it as `backtester` (`http://backtester:8000`, REST and MCP), and `worker`, which sends the webhook, joins it so `AGENTS_WEBHOOK_URL` can name an `assistant` container. Nothing is published on the host for it (`B4-mcp` D-6).
 
 ## 7. Invariants
 

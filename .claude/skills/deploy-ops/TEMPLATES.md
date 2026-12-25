@@ -138,8 +138,11 @@ The web UI adds a Node stage before the final one (`react-spa`, "Serving and dep
 docker exec backtester-app-1 \
   python -c "import sqlite3; s=sqlite3.connect('/data/db/backtester.db'); d=sqlite3.connect('/data/db/backup/backtester.db'); s.backup(d); d.close()"
 v=/var/lib/docker/volumes
-restic backup "$v/backtester_db/_data/backup" "$v/backtester_runs/_data" "$v/backtester_cache/_data"
-restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+# restic records the hostname (a new container ID per container) and `forget` groups by host and
+# paths by default, so a new container or a changed path list starts a group that is never pruned.
+# A fixed host per project, and `--group-by ''` (one group: the repository is the project's own).
+restic backup --host backtester "$v/backtester_db/_data/backup" "$v/backtester_runs/_data" "$v/backtester_cache/_data"
+restic forget --group-by '' --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
 ```
 
 Python's `sqlite3.Connection.backup` does what the `sqlite3` CLI's `.backup` does, and the slim image has no CLI. Restic reads the volumes from the host, so the job runs as root. Where restic sends the data, and how long it keeps it, is decided in the B1.30 spec.

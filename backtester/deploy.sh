@@ -102,12 +102,6 @@ done
 for service in "${build[@]}"; do
     APP_TAG=$app_tag MT5_TAG=$mt5_tag dc build "$service"
 done
-# The proxy image only adds deploy/Caddyfile to the pinned Caddy image: rebuilt on every deploy, so
-# a changed Caddyfile can't stay behind; an unchanged one keeps the cached image and its container.
-if [[ -n $PUBLIC_HOST ]]; then
-    dc build proxy
-fi
-
 # The backup repository's folder, owned by the `backup` service's uid (B1-run-store D-10).
 if [[ -n $BACKUP_DIR ]]; then
     d run --rm --pull never --network none --user 0 -v "$BACKUP_DIR:/backup" --entrypoint sh \
@@ -126,7 +120,7 @@ not_healthy() {
     local service cid health
     echo "services not healthy within $WAIT_TIMEOUT s; containers left running"
     dc ps -a
-    for service in mt5 api refdata worker live ${BACKUP_DIR:+backup} ${PUBLIC_HOST:+proxy}; do
+    for service in mt5 api refdata worker live ${BACKUP_DIR:+backup}; do
         cid=$(dc ps -a -q "$service") || cid=
         cid=${cid%%$'\n'*}
         health=
@@ -144,13 +138,10 @@ not_healthy() {
 dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT" || not_healthy
 healthy_restarts=$(restarts)
 
-# Containers of a profile the target file turns off, such as `backup` once BACKUP_DIR is emptied:
-# `up --remove-orphans` leaves them running on an old image. Their data stays.
-off=()
-[[ -n $BACKUP_DIR ]] || off+=(backup)
-[[ -n $PUBLIC_HOST ]] || off+=(proxy)
-if ((${#off[@]})); then
-    dc rm -s -f "${off[@]}" >/dev/null
+# `backup` of a target that emptied BACKUP_DIR: `up --remove-orphans` leaves a service of a profile
+# that is off running on an old image. Its data stays.
+if [[ -z $BACKUP_DIR ]]; then
+    dc rm -s -f backup >/dev/null
 fi
 
 # Prune: keep the 3 newest tags of each image, never one a container uses (AC-11).

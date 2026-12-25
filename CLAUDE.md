@@ -10,6 +10,7 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `backtester/`: MT5 access, strategy runner (historical backtests and live demo), web UI (the main interface), REST API and MCP.
 - `backtester/strategies/<type>/<name>.json`: strategy configs. Each strategy type is one Python class with a pydantic schema.
 - `assistant/`: the assistant: agent loop, login, web chat app. It reaches `backtester` only through the API/MCP.
+- `proxy/`: the one public HTTPS entry on a target (Caddy on 80 and 443) for `backtester`'s `PUBLIC_HOST` and the chat's `CHAT_HOST`; its own deploy and target file (`A0-skeleton` D-1).
 - `<project>/deploy/targets/<target>.env`: per-target deploy settings and secrets (git-ignored).
 - `docs/`: the architectural spec. `product.md` (BIZ) and `product-backtester.md` (BTS): what the product does and for whom. `architecture.md` (ARCH): module boundaries, contracts, data flow, stack, deploy, invariants. `glossary.md`. `roadmap.md` (order, stage status) and `roadmap-backtester.md`, `roadmap-assistant.md` (stage items, "Done when"). `guides/`: how-to guides. Conventions: the `sdd` plugin's `docs/conventions.md` (`conventions <n.n>`), and this repo's overlay `docs/README.md` (layout and project specifics).
 - `docs/specs/<project>/`: one folder per project (`backtester`, `assistant`). `main-spec.md` says how the project is built and lists its building blocks; `<stage-id>-<slug>/` holds one feature per folder. `spec.md` (what and why, permanent) and `plan.md` (how, temporary). Templates come from the `sdd` plugin.
@@ -19,8 +20,8 @@ Pin versions in each project's `pyproject.toml`, not here.
 - `.claude/skills/`: project skills and when each applies (`README.md`).
 
 ## Commands
-There is no root workspace, so `cd backtester` or `cd assistant` first.
-- Install: `uv sync` · test: `uv run pytest` · lint and format: `uv run ruff check --fix . && uv run ruff format .`, plus `uv run lint-imports` in `backtester`
+There is no root workspace, so `cd backtester`, `cd assistant` or `cd proxy` first.
+- Install: `uv sync` · test: `uv run pytest` · lint and format: `uv run ruff check --fix . && uv run ruff format .`, plus `uv run lint-imports` in `backtester` and `assistant`
 - Check: `./check.sh` is the fast gate, `./check.sh --full` the full tier; run single tests while iterating
 - Deploy and ops: `./deploy.sh <target>` · `./status.sh <target>` · `./logs.sh <target>` · `./stop.sh <target>` (`<target>` is `local` or `server`)
 - Backtest: `uv run bt run strategies/<type>/<name>.json --from YYYY-MM-DD --to YYYY-MM-DD`

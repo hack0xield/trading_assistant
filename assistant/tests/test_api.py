@@ -1,0 +1,180 @@
+"""The service: health, version, startup, request log and chat app (A0-skeleton AC-5–AC-10)."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from assistant.entrypoints.api import create_app
+
+NOW = datetime(2026, 1, 10, 12, 30, 5, 250_000, tzinfo=UTC)
+
+
+def answering(status: int) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda request: httpx.Response(status, json=[])
+
+
+def refused(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("refused", request=request)
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Callable[..., TestClient]:
+    def make(handler=None, **settings) -> TestClient:
+        settings.setdefault("db_path", tmp_path / "assistant.sqlite3")
+        settings.setdefault("web_dist", tmp_path / "dist")
+        app = create_app(
+            version="abc1234",
+            backtester_url="http://backtester:8000",
+            backtester_transport=httpx.MockTransport(handler or answering(200)),
+            now=lambda: NOW,
+            **settings,
+        )
+        return TestClient(app)
+
+    return make
+
+
+def test_health_is_ok_and_reads_the_backtester_without_mt5(client) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(f"{request.method} {request.url}")
+        return httpx.Response(200, json=[])
+
+    response = client(handler).get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "version": "abc1234",
+        "db": "ok",
+        "backtester": "ok",
+    }
+    assert asked == ["GET http://backtester:8000/api/v1/strategy-types"]
+
+
+@pytest.mark.parametrize("fault", ["read-only", "removed"])
+def test_health_is_degraded_when_the_store_cannot_be_written(
+    client, tmp_path: Path, fault: str
+) -> None:
+    api = client()
+    db = tmp_path / "assistant.sqlite3"
+    if fault == "read-only":
+        db.chmod(0o400)
+    else:
+        db.unlink()
+
+    response = api.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "degraded",
+        "version": "abc1234",
+        "db": "error",
+        "backtester": "ok",
+    }
+
+
+@pytest.mark.parametrize("handler", [refused, answering(302), answering(500)])
+def test_a_backtester_that_does_not_answer_2xx_is_unreachable(client, handler) -> None:
+    response = client(handler).get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["backtester"] == "unreachable"
+
+
+@pytest.mark.slow
+def test_a_backtester_slower_than_2_s_is_unreachable(client) -> None:
+    async def hang(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(10)
+        return httpx.Response(200)
+
+    started = time.monotonic()
+    response = client(hang).get("/api/health")
+
+    assert response.json()["backtester"] == "unreachable"
+    assert 2 <= time.monotonic() - started < 4
+
+
+def test_version(client) -> None:
+    assert client().get("/api/version").json() == {"version": "abc1234"}
+
+
+def test_startup_fails_and_logs_the_path_when_the_store_cannot_be_opened(
+    client, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = tmp_path / "missing" / "assistant.sqlite3"
+
+    with pytest.raises(SystemExit) as stop:
+        client(db_path=db)
+
+    assert stop.value.code == 1
+    line = json.loads(capsys.readouterr().err)
+    assert line["level"] == "ERROR"
+    assert str(db) in line["message"]
+
+
+@pytest.mark.slow
+def test_startup_under_uvicorn_exits_non_zero(tmp_path: Path) -> None:
+    db = tmp_path / "missing" / "assistant.sqlite3"
+
+    done = subprocess.run(
+        [sys.executable, "-m", "uvicorn", "--factory", "assistant.entrypoints.api:create_app",
+         "--port", "0"],
+        env={**os.environ, "ASSISTANT_DB": str(db)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )  # fmt: skip
+
+    assert done.returncode != 0
+    assert str(db) in done.stderr
+
+
+def test_each_request_writes_one_json_log_line_without_its_contents(
+    client, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = client()
+    api.cookies.set("session", "secret-cookie")
+    capsys.readouterr()
+
+    api.post("/api/nothing?q=secret-query", content="secret-body", headers={"X-K": "secret-head"})
+
+    out = capsys.readouterr().out
+    assert "secret" not in out
+    (line,) = [json.loads(x) for x in out.splitlines()]
+    assert isinstance(line.pop("ms"), int)
+    assert line == {
+        "time": "2026-01-10T12:30:05.250Z",
+        "method": "POST",
+        "path": "/api/nothing",
+        "status": 404,
+    }
+
+
+def test_chat_app_is_served_from_its_build_folder(client, tmp_path: Path) -> None:
+    (tmp_path / "dist" / "assets").mkdir(parents=True)
+    (tmp_path / "dist" / "index.html").write_text("<title>Trading Assistant</title>")
+    (tmp_path / "dist" / "assets" / "app.js").write_text("console.log(1)")
+    (tmp_path / "secret.txt").write_text("outside")
+    api = client()
+
+    page = api.get("/")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert page.headers["cache-control"] == "no-cache"
+    assert "Trading Assistant" in page.text
+    assert api.get("/assets/app.js").text == "console.log(1)"
+    assert api.get("/%2e%2e/secret.txt").status_code == 404
+    assert api.get("/api/version").status_code == 200

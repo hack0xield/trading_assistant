@@ -38,6 +38,13 @@ HEALTHY_WITHIN = 180.0  # seconds
 NO_REPOSITORY = 10  # `restic cat config` exit code: the repository does not exist
 KEEP = ("--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6")  # AC-43
 EXCLUDES = ("--exclude", ".partial", "--exclude", "*.tmp")  # AC-42
+# restic records the hostname, a new container ID for the `backup` service after each redeploy
+# and for each `./backup.sh` run, and `forget` groups by host and paths by default, so AC-43's
+# retention never spanned containers (A0-skeleton D-6). Snapshots now carry a fixed host, and
+# `forget` puts all of the repository's snapshots in one group (an empty `--group-by`), so those
+# older containers took, or of an older set of paths, are pruned too (AC-60).
+HOST = ("--host", "backtester")
+GROUP = ("--group-by", "")
 USAGE = (
     "usage: python -m backtester.entrypoints.backup "
     "[--once | --status | --health | --restore <snapshot|latest> <dir>]"
@@ -128,6 +135,7 @@ class Job:
         out = self.restic_ok(
             "backup",
             "--json",
+            *HOST,
             *EXCLUDES,
             str(self.runs_dir),
             str(self.datasets_dir),
@@ -145,7 +153,7 @@ class Job:
                 snapshot = str(message.get("snapshot_id", ""))
         if not snapshot:
             raise BackupError("restic backup printed no snapshot")
-        self.restic_ok("forget", *KEEP, "--prune")
+        self.restic_ok("forget", *GROUP, *KEEP, "--prune")
         return snapshot
 
     def repository_bytes(self) -> int:

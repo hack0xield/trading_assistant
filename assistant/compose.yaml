@@ -1,0 +1,103 @@
+# The assistant stack (A0-skeleton). Every service runs the `current` tag; deploy.sh moves it to
+# the tag of the deployed commit and builds with APP_TAG set.
+name: assistant
+
+services:
+  # The chat app, its API and the health endpoint. On `trading` it answers as
+  # http://assistant:8000 (D-3), a name the proxy and `backtester` use.
+  assistant:
+    image: assistant-app:current
+    build: &app-build
+      context: .
+      args:
+        APP_VERSION: ${APP_TAG:-dev}
+      tags:
+        - assistant-app:${APP_TAG:-dev}
+      labels: # deploy.sh prunes untagged images by it; compose labels no image it builds
+        assistant.image: app
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    mem_limit: 512m # the server's memory is shared with the backtester stack (spec 7.1)
+    command:
+      - uvicorn
+      - --factory
+      - assistant.entrypoints.api:create_app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-access-log
+      - --timeout-graceful-shutdown
+      - "20"
+    environment:
+      TZ: UTC
+      # The public address of the chat; nothing reads it until the login exists.
+      CHAT_BASE_URL: ${CHAT_BASE_URL:-}
+    ports:
+      - "127.0.0.1:${ASSISTANT_PORT:-8100}:8000" # the public way in is the proxy, over `trading`
+    volumes:
+      - type: volume
+        source: db
+        target: /app/data/db
+    networks:
+      default:
+      trading:
+        aliases: [assistant]
+    healthcheck: # 503 while the store cannot be written; an unreachable backtester stays 200
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request as u; sys.exit(u.urlopen('http://127.0.0.1:8000/api/health', timeout=8).status != 200)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # The daily backup of the store into a restic repository at BACKUP_DIR on the host (AC-33, D-4).
+  # In the `backup` profile, which deploy.sh turns on only when the target file sets BACKUP_DIR.
+  # uid 10001 like the service: a root process would create a root-owned -shm or -wal next to the
+  # database and lock the service out of it. `db` is read-write because SQLite's backup API needs
+  # it.
+  backup:
+    profiles: [backup]
+    image: assistant-app:current
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    stop_grace_period: 30s
+    command: ["python", "-m", "assistant.entrypoints.backup"]
+    environment:
+      TZ: UTC
+      RESTIC_REPOSITORY: /backup
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-} # empty while the profile is off; restic then fails loudly
+    volumes:
+      - type: volume
+        source: db
+        target: /app/data/db
+      - type: bind # the placeholder only lets the file parse while the profile is off
+        source: ${BACKUP_DIR:-/nonexistent-backup-dir}
+        target: /backup
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-m", "assistant.entrypoints.backup", "--health"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+# `trading` is created by deploy.sh and shared with the backtester and proxy projects, so compose
+# never creates, removes or renames it (D-5).
+networks:
+  default: {}
+  trading:
+    external: true
+    name: trading
+
+volumes:
+  db: # the SQLite store

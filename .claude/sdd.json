@@ -19,6 +19,12 @@
       }
     },
     "assistant": {
+      "adapter": "python-uv",
+      "parts": {
+        "web": {"adapter": "node-biome-vitest"}
+      }
+    },
+    "proxy": {
       "adapter": "python-uv"
     }
   },

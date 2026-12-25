@@ -27,7 +27,7 @@ Stages for project 2, `assistant`. Requirements are in [product.md](product.md) 
 - **A0.5** Economic calendar: pick the data source, then fetch and store the calendar in `assistant` for the morning brief and news warnings. `assistant` owns it; `backtester` holds none (ARCH-5.5).
 - **A0.6** Project skeleton and deploy, using the same `deploy.sh <target>` approach.
 - **A0.7** **[P]** Agent skills:
-  - **A0.7.1** Project skill for the runtime: the agent loop on the Claude API (streaming, thinking, prompt caching, user profiles), the model interface, the assistant-ui chat app, proactive messages.
+  - **A0.7.1** *Dropped 2026-12-25: the vendored skills of A0.7.2 and the `A0-runtime` spec already hold what a project skill for the runtime would say; one is written only if implementing shows a gap (`A0-skeleton` 3.9).*
   - **A0.7.2** Reuse installed skills: `claude-api`; the `assistant-ui` and `aui-*` skills for the chat app; `mcp-builder` for the `backtester` tools the assistant calls; `skill-creator` for the assistant's own skills (`SKILL.md` format). No third-party skills in the assistant itself; the vendored skills in `.claude/skills/` are for development only.
 
 **Done when:** **[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats.
