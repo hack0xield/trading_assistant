@@ -1,6 +1,6 @@
 # A0: economic calendar: pick a free source, fetch it daily and store it in `assistant`
 
-- Status: draft
+- Status: in progress
 - Stage: `A0.5`
 - Sources: founder's interview (2026-12-25); `roadmap-assistant.md` A0.5, A3.1, A3.2; BIZ-2.2.7, BIZ-2.4, BIZ-4.1–4.3, BIZ-10.4; ARCH-5.5, ARCH-7.6; `assistant/main-spec` block 4, 2.4, 2.6, 3.4.1, 3.4.2, 4.3.1, 4.8.1, 4.8.2, D-5, D-8, 7.4; `B1-reference-data` D-1 (no economic calendar in `backtester`); `A0-skeleton` AC-23, AC-24, AC-28–AC-30, AC-33 (`status.sh`, `asst.sh`, target files, backup); `B0-data-sources` D-3, D-4 (spike pattern); Forex Factory forum thread on the feed's limits, financecalendar.com API page, MQL5 calendar docs, Forex Factory's `ff_calendar_thisweek.json` and `ff_calendar_nextweek.json` (read 2026-12-25)
 - Supersedes: —
@@ -75,7 +75,7 @@
 
 - **AC-22** The guide shall list, one line each, the options not tried hands-on: the MQL5 calendar through our terminal (3.6) and the paid sources of 3.5, each with its price as read and why it was not chosen.
 - **AC-23** The guide shall state, for at least one US release scheduled at 08:30 New York time, the UTC time `asst calendar list` shows for it, and whether that is 12:30 or 13:30 UTC as US daylight saving time requires on that date.
-- **AC-24** The guide shall state which calendar, if any, the news rule of the founder's prop firm names, and whether its impact levels match the chosen source's (BIZ-2.4).
+- **AC-24** The guide shall state which calendar, if any, FTMO's public news rule names, and whether its impact levels match the chosen source's (BIZ-2.4). FTMO stands in for the traders' prop firms: the founder has none, and FTMO is one of the most widely used (founder, 2026-12-25).
 
 ### Holidays and placeholder times
 
@@ -107,7 +107,7 @@
 
 - 8.1 Calendar events — [external: the source chosen by D-1, 1–2 requests per fetch **[P]** (current and next week), one fetch a day and one more when the stored week ends, plus at most one an hour while the source fails or still serves the ended week (AC-5); a few dozen manual fetches during the spike]
 - 8.2 Price, terms, rate limits and fields of the sources in AC-1 and AC-22 — [external: their web pages, read once during the spike]
-- 8.3 The founder's prop firm and its news rule (AC-24) — [external: named by the founder when the spike starts, its rules read from the firm's pages]
+- 8.3 FTMO's news rule (AC-24) — [external: FTMO's public pages, read during the spike]
 - 8.4 `asst` CLI, `./asst.sh`, `./status.sh`, health, target files, SQLite store and daily backup — [reused: `A0-skeleton` AC-23, AC-24, AC-29, AC-30, AC-33]
 - 8.5 Display in the caller's time zone — [reused: `A0-skeleton` AC-23]
 
