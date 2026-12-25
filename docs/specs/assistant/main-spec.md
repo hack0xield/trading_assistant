@@ -77,11 +77,11 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `domain/context` | domain | calendar events, market dates, news windows | `window(events, t, rules)` |
 | `domain/messages` | domain | chat, message, proactive message, dedupe, fact bundle | value types |
 | `domain/usage` | domain | usage ledger entry, purpose, price table | `cost(usage, prices)` |
-| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `CalendarSource`, `Store` | one function per use case |
+| `app/usecases` | app | log in, chat turn (the agent loop), connect account, sync account state, handle event, build brief, send message; ports `Model`, `Backtester`, `Store` | one function per use case |
 | `adapters/model` | adapters | Anthropic, OpenRouter and the scripted fake | satisfies `Model` |
 | `adapters/backtester` | adapters | REST client from `backtester/contract/v1.json`, MCP client from `mcp-v1.json` | satisfies `Backtester` |
 | `adapters/accounts` | adapters | Myfxbook client of the account source (`A0-account-source` D-1) | plain client; an `AccountSource` port only when a second source is added (8.5.5, ARCH-4.3) |
-| `adapters/calendar` | adapters | client of the A0.5 source | satisfies `CalendarSource` |
+| `adapters/calendar` | adapters | client of the A0.5 source (`A0-calendar` D-1) | plain client; a `CalendarSource` port only when a second source is added (ARCH-4.3) |
 | `adapters/store` | adapters | SQLite | satisfies `Store` |
 | `entrypoints/*` | entrypoints | chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root | processes (4.2) |
 
