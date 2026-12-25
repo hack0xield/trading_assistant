@@ -1,8 +1,0 @@
-local
-http://127.0.0.1:8000/
-
-server
-ssh -N -L 8001:127.0.0.1:8000 vultr-trading-app
-http://127.0.0.1:8001/strategies
-
-https://104.156.255.219.sslip.io
