@@ -1,0 +1,9 @@
+# The app image needs only the project and the chat app's sources; the image builds it itself.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!web/
+web/node_modules
+web/dist
+**/__pycache__

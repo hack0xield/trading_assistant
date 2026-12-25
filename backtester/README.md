@@ -28,7 +28,7 @@ This file is for running and operating the project: layout, env vars, commands, 
 | `atr_zone_e50` type, Wilder ATR, ATR ZigZag | [B1-atr-zone-e50](../docs/specs/backtester/B1-atr-zone-e50/spec.md) |
 | `atr_zone_e50` v2: several positions, anchor-update filter, Variant D configs | [B1-atr-zone-e50-variant-d](../docs/specs/backtester/B1-atr-zone-e50-variant-d/spec.md) |
 | Shared indicators, filters, sizing, exits; `bt new-type` | [B1-shared-parts](../docs/specs/backtester/B1-shared-parts/spec.md) |
-| Runs page and run viewer, public `proxy` | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
+| Runs page and run viewer, public address | [B2-run-viewer](../docs/specs/backtester/B2-run-viewer/spec.md) |
 | Run log, run tables, Run details, deleting a run | [B2-run-panels](../docs/specs/backtester/B2-run-panels/spec.md) |
 | Merged trade markers, refused orders | [B6-crowded-markers](../docs/specs/backtester/B6-crowded-markers/spec.md) |
 | Chart jumps to a row | [B6-chart-jumps](../docs/specs/backtester/B6-chart-jumps/spec.md) |
@@ -82,8 +82,8 @@ flowchart LR
   app --> vols[("volumes: price-cache, datasets,<br/>db, runs, mt5-terminal")]
   api -->|"runs, price-cache, datasets read-only;<br/>db opened read-only"| vols
   client["browser, MCP client"] -->|"SSH tunnel to 127.0.0.1:8000"| api
-  public["browser, phone, MCP client"] -->|"HTTPS :443"| proxy["proxy: Caddy, when PUBLIC_HOST is set"]
-  proxy -->|"open: every request;<br/>read-only: GET and HEAD on allowlisted paths"| api
+  public["browser, phone, MCP client"] -->|"HTTPS :443"| proxy["proxy project (../proxy): Caddy"]
+  proxy -->|"trading network: backtester:8000;<br/>open: every request; read-only: GET and HEAD on allowlisted paths"| api
   assistantc["assistant containers"] -->|"trading network: backtester:8000"| api
 ```
 
@@ -93,7 +93,7 @@ flowchart LR
 - `worker`: runs the queued jobs of `POST /api/v1/jobs`, up to `JOB_WORKERS` at once, each as a child process `python -m backtester.entrypoints.job_run`; pushes stored events to `AGENTS_WEBHOOK_URL` ([B4-jobs](../docs/specs/backtester/B4-jobs/spec.md)). Health: `python -m backtester.entrypoints.worker --health` (heartbeat under 60 s old).
 - `live`: runs every live and signal run from the SQLite `live_runs` table, each as a child process `python -m backtester.entrypoints.live --run <id>`; claims runs `bt live start` adds, restarts a child that dies, and resumes running runs after a restart ([B3-live-runner](../docs/specs/backtester/B3-live-runner/spec.md)). Health: `python -m backtester.entrypoints.live --health` (heartbeat under 60 s old). Not on the `trading` network; no memory hold.
 - `backup`: only when `BACKUP_DIR` is set; daily at 03:00 `Europe/Kyiv`.
-- `proxy`: only when `PUBLIC_HOST` is set (compose profile `public`); Caddy on ports 80 and 443 of every interface, certificate in the `caddy-data` volume, rules in `deploy/Caddyfile`; its mode comes from `PUBLIC_ACCESS`. Healthy once a certificate for `PUBLIC_HOST` is on disk.
+- The public HTTPS proxy is no service of this project: the `proxy` project ([`../proxy/README.md`](../proxy/README.md)) serves `PUBLIC_HOST` and reaches `api` over `trading`. A `proxy` container left from an earlier deploy is removed by the next `deploy.sh`; the old `caddy-data` volume stays unused.
 - `app`: no daemon; `bt` runs in it through `./bt.sh`.
 
 ## API
@@ -101,7 +101,7 @@ flowchart LR
 REST under `/api/v1`. Every endpoint, its parameters and its answers are in the OpenAPI schema, `web/openapi.json`; behaviour and errors are in the spec that added it (Specs above).
 
 - `GET /api/v1/health`: 200 while the bridge answers, the terminal is connected and the account is demo; 503 with a `reason` otherwise. The `api` health check uses it.
-- Tunnel only: the job endpoints, the event feed, saving a config, deleting a run and `GET /api/v1/access`. The public `proxy` passes only `GET` and `HEAD` on allowlisted paths.
+- Tunnel only: the job endpoints, the event feed, saving a config, deleting a run and `GET /api/v1/access`. In `read-only` mode the public proxy passes only `GET` and `HEAD` on allowlisted paths.
 - `/mcp`: tools over `/api/v1` endpoints; the job's requester is the MCP request's `X-Requester` header. Add it through a tunnel: `claude mcp add --transport http backtester http://127.0.0.1:8000/mcp --header "X-Requester: <id>"`; on the `trading` network: `http://backtester:8000/mcp`.
 - `contract/v1.json` (the agent-facing API, frozen as v1) and `contract/mcp-v1.json` (the MCP tool set): `uv run python -m backtester.entrypoints.contract` compares both with the code; `--write` rewrites them after additions and writes neither when either breaks.
 - Logs: one JSON line per request on stdout; library logs as JSON on stderr.
@@ -114,13 +114,12 @@ In `deploy/targets/<target>.env`: copy `<target>.env.example`, `chmod 600`. The 
 - `SSH_TARGET`: an alias in `~/.ssh/config`; required for any target but `local`.
 - `API_PORT`: host port of the API on `127.0.0.1`, default 8000. `WAIT_TIMEOUT`: seconds `deploy.sh` waits for healthy services, default 300.
 - `WEB_BASE_URL`: base of the run links `bt` prints and the API answers: `https://<PUBLIC_HOST>` where `PUBLIC_HOST` is set, else `http://localhost:8000`. Required.
-- `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`); turns on the `proxy` service and opens 80 and 443.
-- `PUBLIC_ACCESS`: the proxy's mode where `PUBLIC_HOST` is set: `open` passes every request, writes and MCP included; `read-only` or empty passes only the read allowlist. Any other value stops `deploy.sh`.
+- `PUBLIC_HOST`: optional host name (`<server-ip>.sslip.io` on `server`, empty on `local`), the same as in `proxy`'s target file; sets `WEB_BASE_URL`'s host and the MCP host check. `PUBLIC_ACCESS` now lives in `proxy`'s target file; here it is ignored.
 - `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`: the demo account; all required. `local` and `server` use different demo accounts. The `app` and `api` services never get `MT5_PASSWORD`; `api` gets the login and server for the runs it starts.
 - `RUN_MEMORY_MIB`: optional; the memory in MiB one `bt run` or `bt rerun` may use on the target (8192 on `local`, 2300 on `server`). `bt` warns before a run estimated above it and waits while other runs and jobs hold the memory; empty or missing means no check for `bt`. Required by the `worker`, which does not start without it.
 - `JOB_WORKERS`: jobs run at once, default 2 (4 on `local`). `JOB_TIMEOUT_S`: seconds a job may compute after its bars are loaded, default 900.
 - `AGENTS_WEBHOOK_URL`: optional; the worker `POST`s each stored event there (three tries). Empty means no webhook.
-- `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it.
+- `BACKUP_DIR`: optional absolute host path outside the Docker root folder; turns on the `backup` service. `RESTIC_PASSWORD`: required with it. Never share the folder and password with `assistant`'s: each job's retention prunes every snapshot in its repository.
 
 Set by `compose.yaml`, the image or `./bt.sh`, not in the target file: `MT5_BRIDGE_URL` (`http://mt5:8100`), `BT_BROKERS_DIR` (`brokers`), `BT_CACHE_DIR` (`data/price-cache`), `BT_DB_PATH` (`data/db/backtester.sqlite3`), `BT_RUNS_DIR` (`runs`), `BT_DEFINITIONS_DIR` (`datasets`), `BT_DATASETS_DIR` (`data/datasets`), `BT_SAVED_STRATEGIES_DIR` (`data/saved-strategies`, read by `backup` and `bt rerun`), `BT_WEB_DIST` (`web/dist`), `BT_TIMEZONE` (IANA zone for shown times, UTC when unset), `APP_VERSION` (image tag), `API_SELF_URL` (`http://127.0.0.1:8000`), `BT_TIER_N` (default 10); for `backup`: `BT_RESTIC`, `RESTIC_REPOSITORY` (`/backup`), `BT_BACKUP_DIR` (`/tmp/backup`). Paths are relative to `/app` in the image, where the volumes mount.
 
@@ -162,13 +161,13 @@ Compare two runs on a target: `docker --context <ctx> compose --env-file deploy/
 Run from `backtester/`; `<target>` is `local` or `server`. Each script prints every `docker` command to stderr before it runs it. Behaviour in [B0-deploy-skeleton](../docs/specs/backtester/B0-deploy-skeleton/spec.md) and, for backups, [B1-run-store](../docs/specs/backtester/B1-run-store/spec.md); how-to in the `deploy-ops` skill.
 
 - `./deploy.sh <target>`: builds or reuses image tags (`backtester-app:<commit short SHA>`, `backtester-mt5:<tree hash of mt5bridge/>`), starts every service on its `current` tag, waits for health, prunes to 3 tags per image and ends with `status.sh`. Any target but `local` refuses uncommitted changes; `local` deploys them as `<tag>-dirty`. A commit that doesn't touch `mt5bridge/` leaves `mt5` running. It creates the external Docker network `trading` when missing and never changes or removes it; `api` (alias `backtester`) and `worker` join it, with no published port. On failure it prints `compose ps` and recent logs.
-- `./status.sh <target>`: image tags, each service's state and health, the health body, `live runs: N running`, `public: open` or `public: read-only` where `PUBLIC_HOST` is set, disk use, and the last backup.
+- `./status.sh <target>`: image tags, each service's state and health, the health body, `live runs: N running`, disk use, and the last backup.
 - `./logs.sh <target> [service] [--since <duration>]`: last 200 lines, then follows.
 - `./stop.sh <target>`: stops every container of the project; removes no container or volume. No script removes a volume.
 - `./backup.sh <target>`: one backup now. `./restore.sh <target> <snapshot|latest> <dir>`: restores into an empty folder outside the volumes and checks the database. B1.30 counts as met once a restore has worked on `server`.
 - `deploy/bootstrap.sh server`: hardens the server once, safe to rerun: Docker, log limits, SSH without passwords, ufw allowing only `22/tcp`, `80/tcp` and `443/tcp`, swap, clock sync. It refuses when the SSH user has no key.
 - Look at the terminal: `vncviewer 127.0.0.1:5900` or `remmina -c vnc://127.0.0.1:5900`, through the tunnel on the server.
-- Server access: run links open over HTTPS at `https://<PUBLIC_HOST>/`, read-only or, with `PUBLIC_ACCESS=open`, with the full API and MCP at `https://<PUBLIC_HOST>/mcp` ([B6-open-access](../docs/specs/backtester/B6-open-access/spec.md)). Other published ports bind to `127.0.0.1`. The full API and MCP in read-only mode: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
+- Server access: run links open over HTTPS at `https://<PUBLIC_HOST>/`, through the `proxy` project, read-only or, with `PUBLIC_ACCESS=open` in its target file, with the full API and MCP at `https://<PUBLIC_HOST>/mcp` ([B6-open-access](../docs/specs/backtester/B6-open-access/spec.md)). Other published ports bind to `127.0.0.1`. The full API and MCP in read-only mode: `ssh -L 8000:127.0.0.1:8000 vultr-trading-app` (use e.g. `18000:127.0.0.1:8000` while the local stack holds 8000). VNC: `ssh -L 5900:127.0.0.1:5900 vultr-trading-app`.
 - SSH alias, in `~/.ssh/config` on the admin's machine. The `Control*` lines reuse one connection for all the `docker --context server` calls of a deploy (0.3 s per call instead of 1.9 s):
 
   ```

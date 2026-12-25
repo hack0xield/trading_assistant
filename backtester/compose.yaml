@@ -341,48 +341,6 @@ services:
       start_period: 30s
       start_interval: 2s
 
-  # The public read-only entry (B2-run-viewer AC-45–AC-47, AC-57, D-2), in the `public` profile that
-  # deploy.sh turns on only when the target file sets PUBLIC_HOST. Healthy only while a certificate
-  # for PUBLIC_HOST is on disk, so a deploy that can't get one fails with these logs while the rest
-  # keeps running. No health condition on `api`: the proxy answers 502 until it is up.
-  proxy:
-    profiles: [public]
-    image: backtester-proxy:current
-    # The Caddyfile is built into the image on the target's daemon. Compose turns a `configs:`
-    # file into a bind mount, and through an SSH context a path is the server's own disk (5.1).
-    build:
-      context: ./deploy # deploy/.dockerignore sends only the Caddyfile, never targets/*.env
-      dockerfile_inline: |
-        FROM caddy:2.10.2-alpine
-        COPY Caddyfile /etc/caddy/Caddyfile
-      labels:
-        backtester.image: proxy
-    restart: unless-stopped
-    init: true
-    environment:
-      TZ: UTC
-      PUBLIC_HOST: ${PUBLIC_HOST:-}
-      PUBLIC_ACCESS: ${PUBLIC_ACCESS:-read-only} # `open` or `read-only` (B6-open-access AC-7)
-      API_UPSTREAM: api:8000
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - type: volume
-        source: caddy-data
-        target: /data
-    depends_on:
-      - api
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - find /data/caddy/certificates -name "$$PUBLIC_HOST.crt" | grep -q .
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-      start_interval: 5s
-
 # `trading` is created by deploy.sh and shared with the assistant project, so compose never creates,
 # removes or renames it (B4-mcp D-6).
 networks:
@@ -392,7 +350,6 @@ networks:
     name: trading
 
 volumes:
-  caddy-data: # certificates and the ACME account
   mt5-terminal:
   price-cache: # ARCH-6.6
   db:

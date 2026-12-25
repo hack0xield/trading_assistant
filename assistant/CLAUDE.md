@@ -1,0 +1,30 @@
+# assistant: agent map
+
+The AI assistant for traders: agent loop, login and web chat app. Root `../CLAUDE.md` applies too.
+
+Its design: `../docs/specs/assistant/main-spec.md`.
+
+## Stack
+Python 3.12 · uv · ruff · pytest · import-linter · FastAPI · SQLite · Docker Compose. Chat app in `web/`: React + TypeScript on Vite, Biome, Vitest. Versions are pinned in `pyproject.toml` and `web/package.json`.
+
+## Commands
+- Install: `uv sync` · `npm ci` in `web/`
+- Test: `uv run pytest` · tests that need a Docker daemon: `uv run pytest -m docker`
+- Never pass a bare `-m "not slow"`: it replaces `addopts`' `-m "not docker"`. Write `-m "not slow and not docker"`.
+- Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
+- All checks, check-only: `./check.sh` (fast tier, 30 s) or `./check.sh --full` (adds `slow`)
+- Chat app (`web/`): `npm run dev` (proxies `/api` to port 8000) · `npm run check` · `npm run build`
+- Deploy and ops: `./deploy.sh`, `./status.sh`, `./logs.sh`, `./stop.sh`, `./backup.sh`, `./restore.sh`, `./asst.sh` with target `local` or `server`
+
+## Conventions
+- **Onion Architecture**: `entrypoints`, `adapters`, `app`, `domain` in `src/assistant/`, dependencies pointing inward, ports only where two real implementations exist. Skill `onion-architecture`, module map `assistant/main-spec` 4.1.2.
+- The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
+- Tests that need a real Docker daemon carry `@pytest.mark.docker`; slow ones `@pytest.mark.slow`.
+
+## Gotchas
+- Never import `backtester` code. Reach it only through its REST API and MCP (ARCH-1.6).
+- On the `trading` network the service is `assistant`, port 8000; never `api` or `worker`.
+- `deploy/targets/*.env` holds real secrets: never read or edit it; edit the `.env.example` files.
+- Every stat shown to a trader comes from a backtest result. Never estimate or make up numbers.
+
+Before starting → `INSIGHTS.md`

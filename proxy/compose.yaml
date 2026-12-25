@@ -1,0 +1,64 @@
+# The shared public proxy (A0-skeleton D-1). It runs the `current` tag; deploy.sh moves it to the
+# tag of the deployed commit and builds with APP_TAG set. It reaches `backtester` and `assistant`
+# over `trading`.
+name: proxy
+
+services:
+  # HTTPS on 80 and 443 for PUBLIC_HOST (`backtester`) and CHAT_HOST (`assistant`).
+  proxy:
+    image: proxy-caddy:current
+    # The Caddyfile is built into the image on the target's daemon. Compose turns a `configs:`
+    # file into a bind mount, and through an SSH context a path is the server's own disk (skill
+    # `deploy-ops` 5.1).
+    build:
+      context: ./deploy # deploy/.dockerignore sends only the Caddyfile, never targets/*.env
+      dockerfile_inline: |
+        FROM caddy:2.10.2-alpine
+        COPY Caddyfile /etc/caddy/Caddyfile
+      tags:
+        - proxy-caddy:${APP_TAG:-dev}
+      labels: # deploy.sh prunes untagged images by it; compose labels no image it builds
+        proxy.image: caddy
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: UTC
+      PUBLIC_HOST: ${PUBLIC_HOST:-}
+      PUBLIC_SITE: ${PUBLIC_HOST:+on} # the Caddyfile serves a site only for a host that is set
+      PUBLIC_ACCESS: ${PUBLIC_ACCESS:-read-only} # `open` or `read-only` (B6-open-access AC-7)
+      CHAT_HOST: ${CHAT_HOST:-}
+      CHAT_SITE: ${CHAT_HOST:+on}
+      API_UPSTREAM: backtester:8000
+      CHAT_UPSTREAM: assistant:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: volume
+        source: caddy-data
+        target: /data
+    networks:
+      - trading
+    healthcheck: # a certificate on disk for each host set
+      test:
+        - CMD-SHELL
+        - >-
+          test -n "$$PUBLIC_HOST$$CHAT_HOST" &&
+          for host in $$PUBLIC_HOST $$CHAT_HOST; do
+          find /data/caddy/certificates -iname "$$host.crt" | grep -q . || exit 1;
+          done
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
+
+# `trading` is created by deploy.sh and shared with the backtester and assistant projects, so
+# compose never creates, removes or renames it (D-5).
+networks:
+  trading:
+    external: true
+    name: trading
+
+volumes:
+  caddy-data: # certificates and the ACME account

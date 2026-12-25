@@ -1,0 +1,85 @@
+# The host's one public entry (A0-skeleton D-1): `PUBLIC_HOST` is `backtester`'s address (B2-run-viewer
+# AC-45–AC-47, AC-57, D-2) and `CHAT_HOST` the assistant's. A site is its host name, so Caddy gets a
+# Let's Encrypt certificate for it and redirects HTTP to HTTPS; `:<port>` or `http://` serves plain
+# HTTP (the proxy test). On `PUBLIC_HOST` the handlers are tried in order and the first match answers,
+# so a method other than GET or HEAD is refused before any path rule, and `/api/` and `/mcp` open
+# only where the allowlist says. A path matcher is case-insensitive and sees the decoded, cleaned path.
+{
+	admin off
+}
+
+# `PUBLIC_ACCESS` picks the snippet `access-<value>`: `read-only` (the default, also for an empty
+# value) or `open`, which passes every request to the API unchanged (B6-open-access D-1, AC-1,
+# AC-4). Caddy takes a set but empty variable as empty, not as its default, so `access-` is
+# the read-only mode too.
+(access-) {
+	import access-read-only
+}
+
+(access-open) {
+	handle {
+		reverse_proxy {$API_UPSTREAM}
+	}
+}
+
+(access-read-only) {
+	@not_read not method GET HEAD
+	@allowed path /api/v1/runs /api/v1/runs/* /api/v1/strategies /api/v1/strategies/* /api/v1/strategy-types /api/v1/data /api/v1/data/*
+	@private path /api/* /mcp /mcp/*
+
+	handle @not_read {
+		header Allow "GET, HEAD"
+		respond "Method Not Allowed" 405
+	}
+	handle @allowed {
+		reverse_proxy {$API_UPSTREAM}
+	}
+	handle @private {
+		respond "Not Found" 404
+	}
+	handle {
+		reverse_proxy {$API_UPSTREAM}
+	}
+}
+
+# A host left empty serves no site. Caddy has no conditional site, so each site is a snippet and
+# `compose.yaml` sets `PUBLIC_SITE` and `CHAT_SITE` to `on` when the host is set, empty otherwise:
+# the import then picks `public-on` or the empty `public-`.
+(public-) {
+}
+
+(public-on) {
+	{$PUBLIC_HOST} {
+		log {
+			output stdout
+			format json
+		}
+
+		import access-{$PUBLIC_ACCESS:read-only}
+	}
+}
+
+# Every method and path goes to the assistant unchanged, whatever `PUBLIC_ACCESS` says, but the
+# health path, which stays private (A0-skeleton AC-45, AC-46).
+(chat-) {
+}
+
+(chat-on) {
+	{$CHAT_HOST} {
+		log {
+			output stdout
+			format json
+		}
+
+		@health path /api/health /api/health/
+		handle @health {
+			respond "Not Found" 404
+		}
+		handle {
+			reverse_proxy {$CHAT_UPSTREAM}
+		}
+	}
+}
+
+import public-{$PUBLIC_SITE}
+import chat-{$CHAT_SITE}

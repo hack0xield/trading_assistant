@@ -274,7 +274,6 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "WEB_BASE_URL": "http://localhost:8000",  # B1-minimal-chart AC-11
         "BACKUP_DIR": "",  # B1-run-store D-10
         "PUBLIC_HOST": "",  # B2-run-viewer AC-48
-        "PUBLIC_ACCESS": "",  # B6-open-access AC-8
         "RESTIC_PASSWORD": "",
         "RUN_MEMORY_MIB": "8192",  # B1-run-memory-warning AC-3, D-3
         "JOB_WORKERS": "4",  # B4-jobs AC-39
@@ -290,7 +289,6 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "MT5_PASSWORD": "",
         "MT5_SERVER": "MetaQuotes-Demo",
         "PUBLIC_HOST": "<server-ip>.sslip.io",  # B2-run-viewer AC-49
-        "PUBLIC_ACCESS": "",  # B6-open-access AC-8
         "WEB_BASE_URL": "https://<server-ip>.sslip.io",
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
@@ -649,85 +647,17 @@ def test_worker_refused_without_a_required_variable(tmp_path: Path, var: str) ->
     assert f"{var} is missing or empty" in result.stderr
 
 
-# B2-run-viewer AC-45, AC-48, AC-49, plan 1.12
-
-
-@pytest.fixture
-def proxy(tmp_path: Path) -> dict:
-    result = compose_config(
-        tmp_path, {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io"}, profiles=("cli", "public")
-    )
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)["services"]["proxy"]
-
-
-@pytest.mark.slow
-def test_proxy_publishes_80_and_443_on_every_interface(proxy: dict) -> None:
-    ports = [(p.get("host_ip"), p["published"], p["target"]) for p in proxy["ports"]]
-    assert ports == [(None, "80", 80), (None, "443", 443)]
-
-
-@pytest.mark.slow
-def test_proxy_is_pinned_caddy_with_the_public_host_and_the_api_upstream(proxy: dict) -> None:
-    assert proxy["image"] == "backtester-proxy:current"
-    assert re.match(r"FROM caddy:\d+\.\d+\.\d+-alpine\n", proxy["build"]["dockerfile_inline"])
-    assert proxy["environment"] == {
-        "TZ": "UTC",
-        "PUBLIC_HOST": "1.2.3.4.sslip.io",
-        "PUBLIC_ACCESS": "read-only",
-        "API_UPSTREAM": "api:8000",
-    }
-    assert proxy["restart"] == "unless-stopped"
-    assert proxy["depends_on"] == {"api": {"condition": "service_started", "required": True}}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    ("given", "mode"),
-    [({"PUBLIC_ACCESS": "open"}, "open"), ({"PUBLIC_ACCESS": ""}, "read-only"), ({}, "read-only")],
-)
-def test_proxy_mode_is_open_only_when_the_target_says_so(
-    tmp_path: Path, given: dict[str, str], mode: str
-) -> None:
-    """B6-open-access AC-7: an empty or missing value means `read-only`; `api` gets the host."""
-    values = {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io", **given}
-    result = compose_config(tmp_path, values, profiles=("cli", "public"))
-    assert result.returncode == 0, result.stderr
-    services = json.loads(result.stdout)["services"]
-    assert services["proxy"]["environment"]["PUBLIC_ACCESS"] == mode
-    assert services["api"]["environment"]["PUBLIC_HOST"] == "1.2.3.4.sslip.io"
-
-
-@pytest.mark.slow
-def test_proxy_keeps_certificates_in_a_named_volume_and_checks_for_one(proxy: dict) -> None:
-    assert proxy["volumes"] == [{"type": "volume", "source": "caddy-data", "target": "/data"}]
-    test = proxy["healthcheck"]["test"]
-    assert test[0] == "CMD-SHELL"
-    assert "/data/caddy/certificates" in test[1]
-    assert "$PUBLIC_HOST.crt" in test[1]  # compose escaped `$$`; the shell reads the variable
-
-
-@pytest.mark.slow
-def test_proxy_builds_the_caddyfile_into_its_image_from_a_context_without_secrets(
-    proxy: dict,
-) -> None:
-    build = proxy["build"]
-    assert Path(build["context"]) == PROJECT / "deploy"
-    assert "COPY Caddyfile /etc/caddy/Caddyfile" in build["dockerfile_inline"]
-    assert build["labels"] == {"backtester.image": "proxy"}
-    ignore = (PROJECT / "deploy" / ".dockerignore").read_text().splitlines()
-    assert [line for line in ignore if line and not line.startswith("#")] == ["*", "!Caddyfile"]
+# B2-run-viewer AC-48, A0-skeleton AC-54
 
 
 @pytest.mark.slow
 def test_no_service_mounts_a_path_of_the_deploying_machine(tmp_path: Path) -> None:
     """Through an SSH context a bind mount or a `configs:`/`secrets:` file is a path on the
-    server's own disk (skill deploy-ops 5.1); a `configs:` file was one and broke the proxy."""
+    server's own disk (skill deploy-ops 5.1); a `configs:` file was one and broke a proxy."""
     values = {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io", "BACKUP_DIR": "/srv/backup"}
-    result = compose_config(tmp_path, values, profiles=("cli", "public", "backup"))
+    result = compose_config(tmp_path, values, profiles=("cli", "backup"))
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
-    assert "proxy" in config["services"]
     assert not config.get("configs") and not config.get("secrets")
     for name, service in config["services"].items():
         assert not service.get("configs") and not service.get("secrets"), name
@@ -737,12 +667,16 @@ def test_no_service_mounts_a_path_of_the_deploying_machine(tmp_path: Path) -> No
 
 
 @pytest.mark.slow
-def test_private_deploy_has_no_proxy_without_public_host_and_no_public_port(tmp_path: Path) -> None:
-    result = compose_config(tmp_path, DUMMY, profiles=("cli",))
+def test_no_proxy_and_no_public_port_even_with_public_host(tmp_path: Path) -> None:
+    """A0-skeleton AC-54: `api` still gets the host (B6-open-access AC-3); no proxy, no volume."""
+    values = {**DUMMY, "PUBLIC_HOST": "1.2.3.4.sslip.io"}
+    result = compose_config(tmp_path, values, profiles=("cli", "public"))
     assert result.returncode == 0, result.stderr
-    services = json.loads(result.stdout)["services"]
-    assert "proxy" not in services
-    for service in services.values():
+    config = json.loads(result.stdout)
+    assert "proxy" not in config["services"]
+    assert "caddy-data" not in config["volumes"]
+    assert config["services"]["api"]["environment"]["PUBLIC_HOST"] == "1.2.3.4.sslip.io"
+    for service in config["services"].values():
         for port in service.get("ports", []):
             assert port["host_ip"] == "127.0.0.1"
 
@@ -752,7 +686,7 @@ def test_trading_network_is_external_and_joined_by_api_and_worker_only(
     tmp_path: Path, services: dict
 ) -> None:
     """B4-mcp AC-23–AC-28: only `api` and `worker` join `trading`; no port is published for it."""
-    result = compose_config(tmp_path, DUMMY, profiles=("cli", "backup", "public"))
+    result = compose_config(tmp_path, DUMMY, profiles=("cli", "backup"))
     assert result.returncode == 0, result.stderr
     config = json.loads(result.stdout)
     assert config["networks"]["trading"]["external"] is True

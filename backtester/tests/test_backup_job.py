@@ -66,6 +66,8 @@ def test_backup_copies_the_database_backs_up_and_prunes(job: Job) -> None:
     assert restic.words() == ["cat", "backup", "forget"]
     argv = restic.calls[1]
     assert argv[2] == "--json"
+    # A fixed host, not the container ID restic would record (A0-skeleton D-6).
+    assert argv[3:5] == ["--host", "backtester"]
     assert argv.count("--exclude") == 2
     assert ".partial" in argv and "*.tmp" in argv
     assert argv[-5:] == [
@@ -75,7 +77,11 @@ def test_backup_copies_the_database_backs_up_and_prunes(job: Job) -> None:
         str(job.saved_dir),
         str(job.work_dir / "db"),
     ]
+    # One group for all snapshots, an empty argument, so those older containers took and those
+    # of an older set of paths are pruned too (AC-60, D-6).
     assert restic.calls[2][2:] == [
+        "--group-by",
+        "",
         "--keep-daily",
         "7",
         "--keep-weekly",

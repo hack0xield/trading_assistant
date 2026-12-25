@@ -1,11 +1,11 @@
 ---
 name: onion-architecture
-description: Onion Architecture rules for this repo — layers, dependency direction, where code goes, when to add an interface. Use when adding or moving code in backtester/, designing a module or feature, deciding where a class or function belongs, adding an external dependency (MT5 bridge, Parquet, SQLite, FastAPI, MCP, files), wiring dependencies, writing tests for core logic, or reviewing structure. Overrides any generic "API → service → repository" layering advice.
+description: Onion Architecture rules for this repo — layers, dependency direction, where code goes, when to add an interface. Use when adding or moving code in backtester/ or assistant/, designing a module or feature, deciding where a class or function belongs, adding an external dependency (MT5 bridge, Parquet, SQLite, FastAPI, MCP, files), wiring dependencies, writing tests for core logic, or reviewing structure. Overrides any generic "API → service → repository" layering advice.
 ---
 
 # Onion Architecture
 
-Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist. Decision: `docs/architecture.md` ARCH-4.1–4.3.
+Dependencies point inward. The core does not know MT5, files, HTTP or MCP exist. Decision: `docs/architecture.md` ARCH-4.1–4.3. The layer table below is `backtester`'s; `assistant`'s is in its own section. Rules and Testing apply to both.
 
 ## Layers (`backtester/src/backtester/`)
 
@@ -60,6 +60,18 @@ class ParquetCache:  # satisfies MarketData; falls back to an inner MarketData f
 run_backtest(strategy, ParquetCache(data_dir, Mt5Bridge(url)), period)
 ```
 
-## Scope
+## `assistant`
 
-`assistant/` stays simple layered code. Apply these rules there only where a port has two real implementations.
+Layers in `assistant/src/assistant/`, with no module beside them (`assistant/main-spec` 4.1.1, D-7):
+
+| Layer | Holds | May import |
+|---|---|---|
+| `domain/` | Traders and profiles, discipline rules, drawdown guard, calendar context, messages and fact bundles, usage and cost. Pure computation. | stdlib, pydantic |
+| `app/` | Use cases and the ports they need (`Model`, `Backtester`, `AccountSource`, `CalendarSource`, `Store`). | `domain` |
+| `adapters/` | Model providers and the scripted fake, `backtester` REST and MCP clients, account source, calendar source, SQLite. | `app`, `domain`, any library |
+| `entrypoints/` | Chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root. | everything |
+
+- Enforced by the import-linter `layers` contract in `assistant/pyproject.toml` (`entrypoints > adapters > app > domain`, `exhaustive = true`). `uv run lint-imports` fails on an outward import and names it.
+- Module map: `assistant/main-spec` 4.1.2 says which module owns what; each block's plan sets the final names.
+- `assistant` never imports `backtester` code (ARCH-1.6).
+- Tiers: `./check.sh` is the fast tier (no `slow`, 30 s budget); `./check.sh --full` adds `slow`. Tests marked `docker` run in neither.

@@ -182,65 +182,26 @@ def test_compose_labels_every_build_for_the_prune() -> None:
     assert "backtester.image: mt5" in text
 
 
-@pytest.mark.parametrize("host", ["", "PUBLIC_HOST=1.2.3.4.sslip.io\n"])
-@pytest.mark.slow
-def test_b6_ac5_bad_public_access_stops_the_deploy_before_any_docker_call(
-    project: Path, host: str
-) -> None:
-    target = project / "deploy" / "targets" / "local.env"
-    target.write_text(target.read_text() + host + "PUBLIC_ACCESS=public\n")
-    result, calls = deploy(project, "local", healthy_status())
-    assert result.returncode != 0
-    assert "PUBLIC_ACCESS" in result.stderr and "open, read-only or empty" in result.stderr
-    assert calls == []
-
-
 @pytest.mark.slow
 def test_removes_containers_of_profiles_the_target_turns_off(project: Path) -> None:
     result, calls = deploy(project, "local", healthy_status())
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup", "proxy"]]
-
-
-@pytest.mark.slow
-def test_keeps_containers_of_profiles_the_target_turns_on(project: Path) -> None:
-    target = project / "deploy" / "targets" / "local.env"
-    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
-    proxy = [
-        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
-        {
-            "match": ["inspect", "cid-proxy"],
-            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
-        },
-    ]
-    result, calls = deploy(project, "local", [*proxy, *healthy_status()])
     assert result.returncode == 0, result.stdout + result.stderr
     assert compose_calls(calls, "rm") == [["rm", "-s", "-f", "backup"]]
 
 
 @pytest.mark.slow
-def test_builds_the_proxy_image_on_every_deploy_with_public_host_only(project: Path) -> None:
-    """B2-run-viewer AC-45: the Caddyfile is built into the proxy image, so a changed one ships."""
+def test_ac54_no_proxy_is_run_and_a_left_proxy_container_is_an_orphan(project: Path) -> None:
+    """A0-skeleton AC-54, 6.12: `proxy` is no service of the stack, so `up --remove-orphans`
+    removes the container of an earlier deploy; the proxy's settings are ignored."""
+    target = project / "deploy" / "targets" / "local.env"
+    public = "PUBLIC_HOST=1.2.3.4.sslip.io\nPUBLIC_ACCESS=anything\nCHAT_HOST=chat.example\n"
+    target.write_text(target.read_text() + public)
     result, calls = deploy(project, "local", healthy_status())
     assert result.returncode == 0, result.stdout + result.stderr
-    assert ["build", "proxy"] not in compose_calls(calls, "build")
-
-    target = project / "deploy" / "targets" / "local.env"
-    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
-    proxy = [
-        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
-        {
-            "match": ["inspect", "cid-proxy"],
-            "stdout": "running healthy 2026-12-07T10:02:11Z sha256:a\n",
-        },
-    ]
-    result, calls = deploy(project, "local", [*proxy, *healthy_status()])
-    assert result.returncode == 0, result.stdout + result.stderr
-    steps = [c[0] for c in compose_calls(calls, "build") + compose_calls(calls, "up")]
-    assert ["build", "proxy"] in compose_calls(calls, "build")
-    build_at = calls.index(next(c for c in calls if c[-2:] == ["build", "proxy"]))
-    up_at = calls.index(next(c for c in calls if "compose" in c and "up" in c))
-    assert build_at < up_at, steps
+    assert "\n  proxy:\n" not in (project / "compose.yaml").read_text()
+    up = compose_calls(calls, "up")
+    assert up == [["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "300"]]
+    assert not [c for c in calls if "proxy" in c]
 
 
 @pytest.mark.slow
@@ -615,32 +576,6 @@ def test_ac18_password_in_no_output(project: Path, target: str, outcome: str) ->
     assert PASSWORD not in result.stdout + result.stderr
     assert compose_calls(calls, "config") == []
     assert all(PASSWORD not in " ".join(c) for c in calls)
-
-
-@pytest.mark.slow
-def test_public_host_unhealthy_proxy_logs_are_printed_and_the_deploy_fails(project: Path) -> None:
-    """B2-run-viewer AC-45: a deploy that can't get a certificate fails with the proxy's logs."""
-    target = project / "deploy" / "targets" / "local.env"
-    target.write_text(target.read_text() + "PUBLIC_HOST=1.2.3.4.sslip.io\n")
-    scenario = [
-        {"match": ["compose", "up"], "exit": 1},
-        {"match": ["compose", "ps", "-a", "-q", "mt5"], "stdout": "cid-mt5\n"},
-        {"match": ["compose", "ps", "-a", "-q", "api"], "stdout": "cid-api\n"},
-        {"match": ["compose", "ps", "-a", "-q", "refdata"], "stdout": "cid-refdata\n"},
-        {"match": ["compose", "ps", "-a", "-q", "worker"], "stdout": "cid-worker\n"},
-        {"match": ["compose", "ps", "-a", "-q", "live"], "stdout": "cid-live\n"},
-        {"match": ["compose", "ps", "-a", "-q", "proxy"], "stdout": "cid-proxy\n"},
-        {"match": ["inspect", "cid-proxy"], "stdout": "starting\n"},
-        *[
-            {"match": ["inspect", f"cid-{name}"], "stdout": "healthy\n"}
-            for name in ("mt5", "api", "refdata", "worker", "live")
-        ],
-        {"match": ["compose", "logs", "proxy"], "stdout": "proxy log line\n"},
-    ]
-    result, calls = deploy(project, "local", scenario)
-    assert result.returncode == 1
-    assert compose_calls(calls, "logs") == [["logs", "--no-color", "--tail", "100", "proxy"]]
-    assert "proxy log line" in result.stdout
 
 
 def network_calls(calls: list[list[str]], word: str) -> list[list[str]]:

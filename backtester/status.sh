@@ -13,7 +13,6 @@ load_target "${1:-}"
 
 SERVICES=(mt5 api refdata worker live)
 [[ -n $BACKUP_DIR ]] && SERVICES+=(backup)
-[[ -n $PUBLIC_HOST ]] && SERVICES+=(proxy)
 INSPECT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}} {{.Image}}'
 # The runs the `live` service has `running` (B3-live-runner AC-50).
 COUNT_PY='from backtester.adapters.storage.live_runs import SqliteLiveRuns as S; from backtester.entrypoints.run_exec import db_path; print(sum(r.status == "running" for r in S(db_path()).active()))'
@@ -33,7 +32,7 @@ tags() {
     echo "${list[*]:-none}"
 }
 
-declare -A line=() image=() cid_of=()
+declare -A line=() image=()
 ok=1
 for svc in "${SERVICES[@]}"; do
     cid=$(dc ps -a -q "$svc") || cid=
@@ -45,7 +44,6 @@ for svc in "${SERVICES[@]}"; do
         ok=0
         continue
     fi
-    cid_of[$svc]=$cid
     read -r state health started img <<<"$info"
     t=$(local_time "$started" 2>/dev/null) && started=$t
     line[$svc]="$svc $state $health started $started"
@@ -74,21 +72,6 @@ if [[ ${line[live]} == "live running "* ]]; then
 fi
 [[ $runs =~ ^[0-9]+$ ]] || runs=unavailable
 echo "live runs: $runs running"
-
-# The public proxy's mode: the running container's, else the target file's (B6-open-access AC-6).
-if [[ -n $PUBLIC_HOST ]]; then
-    mode=
-    if [[ -n ${cid_of[proxy]:-} ]]; then
-        env_lines=$(d inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${cid_of[proxy]}") || env_lines=
-        while IFS= read -r env_line; do
-            [[ $env_line == PUBLIC_ACCESS=* ]] && mode=${env_line#PUBLIC_ACCESS=}
-        done <<<"$env_lines"
-    else
-        mode=$PUBLIC_ACCESS
-    fi
-    [[ $mode == open ]] || mode=read-only
-    echo "public: $mode"
-fi
 
 volumes=$(d system df -v |
     awk '/^Local Volumes space usage:/ { v = 1; next }

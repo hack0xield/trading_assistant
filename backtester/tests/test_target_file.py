@@ -194,16 +194,16 @@ def test_local_time_in_the_callers_zone(project: Path, zone: str, utc: str, loca
 
 
 @pytest.mark.slow
-def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) -> None:
-    """B2-run-viewer AC-45, AC-48: `lib.sh` adds `public` for PUBLIC_HOST as it adds `backup`."""
+def test_public_host_turns_on_no_profile(project: Path) -> None:
+    """A0-skeleton AC-54: the `public` profile is gone; only BACKUP_DIR turns one on."""
     probe = 'load_target local; echo "[$PUBLIC_HOST|${COMPOSE_PROFILES:-}]"'
     base = "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n"
     env = {"COMPOSE_PROFILES": ""}
     cases = {
         "": "[|]",
         "PUBLIC_HOST=\n": "[|]",
-        "PUBLIC_HOST=1.2.3.4.sslip.io\n": "[1.2.3.4.sslip.io|public]",
-        "PUBLIC_HOST=h.example\nBACKUP_DIR=/srv/bk\n": "[h.example|backup,public]",
+        "PUBLIC_HOST=1.2.3.4.sslip.io\n": "[1.2.3.4.sslip.io|]",
+        "PUBLIC_HOST=h.example\nBACKUP_DIR=/srv/bk\n": "[h.example|backup]",
         "BACKUP_DIR=/srv/bk\n": "[|backup]",
     }
     for extra, expected in cases.items():
@@ -214,30 +214,21 @@ def test_public_host_turns_on_the_public_profile_beside_backup(project: Path) ->
 
 
 @pytest.mark.slow
-def test_b6_ac5_public_access_takes_open_read_only_or_empty(project: Path) -> None:
+def test_proxy_settings_are_ignored_and_turn_on_no_profile(project: Path) -> None:
+    """A0-skeleton 6.12: only `proxy/`'s target file sets `PUBLIC_ACCESS` and `CHAT_HOST`."""
     base = "MT5_LOGIN=1\nMT5_PASSWORD=x\nMT5_SERVER=MetaQuotes-Demo\n"
-    for host in ("", "PUBLIC_HOST=h.example\n"):
-        for good in ("open", "read-only", ""):
-            write_target(project, "local", f"{base}{host}PUBLIC_ACCESS={good}\n")
-            result = lib(project, 'load_target local; echo "[$PUBLIC_ACCESS]"')
-            assert result.returncode == 0, result.stderr
-            assert result.stdout.strip() == f"[{good}]"
-        for bad in ("Open", "public", "open "):
-            write_target(project, "local", f"{base}{host}PUBLIC_ACCESS={bad}\n")
-            result = lib(project, "load_target local")
-            assert result.returncode != 0, bad
-            assert "PUBLIC_ACCESS" in result.stderr
-            assert "open, read-only or empty" in result.stderr
+    public = "PUBLIC_HOST=h.example\nPUBLIC_ACCESS=public\nCHAT_HOST=a b;c\n"
+    write_target(project, "local", base + public)
+    result = lib(project, 'load_target local; echo "[${COMPOSE_PROFILES:-}]"')
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"
 
 
 @pytest.mark.parametrize("target", ["local", "server"])
-def test_b6_ac8_examples_hold_an_empty_public_access_with_its_comment(target: str) -> None:
-    lines = (PROJECT / "deploy/targets" / f"{target}.env.example").read_text().splitlines()
-    at = lines.index("PUBLIC_ACCESS=")
-    comment = lines[at - 2] + lines[at - 1]
-    assert "`open`" in comment and "every request" in comment
-    assert "`read-only`" in comment and "empty" in comment and "allowlist" in comment
-    assert lines[at - 3].startswith(("PUBLIC_HOST=", "# PUBLIC_HOST"))
+def test_examples_leave_the_proxy_settings_to_the_proxy_project(target: str) -> None:
+    text = (PROJECT / "deploy/targets" / f"{target}.env.example").read_text()
+    assert "PUBLIC_ACCESS" not in text and "CHAT_HOST" not in text
+    assert "`proxy/`" in text
 
 
 @pytest.mark.slow
