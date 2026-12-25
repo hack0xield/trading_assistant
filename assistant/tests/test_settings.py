@@ -61,3 +61,41 @@ def test_an_openrouter_model_needs_no_price(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_the_keys_are_not_in_the_settings_text(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "key-" not in repr(read(monkeypatch))
+
+
+ACCOUNT = {"MYFXBOOK_EMAIL": "admin@example.test", "MYFXBOOK_PASSWORD": "secret-password"}
+
+
+def test_acc_ac2_the_myfxbook_login_comes_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = read(monkeypatch, **ACCOUNT)
+
+    settings.check_myfxbook()
+
+    assert (settings.myfxbook_email, settings.myfxbook_password) == (
+        "admin@example.test",
+        "secret-password",
+    )
+
+
+@pytest.mark.parametrize("name", ["MYFXBOOK_EMAIL", "MYFXBOOK_PASSWORD"])
+@pytest.mark.parametrize("absent", [False, True])
+def test_acc_ac2_an_empty_or_absent_myfxbook_variable_is_refused_by_name(
+    monkeypatch: pytest.MonkeyPatch, name: str, absent: bool
+) -> None:
+    settings = read(monkeypatch, **{**ACCOUNT, name: ""})
+    if absent:
+        monkeypatch.delenv(name)
+        settings = Settings.from_env()
+
+    with pytest.raises(SettingsError, match=name):
+        settings.check_myfxbook()
+
+
+def test_acc_the_account_credentials_are_not_in_the_settings_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = repr(read(monkeypatch, **ACCOUNT))
+
+    assert "secret-" not in text and "admin@" not in text

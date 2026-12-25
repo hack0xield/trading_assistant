@@ -25,6 +25,9 @@ class Settings:
     model: str = ""
     anthropic_api_key: str = field(default="", repr=False)
     openrouter_api_key: str = field(default="", repr=False)
+    myfxbook_email: str = field(default="", repr=False)
+    myfxbook_password: str = field(default="", repr=False)
+    display_zone: str = ""  # the caller's zone, which `asst.sh` passes in (AC-12)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -39,6 +42,9 @@ class Settings:
             model=env.get("MODEL") or "",
             anthropic_api_key=env.get("ANTHROPIC_API_KEY") or "",
             openrouter_api_key=env.get("OPENROUTER_API_KEY") or "",
+            myfxbook_email=env.get("MYFXBOOK_EMAIL") or "",
+            myfxbook_password=env.get("MYFXBOOK_PASSWORD") or "",
+            display_zone=env.get("ASST_TIMEZONE") or "",
         )
 
     @property
@@ -60,3 +66,13 @@ class Settings:
             raise SettingsError(f"{PROVIDER_KEYS[self.model_provider]} is missing")
         if self.model_provider == "anthropic" and self.model not in priced:
             raise SettingsError(f"MODEL {self.model} has no row in config/prices.json")
+
+    def check_myfxbook(self) -> None:
+        """Raises `SettingsError` naming the first empty or absent Myfxbook login variable
+        (`A0-account-source` AC-2)."""
+        for name, value in [
+            ("MYFXBOOK_EMAIL", self.myfxbook_email),
+            ("MYFXBOOK_PASSWORD", self.myfxbook_password),
+        ]:
+            if not value:
+                raise SettingsError(f"{name} is missing")

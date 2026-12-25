@@ -30,6 +30,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-12**: `sdd-verify-plan` parses only `AC-n` Verification lines, so a plan line such as `7.1 — <command>` is never run or listed; B6-table-navigation's 7.1 was covered only because its slow test runs in `check.sh --full`. Ref: plugin `lib/sdd/verify_plan.py`
 - **2026-12-14**: `npm run test -- <file> -t AC-n` exits 0 when no test title matches, so `sdd-verify-plan` prints `ok` for a criterion with no test (B3-live-view AC-20); pytest `-k` exits 5 and is caught. Since sdd 0.1.0 the `node-biome-vitest` adapter fails such a run (`no_tests_ran`). Ref: plugin `lib/sdd/adapters/node_biome_vitest.py`, B3-live-view R1.3
 - **2026-12-25**: restic `forget` groups by host and paths, and a container's host is its ID, so a job in recreated or `compose run` containers, or whose backed-up paths change, leaves groups that are never pruned. With one repository per project, run `forget --group-by ''` (one group) and give `backup` a fixed `--host`. Restic 0.18 also keeps the oldest snapshot while history is short: test with 3+. Ref: `A0-skeleton` D-6
+- **2026-12-25**: `docker compose --env-file` interpolates `$` in an unquoted value: `P=ab$cd#ef` reaches the service as `ab#ef`, and compose warns with the text after `$` as an unset variable name, printing part of the secret. Single-quote any secret a person picks (MT5, Myfxbook, restic passwords). Affects `backtester` and `assistant` target files. Ref: `assistant/deploy/targets/*.env.example`
 
 ## Recurring Errors & Fixes
 

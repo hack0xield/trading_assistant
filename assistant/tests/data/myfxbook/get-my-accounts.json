@@ -1,0 +1,6 @@
+{"error": false, "message": "", "accounts": [
+  {"id": 111, "name": "Made Up One", "accountId": 500001, "balance": 10250.5, "equity": 10240.25,
+   "currency": "USD", "demo": true, "lastUpdateDate": "03/02/2026 10:14",
+   "server": {"name": "Example Broker"}},
+  {"id": 222, "name": "Made Up Two", "accountId": 500002}
+]}

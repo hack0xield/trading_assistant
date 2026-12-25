@@ -23,6 +23,7 @@ from assistant.app.traders import (
     usage_report,
 )
 from assistant.domain.passwords import SALT_BYTES, Scrypt
+from assistant.entrypoints import account_cli
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.isolation import IsolationError, check_isolation
 from assistant.entrypoints.settings import Settings
@@ -53,6 +54,16 @@ def _parser() -> argparse.ArgumentParser:
     for flag, dest in [("--from", "first_day"), ("--to", "last_day")]:
         usage.add_argument(
             flag, dest=dest, type=date.fromisoformat, required=True, help="UTC day, YYYY-MM-DD"
+        )
+
+    account = commands.add_parser("account", help="read trading accounts from Myfxbook")
+    reads = account.add_subparsers(dest="action", required=True)
+    reads.add_parser("list", help="the accounts Myfxbook holds for our login")
+    probe = reads.add_parser("probe", help="an account's state, open positions and history")
+    probe.add_argument("account_id", help="Myfxbook's ID, as `account list` shows it")
+    for flag, dest in [("--from", "first_day"), ("--to", "last_day")]:
+        probe.add_argument(
+            flag, dest=dest, type=date.fromisoformat, help="UTC day; by default the last 30 days"
         )
 
     notify = commands.add_parser(
@@ -138,13 +149,21 @@ def _usage(args: argparse.Namespace, store: Store) -> None:
         print("  ".join(names + numbers))
 
 
-def main(argv: list[str] | None = None, *, passwords: Scrypt | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    passwords: Scrypt | None = None,
+    make_source: account_cli.MakeSource | None = None,
+) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     settings = Settings.from_env()
     if args.command == "version":
         print(settings.version)
         return 0
+    if args.command == "account":
+        build = make_source or account_cli.build_source
+        return account_cli.run(args, settings, build, datetime.now(UTC).date(), sys.stdout)
     if args.command == "usage" and args.last_day < args.first_day:
         print("asst: --to is before --from", file=sys.stderr)
         return 1

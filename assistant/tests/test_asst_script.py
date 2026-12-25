@@ -1,4 +1,4 @@
-"""`asst.sh` against the fake `docker` (A0-skeleton AC-27, AC-30, AC-32)."""
+"""`asst.sh` against the fake `docker` (A0-skeleton AC-27, AC-30, AC-32; account-source AC-12)."""
 
 from pathlib import Path
 
@@ -8,6 +8,11 @@ from scripts import PASSWORD, compose_calls, docker_calls, project_copy, run_scr
 pytestmark = pytest.mark.slow
 
 RUNNING = {"match": ["ps", "--status", "running", "assistant"], "stdout": "cid-assistant\n"}
+ZONE = {"TZ": "Europe/Kyiv"}
+
+
+def exec_call(zone: str, *args: str) -> list[str]:
+    return ["exec", "-T", "-e", f"ASST_TIMEZONE={zone}", "assistant", "asst", *args]
 
 
 @pytest.fixture(scope="module")
@@ -18,10 +23,10 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.mark.parametrize("target", ["local", "server"])
 def test_ac30_runs_asst_in_the_running_service(project: Path, target: str) -> None:
     answers = [RUNNING, {"match": ["exec", "asst"], "stdout": "1a2b3c4\n"}]
-    result, calls = run_script(project, "asst.sh", target, "version", scenario=answers)
+    result, calls = run_script(project, "asst.sh", target, "version", scenario=answers, env=ZONE)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1a2b3c4\n"
-    assert compose_calls(calls, "exec") == [["exec", "-T", "assistant", "asst", "version"]]
+    assert compose_calls(calls, "exec") == [exec_call("Europe/Kyiv", "version")]
     for call in docker_calls(calls):
         assert "+ " + " ".join(call) in result.stderr
         assert call[1:3] == ["--context", "default" if target == "local" else "server"]
@@ -30,10 +35,39 @@ def test_ac30_runs_asst_in_the_running_service(project: Path, target: str) -> No
 
 def test_ac30_arguments_stay_separate_and_never_reach_a_shell(project: Path) -> None:
     args = ["user", "add", "a b", "$(touch pwned)", ";ls", "*", ""]
-    result, calls = run_script(project, "asst.sh", "local", *args, scenario=[RUNNING])
+    result, calls = run_script(project, "asst.sh", "local", *args, scenario=[RUNNING], env=ZONE)
     assert result.returncode == 0, result.stderr
-    assert compose_calls(calls, "exec") == [["exec", "-T", "assistant", "asst", *args]]
+    assert compose_calls(calls, "exec") == [exec_call("Europe/Kyiv", *args)]
     assert not (project / "pwned").exists()
+
+
+def localtime_link(folder: Path, path: str) -> str:
+    """A link like /etc/localtime to `path` under `folder`."""
+    zone_file = folder / path
+    zone_file.parent.mkdir(parents=True, exist_ok=True)
+    zone_file.touch()
+    link = folder / "localtime"
+    link.symlink_to(zone_file)
+    return str(link)
+
+
+@pytest.mark.parametrize(
+    ("tz", "linked", "zone"),
+    [
+        ("America/New_York", "zoneinfo/Asia/Tokyo", "America/New_York"),
+        (":America/New_York", "zoneinfo/Asia/Tokyo", "America/New_York"),
+        ("", "zoneinfo/Asia/Tokyo", "Asia/Tokyo"),
+        (":/etc/localtime", "zoneinfo/Asia/Tokyo", "Asia/Tokyo"),
+        ("", "plain/localtime-copy", ""),
+    ],
+)
+def test_ac12_passes_the_callers_zone(
+    project: Path, tmp_path: Path, tz: str, linked: str, zone: str
+) -> None:
+    env = {"TZ": tz, "ASST_LOCALTIME": localtime_link(tmp_path, linked)}
+    result, calls = run_script(project, "asst.sh", "local", "version", scenario=[RUNNING], env=env)
+    assert result.returncode == 0, result.stderr
+    assert compose_calls(calls, "exec") == [exec_call(zone, "version")]
 
 
 @pytest.mark.parametrize("code", [1, 2, 7])

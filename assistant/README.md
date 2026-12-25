@@ -10,6 +10,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 |---|---|
 | Skeleton: package, deploy, store, backup | [A0-skeleton](../docs/specs/assistant/A0-skeleton/spec.md) |
 | Runtime: login, web chat, model calls, usage ledger | [A0-runtime](../docs/specs/assistant/A0-runtime/spec.md) |
+| Account source spike: traders' MT5 accounts read through Myfxbook | [A0-account-source](../docs/specs/assistant/A0-account-source/spec.md) |
 
 ## API
 
@@ -32,6 +33,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
   - `asst trader add <id>`, `asst trader set-password <id>` (asks for the password twice; ends the trader's sessions), `asst trader set-user-profile <id> <profile-id>`
   - `asst usage --from YYYY-MM-DD --to YYYY-MM-DD` sums the usage ledger per trader and purpose
   - `asst notify <trader-id> <text>` adds a notice to the trader's latest chat
+  - `asst account list` lists the MT5 accounts on our Myfxbook login; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only ([guide](../docs/guides/account-source.md))
   - `asst isolation-check` checks that one trader cannot reach another's chats; `deploy.sh` runs it on every deploy
 
 ## Ops scripts
@@ -63,9 +65,10 @@ Copy `deploy/targets/<target>.env.example` to `<target>.env` and `chmod 600` it.
 | `MODEL` | Model ID, e.g. `claude-sonnet-5-6`; an Anthropic model needs a row in `config/prices.json`. |
 | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The chosen provider's key. Compose reads these and the three above only from the target file, never from the deploying shell. |
 | `BACKUP_DIR` | Folder on the target host for the backup repository, outside the Docker volumes; empty turns backups off. Give each project its own folder and password: each job's retention prunes every snapshot in its repository. |
+| `MYFXBOOK_EMAIL`, `MYFXBOOK_PASSWORD` | Our Myfxbook login for `asst account`; empty, only those commands fail. Single-quote the password: compose reads a `$` in an unquoted value as a variable. |
 | `RESTIC_PASSWORD` | The repository's password; required with `BACKUP_DIR`. Keep a copy off the server: without it the backups cannot be read. |
 
-The service itself also reads `ASSISTANT_DB`, `APP_VERSION`, `BACKTESTER_URL` and `ASSISTANT_WEB_DIST`; the image and compose file leave their defaults or set them.
+The service itself also reads `ASSISTANT_DB`, `APP_VERSION`, `BACKTESTER_URL` and `ASSISTANT_WEB_DIST`; the image and compose file leave their defaults or set them. `asst` reads `ASST_TIMEZONE`, which `asst.sh` sets to the caller's time zone (UTC when empty or unknown).
 
 ## Backups
 
