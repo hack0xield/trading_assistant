@@ -14,7 +14,7 @@ _None yet._
 
 ## What Doesn't Work
 
-_None yet._
+- **2026-12-25**: Myfxbook's API docs page (`https://www.myfxbook.com/api`) answers 403 to WebFetch and to `curl` with a browser User-Agent; read a copy the founder saves from a browser. The API itself (`/api/*.json`) answers plain requests, errors as HTTP 200 with `{"error": true, "message": "Invalid session."}`. Ref: `A0-account-source` 8.2
 
 ## Codebase Patterns
 
@@ -28,6 +28,10 @@ _None yet._
 - **2026-12-25**: For SSE and reply tasks, drive the ASGI app on one event loop, not `TestClient`/`httpx.ASGITransport`. Why: `TestClient` without `with` runs each request on its own loop (a started reply task dies with it), and both buffer the whole response, so an endless SSE stream hangs. Ref: `assistant/tests/test_chat_api.py` `Stream`, `running`
 - **2026-12-25**: `anthropic` 2.x runs on `httpx2`, not `httpx`: fake it with `httpx2.AsyncClient(transport=httpx2.MockTransport(...))`; it sends the key as `Authorization: Bearer`, not `x-api-key`. Ref: `assistant/tests/test_model_anthropic.py`
 - **2026-12-25**: Compose takes a variable exported in the caller's shell over `--env-file`, and re-assigning it in a script keeps the export (with the file's raw quotes); only `unset` makes compose read the target file. Ref: `assistant/deploy/lib.sh` `load_target`
+- **2026-12-25**: `httpx` logs every request's full URL at INFO, so a source that takes credentials in the query (Myfxbook `login.json`: email and password) leaks them to the logs unless the `httpx` logger is at WARNING. Ref: `assistant/src/assistant/adapters/myfxbook.py:34`
+- **2026-12-25**: Myfxbook's `get-my-accounts.json` gives the broker name (`MetaQuotes`, `Admiral Markets`) as `server.name`, not the MT5 server, and has no leverage field; a deposit is a history row with `action: "Deposit"`, empty `symbol`, amount in `profit`, dates `%m/%d/%Y %H:%M`. Ref: `assistant/src/assistant/adapters/myfxbook.py`, `docs/guides/account-source.md` 4
+- **2026-12-25**: Myfxbook refresh delay (Auto Update, free; target `local`): 3 h 35 min to 4 h 23 min from close to the first `asst account probe` showing the trade, 4 trades on an Admirals demo; updates came 12:40 and 17:06 UTC. Never assume a fresh account view. Ref: `docs/guides/account-source.md` 4.2
+- **2026-12-25**: Myfxbook's `lastUpdateDate` is UTC, while trade and transfer times are the broker's server time cut to the minute; the history drops the symbol's suffix (`BTCUSD-T` → `BTCUSD`). Ref: `assistant/src/assistant/adapters/myfxbook.py` `_update_time`
 
 ## Recurring Errors & Fixes
 

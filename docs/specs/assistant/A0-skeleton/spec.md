@@ -5,6 +5,7 @@
 - Sources: founder's interview (2026-12-24: the `chat.<server-ip>.sslip.io` address, every other item at its **[P]** answer; 2026-12-25: a shared proxy project for both apps, no project skill for the runtime; 2026-12-25, during implementing: AC-60 and D-6 at their **[P]**, then D-6's single retention group for both projects at its **[P]**); `roadmap-assistant.md` A0.6, A0.7; `assistant/main-spec` 4.1.1, 4.1.3, 4.2.1, 4.3.1, 4.3.5, 4.8.1, D-5, D-7, D-8, block 3; ARCH-6, ARCH-6.10, ARCH-6.11; `A0-runtime` 3.2, D-9; `B0-deploy-skeleton` (the deploy contract this spec repeats); `B1-run-store` AC-41–AC-52 (backups); `B2-run-viewer` D-2, AC-45–AC-49, AC-57 and `B6-open-access` D-1 (the proxy); skill `deploy-ops`; root `INSIGHTS.md` 2026-12-13 (service names on `trading`)
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)
 - Changed later: `A0-runtime` (2026-12-25, after this spec was done): AC-12
+- Changed later: `A0-account-source` (2026-12-25, after this spec was done): AC-30
 
 ## 1. Problem and motivation
 
@@ -78,7 +79,7 @@
 - **AC-27** The ops scripts shall print each `docker` command to stderr before running it. (covers `A0.6`)
 - **AC-28** IF the target file holds a secret (`RESTIC_PASSWORD`, and the keys later specs add), THEN no output of the ops scripts shall contain its value. (covers `A0.6`)
 - **AC-29** The repo shall hold `assistant/deploy/targets/local.env.example` and `server.env.example`, each naming every variable the scripts and services read, with secrets left empty, and the server one setting `CHAT_BASE_URL=https://chat.<server-ip>.sslip.io` as a placeholder. (covers `A0.6`)
-- **AC-30** WHEN `./asst.sh <target> <arguments>` runs, it shall run `asst <arguments>` against that target's service and store, and exit with `asst`'s exit code. (covers `A0.6`)
+- **AC-30** WHEN `./asst.sh <target> <arguments>` runs, it shall run `asst <arguments>` against that target's service and store, and exit with `asst`'s exit code. (covers `A0.6`) *Changed after this spec was done, by `A0-account-source` AC-12, 2026-12-25: `asst.sh` also passes the caller's time zone into the service as `ASST_TIMEZONE`, so `asst` shows times in it.*
 - **AC-31** WHEN `asst version` runs, it shall print the same version `GET /api/health` reports. (covers `A0.6`)
 - **AC-32** IF the `assistant` service is not running on the target, THEN `./asst.sh` shall exit 1 with a message that names the service and the target. (covers `A0.6`)
 

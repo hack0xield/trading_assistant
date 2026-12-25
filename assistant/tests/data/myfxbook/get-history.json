@@ -1,0 +1,9 @@
+{"error": false, "message": "", "history": [
+  {"openTime": "03/01/2026 14:13", "closeTime": "03/01/2026 15:26", "symbol": "GBPUSD",
+   "action": "Buy", "sizing": {"type": "lots", "value": "0.04"}, "openPrice": 1.2631,
+   "closePrice": 1.2734, "tp": 1.28, "sl": 0, "pips": 103, "profit": 41.2,
+   "interest": -0.5, "commission": -0.28},
+  {"openTime": "02/27/2026 08:00", "closeTime": "02/27/2026 08:00", "action": "Deposit",
+   "profit": 10000},
+  {"openTime": "02/28/2026 09:00", "closeTime": "", "action": "Withdrawal", "profit": -150.75}
+]}

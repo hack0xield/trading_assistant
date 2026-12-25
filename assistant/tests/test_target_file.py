@@ -150,12 +150,20 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
     project: Path,
 ) -> None:
     shutil.copy(PROJECT / "compose.yaml", project / "compose.yaml")
+    account = {
+        "MYFXBOOK_EMAIL": "trader@example.invalid",
+        "MYFXBOOK_PASSWORD": "dummy-mfx-1188",
+    }
+    lines = "".join(f"{k}={v}\n" for k, v in account.items())
+    write_target(project, "local", TARGETS["local"] + lines)
     exported = {
         "MODEL_PROVIDER": "openrouter",
         "MODEL": "shell-model",
         "CHAT_BASE_URL": "https://shell.example",
         "ANTHROPIC_API_KEY": "shell-anthropic-key",
         "OPENROUTER_API_KEY": "shell-openrouter-key",
+        "MYFXBOOK_EMAIL": "shell@example.invalid",
+        "MYFXBOOK_PASSWORD": "shell-myfxbook-password",
         "DOCKER_HOST": "unix:///nonexistent-docker.sock",
     }
     script = 'load_target local; docker compose --env-file "$ENV_FILE" config --format json'
@@ -170,6 +178,7 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
         "CHAT_BASE_URL": "http://localhost:8100",
         "ANTHROPIC_API_KEY": API_KEY,
         "OPENROUTER_API_KEY": "",
+        **account,
     }
 
 

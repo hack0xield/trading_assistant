@@ -57,6 +57,7 @@ load_target() {
     # Compose takes a variable the caller exported over the target file's, so the service's
     # settings are never exported from here: compose reads them from the file alone.
     unset MODEL_PROVIDER MODEL CHAT_BASE_URL ANTHROPIC_API_KEY OPENROUTER_API_KEY
+    unset MYFXBOOK_EMAIL MYFXBOOK_PASSWORD
     MODEL_PROVIDER=${settings[MODEL_PROVIDER]:-}
     MODEL=${settings[MODEL]:-}
     CHAT_BASE_URL=${settings[CHAT_BASE_URL]:-}

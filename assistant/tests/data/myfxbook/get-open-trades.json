@@ -1,0 +1,5 @@
+{"error": false, "message": "", "openTrades": [
+  {"openTime": "03/02/2026 09:30", "symbol": "EURUSD", "action": "Sell",
+   "sizing": {"type": "lots", "value": "0.10"}, "openPrice": 1.0851, "tp": 1.08, "sl": 0,
+   "profit": -4.2, "pips": -42, "swap": -0.3, "magic": 1, "comment": "made up"}
+]}

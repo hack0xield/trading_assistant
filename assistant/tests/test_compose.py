@@ -1,5 +1,6 @@
 """The compose services as `docker compose config` resolves them, which needs no daemon, and the
-target-file examples (A0-skeleton AC-11, AC-21, AC-22, AC-29, AC-33)."""
+target-file examples (A0-skeleton AC-11, AC-21, AC-22, AC-29, AC-33;
+A0-account-source AC-1, AC-2)."""
 
 import json
 import os
@@ -26,6 +27,8 @@ VARIABLES = {
     "MODEL",
     "ANTHROPIC_API_KEY",
     "OPENROUTER_API_KEY",
+    "MYFXBOOK_EMAIL",
+    "MYFXBOOK_PASSWORD",
 }
 
 needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
@@ -64,6 +67,8 @@ def test_assistant_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "MODEL": "",
         "ANTHROPIC_API_KEY": "",
         "OPENROUTER_API_KEY": "",
+        "MYFXBOOK_EMAIL": "",
+        "MYFXBOOK_PASSWORD": "",
     }
     assert service["networks"]["trading"]["aliases"] == ["assistant"]
     assert "default" in service["networks"]
@@ -123,7 +128,14 @@ def test_example_names_every_variable_and_no_secret(name: str) -> None:
     interpolated = set(re.findall(r"(?<!\$)\$\{(\w+)", compose)) - {"APP_TAG"}
 
     assert set(example(name)) == VARIABLES >= interpolated
-    for secret in ("RESTIC_PASSWORD", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+    secrets = (
+        "RESTIC_PASSWORD",
+        "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY",
+        "MYFXBOOK_EMAIL",
+        "MYFXBOOK_PASSWORD",
+    )
+    for secret in secrets:
         assert example(name)[secret] == "", secret
 
 

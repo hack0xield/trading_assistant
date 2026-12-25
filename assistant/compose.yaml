@@ -39,6 +39,9 @@ services:
       MODEL: ${MODEL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # The Myfxbook login, read by `asst account` only.
+      MYFXBOOK_EMAIL: ${MYFXBOOK_EMAIL:-}
+      MYFXBOOK_PASSWORD: ${MYFXBOOK_PASSWORD:-}
     ports:
       - "127.0.0.1:${ASSISTANT_PORT:-8100}:8000" # the public way in is the proxy, over `trading`
     volumes:
