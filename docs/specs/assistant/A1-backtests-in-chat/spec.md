@@ -4,6 +4,7 @@
 - Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
 - Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp` (AC-20, AC-22), `B4-api`, `B4-jobs`; `B4-launcher` AC-38; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
 - Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2); `A0-skeleton` AC-45 for the webhook path and AC-5 for the health body (D-8)
+- Changed later: `A1-settings` (2026-12-26, after this spec was done): AC-1, AC-18, AC-23, AC-27
 
 ## 1. Problem and motivation
 
@@ -46,7 +47,7 @@
 
 ### Tools
 
-- **AC-1** WHEN the service builds a model request for a chat reply, it shall offer the model `current_time` and these `backtester` tools, with the names, descriptions and input schemas that `backtester/contract/mcp-v1.json` holds for them: `list_strategy_types`, `get_strategy_schema`, `list_strategies`, `get_strategy_config`, `list_datasets`, `get_dataset_versions`, `run_backtest`, `get_job`, `list_jobs`, `find_runs`, `get_run_summary`, `get_trades`, `get_run_breakdown`, `compare_runs`, `list_live_runs`, `cancel_job`. (covers `A1.2`, `BTS-1.24`, `BIZ-8.2`)
+- **AC-1** WHEN the service builds a model request for a chat reply, it shall offer the model `current_time` and these `backtester` tools, with the names, descriptions and input schemas that `backtester/contract/mcp-v1.json` holds for them: `list_strategy_types`, `get_strategy_schema`, `list_strategies`, `get_strategy_config`, `list_datasets`, `get_dataset_versions`, `run_backtest`, `get_job`, `list_jobs`, `find_runs`, `get_run_summary`, `get_trades`, `get_run_breakdown`, `compare_runs`, `list_live_runs`, `cancel_job`. (covers `A1.2`, `BTS-1.24`, `BIZ-8.2`) *Changed after this spec was done, by A1-settings AC-16, 2026-12-26: `get_profile` and `update_profile` are offered too.*
 - **AC-2** The service shall offer the model no tool that starts or stops a live or signal run or deletes any run, and no tool that `mcp-v1.json` marks destructive other than `cancel_job`, which AC-36 limits. (covers `ARCH-5.2`)
 - **AC-3** WHEN the model calls a `backtester` tool, the service shall call it on `backtester`'s MCP with `X-Requester` set to the logged-in trader's ID, so a job it starts records that trader as requester, and give the model the tool's result. (covers `A1.2`, `ARCH-5.3`)
 - **AC-4** IF a `backtester` tool call returns a tool error, THEN the chat app shall show that tool call as failed, and the model shall get the error text as the tool result.
@@ -72,7 +73,7 @@
 - **AC-15** WHEN a card shows a `done` job, its figures shall be those of `backtester`'s run summary for the job's `run_id`, also when the model did not call `get_run_summary`, and getting them shall start no model call. (covers `BIZ-3.5`, `BTS-1.1`)
 - **AC-16** IF the run summary for a `done` job can't be read, THEN the card shall show the job as done with its run ID and link, and say that the figures could not be read.
 - **AC-17** WHEN a card shows a `failed` job, it shall show the job's `error` and `error_code` and no figures and no link; a `cancelled` job shall show as cancelled with no figures and no link.
-- **AC-18** The card's `Open run` link shall be the `link` of the job or the summary, unchanged; a card whose `link` is null shall have no link. (covers `BTS-1.11`, `BIZ-7.1`, `ARCH-5.4`)
+- **AC-18** The card's `Open run` link shall be the `link` of the job or the summary, unchanged; a card whose `link` is null shall have no link. (covers `BTS-1.11`, `BIZ-7.1`, `ARCH-5.4`) *Changed after this spec was done, by A1-settings AC-15, 2026-12-26: the link is the `link` with `lang=` set to the trader's profile language; the rest is unchanged.*
 - **AC-19** The chat app shall keep showing each result card with the state its job or run had when the reply ended, also after a reload. (D-3)
 
 ### Events and report-back
@@ -80,13 +81,13 @@
 - **AC-20** WHEN the service starts with a stored event cursor, it shall read `backtester`'s events after that cursor and handle them in ID order before it handles any webhook, storing the cursor as each is handled. (covers `ARCH-5.6`)
 - **AC-21** WHEN the service starts with no stored event cursor, it shall read the event feed page by page to its end, set the cursor to the last event ID it read, and handle no event at or below it.
 - **AC-22** WHEN `backtester`'s webhook reaches the service, the service shall read the events after its cursor from `backtester`'s event feed and handle those, within 10 s **[P]** of the webhook while `backtester` answers. (covers `ARCH-5.6`, `BTS-1.13`)
-- **AC-23** WHEN a `job.finished` event names a job that a `run_backtest` call in a chat returned, the service shall add one report-back to each such chat: a message sent by the assistant with the job's final result card (AC-14–AC-18) and one line that says the backtest of its strategy finished, failed with its error, or was cancelled, with no model call; shown live in the open chat and marked unread otherwise (`A0-runtime` AC-25). (covers `BTS-1.13`, `BIZ-9.1`)
+- **AC-23** WHEN a `job.finished` event names a job that a `run_backtest` call in a chat returned, the service shall add one report-back to each such chat: a message sent by the assistant with the job's final result card (AC-14–AC-18) and one line that says the backtest of its strategy finished, failed with its error, or was cancelled, with no model call; shown live in the open chat and marked unread otherwise (`A0-runtime` AC-25). (covers `BTS-1.13`, `BIZ-9.1`) *Changed after this spec was done, by A1-settings AC-15, 2026-12-26: the card's links carry `lang=` with the trader's profile language.*
 - **AC-24** IF a `job.finished` event names a job that no chat's `run_backtest` returned, THEN the service shall add no message.
 - **AC-35** IF a chat already shows a job's final state in a result card when its `job.finished` event is handled, THEN the service shall add no report-back to that chat.
 - **AC-39** WHEN a trader retries a reply whose `run_backtest` calls returned jobs (`A0-runtime` AC-46), the service shall still add the report-backs of those jobs to that chat (AC-23).
 - **AC-25** The service shall handle each event ID at most once, across restarts and redeploys, and add at most one report-back per job to each chat. (covers `ARCH-5.6`)
 - **AC-26** WHILE a reply is being written in a chat, WHEN a job of that chat finishes, the service shall add its report-back after that reply ends.
-- **AC-27** WHEN the model gets a later request in a chat with a report-back, the history it sees shall hold that report-back as a notice with the job's strategy, status, run ID, link, error and the figures its card shows.
+- **AC-27** WHEN the model gets a later request in a chat with a report-back, the history it sees shall hold that report-back as a notice with the job's strategy, status, run ID, link, error and the figures its card shows. *Changed after this spec was done, by A1-settings AC-15, 2026-12-26: the notice's link carries `lang=` with the trader's profile language.*
 - **AC-28** IF the event feed can't be read, THEN the service shall keep its cursor, log the failure, and handle the events after the cursor once the feed answers again, skipping none that `backtester` still keeps.
 - **AC-29** IF a webhook body holds an event that `backtester`'s event feed does not hold, THEN the service shall add no message for it. (D-7)
 - **AC-30** WHEN a request for the webhook path reaches the chat's public HTTPS address, the proxy shall not pass it to the service; the webhook is reachable only on the `trading` network.
