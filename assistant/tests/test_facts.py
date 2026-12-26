@@ -94,7 +94,7 @@ def test_bc_ac8_a_change_of_the_facts_changes_the_fingerprint(tmp_path: Path) ->
     [
         (["at once", "2"], "`JOB_WORKERS` in `backtester/deploy/targets/server.env.example`"),
         (["queue", "20", "refused"], "`MAX_QUEUED`"),
-        (["2300 MiB", "too_large"], "`RUN_MEMORY_MIB` in `backtester/deploy/targets/"),
+        (["6300 MiB", "too_large"], "`RUN_MEMORY_MIB` in `backtester/deploy/targets/"),
         (["900 s", "`timeout`"], "`JOB_TIMEOUT_S` in `backtester/deploy/targets/"),
         (["one instrument"], "`B1-strategy-sdk` AC-3"),
         (["price cache lacks", "single MT5 terminal", "slow"], "`B4-jobs` 8.3"),

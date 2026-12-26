@@ -292,7 +292,7 @@ def test_ac19_example_target_files_name_every_variable_with_empty_secrets() -> N
         "WEB_BASE_URL": "https://<server-ip>.sslip.io",
         "BACKUP_DIR": "",
         "RESTIC_PASSWORD": "",
-        "RUN_MEMORY_MIB": "6700",
+        "RUN_MEMORY_MIB": "6300",
         "JOB_WORKERS": "2",
         "JOB_TIMEOUT_S": "900",
         "AGENTS_WEBHOOK_URL": "",
