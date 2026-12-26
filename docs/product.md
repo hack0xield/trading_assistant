@@ -10,7 +10,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 - **1.4** Connects to the trader's MT5 accounts read-only, via the investor password.
 - **1.5** Never trades on the trader's accounts. Trades only on demo accounts, for live strategy testing (§6, BTS-1.3).
 - **1.6** Core skills: pattern alerts, market context, discipline coaching, backtests.
-- **1.7** Single user first: at first only the founder uses the product. More users come later. Until then, multi-user needs (1.2) shape only the overall architecture (ARCH-7.1), not features such as roles or per-user limits. The assistant has a minimal login from the start, so no one else spends its model credits (founder, 2026-12-24).
+- **1.7** Single user first: at first only the founder uses the product. More users come later. Until then, multi-user needs (1.2) shape only the overall architecture (ARCH-7.1), not features such as roles or per-user limits. The assistant has a minimal login from the start, so no one else spends its model credits (founder, 2026-12-24). The one per-user limit built now is the spending budget of 10.6 (founder, 2026-12-26).
 
 ## 2. Setup
 
@@ -69,6 +69,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 ## 6. Skill D: Backtests
 
 - **6.1** The assistant runs backtests for traders through `backtester`. All backtest requirements are in [product-backtester.md](product-backtester.md) (BTS).
+- **6.2** The assistant analyses a strategy end to end on its own: it plans parameter searches, runs and compares them, and proposes the best config with an out-of-sample check (founder, 2026-12-26).
 
 ## 7. Charts and reports
 
@@ -100,6 +101,7 @@ What the assistant does and for whom. ID prefix: **BIZ** (cite as `BIZ-3.1`). Te
 - **10.3** **[P]** Works on desktop and mobile, with push notifications.
 - **10.4** Connects to our data: MT5, backtest framework, calendar.
 - **10.5** Serves many traders, each with private data.
+- **10.6** Each trader's spending on the model is counted and capped by a monthly budget; alerts and warnings never stop for it (founder, 2026-12-26).
 
 ## 11. Future: commercial
 
