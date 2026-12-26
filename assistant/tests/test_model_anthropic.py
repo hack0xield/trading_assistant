@@ -25,7 +25,7 @@ from assistant.app.ports import (
     TurnEnd,
     Usage,
 )
-from assistant.domain.usage import Purpose, parse_prices
+from assistant.domain.usage import Purpose, parse_models
 
 PROJECT = Path(__file__).resolve().parent.parent
 DATA = Path(__file__).resolve().parent / "data" / "anthropic"
@@ -37,13 +37,18 @@ THINKING = {
 }
 
 
-def request(profile: str | None = None) -> ModelRequest:
+def request(
+    profile: str | None = None, model: str = "claude-sonnet-5-6", effort: str = "medium"
+) -> ModelRequest:
     return ModelRequest(
         system="Be brief.",
         tools=[TOOL],
         messages=[{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
         purpose=Purpose.CHAT,
         trader_user_profile_id=profile,
+        model=model,
+        effort=effort,
+        trader_context="Language: ru",
     )
 
 
@@ -94,13 +99,38 @@ def test_the_request_streams_with_adaptive_thinking_and_the_cache_marker() -> No
         "model": "claude-sonnet-5-6",
         "max_tokens": 64000,
         "stream": True,
-        "system": "Be brief.",
+        "system": [
+            {"type": "text", "text": "Be brief.", "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": "Language: ru"},
+        ],
         "tools": [TOOL],
         "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
         "thinking": {"type": "adaptive", "display": "summarized"},
         "output_config": {"effort": "medium"},
         "cache_control": {"type": "ephemeral"},
     }
+
+
+def test_st_ac22_the_request_names_its_own_model_and_effort() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        sent.append(req)
+        return recorded("text")
+
+    async def call() -> None:
+        model = AnthropicModel(
+            "test-key",
+            "claude-sonnet-5-6",  # the target's `MODEL`
+            httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        )
+        async for _ in model.stream(request(model="claude-opus-5-6", effort="xhigh")):
+            pass
+
+    asyncio.run(call())
+
+    body = json.loads(sent[0].content)
+    assert (body["model"], body["output_config"]) == ("claude-opus-5-6", {"effort": "xhigh"})
 
 
 def test_rt_ac37_a_traders_user_profile_goes_in_the_header_and_nowhere_else() -> None:
@@ -241,7 +271,7 @@ def test_a_chats_second_message_reads_the_prompt_cache(tmp_path: Path) -> None:
     instructions = "Answer in one short sentence.\n" + "".join(
         f"Rule {n}: never give a number that no tool returned.\n" for n in range(80)
     )
-    prices = parse_prices(json.loads((PROJECT / "config" / "prices.json").read_text()))
+    models = parse_models(json.loads((PROJECT / "config" / "prices.json").read_text()))
     ids = itertools.count(1)
 
     async def two_messages() -> None:
@@ -249,7 +279,7 @@ def test_a_chats_second_message_reads_the_prompt_cache(tmp_path: Path) -> None:
             store,
             AnthropicModel(key, "claude-sonnet-5-6"),
             instructions,
-            prices,
+            models,
             lambda: datetime.now(UTC),
             lambda: f"id{next(ids)}",
         )
@@ -265,3 +295,12 @@ def test_a_chats_second_message_reads_the_prompt_cache(tmp_path: Path) -> None:
     entries = store.usage(now, datetime.now(UTC))
     assert len(entries) == 2
     assert (entries[1].tokens.cache_read or 0) > 0
+
+
+def test_st_ac10_the_traders_part_is_a_second_system_block_after_the_shared_one() -> None:
+    """Spec 7.3: the shared block has its own cache breakpoint, so traders share it."""
+    _, [sent] = run(recorded("text"))
+
+    shared, own = json.loads(sent.content)["system"]
+    assert (shared["text"], shared["cache_control"]) == ("Be brief.", {"type": "ephemeral"})
+    assert own == {"type": "text", "text": "Language: ru"}

@@ -13,6 +13,7 @@ from assistant.adapters.store import Store, StoreError
 from assistant.app.ports import CalendarState
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Message, ModelTurn
+from assistant.domain.traders import ModelChoice, Profile
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
@@ -289,3 +290,22 @@ def test_a_finished_jobs_event_is_kept_until_forgotten(path: Path) -> None:
     assert store.finished_job("j2", NOW) is None
     store.add_finished_job("j2", {**event, "job_id": "j2"}, later, later - timedelta(minutes=5))
     assert store.finished_job("j1", NOW - timedelta(days=1)) is None  # forgotten
+
+
+def test_st_ac29_a_profile_and_a_model_choice_are_each_traders_own(path: Path) -> None:
+    store = Store.open(path)
+    ann = Profile("ru", "strict", "detailed", "Europe/Kyiv", "коротко")
+    bob = Profile("en", "soft", "short", "UTC", None)
+
+    store.set_profile("ann", ann, NOW)
+    store.set_model_choice("ann", ModelChoice("claude-opus-5-6", "high"), NOW)
+
+    assert store.profile("bob") is None
+    assert store.model_choice("bob") is None
+    store.set_profile("bob", bob, NOW)
+    store.set_model_choice("bob", ModelChoice("qwen", None), NOW)
+    reopened = Store.open(path)
+    assert reopened.profile("ann") == ann
+    assert reopened.model_choice("ann") == ModelChoice("claude-opus-5-6", "high")
+    assert reopened.profile("bob") == bob
+    assert reopened.model_choice("bob") == ModelChoice("qwen", None)

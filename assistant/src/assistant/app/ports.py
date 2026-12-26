@@ -12,7 +12,7 @@ from typing import Any, Literal, Protocol
 
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
-from assistant.domain.traders import Session, Trader
+from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
 
 
@@ -80,6 +80,16 @@ class Store(Protocol):
         ...
 
     def clear_failed_logins(self, trader_id: str) -> None: ...
+
+    # The profile and the model choice (`A1-settings` AC-29); None until one is saved
+
+    def profile(self, trader_id: str) -> Profile | None: ...
+
+    def set_profile(self, trader_id: str, profile: Profile, now: datetime) -> None: ...
+
+    def model_choice(self, trader_id: str) -> ModelChoice | None: ...
+
+    def set_model_choice(self, trader_id: str, choice: ModelChoice, now: datetime) -> None: ...
 
     def add_chat(self, trader_id: str, chat_id: str, title: str, now: datetime) -> None: ...
 
@@ -336,7 +346,9 @@ ModelEvent = CallStarted | TextDelta | ThinkingDone | ToolUse | Usage | TurnEnd 
 
 @dataclass(frozen=True)
 class ModelRequest:
-    """`system` is the instructions alone (AC-31). `tools` are `{name, description,
+    """`system` is the instructions with the model facts, the same for every trader (AC-31);
+    `trader_context`, the trader's profile and own instructions, follows it, before the messages
+    (`A1-settings` AC-10). `tools` are `{name, description,
     input_schema}`; `messages` are `{role: "user" | "assistant", content: [block]}` in the
     Messages API's shape, roles alternating, starting and ending with `user`. A provider of
     another shape translates them."""
@@ -346,11 +358,14 @@ class ModelRequest:
     messages: list[dict[str, Any]]
     purpose: Purpose
     trader_user_profile_id: str | None  # sent as a header, never in the prompt (AC-37)
+    model: str  # of this call: the ledger's model and the key of its price (`A0-runtime` AC-28)
+    effort: str | None  # None where the provider has no effort levels (`A1-settings` AC-27)
+    trader_context: str  # one text for all of a reply's calls (`A1-settings` AC-12)
 
 
 class Model(Protocol):
     provider: str  # `anthropic`, `openrouter`: the ledger's provider (AC-26)
-    model: str  # the ledger's model and the key of its price (AC-28)
+    model: str  # the target's `MODEL`, the default model (`A1-settings` AC-24)
 
     def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         """An async generator: closing it ends the call (AC-19). Ends with one `TurnEnd` or

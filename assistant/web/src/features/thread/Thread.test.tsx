@@ -5,7 +5,15 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../api/client";
 import { RETRY_MS } from "../../api/events";
-import type { CardJob, CardPart, Chat, Message, MessageStatus, Part } from "../../api/types";
+import type {
+  CardJob,
+  CardPart,
+  Chat,
+  Message,
+  MessageStatus,
+  Models,
+  Part,
+} from "../../api/types";
 import { routes } from "../../routes";
 
 class FakeEventSource {
@@ -67,12 +75,20 @@ const question = message("q", "user", "What time is it?");
 type Answer = () => Response;
 
 /** The app at `path`, over a chat `b` holding `history`; `posts` answers the POSTs. */
-function open(history: Message[], posts: Record<string, Answer> = {}, path = "/chats/b") {
+function open(
+  history: Message[],
+  posts: Record<string, Answer> = {},
+  path = "/chats/b",
+  models?: Models,
+) {
   const stored = { messages: history };
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return posts[url]?.() ?? new Response(null, { status: 500 });
     if (url === "/api/me") return Response.json({ trader_id: "anna" });
     if (url === "/api/chats") return Response.json([gold]);
+    if (url === "/api/profile") return Response.json({ time_zone: "Europe/Kyiv" });
+    if (url === "/api/models" && models) return Response.json(models);
+    if (init?.method === "PUT") return Response.json(JSON.parse(String(init.body)));
     if (url === "/api/chats/b") return Response.json({ ...gold, messages: stored.messages });
     return Response.json({ code: "not_found" }, { status: 404 });
   });
@@ -384,8 +400,8 @@ test("bc_ac14_ replaces the reply's cards as the stream sends them", async () =>
   expect(screen.getByText("Running now.")).toBeInTheDocument();
 });
 
-test("bc_ac17_ shows a report-back that arrives as a message the assistant sends first", async () => {
-  vi.stubEnv("TZ", "Europe/Kyiv");
+test("bc_ac17_ st_ac14_ shows a report-back the assistant sends first, at the trader's time", async () => {
+  vi.stubEnv("TZ", "America/New_York");
   open([question]);
   await screen.findByText("What time is it?");
 
@@ -405,4 +421,73 @@ test("bc_ac17_ shows a report-back that arrives as a message the assistant sends
   );
   expect(notice).not.toHaveTextContent("Notice");
   vi.unstubAllEnvs();
+});
+
+const models: Models = {
+  models: [
+    { id: "claude-opus-5-6", name: "Opus 5.6", efforts: ["low", "medium", "high"] },
+    { id: "claude-sonnet-5-6", name: "Sonnet 5.6", efforts: ["low", "medium", "high"] },
+  ],
+  default_model: "claude-sonnet-5-6",
+  default_effort: "medium",
+  choice: { model: "claude-sonnet-5-6", effort: "medium" },
+};
+
+const pick = async (menu: RegExp, item: RegExp) => {
+  fireEvent.click(await screen.findByRole("button", { name: menu }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: item }));
+};
+
+test("st_ac22_ sends a message with the model and effort the composer shows", async () => {
+  const sent = message("q2", "user", "And gold?");
+  const { posted } = open(
+    [question],
+    {
+      "/api/chats/b/messages": () =>
+        Response.json({ message: sent, reply_id: "r2" }, { status: 202 }),
+    },
+    "/chats/b",
+    models,
+  );
+  await pick(/^Model:/, /Opus 5\.6/);
+  await pick(/^Effort:/, /high/);
+  await screen.findByRole("button", { name: "Effort: high" });
+  await type("And gold?");
+
+  send();
+
+  await vi.waitFor(() =>
+    expect(posted()).toEqual([
+      ["/api/chats/b/messages", '{"text":"And gold?","model":"claude-opus-5-6","effort":"high"}'],
+    ]),
+  );
+});
+
+test("st_ac22_ starts a new chat and retries a reply with the composer's choice", async () => {
+  const { posted } = open(
+    [question, message("r", "assistant", "Half", "failed")],
+    { "/api/chats/b/replies/r/retry": () => Response.json({ reply_id: "r2" }, { status: 202 }) },
+    "/chats/b",
+    models,
+  );
+  await screen.findByRole("button", { name: "Model: Sonnet 5.6" });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+  await vi.waitFor(() =>
+    expect(posted()).toEqual([
+      ["/api/chats/b/replies/r/retry", '{"model":"claude-sonnet-5-6","effort":"medium"}'],
+    ]),
+  );
+  cleanup();
+
+  const first = open([], {}, "/chats", models);
+  await screen.findByRole("button", { name: "Model: Sonnet 5.6" });
+  await type("Hi");
+  send();
+  await vi.waitFor(() =>
+    expect(first.posted()).toEqual([
+      ["/api/chats", '{"text":"Hi","model":"claude-sonnet-5-6","effort":"medium"}'],
+    ]),
+  );
 });

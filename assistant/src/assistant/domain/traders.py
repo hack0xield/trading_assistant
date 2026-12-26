@@ -1,4 +1,5 @@
-"""Traders and their login sessions (`A0-runtime` AC-1–AC-8, AC-36)."""
+"""Traders, their login sessions (`A0-runtime` AC-1–AC-8, AC-36), profiles and model choices
+(`A1-settings` AC-1, AC-2)."""
 
 from __future__ import annotations
 
@@ -8,6 +9,11 @@ from datetime import datetime
 
 TRADER_ID = re.compile(r"^[a-z0-9_-]{1,64}$")  # match with `fullmatch`: `$` lets a newline by
 MIN_PASSWORD = 12  # characters (AC-2)
+
+LANGUAGES = ("en", "ru")
+TONES = ("soft", "strict")
+DETAILS = ("short", "detailed")
+MAX_INSTRUCTIONS = 1500  # characters (`A1-settings` AC-1)
 
 
 @dataclass(frozen=True)
@@ -20,3 +26,26 @@ class Trader:
 class Session:
     trader_id: str
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class Profile:
+    """How one trader wants to be answered (`A1-settings` AC-1)."""
+
+    language: str  # one of `LANGUAGES`
+    tone: str  # one of `TONES`
+    detail: str  # one of `DETAILS`
+    time_zone: str  # an IANA name
+    instructions: str | None  # the trader's own text, at most `MAX_INSTRUCTIONS`
+
+
+# Until a trader saves one (`A1-settings` AC-2)
+DEFAULT_PROFILE = Profile("en", "soft", "short", "UTC", None)
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """The model and effort of a trader's replies (`A1-settings` AC-22)."""
+
+    model: str
+    effort: str | None  # None where the provider takes none (AC-27)

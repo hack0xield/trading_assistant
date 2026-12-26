@@ -11,10 +11,13 @@ import {
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { createContext, type FormEvent, useContext } from "react";
 import { Button } from "#components/ui/button";
+import { clockIn } from "#lib/time";
+import { useProfile } from "../../api/client";
 import type { CardPart, MessageStatus, OpenChat } from "../../api/types";
 import { Markdown } from "./Markdown";
+import { ModelMenus } from "./ModelMenus";
 import { StatusMark, Thinking, ToolCall } from "./parts";
-import { clock, ResultCard } from "./ResultCard";
+import { ResultCard } from "./ResultCard";
 import { refusal, useChatRuntime } from "./useChatRuntime";
 
 /** The one reply that can be retried, and how. */
@@ -38,6 +41,7 @@ function AssistantMessage() {
   const status = useAuiState((s) => s.message.metadata.custom.status) as MessageStatus | undefined;
   const notice = useAuiState((s) => s.message.metadata.custom.notice) === true;
   const createdAt = useAuiState((s) => s.message.createdAt);
+  const zone = useProfile().data?.time_zone;
   // A notice with a result card is a report-back: a message the assistant sends first.
   const reportBack = useAuiState(
     (s) => notice && s.message.content.some((p) => p.type === "data" && p.name === "card"),
@@ -52,7 +56,7 @@ function AssistantMessage() {
       {boxed && <p className="text-muted-foreground">Notice</p>}
       {reportBack && (
         <p className="text-xs text-muted-foreground">
-          Sent by the assistant · {clock(createdAt.toISOString())}
+          Sent by the assistant{zone && ` · ${clockIn(createdAt.toISOString(), zone)}`}
         </p>
       )}
       <MessagePrimitive.Parts>
@@ -97,32 +101,40 @@ function Composer({ writing, notice, setNotice, onStop }: ComposerProps) {
           {notice}
         </p>
       )}
-      <ComposerPrimitive.Root onSubmit={onSubmit} className="flex items-end gap-2">
+      <ComposerPrimitive.Root
+        onSubmit={onSubmit}
+        className="flex flex-col gap-0.5 rounded-md border border-border-strong bg-surface p-1.5 focus-within:border-ring max-md:p-1"
+      >
         <ComposerPrimitive.Input
           aria-label="Message"
           placeholder={writing ? "Writing a reply…" : "Message the assistant"}
           disabled={writing}
           rows={1}
           maxRows={8}
-          className="min-w-0 flex-1 resize-none rounded-md border border-input bg-surface px-3 py-2 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 max-md:min-h-11 max-md:text-base"
+          className="w-full resize-none bg-transparent px-2 py-1 type-prose outline-none disabled:opacity-50 max-md:max-h-[calc(6lh+0.5rem)] max-md:text-base"
         />
-        {writing ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-9 max-md:h-11"
-            disabled={!onStop}
-            onClick={onStop}
-          >
-            <SquareIcon aria-hidden="true" />
-            Stop
-          </Button>
-        ) : (
-          <Button type="submit" className="h-9 max-md:h-11">
-            <ArrowUpIcon aria-hidden="true" />
-            Send
-          </Button>
-        )}
+        <div className="flex items-end gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
+            <ModelMenus />
+          </div>
+          {writing ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="max-md:h-11"
+              disabled={!onStop}
+              onClick={onStop}
+            >
+              <SquareIcon aria-hidden="true" />
+              Stop
+            </Button>
+          ) : (
+            <Button type="submit" aria-label="Send" className="px-3 max-md:size-11">
+              <ArrowUpIcon aria-hidden="true" />
+              <span className="max-md:hidden">Send</span>
+            </Button>
+          )}
+        </div>
       </ComposerPrimitive.Root>
     </div>
   );

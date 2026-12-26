@@ -1,5 +1,6 @@
 """The `Model` port on OpenRouter's chat completions (`A0-runtime` AC-29, AC-35), for
-development and evals only (D-6).
+development and evals only (D-6). It offers no choice (`A1-settings` AC-27): every call goes to
+`MODEL`, with no effort level.
 
 Requests and answers are translated from and to the Messages API's block shape. The cost is the
 one OpenRouter reports (AC-29); with none it stays empty and the call incomplete (spec 6.9).
@@ -241,7 +242,8 @@ def _arguments(text: str) -> Any:
 
 
 def _body(model: str, request: ModelRequest) -> dict[str, Any]:
-    messages: list[dict[str, Any]] = [{"role": "system", "content": request.system}]
+    system = f"{request.system}\n{request.trader_context}"
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for message in request.messages:
         messages.extend(_translate(message["role"], message["content"]))
     return {

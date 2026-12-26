@@ -53,13 +53,22 @@ class AnthropicModel:
         request_id = None
         try:
             async with self.client.messages.stream(
-                model=self.model,
+                model=request.model,
                 max_tokens=MAX_TOKENS,
-                system=request.system,
+                # The shared part ends in its own breakpoint, so traders share its cache
+                # (`A1-settings` spec 7.3); the trader's part follows it.
+                system=[
+                    {
+                        "type": "text",
+                        "text": request.system,
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                    {"type": "text", "text": request.trader_context},
+                ],
                 tools=request.tools,
                 messages=request.messages,
                 thinking={"type": "adaptive", "display": "summarized"},
-                output_config={"effort": "medium"},
+                output_config={"effort": request.effort} if request.effort else anthropic.omit,
                 cache_control={"type": "ephemeral"},
                 user_profile_id=profile if profile else anthropic.omit,
             ) as stream:

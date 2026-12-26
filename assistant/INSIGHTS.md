@@ -39,6 +39,9 @@ _None yet._
 - **2026-12-26**: `mcp` 2.3.0's `ClientSession.call_tool` sends `tools/list` first when the session hasn't listed the tool, so with one session per call use `session.send_request` for `tools/call`. Ref: `assistant/src/assistant/adapters/backtester.py`
 - **2026-12-26**: Anthropic's prefix check ignores `model` and `effort`, and drops a thinking block the new model can't read without error, so a model or effort switch mid-chat needs no history change. Per-trader text before the chat (profile, instructions, A4.2 fields) costs older chats their thinking on each change, and must not change between rounds of one reply (400 on Fable 5.2, Opus 5.6, Sonnet 5.6). Ref: Anthropic docs "Prefix checks on thinking blocks", `A1-settings` AC-12, 6.9
 - **2026-12-26**: `mcp` 2.3.0's `streamable_http_client` turns an HTTP 4xx/5xx into a generic JSON-RPC error without the status; keep the status with an `httpx2` response event hook. Ref: `assistant/src/assistant/adapters/backtester.py`
+- **2026-12-26**: In a Playwright mock of the chat app on the Vite dev server, `page.route("**/api/**")` also catches the source modules under `/src/api/`, so the page never renders; match `new URL(url).pathname.startsWith("/api/")`. Ref: `assistant/web/src/api/`
+- **2026-12-26**: `npx shadcn add` stops at an overwrite prompt when a dependency file (e.g. `label.tsx`) already exists and writes nothing; pipe `n` into it. Ref: `assistant/web/src/components/ui/`
+- **2026-12-26**: The chat app's app-level tests (`Login.test.tsx`, `ChatList.test.tsx`) mock fetch with `[]` or other shapes for unlisted paths, so a query mounted app-wide must tolerate a wrong shape; a step's own test list misses this, so run all of `npm run test`. Ref: `assistant/web/src/features/thread/ModelMenus.tsx`
 
 ## Recurring Errors & Fixes
 

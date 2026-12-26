@@ -26,6 +26,8 @@ from assistant.app.chat import ChatError, ChatService
 from assistant.app.ports import StoreError
 from assistant.app.replies import Subscription
 from assistant.domain.chats import Chat, Message
+from assistant.domain.traders import ModelChoice
+from assistant.domain.usage import NotOffered
 from assistant.entrypoints.auth import ApiError
 
 log = logging.getLogger("assistant.chat")
@@ -136,7 +138,21 @@ async def _frames(
             yield frame
 
 
-class TextBody(BaseModel):
+class ChoiceBody(BaseModel):
+    """The composer's model and effort; with neither, the trader's saved choice is used."""
+
+    model: str | None = None
+    effort: str | None = None
+
+    def choice(self) -> ModelChoice | None:
+        if self.model is not None:
+            return ModelChoice(self.model, self.effort)
+        if self.effort is not None:
+            raise NotOffered(f"no model {self.effort}")  # nothing to check the effort against
+        return None
+
+
+class TextBody(ChoiceBody):
     text: str
 
 
@@ -170,7 +186,7 @@ def chat_router(
 
     @router.post("/api/chats", status_code=201)
     async def new_chat(body: TextBody, trader_id: Trader) -> dict[str, Any]:
-        sent = chats.send(trader_id, None, body.text, chats.clock())
+        sent = chats.send(trader_id, None, body.text, chats.clock(), body.choice())
         chats.start(sent.reply.id)
         return {
             "chat": chat_json(sent.chat),
@@ -185,7 +201,7 @@ def chat_router(
 
     @router.post("/api/chats/{chat_id}/messages", status_code=202)
     async def send_message(chat_id: str, body: TextBody, trader_id: Trader) -> dict[str, Any]:
-        sent = chats.send(trader_id, chat_id, body.text, chats.clock())
+        sent = chats.send(trader_id, chat_id, body.text, chats.clock(), body.choice())
         chats.start(sent.reply.id)
         return {"message": message_json(sent.message), "reply_id": sent.reply.id}
 
@@ -195,8 +211,11 @@ def chat_router(
         return Response(status_code=202)
 
     @router.post("/api/chats/{chat_id}/replies/{reply_id}/retry", status_code=202)
-    async def retry_reply(chat_id: str, reply_id: str, trader_id: Trader) -> dict[str, str]:
-        reply = chats.retry(trader_id, chat_id, reply_id, chats.clock())
+    async def retry_reply(
+        chat_id: str, reply_id: str, trader_id: Trader, body: ChoiceBody | None = None
+    ) -> dict[str, str]:
+        choice = body.choice() if body is not None else None
+        reply = chats.retry(trader_id, chat_id, reply_id, chats.clock(), choice)
         chats.start(reply.id)
         return {"reply_id": reply.id}
 

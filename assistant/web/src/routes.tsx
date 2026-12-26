@@ -26,7 +26,10 @@ export const routes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   {
     element: <RequireSession />,
-    children: [{ path: "/chats/:chatId?", element: <ChatLayout /> }],
+    children: [
+      { path: "/chats/:chatId?", element: <ChatLayout /> },
+      { path: "/settings", element: <ChatLayout settings /> },
+    ],
   },
   { path: "*", element: <Navigate to="/chats" replace /> },
 ];

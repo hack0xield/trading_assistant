@@ -18,7 +18,7 @@ from typing import Any
 from assistant.app.ports import CalendarState, ChatJob, StoreError
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
-from assistant.domain.traders import Session, Trader
+from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
 BUSY_TIMEOUT = 2.0  # seconds a write waits for another writer
@@ -39,6 +39,13 @@ TABLES = (
         token_hash TEXT PRIMARY KEY, trader_id TEXT NOT NULL, created_at TEXT NOT NULL)""",
     "CREATE TABLE IF NOT EXISTS failed_logins (trader_id TEXT NOT NULL, at TEXT NOT NULL)",
     "CREATE INDEX IF NOT EXISTS failed_logins_by_trader ON failed_logins (trader_id, at)",
+    """CREATE TABLE IF NOT EXISTS profiles (
+        trader_id TEXT PRIMARY KEY, language TEXT NOT NULL, tone TEXT NOT NULL,
+        detail TEXT NOT NULL, time_zone TEXT NOT NULL, instructions TEXT,
+        updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS model_choices (
+        trader_id TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT,
+        updated_at TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS chats (
         id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, title TEXT NOT NULL,
         updated_at TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0)""",
@@ -293,6 +300,45 @@ class Store:
 
     def clear_failed_logins(self, trader_id: str) -> None:
         self._write("DELETE FROM failed_logins WHERE trader_id = ?", (trader_id,))
+
+    # The profile and the model choice, one row per trader (`A1-settings` AC-29)
+
+    def profile(self, trader_id: str) -> Profile | None:
+        rows = self._read(
+            "SELECT language, tone, detail, time_zone, instructions FROM profiles "
+            "WHERE trader_id = ?",
+            (trader_id,),
+        )
+        return Profile(**rows[0]) if rows else None
+
+    def set_profile(self, trader_id: str, profile: Profile, now: datetime) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO profiles "
+            "(trader_id, language, tone, detail, time_zone, instructions, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                trader_id,
+                profile.language,
+                profile.tone,
+                profile.detail,
+                profile.time_zone,
+                profile.instructions,
+                _text(now),
+            ),
+        )
+
+    def model_choice(self, trader_id: str) -> ModelChoice | None:
+        rows = self._read(
+            "SELECT model, effort FROM model_choices WHERE trader_id = ?", (trader_id,)
+        )
+        return ModelChoice(**rows[0]) if rows else None
+
+    def set_model_choice(self, trader_id: str, choice: ModelChoice, now: datetime) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO model_choices (trader_id, model, effort, updated_at) "
+            "VALUES (?, ?, ?, ?)",
+            (trader_id, choice.model, choice.effort, _text(now)),
+        )
 
     # Chats, messages and model turns: each filters by the trader (AC-12)
 

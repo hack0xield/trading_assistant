@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, keys, request } from "../../api/client";
 import { useReplyStream } from "../../api/stream";
-import type { Chat, Message, OpenChat, Part } from "../../api/types";
+import type { Chat, Message, Models, OpenChat, Part } from "../../api/types";
 
 const MAX_TEXT = 20_000; // characters of one message (AC-21)
 const IN_PROGRESS = "A reply is still being written.";
@@ -31,6 +31,8 @@ function explain(error: unknown, otherwise: string): string {
   if (code === "reply_in_progress") return IN_PROGRESS;
   if (code === "empty") return "Write a message first.";
   if (code === "too_long") return "The message is too long: the limit is 20,000 characters.";
+  if (code === "not_offered")
+    return "That model or effort is no longer offered. Check the menu and try again.";
   return otherwise;
 }
 
@@ -108,7 +110,11 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
 
   const history = chat?.messages;
   const writing = history?.findLast((m) => m.role === "assistant" && m.status === "writing");
-  const onEnd = useCallback(() => setNotice((n) => (n === IN_PROGRESS ? null : n)), []);
+  const onEnd = useCallback(() => {
+    setNotice((n) => (n === IN_PROGRESS ? null : n));
+    // The reply may have changed the profile, and with it the zone of the times shown (AC-14).
+    void client.invalidateQueries({ queryKey: keys.profile });
+  }, [client]);
   const live = useReplyStream(chatId, writing?.id, onEnd);
   const messages = useMemo(
     () => history?.map((m) => (m.id === live?.id && m.status === "writing" ? live : m)) ?? [],
@@ -119,7 +125,13 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
   const retryId =
     last && (last.status === "failed" || last.status === "interrupted") ? last.id : undefined;
 
+  // The composer's model and effort at this moment (AC-22); before the menus are read there is
+  // none, and the service uses the saved choice.
+  const choice = () => client.getQueryData<Models>(keys.models)?.choice;
+
   const fail = (error: unknown, otherwise: string) => {
+    if (error instanceof ApiError && error.code === "not_offered")
+      void client.invalidateQueries({ queryKey: keys.models });
     setNotice(explain(error, otherwise));
     // The chat here may be behind: another tab, or a reply that has ended.
     if (chatId !== undefined) void client.invalidateQueries({ queryKey: keys.chat(chatId) });
@@ -130,13 +142,16 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
       if (chatId !== undefined) {
         const response = await request(`/api/chats/${encodeURIComponent(chatId)}/messages`, {
           method: "POST",
-          body: { text },
+          body: { text, ...choice() },
         });
         const sent: Sent = await response.json();
         await addToChat(client, chatId, [sent.message, writingReply(chatId, sent.reply_id)]);
         return;
       }
-      const response = await request("/api/chats", { method: "POST", body: { text } });
+      const response = await request("/api/chats", {
+        method: "POST",
+        body: { text, ...choice() },
+      });
       const sent: NewChat = await response.json();
       const { id, title } = sent.chat;
       client.setQueryData<Chat[]>(keys.chats, (chats) =>
@@ -167,7 +182,7 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
       const id = chatId ?? "";
       const response = await request(
         `/api/chats/${encodeURIComponent(id)}/replies/${encodeURIComponent(replyId)}/retry`,
-        { method: "POST" },
+        { method: "POST", body: choice() },
       );
       const { reply_id }: { reply_id: string } = await response.json();
       await addToChat(client, id, [writingReply(id, reply_id)], replyId);

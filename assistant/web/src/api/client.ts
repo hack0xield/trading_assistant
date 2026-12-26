@@ -8,7 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { Chat, Me, OpenChat } from "./types";
+import type { Chat, Me, ModelChoice, Models, OpenChat, Profile, TimeZone } from "./types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -22,7 +22,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path: string, init?: { method: "POST"; body?: unknown }) {
+export async function request(path: string, init?: { method: "POST" | "PUT"; body?: unknown }) {
   const response = init
     ? await fetch(path, {
         method: init.method,
@@ -47,6 +47,9 @@ export const keys = {
   chats: ["chats"] as const,
   openChats: ["chat"] as const,
   chat: (id: string) => ["chat", id] as const,
+  profile: ["profile"] as const,
+  timeZones: ["time-zones"] as const,
+  models: ["models"] as const,
 };
 
 /** Forgets the session and every chat of it (AC-4): the guard then shows the login page. */
@@ -54,6 +57,8 @@ export function endSession(client: QueryClient) {
   client.setQueryData(keys.me, null);
   client.removeQueries({ queryKey: keys.chats });
   client.removeQueries({ queryKey: keys.openChats });
+  client.removeQueries({ queryKey: keys.profile });
+  client.removeQueries({ queryKey: keys.models });
 }
 
 export function createQueryClient(): QueryClient {
@@ -132,5 +137,47 @@ export function useChat(chatId: string | undefined) {
       );
       return chat;
     },
+  });
+}
+
+export function useProfile() {
+  return useQuery({ queryKey: keys.profile, queryFn: () => getJson<Profile>("/api/profile") });
+}
+
+export function useTimeZones() {
+  return useQuery({
+    queryKey: keys.timeZones,
+    queryFn: () => getJson<TimeZone[]>("/api/time-zones"),
+  });
+}
+
+/** Saves the whole form; answers the profile as stored (`A1-settings` AC-5). */
+export function useSaveProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (profile: Profile): Promise<Profile> =>
+      (await request("/api/profile", { method: "PUT", body: profile })).json(),
+    onSuccess: (saved) => client.setQueryData(keys.profile, saved),
+  });
+}
+
+export function useModels() {
+  return useQuery({ queryKey: keys.models, queryFn: () => getJson<Models>("/api/models") });
+}
+
+/** Saves the composer's choice, shown at once (`A1-settings` AC-23). */
+export function useSaveModelChoice() {
+  const client = useQueryClient();
+  return useMutation({
+    scope: { id: "model-choice" }, // one at a time, so the last choice is the one kept
+    mutationFn: async (choice: ModelChoice) => {
+      await request("/api/model-choice", { method: "PUT", body: choice });
+    },
+    onMutate: async (choice) => {
+      await client.cancelQueries({ queryKey: keys.models }); // a read begun before is stale
+      client.setQueryData<Models>(keys.models, (data) => data && { ...data, choice });
+    },
+    // The service holds what it held: read it again.
+    onError: () => client.invalidateQueries({ queryKey: keys.models }),
   });
 }

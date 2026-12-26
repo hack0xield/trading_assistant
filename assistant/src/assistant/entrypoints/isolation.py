@@ -1,9 +1,13 @@
 """`asst isolation-check`: two permanent test traders log in to the running service, and each
-tries every chat route on the other's chat and reply (`A0-runtime` AC-13, AC-42).
+tries every chat route on the other's chat and reply (`A0-runtime` AC-13, AC-42), and every
+profile and model choice route for the other's (`A1-settings` AC-30).
 
 It makes no model call. Each test chat holds a reply that is still `writing`, added here with no
 task behind it: a service that let the other trader write there would refuse to start a second
 reply, and the check fails on that refusal too, as on any answer but the one for a missing chat.
+
+The profile and model choice routes name no trader, so each request names the other one anyway,
+must answer with the caller's own and must leave what the other has stored as it was.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
 import httpx
@@ -24,6 +28,7 @@ from assistant.app.ports import Store
 from assistant.app.traders import add_trader, set_password
 from assistant.domain.chats import Message
 from assistant.domain.passwords import SALT_BYTES, Scrypt
+from assistant.domain.traders import DEFAULT_PROFILE, ModelChoice, Profile
 
 TRADERS = ("isolation-a", "isolation-b")
 CHAT_ROUTES = (
@@ -35,6 +40,12 @@ CHAT_ROUTES = (
     ("POST", "/api/chats/{chat_id}/replies/{reply_id}/retry"),
     ("GET", "/api/chats/{chat_id}/replies/{reply_id}/stream"),
     ("GET", "/api/events"),
+)
+PROFILE_ROUTES = (
+    ("GET", "/api/profile"),
+    ("PUT", "/api/profile"),
+    ("GET", "/api/models"),
+    ("PUT", "/api/model-choice"),
 )
 # The routes that name no chat: what each must answer. The empty text is refused before
 # anything is stored, so no reply starts on the caller's own chat.
@@ -137,12 +148,72 @@ def _try_events(client: httpx.Client, store: Store, caller: Target, other: Targe
     raise IsolationError(f"{name} did not show the caller's own notice")
 
 
+def _answer(
+    client: httpx.Client, method: str, path: str, caller: str, other: str, body: dict | None = None
+) -> dict:
+    """The 200 answer to a request that names the other trader."""
+    name = f"{method} {path} as {caller}"
+    sent = None if body is None else {**body, "trader_id": other}
+    response = client.request(method, path, params={"trader_id": other}, json=sent)
+    if response.status_code != 200:
+        raise IsolationError(f"{name} answered {response.status_code}, not 200")
+    return response.json()
+
+
+def _profile_json(profile: Profile) -> dict:
+    return {**asdict(profile), "instructions": profile.instructions or ""}
+
+
+def _try_profile(client: httpx.Client, store: Store, caller: str, other: str) -> None:
+    """Reads the profile, then saves one: the caller's both times."""
+    path = "/api/profile"
+    theirs = store.profile(other)
+    with _named(f"GET {path} as {caller}"):
+        own = store.profile(caller)
+        assert own is not None  # `_set_profile`
+        if _answer(client, "GET", path, caller, other) != _profile_json(own):
+            raise IsolationError(f"GET {path} as {caller} did not return the caller's own profile")
+    with _named(f"PUT {path} as {caller}"):
+        saved = replace(own, instructions=f"isolation check change by {caller}: {_new_id()}")
+        answer = _answer(client, "PUT", path, caller, other, _profile_json(saved))
+        if store.profile(other) != theirs:
+            raise IsolationError(f"PUT {path} as {caller} changed the other trader's profile")
+        if answer != _profile_json(saved) or store.profile(caller) != saved:
+            raise IsolationError(f"PUT {path} as {caller} did not save the caller's own profile")
+
+
+def _try_model_choice(client: httpx.Client, store: Store, callers: tuple[str, str]) -> None:
+    """The same for the model choice. What a target offers is read from its menus; the two
+    traders get different efforts where there are any."""
+    caller, other = callers
+    path = "/api/models"
+    now = datetime.now(UTC)
+    with _named(f"GET {path} as {caller}"):
+        model = _answer(client, "GET", path, caller, other)["models"][0]
+        efforts = model["efforts"] or [None, None]
+        own = ModelChoice(model["id"], efforts[TRADERS.index(caller)])
+        store.set_model_choice(caller, own, now)
+        store.set_model_choice(other, ModelChoice(model["id"], efforts[TRADERS.index(other)]), now)
+        if _answer(client, "GET", path, caller, other)["choice"] != asdict(own):
+            raise IsolationError(f"GET {path} as {caller} did not return the caller's own choice")
+    path = "/api/model-choice"
+    with _named(f"PUT {path} as {caller}"):
+        # One no menu offers, so that any write over it shows
+        theirs = ModelChoice(f"isolation-check-{_new_id()}", None)
+        store.set_model_choice(other, theirs, now)
+        answer = _answer(client, "PUT", path, caller, other, asdict(own))
+        if store.model_choice(other) != theirs:
+            raise IsolationError(f"PUT {path} as {caller} changed the other trader's choice")
+        if answer != asdict(own) or store.model_choice(caller) != own:
+            raise IsolationError(f"PUT {path} as {caller} did not save the caller's own choice")
+
+
 @contextmanager
 def _named(step: str) -> Iterator[None]:
     """A request that fails or gets no answer fails the check under the step's name."""
     try:
         yield
-    except (httpx.HTTPError, ValueError) as e:
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as e:
         raise IsolationError(f"{step}: {type(e).__name__}: {e}") from e
 
 
@@ -150,6 +221,10 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
     """Raises `IsolationError` when a route of the service at `url` gives one test trader
     anything of the other's. `origin` is the chat app's."""
     prepared = [_prepare(store, passwords, trader_id) for trader_id in TRADERS]
+    for trader_id in TRADERS:
+        text = f"isolation check profile of {trader_id}"
+        profile = replace(DEFAULT_PROFILE, instructions=text)
+        store.set_profile(trader_id, profile, datetime.now(UTC))
     targets = [target for target, _ in prepared]
     clients = [
         httpx.Client(base_url=url, headers={"Origin": origin}, timeout=TIMEOUT, trust_env=False)
@@ -166,6 +241,9 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
                         _try_events(client, store, caller, other)
                     else:
                         _try(client, store, method, route, caller.trader_id, other)
+        for client, caller, other in zip(clients, TRADERS, TRADERS[::-1], strict=True):
+            _try_profile(client, store, caller, other)
+            _try_model_choice(client, store, (caller, other))
         # Last, as reading marks a chat read: each sees its own, so the refusals above were
         # about these chats and not about a service that reads another store.
         for client, target in zip(clients, targets, strict=True):

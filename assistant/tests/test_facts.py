@@ -13,7 +13,7 @@ import pytest
 from fakes import FakeBacktester, ScriptedModel
 
 from assistant.adapters.store import Store
-from assistant.app.chat import ChatService
+from assistant.app.chat import ChatService, fingerprint
 from assistant.app.ports import ModelRequest, TextDelta, TurnEnd, Usage
 from assistant.entrypoints.api import create_app, read_facts
 
@@ -86,7 +86,11 @@ def test_bc_ac8_a_change_of_the_facts_changes_the_fingerprint(tmp_path: Path) ->
     def chats(facts: list[str]) -> ChatService:
         return ChatService(store, ScriptedModel(), INSTRUCTIONS, {}, lambda: NOW, str, facts=facts)
 
-    assert chats([FACTS]).fingerprint != chats([FACTS + "- one more\n"]).fingerprint
+    def of(facts: list[str]) -> str:
+        service = chats(facts)
+        return fingerprint(service.system, service.tool_definitions, "")
+
+    assert of([FACTS]) != of([FACTS + "- one more\n"])
 
 
 @pytest.mark.parametrize(

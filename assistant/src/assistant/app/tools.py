@@ -11,8 +11,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
-from assistant.app.ports import Backtester, BacktesterError, ToolAnswer
+from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
+from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
+from assistant.domain.cards import with_lang_links
+from assistant.domain.traders import DETAILS, LANGUAGES, TONES, Profile
 
 log = logging.getLogger("assistant.tools")
 
@@ -56,6 +60,7 @@ class ToolContext:
     trader_id: str
     now: datetime
     waits: Waits
+    store: Store  # the trader's profile (`A1-settings` AC-13, AC-15, AC-17, AC-18)
 
 
 @dataclass(frozen=True)
@@ -74,25 +79,85 @@ class ToolError(Exception):
         self.message = message
 
 
-async def current_time(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
-    """AC-17."""
-    t = context.now.astimezone(UTC)
+def _moment(t: datetime) -> dict[str, str]:
     return {
         "date": t.date().isoformat(),
         "time": t.strftime("%H:%M:%S"),
         "weekday": WEEKDAYS[t.weekday()],
-        "timezone": "UTC",
     }
 
 
+async def current_time(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """AC-17, and the same moment in the trader's zone (`A1-settings` AC-13)."""
+    t = context.now.astimezone(UTC)
+    zone = read_profile(context.store, context.trader_id).time_zone
+    local = t.astimezone(ZoneInfo(zone))
+    return {
+        **_moment(t),
+        "timezone": "UTC",
+        "trader": {**_moment(local), "timezone": zone, "utc_offset": local.isoformat()[-6:]},
+    }
+
+
+def _fields(profile: Profile) -> dict[str, str]:
+    """What the model sees of a profile: never the instructions (`A1-settings` AC-17)."""
+    return {name: getattr(profile, name) for name in UPDATABLE}
+
+
+async def get_profile(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
+    return _fields(read_profile(context.store, context.trader_id))
+
+
+async def change_profile(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
+    """`A1-settings` AC-18."""
+    if not args:
+        raise ToolError(f"give at least one of {', '.join(UPDATABLE)}")
+    try:
+        profile = update_profile(context.store, context.trader_id, args, context.now)
+    except ProfileError as e:
+        raise ToolError(f"invalid {e.field}: nothing was changed") from e
+    return _fields(profile)
+
+
+NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+
 CURRENT_TIME = Tool(
     name="current_time",
-    description="The current date, time and weekday in UTC.",
-    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    description="The current date, time and weekday, in UTC and in the trader's time zone.",
+    input_schema=NO_ARGUMENTS,
     run=current_time,
 )
 
-TOOLS: tuple[Tool, ...] = (CURRENT_TIME,)
+GET_PROFILE = Tool(
+    name="get_profile",
+    description="The trader's profile: language, tone, detail level and time zone.",
+    input_schema=NO_ARGUMENTS,
+    run=get_profile,
+)
+
+UPDATE_PROFILE = Tool(
+    name="update_profile",
+    description=(
+        "Changes the trader's profile when they ask you to. Give only the fields to change, at "
+        "least one. Their own instructions can be changed only by them, on the Settings page."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "language": {"type": "string", "enum": list(LANGUAGES)},
+            "tone": {"type": "string", "enum": list(TONES)},
+            "detail": {"type": "string", "enum": list(DETAILS)},
+            "time_zone": {
+                "type": "string",
+                "description": "An IANA name, such as Europe/Kyiv.",
+            },
+        },
+        "additionalProperties": False,
+    },
+    run=change_profile,
+)
+
+TOOLS: tuple[Tool, ...] = (CURRENT_TIME, GET_PROFILE, UPDATE_PROFILE)
 
 
 def backtester_tools(definitions: Sequence[dict[str, Any]], port: Backtester) -> tuple[Tool, ...]:
@@ -105,6 +170,13 @@ def _backtester_tool(definition: dict[str, Any], port: Backtester) -> Tool:
     name = definition["name"]
 
     async def run(args: dict[str, Any], context: ToolContext) -> Any:
+        result = await call(args, context)
+        # The links as the trader opens them, in the language of this moment
+        # (`A1-settings` AC-15, spec 6.10)
+        lang = read_profile(context.store, context.trader_id).language
+        return with_lang_links(result, lang)
+
+    async def call(args: dict[str, Any], context: ToolContext) -> Any:
         if name == "cancel_job":
             await _own_job(port, args["job_id"], context.trader_id)  # AC-36
         if name != "get_job":

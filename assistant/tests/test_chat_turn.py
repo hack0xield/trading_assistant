@@ -27,11 +27,12 @@ from assistant.app.ports import (
     Usage,
 )
 from assistant.domain.chats import Message
-from assistant.domain.usage import Purpose, Tokens, UsageEntry, parse_prices
+from assistant.domain.traders import Profile
+from assistant.domain.usage import Purpose, Tokens, UsageEntry, parse_models
 
 PROJECT = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = (PROJECT / "instructions" / "assistant.md").read_text()
-PRICES = parse_prices(json.loads((PROJECT / "config" / "prices.json").read_text()))
+MODELS = parse_models(json.loads((PROJECT / "config" / "prices.json").read_text()))
 NOW = datetime(2026, 12, 25, 12, 34, 56, tzinfo=UTC)  # a Friday
 SINCE = datetime(2026, 1, 1, tzinfo=UTC)
 UNTIL = datetime(2027, 1, 1, tzinfo=UTC)
@@ -72,7 +73,7 @@ def store(tmp_path: Path) -> Store:
 
 
 def service(store: Store, model: ScriptedModel, instructions: str = INSTRUCTIONS) -> ChatService:
-    return ChatService(store, model, instructions, PRICES, lambda: NOW, new_id)
+    return ChatService(store, model, instructions, MODELS, lambda: NOW, new_id)
 
 
 async def reply(chats: ChatService, text: str, chat_id: str | None = None) -> Sent:
@@ -119,7 +120,9 @@ def test_rt_ac17_current_time_returns_the_utc_date_time_and_weekday(store: Store
     result = model.requests[1].messages[-1]["content"][0]
     assert model.requests[1].messages[-2] == {"role": "assistant", "content": [use]}
     assert result["type"] == "tool_result" and result["tool_use_id"] == "tu_1"
-    expected = {"date": "2026-12-25", "time": "12:34:56", "weekday": "Friday", "timezone": "UTC"}
+    moment = {"date": "2026-12-25", "time": "12:34:56", "weekday": "Friday"}
+    here = {**moment, "timezone": "UTC", "utc_offset": "+00:00"}  # the default zone
+    expected = {**moment, "timezone": "UTC", "trader": here}
     assert json.loads(result["content"]) == expected
     assert "is_error" not in result
     tool, text = store.message("ann", sent.chat.id, sent.reply.id).parts
@@ -624,7 +627,11 @@ def test_a_reply_ended_before_its_task_ran_is_kept_as_interrupted(store: Store) 
 
 TIME_USE = {"type": "tool_use", "id": "tu_1", "name": "current_time", "input": {}}
 # What `current_time` returned at NOW, as the request carries it: keys sorted
-TIME_RESULT = '{"date": "2026-12-25", "time": "12:34:56", "timezone": "UTC", "weekday": "Friday"}'
+TIME_RESULT = (
+    '{"date": "2026-12-25", "time": "12:34:56", "timezone": "UTC", "trader": '
+    '{"date": "2026-12-25", "time": "12:34:56", "timezone": "UTC", "utc_offset": "+00:00", '
+    '"weekday": "Friday"}, "weekday": "Friday"}'
+)
 NOT_RUN = {"error": "the reply ended before the tool ran"}
 
 
@@ -956,3 +963,33 @@ def test_once_stale_every_reply_ending_after_its_tool_results_is_text_only_where
         assistant("Noon."),
         user("Thanks"),
     ]
+
+
+def test_st_ac10_each_request_carries_the_traders_profile_then_their_instructions(
+    store: Store,
+) -> None:
+    store.add_trader("bob", "hash", NOW)
+    own = "Start every backtest report with the drawdown."
+    store.set_profile("ann", Profile("ru", "strict", "detailed", "Europe/Kyiv", own), NOW)
+    model = ScriptedModel(answer("Hi"), answer("Hey"))
+    chats = service(store, model)
+
+    async def run() -> None:
+        await reply(chats, "Hello")
+        sent = chats.send("bob", None, "Yo", NOW)
+        chats.start(sent.reply.id)
+        await chats.wait(sent.reply.id)
+
+    asyncio.run(run())
+
+    ann, bob = model.requests
+    # The shared part is the same for every trader; the trader's comes after it, not in the chat
+    assert ann.system == bob.system == INSTRUCTIONS
+    assert ann.messages == [user("Hello")]
+    fields = ["Language: ru", "Tone: strict", "Detail: detailed", "Time zone: Europe/Kyiv"]
+    places = [ann.trader_context.index(f) for f in [*fields, "trader's own", own]]
+    assert places == sorted(places)
+    assert ann.trader_context.endswith(own)
+    for field in ["Language: en", "Tone: soft", "Detail: short", "Time zone: UTC"]:
+        assert field in bob.trader_context
+    assert "trader's own" not in bob.trader_context and own not in bob.trader_context
