@@ -10,6 +10,7 @@
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.2, AC-2
 - Changed later: B1-costs-margin (2026-12-09, after this spec was done): 3.4, AC-30, AC-36, AC-37, AC-39, D-5
 - Changed later: B1-independent-positions (2026-12-17, after this spec was done): AC-28
+- Changed later: server upgrade (founder, 2026-12-26, after this spec was done): 3.12
 
 ## 1. Problem and motivation
 
@@ -41,7 +42,7 @@
 - 3.9 Requester on runs (B4.7), jobs and the `worker` service (B4.6) — `bt run` runs in the `app` container until B4.
 - 3.10 The run time target of `backtester/main-spec` 4.5.6 — measured by `B1-execution`.
 - 3.11 How `bt mt5 smoke`, `info` and `depth` pick the broker profile — unchanged (`B0-mt5-bridge` D-3). Only their time format changes (AC-40).
-- 3.12 Runs of M1 over many years on the server — the server has 3.3 GiB of memory until it is resized before `B1-market-data` (`B0-deploy-skeleton` 3.9).
+- 3.12 Runs of M1 over many years on the server — the server has 3.3 GiB of memory until it is resized before `B1-market-data` (`B0-deploy-skeleton` 3.9). *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): the server has 8192 MB (`B0-deploy-skeleton` 1.4).*
 
 ## 4. User stories
 

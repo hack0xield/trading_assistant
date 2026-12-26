@@ -5,13 +5,14 @@
 - Supersedes: —
 - Changed later: `B1-walking-skeleton` (2026-12-07, after this spec was done): D-1 changes AC-13; each changed item says how.
 - Changed later: `B4-mcp` (2026-12-13, after this spec was done): AC-25–AC-31
+- Changed later: server upgrade (founder, 2026-12-26, after this spec was done): 1.4, 3.9, 6.11, 7.5
 
 ## 1. Problem and motivation
 
 - 1.1 The `mt5` service and the bridge run only on `local`, started by hand with `docker compose` (`backtester/README.md`). B0 is done only when its "Done when" holds on the server (ARCH-2.5), and there is no `deploy.sh`, ops script, server target file or health endpoint yet (ARCH-6.1–6.7).
 - 1.2 Every later block deploys through these scripts first (`backtester/main-spec` D-3, block 6 needs block 5). A deploy that passes while the bridge does not yet answer would hide the failure `backtester/INSIGHTS.md` Open Questions describes.
 - 1.3 The assistant will reach `backtester` only through MCP (ARCH-1.3). B0.6 proves early that a Claude client can call MCP tools served by `backtester`, before B4 builds the real tool set.
-- 1.4 The server exists: a Vultr cloud instance with Ubuntu 26.04, x86_64, 2 vCPU, 3.3 GiB RAM, 8 GB swap, 120 GB disk, Docker 29.7.2 with Compose v5.5, clock synced, user `trading` with sudo and the `docker` group, SSH alias `vultr-trading-app` (checked read-only, 2026-12-07). It still accepts SSH passwords and allows 8083/tcp from anywhere, a v1 leftover with nothing listening.
+- 1.4 The server exists: a Vultr cloud instance with Ubuntu 26.04, x86_64, 2 vCPU, 3.3 GiB RAM, 8 GB swap, 120 GB disk, Docker 29.7.2 with Compose v5.5, clock synced, user `trading` with sudo and the `docker` group, SSH alias `vultr-trading-app` (checked read-only, 2026-12-07). It still accepts SSH passwords and allows 8083/tcp from anywhere, a v1 leftover with nothing listening. *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): the instance has 3 vCPU, 8192 MB RAM, 256 GB NVMe and 4 TB transfer a month.*
 
 ## 2. Goals
 
@@ -31,7 +32,7 @@
 - 3.6 Serving the web UI — B2.
 - 3.7 Monitoring and alerting (B5.4) — `status.sh` shows health and disk use for now.
 - 3.8 `worker` and `live` services — B4 and B3 (`backtester/main-spec` 4.2.1).
-- 3.9 Resizing the server — 3.3 GiB is enough for B0; it is resized to at least 8 GB before `B1-market-data`, since full-depth reads peaked at 2.5 GiB in `mt5` and 1.8 GiB in `app` (`backtester/INSIGHTS.md`) (7.5).
+- 3.9 Resizing the server — 3.3 GiB is enough for B0; it is resized to at least 8 GB before `B1-market-data`, since full-depth reads peaked at 2.5 GiB in `mt5` and 1.8 GiB in `app` (`backtester/INSIGHTS.md`) (7.5). *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): resized to 8192 MB (1.4).*
 - 3.10 A RoboForex account — the account offered for the server was on `Roboforex-ECN`, not confirmed demo; the server uses a second `MetaQuotes-Demo` account instead, so no new broker profile (founder, 2026-12-07).
 - 3.11 Two deploys to one target at the same time — one admin; no lock.
 - 3.12 The final REST and MCP tool set (B4.1, B4.5) — the two spike endpoints and tools may be replaced by B4 (D-5).
@@ -108,7 +109,7 @@
 - 6.8 Uncommitted changes outside `backtester/` on `local` → AC-8 tags only images whose own files changed; on `server` AC-7 refuses any change in the tree.
 - 6.9 Disk full on the server → the deploy fails at build; `status.sh` shows disk use (AC-13); alerting is B5.4.
 - 6.10 `get_price` over a long market closure (Christmas, New Year) → the newest M1 bar of the last 7 days still exists; a symbol with none returns `no bars in the last 7 days for <symbol>`.
-- 6.11 `bt mt5 depth` on the server before it is resized → may use most of the 3.3 GiB and swap; not run on the server until 3.9.
+- 6.11 `bt mt5 depth` on the server before it is resized → may use most of the 3.3 GiB and swap; not run on the server until 3.9. *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): the server is resized (1.4), so this limit no longer applies.*
 
 ## 7. Non-functional requirements
 
@@ -116,7 +117,7 @@
 - 7.2 Security: the MCP tools and spike endpoints only read. Nothing in this spec places, changes or closes an order through the API or MCP (ARCH-5.2).
 - 7.3 Reliability: `api` has `restart: unless-stopped`, `init: true`, exec-form command, a health check with a short `start_period`, and `depends_on` `mt5` healthy with `restart: true` (`deploy-ops` 2.1, 2.4). Containers run with `TZ=UTC`.
 - 7.4 Observability: logs go to stdout and stderr as JSON lines (AC-24, `deploy-ops` 2.8); Docker on the server keeps them with size limits (AC-36).
-- 7.5 Capacity: on the server (3.3 GiB RAM) `mt5` idles at about 0.5 GiB (`backtester/INSIGHTS.md`); `api` stays under 300 MiB **[P]**, measured on the server and recorded in `backtester/INSIGHTS.md`.
+- 7.5 Capacity: on the server (3.3 GiB RAM) `mt5` idles at about 0.5 GiB (`backtester/INSIGHTS.md`); `api` stays under 300 MiB **[P]**, measured on the server and recorded in `backtester/INSIGHTS.md`. *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): the server has 8192 MB RAM (1.4); the `api` budget stays 300 MiB.*
 - 7.6 Performance: a deploy that changes neither image (AC-10) finishes within 60 s **[P]** on the server, not counting the SSH connection.
 
 ## 8. Inputs (provenance)

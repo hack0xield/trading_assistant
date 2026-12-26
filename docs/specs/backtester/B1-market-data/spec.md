@@ -4,6 +4,7 @@
 - Stage: `B1.1`, `B1.2`, `B1.3`, `B1.4`, `B1.5`, `B1.6`, `B1.31` — Done when: "the founder's first strategy runs from a JSON config on the server and gives reproducible metrics, and the run records every version it ran on."
 - Supersedes: `backtester/main-spec` D-13 in part: the broker-bar fallback (D-1); `B1-walking-skeleton` D-7 in part: cache files for timeframes above M1 (D-3); `B1-reference-data` 6.6: calendar reads after its last day (D-9); `B1-reference-data` D-8 in part and 3.11: who rebuilds the calendar (D-10); `B1-reference-data` AC-22 in part: the hint for a dataset with no version (D-11)
 - Changed later: B1-strategy-sdk (2026-12-08, after this spec was done): 3.8, AC-22
+- Changed later: server upgrade (founder, 2026-12-26, after this spec was done): 11.1
 
 ## 1. Problem and motivation
 
@@ -187,4 +188,4 @@
 
 ## 11. Open questions
 
-- 11.1 [NEEDS CLARIFICATION] Has the server been resized from 3.3 GiB of memory, as `B1-walking-skeleton` 3.12 planned before this spec? — **[P]** Plan against 3.3 GiB: 7.1 keeps `app` under 2 GiB, which fits beside `mt5` and `api`.
+- 11.1 [NEEDS CLARIFICATION] Has the server been resized from 3.3 GiB of memory, as `B1-walking-skeleton` 3.12 planned before this spec? — **[P]** Plan against 3.3 GiB: 7.1 keeps `app` under 2 GiB, which fits beside `mt5` and `api`. *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): yes, to 8192 MB (`B0-deploy-skeleton` 1.4); 7.1 keeps its 2 GiB limit.*
