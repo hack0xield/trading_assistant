@@ -14,9 +14,11 @@ import httpx
 import pytest
 from fakes import ScriptedModel
 from fastapi.testclient import TestClient
+from test_events import FlakyBacktester, event
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
+from assistant.app.ports import BacktesterError
 from assistant.domain.calendar import SourceWeek
 from assistant.entrypoints.api import create_app
 
@@ -66,6 +68,9 @@ def test_health_is_ok_and_reads_the_backtester_without_mt5(client) -> None:
         "db": "ok",
         "backtester": "ok",
         "calendar_fetched": None,
+        "event_cursor": None,
+        "events_read": None,
+        "event_feed": "ok",
     }
     assert asked == ["GET http://backtester:8000/api/v1/strategy-types"]
 
@@ -90,6 +95,9 @@ def test_health_is_degraded_when_the_store_cannot_be_written(
         "db": "error",
         "backtester": "ok",
         "calendar_fetched": None,
+        "event_cursor": None,
+        "events_read": None,
+        "event_feed": "ok",
     }
 
 
@@ -125,6 +133,35 @@ def test_ac19_ac21_health_gives_the_last_calendar_fetch(client, tmp_path: Path) 
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert response.json()["calendar_fetched"] == "2020-01-01T03:00:05.000Z"
+
+
+def test_bc_ac32_health_gives_the_event_cursor_and_the_last_read_or_an_unreadable_feed(
+    client,
+) -> None:
+    fake = FlakyBacktester(feed=[event(1), event(2)])
+    api = client(backtester=fake)
+    feed = api.app.state.feed
+
+    asyncio.run(feed.read())  # the start's catch-up: to the feed's end
+
+    body = api.get("/api/health").json()
+    assert (body["event_cursor"], body["events_read"], body["event_feed"]) == (
+        2,
+        "2026-01-10T12:30:05.250Z",
+        "ok",
+    )
+
+    fake.down = BacktesterError("unreachable")
+    asyncio.run(feed.read())
+
+    response = api.get("/api/health")
+    body = response.json()
+    assert (body["event_cursor"], body["events_read"], body["event_feed"]) == (
+        2,
+        "2026-01-10T12:30:05.250Z",
+        "unreachable",
+    )
+    assert (response.status_code, body["status"]) == (200, "ok")
 
 
 def test_the_service_runs_the_calendar_fetch_until_it_stops(tmp_path: Path) -> None:

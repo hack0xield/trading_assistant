@@ -12,11 +12,13 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Runtime: login, web chat, model calls, usage ledger | [A0-runtime](../docs/specs/assistant/A0-runtime/spec.md) |
 | Account source spike: traders' MT5 accounts read through Myfxbook | [A0-account-source](../docs/specs/assistant/A0-account-source/spec.md) |
 | Economic calendar: Forex Factory's weekly feed, fetched daily | [A0-calendar](../docs/specs/assistant/A0-calendar/spec.md) |
+| Backtests in chat: `backtester` tools, result cards, report-backs | [A1-backtests-in-chat](../docs/specs/assistant/A1-backtests-in-chat/spec.md) |
 
 ## API
 
 - `GET /` — the chat app, built from `web/`.
-- `GET /api/health` — `{"status", "version", "db", "backtester"}`; 503 when the store cannot be written. An unreachable `backtester` is reported and stays 200.
+- `GET /api/health` — `{"status", "version", "db", "backtester", "calendar_fetched", "event_cursor", "events_read", "event_feed"}`; 503 when the store cannot be written. An unreachable `backtester` is reported and stays 200. `event_cursor` is the last `backtester` event handled (null before the first start's catch-up), `events_read` the UTC time of the last read of the event feed to its end, `event_feed` `ok` or `unreachable` (A1-backtests-in-chat AC-32).
+- `POST /api/webhooks/backtester` — `backtester`'s webhook: answers 204 with no session or `Origin`, never reads the body and only wakes the reader of `backtester`'s event feed, which also reads it every 30 s. Set `AGENTS_WEBHOOK_URL=http://assistant:8000/api/webhooks/backtester` in `backtester`'s target file; the proxy answers 404 for this path on the public address, as for `/api/health`.
 - `GET /api/version` — `{"version"}`, read by the chat page.
 - `/api/login`, `/api/logout`, `/api/me`, `/api/chats…` and `/api/events` — the login and the chat app's API (A0-runtime); every chat route needs the `session` cookie, and every `POST` an `Origin` equal to `CHAT_BASE_URL`'s.
 

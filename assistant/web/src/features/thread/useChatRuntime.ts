@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, keys, request } from "../../api/client";
 import { useReplyStream } from "../../api/stream";
-import type { Chat, Message, OpenChat } from "../../api/types";
+import type { Chat, Message, OpenChat, Part } from "../../api/types";
 
 const MAX_TEXT = 20_000; // characters of one message (AC-21)
 const IN_PROGRESS = "A reply is still being written.";
@@ -34,12 +34,22 @@ function explain(error: unknown, otherwise: string): string {
   return otherwise;
 }
 
+/** The parts in the order a reply shows them: its cards after the activity rows and before the
+ * text that follows them (`DESIGN.md` Thread). */
+function ordered(parts: Part[]): Part[] {
+  const cards = parts.filter((part) => part.type === "card");
+  const others = parts.filter((part) => part.type !== "card");
+  const at = others.findLastIndex((part) => part.type !== "text") + 1;
+  return [...others.slice(0, at), ...cards, ...others.slice(at)];
+}
+
 function convert(message: Message): ThreadMessageLike {
   return {
     id: message.id,
     role: message.role === "user" ? "user" : "assistant",
     createdAt: new Date(message.created_at),
-    content: message.parts.map((part) => {
+    content: ordered(message.parts).map((part) => {
+      if (part.type === "card") return { type: "data-card", data: part };
       if (part.type === "text") return { type: "text", text: part.text };
       if (part.type === "thinking") return { type: "reasoning", text: part.text };
       return {

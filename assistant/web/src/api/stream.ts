@@ -6,16 +6,21 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { keys } from "./client";
 import { RETRY_MS, SILENCE_MS } from "./events";
-import type { Message, MessageStatus, OpenChat, Part } from "./types";
+import type { CardPart, Message, MessageStatus, OpenChat, Part } from "./types";
 
 type ReplyFrame =
   | { type: "snapshot"; message: Message }
   | { type: "text"; delta: string }
   | { type: "thinking"; text: string }
   | Extract<Part, { type: "tool" }>
+  | { type: "cards"; cards: CardPart[] }
   | { type: "end"; status: MessageStatus };
 
 function applyFrame(reply: Message, frame: Exclude<ReplyFrame, { type: "snapshot" }>): Message {
+  if (frame.type === "cards") {
+    const others = reply.parts.filter((part) => part.type !== "card");
+    return { ...reply, parts: [...others, ...frame.cards] };
+  }
   const parts: Part[] = [...reply.parts];
   if (frame.type === "text") {
     const last = parts.at(-1);

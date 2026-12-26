@@ -66,6 +66,21 @@ CHAT_HEALTH = [
     "/api/./health",
     "/api/x/../health",
 ]
+# The webhook path by the same variants (A1-backtests-in-chat AC-30, D-8).
+CHAT_WEBHOOK = [
+    "/api/webhooks/backtester",
+    "/api/webhooks/backtester?x=1",
+    "/api/webhooks/backtester/",
+    "/API/WEBHOOKS/BACKTESTER",
+    "/Api/Webhooks/Backtester/",
+    "/api/webhooks/%62acktester",
+    "/api%2Fwebhooks%2Fbacktester",
+    "/%61pi/webhooks/backtester",
+    "//api/webhooks/backtester",
+    "/api//webhooks/backtester",
+    "/api/./webhooks/backtester",
+    "/api/x/../webhooks/backtester",
+]
 PASSED = [
     "/api/v1/runs",
     "/api/v1/runs/",
@@ -450,6 +465,19 @@ def test_chat_health_answers_404_and_reaches_no_upstream(
     chat_port: int, stub: Stub, chat_stub: Stub, method: str, path: str
 ) -> None:
     """A0-skeleton AC-46, 6.7."""
+    before, before_api = len(chat_stub.seen), len(stub.seen)
+    assert ask_chat(chat_port, method, path) == 404
+    assert (chat_stub.seen[before:], stub.seen[before_api:]) == ([], [])
+
+
+@pytest.mark.parametrize("method", CHAT_METHODS)
+@pytest.mark.parametrize("path", CHAT_WEBHOOK)
+@pytest.mark.slow
+@needs_docker
+def test_bc_ac30_chat_webhook_answers_404_and_reaches_no_upstream(
+    chat_port: int, stub: Stub, chat_stub: Stub, method: str, path: str
+) -> None:
+    """The webhook stays on the `trading` network (A1-backtests-in-chat D-8)."""
     before, before_api = len(chat_stub.seen), len(stub.seen)
     assert ask_chat(chat_port, method, path) == 404
     assert (chat_stub.seen[before:], stub.seen[before_api:]) == ([], [])

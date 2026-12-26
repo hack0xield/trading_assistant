@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
-from assistant.app.ports import CalendarState, StoreError
+from assistant.app.ports import CalendarState, ChatJob, StoreError
 from assistant.domain.calendar import CalendarEvent, SourceWeek
-from assistant.domain.chats import Chat, Message, ModelTurn
+from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.traders import Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
@@ -50,6 +51,14 @@ TABLES = (
         message_id TEXT NOT NULL, chat_id TEXT NOT NULL, trader_id TEXT NOT NULL,
         provider TEXT NOT NULL, fingerprint TEXT NOT NULL, raw_content TEXT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS model_turns_by_chat ON model_turns (chat_id)",
+    # The jobs a chat started, for their report-backs (`A1-backtests-in-chat` AC-23)
+    """CREATE TABLE IF NOT EXISTS chat_jobs (
+        trader_id TEXT NOT NULL, chat_id TEXT NOT NULL, job_id TEXT NOT NULL, job TEXT NOT NULL,
+        held TEXT, sent INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat_id, job_id))""",
+    "CREATE INDEX IF NOT EXISTS chat_jobs_by_job ON chat_jobs (job_id)",
+    # Recent `job.finished` events, for a `run_backtest` call that returns after its job's event
+    """CREATE TABLE IF NOT EXISTS finished_jobs (
+        job_id TEXT PRIMARY KEY, event TEXT NOT NULL, at TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS ledger (
         trader_id TEXT NOT NULL, purpose TEXT NOT NULL, provider TEXT NOT NULL,
         model TEXT NOT NULL, input INTEGER, output INTEGER, cache_read INTEGER,
@@ -70,6 +79,9 @@ TABLES = (
     "CREATE INDEX IF NOT EXISTS calendar_events_by_day ON calendar_events (day)",
     """CREATE TABLE IF NOT EXISTS calendar_state (
         id INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, covered_until TEXT NOT NULL)""",
+    # The last `backtester` event handled or skipped (`A1-backtests-in-chat` AC-20, AC-21, AC-25)
+    """CREATE TABLE IF NOT EXISTS event_cursor (
+        id INTEGER PRIMARY KEY, last_event_id INTEGER NOT NULL)""",
 )
 
 USAGE_COLUMNS = (
@@ -110,6 +122,42 @@ def _message(row: sqlite3.Row) -> Message:
         status=row["status"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )
+
+
+def _chat_job(row: sqlite3.Row) -> ChatJob:
+    return ChatJob(
+        trader_id=row["trader_id"],
+        chat_id=row["chat_id"],
+        job_id=row["job_id"],
+        job=json.loads(row["job"]),
+        sent=bool(row["sent"]),
+        held=None if row["held"] is None else json.loads(row["held"]),
+    )
+
+
+def _add_message(db: sqlite3.Connection, trader_id: str, message: Message) -> bool:
+    """Also moves the chat's last activity; False when the chat is not the trader's."""
+    at = _text(message.created_at)
+    owned = db.execute(
+        "UPDATE chats SET updated_at = max(updated_at, ?) WHERE trader_id = ? AND id = ?",
+        (at, trader_id, message.chat_id),
+    ).rowcount
+    if not owned:
+        return False
+    db.execute(
+        "INSERT INTO messages (id, chat_id, trader_id, role, parts, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            message.id,
+            message.chat_id,
+            trader_id,
+            message.role,
+            _json(message.parts),
+            message.status,
+            at,
+        ),
+    )
+    return True
 
 
 def _usage_values(entry: UsageEntry) -> tuple:
@@ -269,28 +317,8 @@ class Store:
         )
 
     def add_message(self, trader_id: str, message: Message) -> bool:
-        at = _text(message.created_at)
         with self._transaction() as db:
-            owned = db.execute(
-                "UPDATE chats SET updated_at = max(updated_at, ?) WHERE trader_id = ? AND id = ?",
-                (at, trader_id, message.chat_id),
-            ).rowcount
-            if not owned:
-                return False
-            db.execute(
-                "INSERT INTO messages (id, chat_id, trader_id, role, parts, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    message.id,
-                    message.chat_id,
-                    trader_id,
-                    message.role,
-                    _json(message.parts),
-                    message.status,
-                    at,
-                ),
-            )
-        return True
+            return _add_message(db, trader_id, message)
 
     def update_message(self, trader_id: str, message: Message) -> bool:
         return self._write(
@@ -313,7 +341,9 @@ class Store:
         )
         return _message(rows[0]) if rows else None
 
-    def delete_message(self, trader_id: str, chat_id: str, message_id: str) -> bool:
+    def delete_message(
+        self, trader_id: str, chat_id: str, message_id: str, reopen: Sequence[str] = ()
+    ) -> bool:
         key = (trader_id, chat_id, message_id)
         with self._transaction() as db:
             db.execute(
@@ -323,6 +353,13 @@ class Store:
             deleted = db.execute(
                 "DELETE FROM messages WHERE trader_id = ? AND chat_id = ? AND id = ?", key
             ).rowcount
+            # A closed report-back kept its parts; an added one has none, so it stays added
+            for job_id in reopen if deleted else ():
+                db.execute(
+                    "UPDATE chat_jobs SET sent = 0 WHERE trader_id = ? AND chat_id = ? "
+                    "AND job_id = ? AND sent = 1 AND held IS NOT NULL",
+                    (trader_id, chat_id, job_id),
+                )
         return deleted > 0
 
     def writing_replies(self) -> list[tuple[str, Message]]:
@@ -342,6 +379,84 @@ class Store:
             (seq,),
         )
         return [(row["seq"], row["trader_id"], _message(row)) for row in rows]
+
+    # Report-backs
+
+    def add_chat_job(
+        self,
+        trader_id: str,
+        chat_id: str,
+        job_id: str,
+        job: dict[str, Any],
+        held: list[Part] | None = None,
+    ) -> None:
+        self._write(
+            "INSERT OR IGNORE INTO chat_jobs (trader_id, chat_id, job_id, job, held) "
+            "SELECT trader_id, id, ?, ?, ? FROM chats WHERE trader_id = ? AND id = ?",
+            (job_id, _json(job), None if held is None else _json(held), trader_id, chat_id),
+        )
+
+    def chat_jobs(self, job_id: str) -> list[ChatJob]:
+        rows = self._read("SELECT * FROM chat_jobs WHERE job_id = ? ORDER BY rowid", (job_id,))
+        return [_chat_job(row) for row in rows]
+
+    def held_jobs(self, trader_id: str | None = None, chat_id: str | None = None) -> list[ChatJob]:
+        sql = "SELECT * FROM chat_jobs WHERE sent = 0 AND held IS NOT NULL"
+        params: tuple = ()
+        if trader_id is not None or chat_id is not None:
+            sql += " AND trader_id = ? AND chat_id = ?"
+            params = (trader_id, chat_id)
+        return [_chat_job(row) for row in self._read(f"{sql} ORDER BY rowid", params)]
+
+    def hold_report_back(
+        self, trader_id: str, chat_id: str, job_id: str, parts: list[Part]
+    ) -> None:
+        self._write(
+            "UPDATE chat_jobs SET held = ? "
+            "WHERE trader_id = ? AND chat_id = ? AND job_id = ? AND sent = 0",
+            (_json(parts), trader_id, chat_id, job_id),
+        )
+
+    def send_report_back(self, trader_id: str, job_id: str, notice: Message) -> bool:
+        key = (trader_id, notice.chat_id, job_id)
+        with self._transaction() as db:
+            owed = db.execute(
+                "UPDATE chat_jobs SET sent = 1, held = NULL "
+                "WHERE trader_id = ? AND chat_id = ? AND job_id = ? AND sent = 0",
+                key,
+            ).rowcount
+            if not owed or not _add_message(db, trader_id, notice):
+                return False
+            db.execute(
+                "UPDATE chats SET unread = 1 WHERE trader_id = ? AND id = ?",
+                (trader_id, notice.chat_id),
+            )
+        return True
+
+    def close_report_back(
+        self, trader_id: str, chat_id: str, job_id: str, parts: list[Part] | None = None
+    ) -> None:
+        self._write(
+            "UPDATE chat_jobs SET sent = 1, held = coalesce(?, held) "
+            "WHERE trader_id = ? AND chat_id = ? AND job_id = ? AND sent = 0",
+            (None if parts is None else _json(parts), trader_id, chat_id, job_id),
+        )
+
+    def add_finished_job(
+        self, job_id: str, kept: dict[str, Any], now: datetime, forget_before: datetime
+    ) -> None:
+        with self._transaction() as db:
+            db.execute("DELETE FROM finished_jobs WHERE at < ?", (_text(forget_before),))
+            db.execute(
+                "INSERT OR REPLACE INTO finished_jobs (job_id, event, at) VALUES (?, ?, ?)",
+                (job_id, _json(kept), _text(now)),
+            )
+
+    def finished_job(self, job_id: str, since: datetime) -> dict[str, Any] | None:
+        rows = self._read(
+            "SELECT event FROM finished_jobs WHERE job_id = ? AND at >= ?", (job_id, _text(since))
+        )
+        return json.loads(rows[0]["event"]) if rows else None
 
     def add_turn(self, trader_id: str, chat_id: str, turn: ModelTurn) -> bool:
         return self._write(
@@ -470,6 +585,17 @@ class Store:
         return CalendarState(
             datetime.fromisoformat(rows[0]["fetched_at"]),
             datetime.fromisoformat(rows[0]["covered_until"]),
+        )
+
+    # The cursor of `backtester`'s event feed: service-wide, so no trader ID
+
+    def event_cursor(self) -> int | None:
+        rows = self._read("SELECT last_event_id FROM event_cursor", ())
+        return rows[0]["last_event_id"] if rows else None
+
+    def set_event_cursor(self, event_id: int) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO event_cursor (id, last_event_id) VALUES (1, ?)", (event_id,)
         )
 
     @contextmanager

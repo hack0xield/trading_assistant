@@ -3,8 +3,9 @@ spec 6.2–6.6).
 
 A reply is one or more model calls (rounds): each call streams into the reply, a call that asks
 for tools gets their results in the next one, up to `MAX_ROUNDS` tool rounds (AC-22). Each call
-gets one ledger entry (AC-26, AC-43). The request is the instructions, then the chat as stored
-(AC-31, AC-44–AC-46, plan 1.3), never shortened (AC-23).
+gets one ledger entry (AC-26, AC-43). The request is the instructions and the model facts
+(`A1-backtests-in-chat` AC-8), then the chat as stored (AC-31, AC-44–AC-46, plan 1.3), never
+shortened (AC-23).
 
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
@@ -22,6 +23,7 @@ from hashlib import sha256
 from typing import Any, Literal
 
 from assistant.app.ports import (
+    Backtester,
     CallStarted,
     Model,
     ModelFailed,
@@ -35,8 +37,19 @@ from assistant.app.ports import (
     Usage,
 )
 from assistant.app.replies import Feed, ReplyHub, Subscription, ToolEvent, TraderEvent
-from assistant.app.tools import TOOLS, Tool, ToolContext, definitions, run_tool
-from assistant.domain.chats import Chat, Message, ModelTurn, Part, Status, ToolPart, chat_title
+from assistant.app.report_backs import deliver, iso_utc, keep_job, read_summary, reopened
+from assistant.app.tools import TOOLS, Tool, ToolContext, Waits, definitions, run_tool
+from assistant.domain.cards import JOB_TOOLS, cards, done_runs, notice_fields
+from assistant.domain.chats import (
+    Chat,
+    Message,
+    ModelTurn,
+    Part,
+    Status,
+    SummaryError,
+    ToolPart,
+    chat_title,
+)
 from assistant.domain.usage import Price, Purpose, Tokens, UsageEntry, cost
 
 log = logging.getLogger("assistant.chat")
@@ -53,6 +66,7 @@ END_STATUS: dict[str, Status] = {
     "refusal": "refused",  # spec 6.4
 }
 NOT_RUN = {"error": "the reply ended before the tool ran"}
+NOT_READ = SummaryError(reason="the reply ended before they were read", status=None)
 
 ErrorCode = Literal[
     "not_found", "unknown_trader", "reply_in_progress", "not_retryable", "empty", "too_long"
@@ -75,10 +89,17 @@ class Sent:
     reply: Message  # `writing`; `ChatService.start` writes it
 
 
-def fingerprint(instructions: str, tools: list[dict[str, Any]]) -> str:
-    """Of what precedes a chat's messages in every request (plan 1.3)."""
+def fingerprint(system: str, tools: list[dict[str, Any]]) -> str:
+    """Of what precedes a chat's messages in every request (plan 1.3): the instructions with the
+    model facts, and the tools."""
     tool_text = json.dumps(tools, sort_keys=True, ensure_ascii=False)
-    return sha256(f"{instructions}\n{tool_text}".encode()).hexdigest()
+    return sha256(f"{system}\n{tool_text}".encode()).hexdigest()
+
+
+def system_text(instructions: str, facts: Sequence[str]) -> str:
+    """The instructions, then each model facts file in the given order (`A1-backtests-in-chat`
+    AC-8)."""
+    return "\n".join([instructions, *facts])
 
 
 def check_text(text: str) -> None:
@@ -144,6 +165,19 @@ def _texts(parts: Sequence[Part]) -> list[dict[str, Any]]:
     return [{"type": "text", "text": p["text"]} for p in parts if p["type"] == "text"]
 
 
+def _notice(parts: Sequence[Part]) -> list[dict[str, Any]]:
+    """A report-back goes as its card's fields, quoted as JSON data (AC-27, spec 9.3), with `<`
+    escaped so no text in them ends the notice; any other notice as its text."""
+    found = [p for p in parts if p["type"] == "card"]
+    if found:
+        texts = [
+            json.dumps(notice_fields(c), ensure_ascii=False).replace("<", "\\u003c") for c in found
+        ]
+    else:
+        texts = [b["text"] for b in _texts(parts)]
+    return [{"type": "text", "text": f"<notice>{t}</notice>"} for t in texts]
+
+
 @dataclass
 class _Call:
     id: str
@@ -164,6 +198,9 @@ class _Reply:
     flushed_at: datetime | None = None
     call: _Call | None = None
     request_id: str | None = None  # the provider's, of the last call that reported one
+    read_at: dict[str, str] = field(default_factory=dict)  # by the ID of a job tool call
+    summaries: dict[str, dict[str, Any]] = field(default_factory=dict)  # by run ID
+    summary_errors: dict[str, SummaryError] = field(default_factory=dict)  # by run ID
 
     def snapshot(self, status: Status = "writing") -> Message:
         return replace(self.message, parts=[dict(p) for p in self.parts], status=status)
@@ -182,16 +219,19 @@ class ChatService:
         clock: Clock,
         new_id: Callable[[], str],
         tools: Sequence[Tool] = TOOLS,
+        facts: Sequence[str] = (),
+        backtester: Backtester | None = None,
     ) -> None:
+        self.backtester = backtester  # reads the figures of the result cards
         self.store = store
         self.model = model
-        self.instructions = instructions
+        self.system = system_text(instructions, facts)
         self.prices = prices
         self.clock = clock
         self.new_id = new_id
         self.tools = tuple(tools)
         self.tool_definitions = definitions(self.tools)
-        self.fingerprint = fingerprint(instructions, self.tool_definitions)
+        self.fingerprint = fingerprint(self.system, self.tool_definitions)
         self.replies = ReplyHub()
         self._traders = Feed()
         self._writing: dict[str, _Reply] = {}
@@ -231,7 +271,9 @@ class ChatService:
         replies = [m for m in self.store.messages(trader_id, chat_id) if m.role == "assistant"]
         if replies[-1].id != reply_id or old.status not in RETRYABLE:
             raise ChatError("not_retryable")
-        self.store.delete_message(trader_id, chat_id, reply_id)
+        # One write, so the report-backs the old reply's cards closed are not lost (AC-39)
+        reopen = reopened(self.store, trader_id, chat_id, old)
+        self.store.delete_message(trader_id, chat_id, reply_id, reopen)
         reply = self._add_reply(trader_id, chat_id, now)
         self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
@@ -306,6 +348,8 @@ class ChatService:
             )
         for call_id, entry in self.store.open_calls():
             self.store.close_call(call_id, replace(entry, complete=False))
+        # Report-backs held for a reply the restart cut off, or not yet added when it came
+        deliver(self.store, self.store.held_jobs(), self.clock(), self.new_id)
 
     async def wait(self, reply_id: str) -> None:
         """Until the reply's task has ended."""
@@ -363,9 +407,10 @@ class ChatService:
         profile = trader.user_profile_id if trader is not None else None
         history = self._history(reply)
         rounds: list[dict[str, Any]] = []
+        waits = Waits(self.clock)  # AC-6
         for _ in range(MAX_ROUNDS):
             request = ModelRequest(
-                system=self.instructions,
+                system=self.system,
                 tools=self.tool_definitions,
                 messages=[*history, *rounds],
                 purpose=Purpose(purpose),
@@ -381,7 +426,9 @@ class ChatService:
             ]
             if outcome.stop != "tool_use" or not asked:
                 return END_STATUS.get(outcome.stop, "complete")
-            results = [self._run(reply, p) for p in asked]
+            results = await asyncio.gather(*(self._run(reply, p, waits) for p in asked))  # AC-38
+            await self._read_summaries(reply)
+            self._set_cards(reply)
             self._flush(reply, force=True)
             _append(rounds, "assistant", outcome.raw_content)
             _append(rounds, "user", results)
@@ -440,11 +487,54 @@ class ChatService:
         self._close_call(reply, "failed")
         return ModelFailed("unavailable", None)
 
-    def _run(self, reply: _Reply, part: ToolPart) -> dict[str, Any]:
-        context = ToolContext(reply.trader_id, self.clock())
-        part["status"], part["result"] = run_tool(self.tools, part["name"], part["args"], context)
+    async def _run(self, reply: _Reply, part: ToolPart, waits: Waits) -> dict[str, Any]:
+        context = ToolContext(reply.trader_id, self.clock(), waits)
+        status, result = await run_tool(self.tools, part["name"], part["args"], context)
+        part["status"], part["result"] = status, result
+        if status == "done" and part["name"] in JOB_TOOLS:
+            reply.read_at[part["id"]] = iso_utc(self.clock())
+        if status == "done" and part["name"] == "run_backtest":
+            self._keep_job(reply, result)
         self.replies.publish(reply.message.id, ToolEvent(**part))
+        self._flush(reply)
         return _tool_result(part["id"], part)
+
+    def _keep_job(self, reply: _Reply, job: Any) -> None:
+        """So the job's end is reported back to this chat (AC-23, AC-39), also when its event
+        was handled before the call returned. Nothing here waits, so a stop cannot cut it."""
+        if not isinstance(job, dict) or not isinstance(job.get("job_id"), str):
+            return
+        try:
+            keep_job(self.store, reply.trader_id, reply.chat_id, job, self.clock)
+        except StoreError:
+            log.exception("job not kept trader=%s chat=%s", reply.trader_id, reply.chat_id)
+
+    async def _read_summaries(self, reply: _Reply) -> None:
+        """Of each `done` job not yet read in this reply, with no model call (AC-15, AC-16)."""
+        runs = [
+            run_id
+            for run_id in done_runs(reply.parts)
+            if run_id not in reply.summaries and run_id not in reply.summary_errors
+        ]
+        read = await asyncio.gather(*(read_summary(self.backtester, r) for r in runs))
+        for run_id, (summary, error) in zip(runs, read, strict=True):
+            if error is None:
+                reply.summaries[run_id] = summary
+            else:
+                reply.summary_errors[run_id] = error
+
+    def _set_cards(self, reply: _Reply) -> None:
+        """Replaces the reply's card parts when its cards changed (AC-12, AC-13, AC-19)."""
+        unread = {
+            run_id: NOT_READ for run_id in done_runs(reply.parts) if run_id not in reply.summaries
+        }
+        found = cards(
+            reply.parts, reply.summaries, {**unread, **reply.summary_errors}, reply.read_at
+        )
+        if found == [p for p in reply.parts if p["type"] == "card"]:
+            return
+        reply.parts[:] = [*(p for p in reply.parts if p["type"] != "card"), *found]
+        self.replies.publish(reply.message.id, {"type": "cards", "cards": found})
 
     def _store_turn(self, reply: _Reply, end: TurnEnd) -> None:
         turn = ModelTurn(reply.message.id, self.model.provider, self.fingerprint, end.raw_content)
@@ -473,6 +563,7 @@ class ChatService:
         for part in reply.parts:
             if part["type"] == "tool" and part["status"] == "running":
                 part["status"], part["result"] = "failed", NOT_RUN
+        self._set_cards(reply)  # a reply stopped in a round still shows its jobs
         final = reply.snapshot(status)
         self._writing.pop(reply.message.id, None)
         self.replies.end(reply.message.id, status)
@@ -484,6 +575,7 @@ class ChatService:
         else:
             self._emit(reply.trader_id, {"type": "chat", "chat": chat})
         self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
+        self._report_back(reply)  # those that waited for this reply (AC-26)
         log.info(
             "reply ended trader=%s chat=%s reply=%s status=%s request=%s",
             reply.trader_id,
@@ -492,6 +584,15 @@ class ChatService:
             status,
             reply.request_id,
         )
+
+    def _report_back(self, reply: _Reply) -> None:
+        try:
+            held = self.store.held_jobs(reply.trader_id, reply.chat_id)
+            if held:
+                deliver(self.store, held, self.clock(), self.new_id)
+                self.relay_notices()
+        except (StoreError, ChatError):
+            log.exception("report-back not added trader=%s chat=%s", reply.trader_id, reply.chat_id)
 
     # The ledger (AC-26, AC-28, AC-43)
 
@@ -602,11 +703,7 @@ class ChatService:
             if message.role == "user":
                 _append(history, "user", _texts(message.parts))
             elif message.role == "notice":
-                notices = [
-                    {"type": "text", "text": f"<notice>{b['text']}</notice>"}
-                    for b in _texts(message.parts)
-                ]
-                _append(history, "user", notices)
+                _append(history, "user", _notice(message.parts))
             else:
                 for role, content in self._replay(message, turns.get(message.id, []), stale):
                     _append(history, role, content)

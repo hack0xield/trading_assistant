@@ -60,7 +60,8 @@
 }
 
 # Every method and path goes to the assistant unchanged, whatever `PUBLIC_ACCESS` says, but the
-# health path, which stays private (A0-skeleton AC-45, AC-46).
+# health path and the webhook path, which stay private: `backtester`'s unsigned webhook reaches the
+# assistant only on the `trading` network (A0-skeleton AC-45, AC-46; A1-backtests-in-chat AC-30).
 (chat-) {
 }
 
@@ -71,8 +72,8 @@
 			format json
 		}
 
-		@health path /api/health /api/health/
-		handle @health {
+		@private path /api/health /api/health/ /api/webhooks/backtester /api/webhooks/backtester/
+		handle @private {
 			respond "Not Found" 404
 		}
 		handle {

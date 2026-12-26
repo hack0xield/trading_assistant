@@ -18,6 +18,7 @@ Python 3.12 · uv · ruff · pytest · import-linter. Versions are pinned in `py
 - **`backtester` follows Onion Architecture**: dependencies point inward to the core; ports only where two real implementations exist. Use the `onion-architecture` skill.
 - Layers, outermost first: `entrypoints`, `adapters`, `app`, `domain` in `src/backtester/`. The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
 - Tests that need the MT5 terminal carry `@pytest.mark.mt5`; they are deselected by default.
+- A change to a limit that `../assistant/instructions/facts/backtester.md` states (`JOB_WORKERS`, the queue limit, `RUN_MEMORY_MIB`, `JOB_TIMEOUT_S` in `server.env.example`, one instrument per run, run reuse, the redeploy rerun) updates that file in the same change (`A1-backtests-in-chat` D-4).
 
 ## Data sources
 - Need history (bars, ticks, trading sessions, CME margins, contract dates, instrument specs), missing data, or a new symbol or broker → `../docs/guides/data-sources.md`: the source of each data kind, the manual fetch steps, and how complete it is.

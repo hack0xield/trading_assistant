@@ -43,7 +43,23 @@ class ToolPart(TypedDict):
     result: Any  # None while the tool runs
 
 
-Part = TextPart | ThinkingPart | ToolPart
+class SummaryError(TypedDict):
+    reason: str
+    status: int | None  # the HTTP status, when `backtester` answered one
+
+
+class CardPart(TypedDict):
+    """A backtest's result card (`A1-backtests-in-chat` AC-12–AC-19)."""
+
+    type: Literal["card"]
+    key: str  # the job ID, or the run ID of a card with no job
+    job: dict[str, Any] | None  # the job answer as read
+    summary: dict[str, Any] | None  # the run summary
+    summary_error: SummaryError | None  # why the summary of a `done` job could not be read
+    read_at: str | None  # UTC ISO time the job answer was read
+
+
+Part = TextPart | ThinkingPart | ToolPart | CardPart
 
 
 @dataclass(frozen=True)

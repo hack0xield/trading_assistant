@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import Callable, Hashable
 from typing import Any, Literal, TypedDict
 
-from assistant.domain.chats import Chat, Message, Status
+from assistant.domain.chats import CardPart, Chat, Message, Status
 
 
 class TextEvent(TypedDict):
@@ -33,12 +33,19 @@ class ToolEvent(TypedDict):
     result: Any
 
 
+class CardsEvent(TypedDict):
+    """The reply's result cards, which replace those sent before."""
+
+    type: Literal["cards"]
+    cards: list[CardPart]
+
+
 class EndEvent(TypedDict):
     type: Literal["end"]
     status: Status
 
 
-ReplyEvent = TextEvent | ThinkingEvent | ToolEvent | EndEvent
+ReplyEvent = TextEvent | ThinkingEvent | ToolEvent | CardsEvent | EndEvent
 
 
 class ChatEvent(TypedDict):

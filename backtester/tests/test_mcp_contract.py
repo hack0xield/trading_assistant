@@ -1,6 +1,6 @@
 """The frozen MCP tool set (B4-mcp AC-1, AC-20–AC-22, D-4): `contract/mcp-v1.json` holds name,
-input schema and annotations of each tool `/mcp` lists. A break fails naming tool and argument;
-additions and description text only ask for the file to be rewritten."""
+description, input schema and annotations of each tool `/mcp` lists. A break fails naming tool and
+argument; additions and description text only ask for the file to be rewritten."""
 
 import copy
 import json
@@ -31,7 +31,7 @@ def test_ac1_the_listed_tools_are_the_frozen_ones(listed: dict) -> None:
     assert len(stored["tools"]) == 16
 
 
-def test_ac20_the_file_holds_name_schema_and_annotations_sorted(listed: dict) -> None:
+def test_ac20_the_file_holds_name_description_schema_and_annotations_sorted(listed: dict) -> None:
     raw = MCP_FILE.read_text(encoding="utf-8")
     stored = json.loads(raw)
     assert raw == text(stored)  # written by the command only
@@ -39,7 +39,7 @@ def test_ac20_the_file_holds_name_schema_and_annotations_sorted(listed: dict) ->
     assert names == sorted(names)
     assert set(stored) == {"tools"}
     for tool in stored["tools"]:
-        assert set(tool) == {"name", "inputSchema", "annotations"}
+        assert set(tool) == {"name", "description", "inputSchema", "annotations"}
     assert stored == listed
 
 

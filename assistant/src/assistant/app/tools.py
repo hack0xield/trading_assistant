@@ -1,19 +1,24 @@
 """The tools the model may call (`A0-runtime` AC-17, spec 6.5, 9.2).
 
 A tool takes no trader ID from the model: the loop passes the trader in the context (plan 1.2).
+The `backtester` tools come from its MCP contract, a copy in `config/` (D-9).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from assistant.app.ports import Backtester, BacktesterError, ToolAnswer
+
 log = logging.getLogger("assistant.tools")
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+CALL_TIMEOUT = 30  # seconds for a `backtester` tool call, beyond its wait (AC-5)
+WAIT_BUDGET = 600  # seconds of `get_job` waiting in one reply (AC-6)
 JSON_TYPES: dict[str, tuple[type, ...]] = {
     "object": (dict,),
     "array": (list,),
@@ -21,13 +26,36 @@ JSON_TYPES: dict[str, tuple[type, ...]] = {
     "integer": (int,),
     "number": (int, float),
     "boolean": (bool,),
+    "null": (type(None),),
 }
+
+
+class Waits:
+    """A reply's budget of `get_job` waiting (AC-6), shared by the calls of all its rounds.
+
+    A call's wait is taken off when it is granted, so calls of one round that run together never
+    get more than is left; what the call did not use is given back when it ends.
+    """
+
+    def __init__(self, clock: Callable[[], datetime], seconds: float = WAIT_BUDGET) -> None:
+        self.clock = clock
+        self.left = float(seconds)
+
+    def grant(self, asked: int) -> int:
+        granted = max(0, min(asked, int(self.left)))
+        self.left -= granted
+        return granted
+
+    def done(self, granted: int, started: datetime) -> None:
+        took = (self.clock() - started).total_seconds()
+        self.left += max(0.0, granted - took)
 
 
 @dataclass(frozen=True)
 class ToolContext:
     trader_id: str
     now: datetime
+    waits: Waits
 
 
 @dataclass(frozen=True)
@@ -35,10 +63,18 @@ class Tool:
     name: str
     description: str
     input_schema: dict[str, Any]  # the JSON Schema subset `schema_error` checks
-    run: Callable[[dict[str, Any], ToolContext], Any]  # a JSON value
+    run: Callable[[dict[str, Any], ToolContext], Awaitable[Any]]  # a JSON value
 
 
-def current_time(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
+class ToolError(Exception):
+    """A tool that answered with an error; `message` is its text, which the model gets."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+async def current_time(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
     """AC-17."""
     t = context.now.astimezone(UTC)
     return {
@@ -59,6 +95,52 @@ CURRENT_TIME = Tool(
 TOOLS: tuple[Tool, ...] = (CURRENT_TIME,)
 
 
+def backtester_tools(definitions: Sequence[dict[str, Any]], port: Backtester) -> tuple[Tool, ...]:
+    """One tool per entry of `mcp-v1.json`'s `tools`, with its name, description and input
+    schema (AC-1), calling `backtester` as the context's trader (AC-3)."""
+    return tuple(_backtester_tool(d, port) for d in definitions)
+
+
+def _backtester_tool(definition: dict[str, Any], port: Backtester) -> Tool:
+    name = definition["name"]
+
+    async def run(args: dict[str, Any], context: ToolContext) -> Any:
+        if name == "cancel_job":
+            await _own_job(port, args["job_id"], context.trader_id)  # AC-36
+        if name != "get_job":
+            return _answer(await port.call_tool(name, args, context.trader_id, CALL_TIMEOUT))
+        asked = args.get("wait_seconds", 0)
+        granted = context.waits.grant(asked)
+        if granted != asked:
+            args = {**args, "wait_seconds": granted}
+        started = context.waits.clock()
+        try:
+            answer = await port.call_tool(name, args, context.trader_id, CALL_TIMEOUT + granted)
+        finally:
+            context.waits.done(granted, started)
+        return _answer(answer)
+
+    return Tool(name, definition["description"], definition["inputSchema"], run)
+
+
+async def _own_job(port: Backtester, job_id: str, trader_id: str) -> None:
+    """Refuses, calling nothing more, a job another trader started (AC-36)."""
+    try:
+        job = await port.job(job_id)
+    except BacktesterError as e:
+        if e.status == 404:
+            raise ToolError(f"there is no job {job_id}") from e
+        raise
+    if job.get("requester") != trader_id:
+        raise ToolError(f"job {job_id} is not yours: you can cancel only jobs you started")
+
+
+def _answer(answer: ToolAnswer) -> Any:
+    if answer.error:
+        raise ToolError(str(answer.result))
+    return answer.result
+
+
 def definitions(tools: Sequence[Tool]) -> list[dict[str, Any]]:
     return [
         {"name": t.name, "description": t.description, "input_schema": t.input_schema}
@@ -67,8 +149,12 @@ def definitions(tools: Sequence[Tool]) -> list[dict[str, Any]]:
 
 
 def schema_error(value: Any, schema: dict[str, Any], at: str = "arguments") -> str | None:
-    """Why `value` does not fit `schema`, or None. Checks `type`, `enum`, `properties`,
-    `required`, `additionalProperties: false` and `items`."""
+    """Why `value` does not fit `schema`, or None. Checks `type`, `enum`, `anyOf`, `minimum`,
+    `maximum`, `properties`, `required`, `additionalProperties: false` and `items`: what the
+    contract's input schemas use (spec 9.4)."""
+    options = schema.get("anyOf")
+    if options is not None and all(schema_error(value, o, at) for o in options):
+        return f"{at} must fit one of its {len(options)} schemas"
     kind = schema.get("type")
     if kind is not None:
         fits = isinstance(value, JSON_TYPES[kind]) and not (
@@ -78,6 +164,11 @@ def schema_error(value: Any, schema: dict[str, Any], at: str = "arguments") -> s
             return f"{at} must be of type {kind}"
     if "enum" in schema and value not in schema["enum"]:
         return f"{at} must be one of {schema['enum']}"
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            return f"{at} must be >= {schema['minimum']}"
+        if "maximum" in schema and value > schema["maximum"]:
+            return f"{at} must be <= {schema['maximum']}"
     if isinstance(value, dict):
         properties = schema.get("properties", {})
         for name in schema.get("required", []):
@@ -98,11 +189,12 @@ def schema_error(value: Any, schema: dict[str, Any], at: str = "arguments") -> s
     return None
 
 
-def run_tool(
+async def run_tool(
     tools: Sequence[Tool], name: str, args: Any, context: ToolContext
 ) -> tuple[Literal["done", "failed"], Any]:
     """The tool's result, or the error the model gets for an unknown tool, arguments that do not
-    fit its schema (spec 6.5) or a tool that failed."""
+    fit its schema (spec 6.5), a tool error (AC-4), `backtester` unavailable (AC-5) or a tool
+    that failed."""
     tool = next((t for t in tools if t.name == name), None)
     if tool is None:
         return "failed", {"error": f"there is no tool {name}"}
@@ -110,7 +202,12 @@ def run_tool(
     if error:
         return "failed", {"error": f"invalid arguments: {error}"}
     try:
-        return "done", tool.run(args, context)
+        return "done", await tool.run(args, context)
+    except ToolError as e:
+        return "failed", {"error": e.message}
+    except BacktesterError as e:
+        log.warning("backtester unavailable tool=%s trader=%s: %s", name, context.trader_id, e)
+        return "failed", {"error": f"backtester is unavailable ({e.reason}); try again later"}
     except Exception:
         log.exception("tool %s failed trader=%s", name, context.trader_id)
         return "failed", {"error": "the tool failed"}
