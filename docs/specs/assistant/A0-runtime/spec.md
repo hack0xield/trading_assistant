@@ -4,7 +4,7 @@
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
 - Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; `backtester/web/DESIGN.md` (colours and type); Anthropic docs "Create user profiles and attribute requests" and prompt caching (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
-- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7
+- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17
 
 ## 1. Problem and motivation
 
@@ -69,7 +69,7 @@
 - **AC-14** WHEN a trader sends a message, the chat app shall show the reply as it is written, with text appearing before the reply ends. (covers BIZ-8.1)
 - **AC-15** WHERE the model returns thinking summaries, the chat app shall show them apart from the reply text, collapsed by default and expandable.
 - **AC-16** WHEN the model calls a tool, the chat app shall show, in that reply, the tool's name, whether it is running, finished or failed, and, on expanding it, its arguments and result.
-- **AC-17** WHEN the model calls the `current_time` tool, the service shall return the current date, time and weekday in UTC.
+- **AC-17** WHEN the model calls the `current_time` tool, the service shall return the current date, time and weekday in UTC. *Changed after this spec was done, by `A1-settings` AC-13, 2026-12-26: it also returns them in the trader's profile time zone, with the zone's name and UTC offset.*
 - **AC-18** WHILE a reply is being written in a chat, the chat app shall not let the trader send another message in that chat, and shall show a stop control.
 - **AC-47** IF a message or a retry is sent to a chat in which a reply is being written, including from another tab, THEN the service shall refuse it with no model call, store nothing, and the chat app shall say that a reply is still being written.
 - **AC-19** WHEN the trader stops a reply, the service shall end the model call, keep the partial reply marked as stopped, and record the call in the ledger (AC-26, AC-43).
