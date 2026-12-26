@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
-- Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp`, `B4-api`, `B4-jobs`; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
+- Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp` (AC-20, AC-22), `B4-api`, `B4-jobs`; `B4-launcher` AC-38; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
 - Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2); `A0-skeleton` AC-45 for the webhook path and AC-5 for the health body (D-8)
 
 ## 1. Problem and motivation
@@ -23,7 +23,7 @@
 
 ## 3. Non-goals
 
-- 3.1 Trader profile, Settings page, free-text instructions, `get_profile`, `update_profile`, the model picker (main-spec D-10, D-12), `?lang=` on run links (main-spec 4.5.3) and gap 6.7 — spec `A1-settings` (D-1). Until it is built, run links are passed as `backtester` gives them.
+- 3.1 Trader profile, Settings page, free-text instructions, `get_profile`, `update_profile`, the model picker (main-spec D-10, D-12), `?lang=` on run links (main-spec 4.5.3) and gap 6.7 — spec `A1-settings` (D-1). Until it is built, run links are passed as `backtester` gives them, and times on cards show in the device's time zone (`HH:MM`, and the reused note with its UTC offset).
 - 3.2 Restyling block 1's screens (login, thread, activity rows, chat list, states) to `assistant/web/DESIGN.md` — spec `A1-chat-restyle` (D-1). This spec builds only the result card to DESIGN.md.
 - 3.3 `A1.4` behaviour evals — block 6 `A1-evals`.
 - 3.4 *Dropped 2026-12-26: `cancel_job` is offered for the trader's own jobs (AC-36, D-5).*
@@ -52,7 +52,7 @@
 - **AC-4** IF a `backtester` tool call returns a tool error, THEN the chat app shall show that tool call as failed, and the model shall get the error text as the tool result.
 - **AC-5** IF `backtester`'s MCP cannot be reached, or does not answer a call within 30 s **[P]** beyond the call's `wait_seconds`, THEN the tool call shall fail with a result that names `backtester` as unavailable, and the reply shall go on.
 - **AC-6** WHEN the model calls `get_job` with `wait_seconds` in a reply, the service shall let it wait no more than what is left of 10 minutes **[P]** of `get_job` waiting for that whole reply, and not at all once that is used up; the tool result is the job's state when the wait ends. (covers `BTS-1.13`)
-- **AC-7** IF the `backtester` tools the service offers differ from `backtester/contract/mcp-v1.json` in a name, an input schema or a tool that is missing there, THEN `assistant`'s `./check.sh` shall fail naming the tool. (covers `ARCH-5.1`)
+- **AC-7** IF the `backtester` tools the service offers differ from `backtester/contract/mcp-v1.json` in a name, a description, an input schema or a tool that is missing there, THEN `assistant`'s `./check.sh` shall fail naming the tool. (covers `ARCH-5.1`)
 - **AC-36** WHEN the model calls `cancel_job`, the service shall call it on `backtester` only if the job's requester is the logged-in trader; otherwise the tool call shall fail with an error saying the job is not the trader's, and no job shall be cancelled. (covers `ARCH-5.3`)
 - **AC-38** WHILE a tool call of a reply waits on `backtester`, the service shall go on answering other chats, the webhook and its scheduled work, and it shall run the tool calls one model round asks for at the same time. (covers `BTS-1.13`)
 
@@ -68,7 +68,7 @@
 
 - **AC-12** WHEN a reply's `run_backtest` or `get_job` call returns a job, the chat app shall show one result card for that job ID in that reply, with the state of the job's last answer in that reply. (covers `BIZ-10.2`, `BTS-1.24`)
 - **AC-13** WHEN a reply's `get_run_summary` call returns a run whose `mode` is `backtest`, the chat app shall show one result card for that run in that reply, unless a card of AC-12 already shows that run.
-- **AC-14** The result card shall show, for its state, the fields that `assistant/web/DESIGN.md` "Backtest result card" lists, each taken from the job answer or the run summary, formatted as that section says, and `—` for a value that is null; leaving out the queue position and the first warning's text (3.7).
+- **AC-14** The result card shall show, for its state, the fields that `assistant/web/DESIGN.md` "Backtest result card" lists, each taken from the job answer or the run summary, formatted as that section says, and `—` for a value that is null; leaving out the queue position and the first warning's text (3.7). A running card's percentage and progress bar shall be those `backtester`'s job page computes (`B4-launcher` AC-38: while the job's `progress` is `processed <YYYY-MM>`, the period's months up to and including that month over all the period's months), with no percentage or bar for any other progress line, and a queued card shall show neither **[P]**; a queued or running card's update time shall be the time the service read that job answer (the card stays as its reply ended, D-3).
 - **AC-15** WHEN a card shows a `done` job, its figures shall be those of `backtester`'s run summary for the job's `run_id`, also when the model did not call `get_run_summary`, and getting them shall start no model call. (covers `BIZ-3.5`, `BTS-1.1`)
 - **AC-16** IF the run summary for a `done` job can't be read, THEN the card shall show the job as done with its run ID and link, and say that the figures could not be read.
 - **AC-17** WHEN a card shows a `failed` job, it shall show the job's `error` and `error_code` and no figures and no link; a `cancelled` job shall show as cancelled with no figures and no link.
@@ -90,7 +90,7 @@
 - **AC-28** IF the event feed can't be read, THEN the service shall keep its cursor, log the failure, and handle the events after the cursor once the feed answers again, skipping none that `backtester` still keeps.
 - **AC-29** IF a webhook body holds an event that `backtester`'s event feed does not hold, THEN the service shall add no message for it. (D-7)
 - **AC-30** WHEN a request for the webhook path reaches the chat's public HTTPS address, the proxy shall not pass it to the service; the webhook is reachable only on the `trading` network.
-- **AC-31** The file `backtester/deploy/targets/server.env.example` shall name, in its `AGENTS_WEBHOOK_URL` comment, the URL of `assistant`'s webhook on the `trading` network, and `assistant/README.md` shall name it too.
+- **AC-31** The file `backtester/deploy/targets/server.env.example` shall name, in its `AGENTS_WEBHOOK_URL` comment, the URL of `assistant`'s webhook on the `trading` network, and `backtester/deploy/targets/local.env.example` and `assistant/README.md` shall name it too.
 - **AC-32** The service's `health` answer shall show its event cursor and the UTC time of its last read of the event feed to its end, or that the feed can't be read. (main-spec 4.8.1)
 
 ### Server
@@ -124,7 +124,7 @@
 
 ## 8. Inputs (provenance)
 
-- 8.1 `backtester` MCP tools and their schemas — [reused: `B4-mcp`, `backtester/contract/mcp-v1.json`]
+- 8.1 `backtester` MCP tools, their descriptions and schemas — [reused: `B4-mcp`, `backtester/contract/mcp-v1.json`, descriptions added by D-9]
 - 8.2 Run summaries for done cards — [reused: `B4-api` AC-9–AC-11, one REST read per done card]
 - 8.3 Event feed and webhook — [reused: `B4-api` AC-24–AC-26, `B4-jobs` AC-34]
 - 8.4 Backtests the model starts — [reused: `B4-jobs`; MT5 requests only for bars the Parquet cache lacks, `B4-jobs` 8.3]
@@ -150,6 +150,7 @@
 - **D-6** ARCH-7.3 is read as "every strategy stat comes from a backtest result", and every other number in a reply is quoted from a tool result (main-spec 2.4, gap 6.1) (founder, 2026-12-26). `implement` adds this note to ARCH-7.3 and marks gap 6.1 settled. Why: account and calendar figures (A2, A3) are not backtest results but must not be invented either. Rejected: ARCH-7.3 as worded — forbids non-backtest numbers that later blocks need.
 - **D-7** `backtester`'s webhook only wakes the service, which then reads the event feed from its cursor; the webhook body is never handled itself (AC-22, AC-29) (founder, 2026-12-26). Why: the webhook is unsigned (`B4-jobs` D-6), and the feed is the record (ARCH-5.6). Rejected: handling the body — anyone on the `trading` network could plant a report-back.
 - **D-8** On `CHAT_HOST`, the proxy answers 404 for the webhook path as it does for `/api/health`, and the health answer shows the event feed's state (AC-30, AC-32) (founder, 2026-12-26). `implement` adds the webhook path to ARCH-6.10's private paths for `CHAT_HOST`, and the 5.4 notes on `A0-skeleton` AC-45 and AC-5 are in place. Why: the webhook is unsigned (`B4-jobs` D-6), so it stays on the `trading` network; the feed has no newest-event field (`B4-api` AC-26), so health shows when the cursor last caught up instead of a lag count. Rejected: passing the webhook path like any other — anyone on the internet could wake the service; a lag count — paging the whole feed on every health check.
+- **D-9** `backtester/contract/mcp-v1.json` also holds each tool's description, written by `backtester`'s contract command; a description change still only makes the file stale, never breaking (`B4-mcp` AC-22) (founder, 2026-12-26). AC-7 compares descriptions too. `implement` adds the conventions 5.4 note to `B4-mcp` AC-20 and D-4, and adds descriptions to ARCH-5.1's list of what `mcp-v1.json` holds. No new endpoint or tool (3.11). Why: AC-1 offers the model the descriptions `mcp-v1.json` holds, and the file held none (`B4-mcp` AC-20: name, input schema and annotations only). Rejected: a hand-kept copy of the descriptions in `assistant` — drifts silently; reading the tools from `/mcp` at service start — no tools when `backtester` is down at start, and AC-7 would check nothing.
 
 ## 11. Open questions
 
