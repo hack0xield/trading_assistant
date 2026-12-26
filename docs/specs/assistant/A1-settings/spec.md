@@ -1,6 +1,6 @@
 # A1: settings: the trader's profile, own instructions, and the model and effort picker
 
-- Status: draft
+- Status: approved
 - Stage: — (block 13 of `assistant/main-spec`; starts gap 6.3, owns no stage item) — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec adds no part of it, and `A1-evals` (A1.4) checks tone against the profile it stores.
 - Sources: founder interview (2026-12-26, all **[P]** answers accepted); `assistant/main-spec` block 13, 2.9, 3.2.1, 4.5.2, 4.5.3, 4.6.3, 4.8.2, D-10, D-12, gaps 6.3, 6.7; BIZ-2.2.5, BIZ-2.2.9, BIZ-2.2.11, BIZ-2.2.13, BIZ-5.6; BTS-1.45; ARCH-7.3, ARCH-7.6; `A0-runtime` AC-13, AC-17, AC-28, AC-31, AC-46, 3.9, D-6, D-10; `A1-backtests-in-chat` 3.1, AC-8, AC-18, AC-23 (as committed in `e56b6ac`); `A1-runtime-limits` 3.1; `A1-autonomous-analysis` AC-12; `assistant/web/DESIGN.md` (Settings, Composer, Model and effort; artboards Settings, SettingsPhoneDark, ComposerStates, ComposerPhone); Anthropic docs "Effort", "Models overview", "Pricing" and "Prefix checks on thinking blocks" (read 2026-12-26); `assistant/INSIGHTS.md` 2026-12-25
 - Supersedes: —
