@@ -1,10 +1,13 @@
 import "@testing-library/jest-dom/vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createQueryClient, keys } from "../../api/client";
 import type { CardJob, CardPart, RunSummary } from "../../api/types";
 import { ResultCard } from "./ResultCard";
 
-beforeEach(() => vi.stubEnv("TZ", "Europe/Kyiv")); // UTC+02:00 in December and January
+// The device is elsewhere: every time comes from the trader's zone, Kyiv (UTC+02:00 in December).
+beforeEach(() => vi.stubEnv("TZ", "America/New_York"));
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
@@ -51,19 +54,24 @@ const summary = (more: Partial<RunSummary> = {}): RunSummary => ({
   ...more,
 });
 
-function show(more: Partial<CardPart> = {}) {
+function show(more: Partial<CardPart> = {}, zone = "Europe/Kyiv") {
+  const client = createQueryClient();
+  client.setQueryDefaults(keys.profile, { staleTime: Number.POSITIVE_INFINITY });
+  client.setQueryData(keys.profile, { time_zone: zone });
   render(
-    <ResultCard
-      card={{
-        type: "card",
-        key: "J1",
-        job: job(),
-        summary: summary(),
-        summary_error: null,
-        read_at: "2026-12-25T12:30:12.000Z",
-        ...more,
-      }}
-    />,
+    <QueryClientProvider client={client}>
+      <ResultCard
+        card={{
+          type: "card",
+          key: "J1",
+          job: job(),
+          summary: summary(),
+          summary_error: null,
+          read_at: "2026-12-25T12:30:12.000Z",
+          ...more,
+        }}
+      />
+    </QueryClientProvider>,
   );
   return screen.getByRole("article");
 }
@@ -230,4 +238,14 @@ test("shows the texts of backtester as text, never as HTML", () => {
 
   expect(card).toHaveTextContent("<img src=x onerror=alert(1)>");
   expect(card.querySelector("img")).toBeNull();
+});
+
+test("st_ac14_ gives every time of a card in the trader's zone, with the offset of that day", () => {
+  const card = show(
+    { job: job({ reused: true }), summary: summary({ created_utc: "2026-07-01T23:30:00Z" }) },
+    "Europe/London",
+  );
+
+  expect(card).toHaveTextContent("12:12"); // the head: 12:12Z, London in December
+  expect(card).toHaveTextContent("Same inputs as the run of 2026-07-02 00:30 (UTC+01:00)");
 });

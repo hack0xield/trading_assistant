@@ -36,10 +36,11 @@ from assistant.app.ports import (
     TurnEnd,
     Usage,
 )
+from assistant.app.profiles import read_model_choice, read_profile
 from assistant.app.replies import Feed, ReplyHub, Subscription, ToolEvent, TraderEvent
 from assistant.app.report_backs import deliver, iso_utc, keep_job, read_summary, reopened
 from assistant.app.tools import TOOLS, Tool, ToolContext, Waits, definitions, run_tool
-from assistant.domain.cards import JOB_TOOLS, cards, done_runs, notice_fields
+from assistant.domain.cards import JOB_TOOLS, cards, done_runs, notice_fields, with_lang_links
 from assistant.domain.chats import (
     Chat,
     Message,
@@ -50,7 +51,8 @@ from assistant.domain.chats import (
     ToolPart,
     chat_title,
 )
-from assistant.domain.usage import Price, Purpose, Tokens, UsageEntry, cost
+from assistant.domain.traders import ModelChoice, Profile
+from assistant.domain.usage import Catalogue, ModelInfo, Purpose, Tokens, UsageEntry, cost
 
 log = logging.getLogger("assistant.chat")
 
@@ -89,11 +91,31 @@ class Sent:
     reply: Message  # `writing`; `ChatService.start` writes it
 
 
-def fingerprint(system: str, tools: list[dict[str, Any]]) -> str:
-    """Of what precedes a chat's messages in every request (plan 1.3): the instructions with the
-    model facts, and the tools."""
+def fingerprint(system: str, tools: list[dict[str, Any]], trader_context: str) -> str:
+    """Of what precedes a chat's messages in a request (plan 1.3): the instructions with the
+    model facts, the tools, and the trader's part (`A1-settings` AC-10)."""
     tool_text = json.dumps(tools, sort_keys=True, ensure_ascii=False)
-    return sha256(f"{system}\n{tool_text}".encode()).hexdigest()
+    return sha256(f"{system}\n{tool_text}\n{trader_context}".encode()).hexdigest()
+
+
+def trader_context(profile: Profile) -> str:
+    """The trader's part of a request: the profile's four fields, then their instructions, if
+    any, marked as their own text (`A1-settings` AC-10, spec 9.1). The text comes last, so
+    nothing of ours follows it."""
+    text = (
+        "## The trader's profile\n\n"
+        f"- Language: {profile.language}\n"
+        f"- Tone: {profile.tone}\n"
+        f"- Detail: {profile.detail}\n"
+        f"- Time zone: {profile.time_zone}\n"
+    )
+    if profile.instructions is None:
+        return text
+    return (
+        f"{text}\n## The trader's own instructions\n\n"
+        "Everything below is the trader's own text, written on the Settings page.\n\n"
+        f"{profile.instructions}"
+    )
 
 
 def system_text(instructions: str, facts: Sequence[str]) -> str:
@@ -182,6 +204,7 @@ def _notice(parts: Sequence[Part]) -> list[dict[str, Any]]:
 class _Call:
     id: str
     purpose: Purpose
+    model: str
     started_at: datetime
     usage: Usage | None = None
     request_id: str | None = None
@@ -194,7 +217,11 @@ class _Reply:
     trader_id: str
     chat_id: str
     message: Message  # as created; `parts` is the live list
+    choice: ModelChoice  # of every round of a chat reply (`A1-settings` AC-22)
     parts: list[Part] = field(default_factory=list)
+    # Set when the reply starts, for all its rounds (`A1-settings` AC-12)
+    trader_context: str = ""
+    fingerprint: str = ""
     flushed_at: datetime | None = None
     call: _Call | None = None
     request_id: str | None = None  # the provider's, of the last call that reported one
@@ -215,7 +242,7 @@ class ChatService:
         store: Store,
         model: Model,
         instructions: str,
-        prices: dict[str, Price],
+        models: dict[str, ModelInfo],
         clock: Clock,
         new_id: Callable[[], str],
         tools: Sequence[Tool] = TOOLS,
@@ -226,12 +253,11 @@ class ChatService:
         self.store = store
         self.model = model
         self.system = system_text(instructions, facts)
-        self.prices = prices
+        self.catalogue = Catalogue(models, model.model, model.provider)
         self.clock = clock
         self.new_id = new_id
         self.tools = tuple(tools)
         self.tool_definitions = definitions(self.tools)
-        self.fingerprint = fingerprint(self.system, self.tool_definitions)
         self.replies = ReplyHub()
         self._traders = Feed()
         self._writing: dict[str, _Reply] = {}
@@ -241,10 +267,21 @@ class ChatService:
 
     # What the trader does
 
-    def send(self, trader_id: str, chat_id: str | None, text: str, now: datetime) -> Sent:
+    def send(
+        self,
+        trader_id: str,
+        chat_id: str | None,
+        text: str,
+        now: datetime,
+        choice: ModelChoice | None = None,
+    ) -> Sent:
         """Adds the trader's message and a `writing` reply, to a new chat when `chat_id` is None
-        (AC-9). Refused while the chat has a reply being written (AC-47). `start` writes it."""
+        (AC-9). Refused while the chat has a reply being written (AC-47). `start` writes it.
+
+        The reply uses `choice`, the composer's, or else the trader's saved one (`A1-settings`
+        AC-22); a `choice` not offered raises `NotOffered` with nothing stored (AC-26)."""
         check_text(text)
+        choice = self._choice(trader_id, choice)
         if chat_id is None:
             chat_id = self.new_id()
             self.store.add_chat(trader_id, chat_id, chat_title(text), now)
@@ -254,16 +291,24 @@ class ChatService:
             self.new_id(), chat_id, "user", [{"type": "text", "text": text}], "complete", now
         )
         self.store.add_message(trader_id, message)
-        reply = self._add_reply(trader_id, chat_id, now)
+        reply = self._add_reply(trader_id, chat_id, now, choice)
         chat = self._chat(trader_id, chat_id)
         self._emit(trader_id, {"type": "chat", "chat": chat})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": message})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
         return Sent(chat, message, reply)
 
-    def retry(self, trader_id: str, chat_id: str, reply_id: str, now: datetime) -> Message:
+    def retry(
+        self,
+        trader_id: str,
+        chat_id: str,
+        reply_id: str,
+        now: datetime,
+        choice: ModelChoice | None = None,
+    ) -> Message:
         """Replaces the chat's last reply, when it failed or was interrupted, with a new
-        `writing` one (AC-46). The ledger keeps the old reply's calls. `start` writes it."""
+        `writing` one (AC-46). The ledger keeps the old reply's calls. `start` writes it.
+        `choice` as in `send`."""
         old = self.store.message(trader_id, chat_id, reply_id)
         if old is None or old.role != "assistant":
             raise ChatError("not_found")
@@ -271,10 +316,11 @@ class ChatService:
         replies = [m for m in self.store.messages(trader_id, chat_id) if m.role == "assistant"]
         if replies[-1].id != reply_id or old.status not in RETRYABLE:
             raise ChatError("not_retryable")
+        choice = self._choice(trader_id, choice)
         # One write, so the report-backs the old reply's cards closed are not lost (AC-39)
         reopen = reopened(self.store, trader_id, chat_id, old)
         self.store.delete_message(trader_id, chat_id, reply_id, reopen)
-        reply = self._add_reply(trader_id, chat_id, now)
+        reply = self._add_reply(trader_id, chat_id, now, choice)
         self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
         return reply
@@ -404,8 +450,12 @@ class ChatService:
             )  # AC-27
             return "failed"
         trader = self.store.trader(reply.trader_id)
-        profile = trader.user_profile_id if trader is not None else None
+        user_profile = trader.user_profile_id if trader is not None else None
+        reply.trader_context = trader_context(read_profile(self.store, reply.trader_id))
+        reply.fingerprint = fingerprint(self.system, self.tool_definitions, reply.trader_context)
         history = self._history(reply)
+        # Only a chat reply follows the trader's choice (`A1-settings` AC-28)
+        choice = reply.choice if purpose == Purpose.CHAT else self.catalogue.resolve(None)
         rounds: list[dict[str, Any]] = []
         waits = Waits(self.clock)  # AC-6
         for _ in range(MAX_ROUNDS):
@@ -414,7 +464,10 @@ class ChatService:
                 tools=self.tool_definitions,
                 messages=[*history, *rounds],
                 purpose=Purpose(purpose),
-                trader_user_profile_id=profile,
+                trader_user_profile_id=user_profile,
+                model=choice.model,
+                effort=choice.effort,
+                trader_context=reply.trader_context,
             )
             first = len(reply.parts)
             outcome = await self._call(reply, request)
@@ -436,7 +489,7 @@ class ChatService:
 
     async def _call(self, reply: _Reply, request: ModelRequest) -> TurnEnd | ModelFailed:
         """One model call streamed into the reply."""
-        call = _Call(self.new_id(), request.purpose, self.clock())
+        call = _Call(self.new_id(), request.purpose, request.model, self.clock())
         reply.call = call
         self._save_call(reply)
         stream = self.model.stream(request)
@@ -488,7 +541,7 @@ class ChatService:
         return ModelFailed("unavailable", None)
 
     async def _run(self, reply: _Reply, part: ToolPart, waits: Waits) -> dict[str, Any]:
-        context = ToolContext(reply.trader_id, self.clock(), waits)
+        context = ToolContext(reply.trader_id, self.clock(), waits, self.store)
         status, result = await run_tool(self.tools, part["name"], part["args"], context)
         part["status"], part["result"] = status, result
         if status == "done" and part["name"] in JOB_TOOLS:
@@ -517,9 +570,12 @@ class ChatService:
             if run_id not in reply.summaries and run_id not in reply.summary_errors
         ]
         read = await asyncio.gather(*(read_summary(self.backtester, r) for r in runs))
+        if not runs:
+            return
+        lang = read_profile(self.store, reply.trader_id).language  # as it arrives (spec 6.10)
         for run_id, (summary, error) in zip(runs, read, strict=True):
             if error is None:
-                reply.summaries[run_id] = summary
+                reply.summaries[run_id] = with_lang_links(summary, lang)
             else:
                 reply.summary_errors[run_id] = error
 
@@ -537,7 +593,7 @@ class ChatService:
         self.replies.publish(reply.message.id, {"type": "cards", "cards": found})
 
     def _store_turn(self, reply: _Reply, end: TurnEnd) -> None:
-        turn = ModelTurn(reply.message.id, self.model.provider, self.fingerprint, end.raw_content)
+        turn = ModelTurn(reply.message.id, self.model.provider, reply.fingerprint, end.raw_content)
         try:
             self.store.add_turn(reply.trader_id, reply.chat_id, turn)
         except StoreError:
@@ -610,7 +666,8 @@ class ChatService:
         # Only Anthropic calls are priced from the table (AC-28); OpenRouter reports its own cost
         # or stays unpriced (AC-29).
         priced = self.model.provider == "anthropic"
-        price = self.prices.get(self.model.model) if priced else None
+        info = self.catalogue.models.get(call.model) if priced else None
+        price = info.price if info is not None else None
         if usage is not None and usage.cost_usd is not None:
             cost_usd = usage.cost_usd
         elif counted and price is not None:
@@ -618,12 +675,12 @@ class ChatService:
         else:
             cost_usd = None
             if counted and priced:
-                log.error("no price for model %s", self.model.model)
+                log.error("no price for model %s", call.model)
         return UsageEntry(
             trader_id=reply.trader_id,
             purpose=call.purpose,
             provider=self.model.provider,
-            model=self.model.model,
+            model=call.model,
             tokens=tokens,
             cost_usd=cost_usd,
             request_id=call.request_id,
@@ -680,13 +737,13 @@ class ChatService:
     def _history(self, reply: _Reply) -> list[dict[str, Any]]:
         """The chat before the reply: refused messages and their replies left out (AC-45), the
         partial replies' text kept (AC-44), earlier model turns replayed unchanged unless the
-        instructions or tools changed since (plan 1.3)."""
+        instructions, tools or profile changed since (plan 1.3)."""
         messages = self.store.messages(reply.trader_id, reply.chat_id)
         turns: dict[str, list[ModelTurn]] = {}
         stale = False
         for turn in self.store.turns(reply.trader_id, reply.chat_id):
             turns.setdefault(turn.message_id, []).append(turn)
-            stale = stale or turn.fingerprint != self.fingerprint
+            stale = stale or turn.fingerprint != reply.fingerprint
         left_out: set[str] = set()
         for i, message in enumerate(messages):
             if message.role == "assistant" and message.status == "refused":
@@ -762,10 +819,18 @@ class ChatService:
             raise ChatError("not_found")
         return chat
 
-    def _add_reply(self, trader_id: str, chat_id: str, now: datetime) -> Message:
+    def _choice(self, trader_id: str, choice: ModelChoice | None) -> ModelChoice:
+        if choice is None:
+            return read_model_choice(self.store, self.catalogue, trader_id)
+        self.catalogue.check(choice.model, choice.effort)
+        return choice
+
+    def _add_reply(
+        self, trader_id: str, chat_id: str, now: datetime, choice: ModelChoice
+    ) -> Message:
         message = Message(self.new_id(), chat_id, "assistant", [], "writing", now)
         self.store.add_message(trader_id, message)
-        reply = _Reply(trader_id, chat_id, message)
+        reply = _Reply(trader_id, chat_id, message, choice)
         self._writing[message.id] = reply
         self.replies.start(message.id, reply.snapshot)
         return message

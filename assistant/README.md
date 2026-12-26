@@ -13,6 +13,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Account source spike: traders' MT5 accounts read through Myfxbook | [A0-account-source](../docs/specs/assistant/A0-account-source/spec.md) |
 | Economic calendar: Forex Factory's weekly feed, fetched daily | [A0-calendar](../docs/specs/assistant/A0-calendar/spec.md) |
 | Backtests in chat: `backtester` tools, result cards, report-backs | [A1-backtests-in-chat](../docs/specs/assistant/A1-backtests-in-chat/spec.md) |
+| Settings: the trader's profile, own instructions, model and effort picker | [A1-settings](../docs/specs/assistant/A1-settings/spec.md) |
 
 ## API
 
@@ -66,7 +67,7 @@ Copy `deploy/targets/<target>.env.example` to `<target>.env` and `chmod 600` it.
 | `ASSISTANT_PORT` | Port on `127.0.0.1` (default 8100). |
 | `CHAT_BASE_URL` | The chat's public address. Every `POST` must come from its origin, and the session cookie is `Secure` when it is HTTPS. |
 | `MODEL_PROVIDER` | `anthropic`, or `openrouter` on `local` only. |
-| `MODEL` | Model ID, e.g. `claude-sonnet-5-6`; an Anthropic model needs a row in `config/prices.json`. |
+| `MODEL` | The default model ID, e.g. `claude-sonnet-5-6`; a trader's own choice overrides it. An Anthropic model needs a row in `config/prices.json`: `"<model ID>": {"name", "efforts", "input", "output", "cache_read", "cache_write"}`, prices in USD per million tokens; its rows are the chat's model menu, `efforts` its effort menu. |
 | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The chosen provider's key. Compose reads these and the three above only from the target file, never from the deploying shell. |
 | `BACKUP_DIR` | Folder on the target host for the backup repository, outside the Docker volumes; empty turns backups off. Give each project its own folder and password: each job's retention prunes every snapshot in its repository. |
 | `MYFXBOOK_EMAIL`, `MYFXBOOK_PASSWORD` | Our Myfxbook login for `asst account`; empty, only those commands fail. Single-quote the password: compose reads a `$` in an unquoted value as a variable. |

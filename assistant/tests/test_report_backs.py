@@ -109,7 +109,7 @@ def test_bc_ac23_each_chat_that_started_the_job_gets_its_final_card_and_a_line(
         status,
         strategy=STRATEGY,
         run_id=RUN if status == "done" else None,
-        link=LINK if status == "done" else None,
+        link=f"{LINK}?lang=en" if status == "done" else None,
         reused=False,
         error_code="timeout" if error else None,
         error=error,
@@ -258,7 +258,7 @@ def test_bc_ac27_a_later_request_holds_the_report_back_as_a_notice_of_quoted_fie
         "strategy": STRATEGY,
         "status": "done",
         "run_id": RUN,
-        "link": LINK,
+        "link": f"{LINK}?lang=en",
         "error": None,
         "figures": {
             "net_usd": 125.5,

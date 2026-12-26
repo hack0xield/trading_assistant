@@ -26,7 +26,7 @@ from assistant.adapters.store import Store
 from assistant.domain.passwords import Scrypt
 from assistant.entrypoints.api import create_app
 from assistant.entrypoints.cli import main
-from assistant.entrypoints.isolation import CHAT_ROUTES
+from assistant.entrypoints.isolation import CHAT_ROUTES, PROFILE_ROUTES
 
 ORIGIN = "https://chat.example"  # https: the session cookie is Secure, the check speaks http
 PASSWORDS = Scrypt(n=16, p=1)
@@ -159,6 +159,38 @@ def test_rt_ac13_every_chat_route_of_the_app_is_checked(db: Path) -> None:
         if path.startswith(("/api/chats", "/api/events"))
     }
     assert routes == set(CHAT_ROUTES)
+
+
+@pytest.mark.slow
+def test_st_ac30_passes_after_trying_the_profile_and_model_choice_as_both(db: Path, capsys) -> None:
+    with serving(db) as service:
+        assert check(service) == 0, capsys.readouterr().err
+    for trader in TRADERS:
+        for method, path in PROFILE_ROUTES:
+            assert (trader, method, path) in service.seen
+    assert service.model.requests == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("route", PROFILE_ROUTES, ids=" ".join)
+def test_st_ac30_fails_naming_a_route_that_serves_the_other_trader(
+    db: Path, capsys, route: tuple[str, str]
+) -> None:
+    with serving(db, leak=route) as service:
+        assert check(service) == 1
+    assert f"isolation check failed: {route[0]} {route[1]} " in capsys.readouterr().err
+    assert service.model.requests == []
+
+
+def test_st_ac30_every_profile_and_model_choice_route_is_checked(db: Path) -> None:
+    app = create_app(db_path=db, chat_base_url=ORIGIN, model=ScriptedModel())
+    routes = {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+        if path.startswith(("/api/profile", "/api/model"))
+    }
+    assert routes == set(PROFILE_ROUTES)
 
 
 @pytest.mark.slow

@@ -14,7 +14,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from assistant.app.ports import Backtester, BacktesterError, ChatJob, Store
-from assistant.domain.cards import FINAL, report_line, shows_final
+from assistant.app.profiles import read_profile
+from assistant.domain.cards import FINAL, report_line, shows_final, with_lang_links
 from assistant.domain.chats import CardPart, Message, Part, SummaryError
 
 log = logging.getLogger("assistant.report_backs")
@@ -101,7 +102,8 @@ class ReportBacks:
         for job in self.store.chat_jobs(job_id):  # none for a job no chat started (AC-24)
             if job.sent:
                 continue
-            parts = report_back(job.job, kept)
+            lang = read_profile(self.store, job.trader_id).language
+            parts = report_back(job.job, kept, lang)
             if _shown(self.store, job):
                 self.store.close_report_back(job.trader_id, job.chat_id, job_id, parts)
             else:
@@ -127,9 +129,10 @@ async def read_finished(
     return {"event": event, "summary": summary, "summary_error": error, "read_at": iso_utc(clock())}
 
 
-def report_back(job: dict[str, Any], kept: dict[str, Any]) -> list[Part]:
+def report_back(job: dict[str, Any], kept: dict[str, Any], lang: str) -> list[Part]:
     """The report-back's parts for a chat that got the `job` answer, from what the job's event
-    brought (`read_finished`): the final card and its line (AC-23)."""
+    brought (`read_finished`): the final card and its line (AC-23). `lang` is the chat's
+    trader's language now, for the card's links (`A1-settings` AC-15, spec 6.6, 6.10)."""
     event = kept["event"]
     final = {
         **job,
@@ -140,8 +143,8 @@ def report_back(job: dict[str, Any], kept: dict[str, Any]) -> list[Part]:
     card = CardPart(
         type="card",
         key=event["job_id"],
-        job=final,
-        summary=kept["summary"],
+        job=with_lang_links(final, lang),
+        summary=with_lang_links(kept["summary"], lang),
         summary_error=kept["summary_error"],
         read_at=kept["read_at"],
     )
@@ -160,7 +163,9 @@ def keep_job(
     neither a stop nor a restart can lose it; it is added when the chat's reply ends, unless the
     chat shows the final state by then (AC-35)."""
     kept = store.finished_job(job["job_id"], clock() - FINISHED_KEPT)
-    held = None if kept is None else report_back(job, kept)
+    held = None
+    if kept is not None:
+        held = report_back(job, kept, read_profile(store, trader_id).language)
     store.add_chat_job(trader_id, chat_id, job["job_id"], job, held)
 
 

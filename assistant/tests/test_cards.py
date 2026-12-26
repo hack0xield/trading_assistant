@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fakes import FakeBacktester, Gate, ScriptedModel
-from test_backtester_tools import DEFINITIONS, NOW, PRICES, answer, new_id, tool_round
+from test_backtester_tools import DEFINITIONS, MODELS, NOW, answer, new_id, tool_round
 
 from assistant.adapters.store import Store
 from assistant.app.chat import ChatService, Sent
@@ -42,7 +42,7 @@ def summary(run_id: str = RUN, mode: str = "backtest") -> dict[str, Any]:
 def service(store: Store, model: ScriptedModel, fake: FakeBacktester) -> ChatService:
     tools = (*TOOLS, *backtester_tools(DEFINITIONS, fake))
     return ChatService(
-        store, model, "Instructions", PRICES, lambda: NOW, new_id, tools, backtester=fake
+        store, model, "Instructions", MODELS, lambda: NOW, new_id, tools, backtester=fake
     )
 
 

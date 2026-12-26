@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -85,6 +86,9 @@ def request(messages: list | None = None) -> ModelRequest:
         messages=messages or [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
         purpose=Purpose.CHAT,
         trader_user_profile_id="uprof_ann",
+        model="deepseek/deepseek-chat",
+        effort=None,
+        trader_context="Language: ru",
     )
 
 
@@ -186,7 +190,7 @@ def test_rt_ac35_the_request_carries_the_chat_and_tool_results_in_openrouters_sh
         "stream": True,
         "usage": {"include": True},
         "messages": [
-            {"role": "system", "content": "Be brief."},
+            {"role": "system", "content": "Be brief.\nLanguage: ru"},
             {"role": "user", "content": "time?"},
             {
                 "role": "assistant",
@@ -275,6 +279,16 @@ def test_rt_ac35_a_stream_that_breaks_keeps_the_partial_text(answer: httpx.Respo
         TextDelta("Hel"),
         ModelFailed("unavailable", "gen-1"),
     ]
+
+
+def test_st_ac27_the_request_names_model_and_no_effort() -> None:
+    server = Server(stream(*REPLY))
+
+    run(server, replace(request(), model="claude-opus-5-6", effort="high"))
+
+    body = json.loads(server.sent[0].content)
+    assert body["model"] == "deepseek/deepseek-chat"
+    assert "effort" not in json.dumps(body)
 
 
 def test_rt_ac29_the_ledger_cost_is_the_cost_openrouter_reports(tmp_path: Path) -> None:

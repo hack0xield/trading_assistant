@@ -1,8 +1,10 @@
 // A backtest's result card (`DESIGN.md` "Backtest result card"). Every value comes from the job
-// answer or the run summary and shows as text; a null one is `—`. Times are the device's.
+// answer or the run summary and shows as text; a null one is `—`. Times are in the trader's zone.
 
 import { buttonVariants } from "#components/ui/button";
+import { clockIn, offsetIn } from "#lib/time";
 import { cn } from "#lib/utils";
+import { useProfile } from "../../api/client";
 import type { CardJob, CardPart, RunSummary } from "../../api/types";
 
 const DASH = "—";
@@ -25,22 +27,19 @@ function number(v: number, digits: number, plus = false): string {
   return mark + fixed(Math.abs(v), digits);
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-/** `HH:MM` in the device's time zone. */
-export function clock(iso: string): string {
-  const at = new Date(iso);
-  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+/** `HH:MM` in the trader's zone (`A1-settings` AC-14); `—` until the profile is read. */
+function useClock(): (iso: string) => string {
+  const zone = useProfile().data?.time_zone;
+  return (iso) => (zone ? clockIn(iso, zone) : DASH);
 }
 
-/** `YYYY-MM-DD HH:MM (UTC+02:00)`. */
-function dated(iso: string): string {
-  const at = new Date(iso);
-  const offset = -at.getTimezoneOffset();
-  const minutes = Math.abs(offset);
-  const zone = `${offset < 0 ? MINUS : "+"}${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
-  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-  return `${day} ${clock(iso)} (UTC${zone})`;
+/** `YYYY-MM-DD HH:MM (UTC+02:00)` in the zone, at the offset of that moment. */
+function dated(iso: string, zone: string): string {
+  const offset = offsetIn(zone, new Date(iso));
+  const minutes = Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6));
+  const ahead = (offset.startsWith("+") ? minutes : -minutes) * 60_000;
+  const day = new Date(Date.parse(iso) + ahead).toISOString().slice(0, 10);
+  return `${day} ${clockIn(iso, zone)} (UTC${offset})`;
 }
 
 /** The period's months up to and including the `processed <YYYY-MM>` month, and all its months;
@@ -79,6 +78,7 @@ const STATES = {
 } as const;
 
 function Head({ job, summary }: Pick<CardPart, "job" | "summary">) {
+  const clock = useClock();
   const status = job?.status ?? "done";
   const [glyph, words, colour] = STATES[status];
   const ran = job?.status === "running" ? months(job) : null;
@@ -144,6 +144,7 @@ function Warning({ children }: { children: string }) {
 const NET_COLOURS = { [-1]: "text-loss", 0: "", 1: "text-profit" } as Record<number, string>;
 
 function Figures({ summary, reused }: { summary: RunSummary | null; reused: boolean }) {
+  const zone = useProfile().data?.time_zone;
   const metrics = summary?.metrics ?? {};
   const net = metrics.net_usd;
   const warnings = summary?.warnings ?? 0;
@@ -173,10 +174,10 @@ function Figures({ summary, reused }: { summary: RunSummary | null; reused: bool
             : `${warnings} warnings. See them in the run’s Log.`}
         </Warning>
       )}
-      {reused && summary?.created_utc && (
+      {reused && summary?.created_utc && zone && (
         <p className="rounded-md border bg-surface-2 px-2.5 py-1.5 text-xs">
-          Same inputs as the run of {dated(summary.created_utc)}, so it opened that run instead of
-          running again.
+          Same inputs as the run of {dated(summary.created_utc, zone)}, so it opened that run
+          instead of running again.
         </p>
       )}
     </>
@@ -185,6 +186,7 @@ function Figures({ summary, reused }: { summary: RunSummary | null; reused: bool
 
 /** A queued or running job: its progress as the reply ended. */
 function Waiting({ job, readAt }: { job: CardJob; readAt: string | null }) {
+  const clock = useClock();
   const ran = job.status === "running" ? months(job) : null;
   const percent = ran ? Math.round((100 * ran.done) / ran.total) : null;
   const line =

@@ -17,13 +17,13 @@ from assistant.adapters.store import Store
 from assistant.app.chat import ChatService, Sent
 from assistant.app.ports import BacktesterError, TextDelta, ToolAnswer, ToolUse, TurnEnd, Usage
 from assistant.app.tools import TOOLS, ToolContext, Waits, backtester_tools, run_tool
-from assistant.domain.usage import parse_prices
+from assistant.domain.usage import parse_models
 from assistant.entrypoints.api import create_app
 
 PROJECT = Path(__file__).resolve().parent.parent
 CONTRACT = json.loads((PROJECT.parent / "backtester" / "contract" / "mcp-v1.json").read_text())
 DEFINITIONS = json.loads((PROJECT / "config" / "backtester-mcp-v1.json").read_text())["tools"]
-PRICES = parse_prices(json.loads((PROJECT / "config" / "prices.json").read_text()))
+MODELS = parse_models(json.loads((PROJECT / "config" / "prices.json").read_text()))
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
 USAGE = Usage(100, 20, None, None, None, True)
 AC1_TOOLS = [
@@ -84,7 +84,7 @@ def service(
     store: Store, model: ScriptedModel, fake: FakeBacktester, clock: Clock | None = None
 ) -> ChatService:
     tools = (*TOOLS, *backtester_tools(DEFINITIONS, fake))
-    return ChatService(store, model, "Instructions", PRICES, clock or Clock(), new_id, tools)
+    return ChatService(store, model, "Instructions", MODELS, clock or Clock(), new_id, tools)
 
 
 async def reply(chats: ChatService, text: str, trader: str = "ann") -> Sent:
@@ -123,9 +123,10 @@ def test_bc_ac1_bc_ac2_a_request_offers_current_time_and_the_contracts_backteste
 
     offered = model.requests[0].tools
     assert offered[0]["name"] == "current_time"
-    assert sorted(t["name"] for t in offered[1:]) == sorted(AC1_TOOLS)
+    assert [t["name"] for t in offered[1:3]] == ["get_profile", "update_profile"]
+    assert sorted(t["name"] for t in offered[3:]) == sorted(AC1_TOOLS)
     contract = {t["name"]: t for t in CONTRACT["tools"]}
-    for tool in offered[1:]:
+    for tool in offered[3:]:
         frozen = contract[tool["name"]]
         assert (tool["description"], tool["input_schema"]) == (
             frozen["description"],
@@ -224,11 +225,11 @@ def test_bc_ac6_get_job_waits_at_most_10_minutes_per_reply(store: Store) -> None
     assert json.loads(result_of(model, 12)["content"]) == running.result
 
 
-def test_bc_ac6_calls_of_one_round_share_what_is_left() -> None:
+def test_bc_ac6_calls_of_one_round_share_what_is_left(store: Store) -> None:
     hold = asyncio.Event()
     fake = FakeBacktester(answers={"get_job": [ToolAnswer(False, {})] * 2}, hold=hold)
     tools = backtester_tools(DEFINITIONS, fake)
-    context = ToolContext("ann", NOW, Waits(Clock(), 100))
+    context = ToolContext("ann", NOW, Waits(Clock(), 100), store)
     args = {"job_id": JOB, "wait_seconds": 60}
 
     async def both() -> None:
@@ -310,12 +311,12 @@ def test_bc_ac38_a_rounds_calls_run_together_while_other_chats_are_answered(
     ],
 )
 def test_arguments_outside_the_input_schema_fail_the_call_unsent(
-    name: str, args: dict[str, Any], error: str
+    store: Store, name: str, args: dict[str, Any], error: str
 ) -> None:
     """Spec 9.4: `anyOf`, `minimum` and `maximum` are checked too."""
     fake = FakeBacktester()
     tools = backtester_tools(DEFINITIONS, fake)
-    context = ToolContext("ann", NOW, Waits(Clock()))
+    context = ToolContext("ann", NOW, Waits(Clock()), store)
 
     status, result = asyncio.run(run_tool(tools, name, args, context))
 
@@ -334,11 +335,11 @@ def test_arguments_outside_the_input_schema_fail_the_call_unsent(
     ],
 )
 def test_arguments_inside_the_input_schema_reach_backtester(
-    name: str, args: dict[str, Any]
+    store: Store, name: str, args: dict[str, Any]
 ) -> None:
     fake = FakeBacktester(answers={name: [ToolAnswer(False, {})]})
     tools = backtester_tools(DEFINITIONS, fake)
-    context = ToolContext("ann", NOW, Waits(Clock()))
+    context = ToolContext("ann", NOW, Waits(Clock()), store)
 
     status, _ = asyncio.run(run_tool(tools, name, args, context))
 

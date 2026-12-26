@@ -1,5 +1,6 @@
 """Which result cards a reply shows (`A1-backtests-in-chat` AC-12, AC-13), and what a
-report-back says (AC-23, AC-27, AC-35)."""
+report-back says (AC-23, AC-27, AC-35); and the language of their run links
+(`A1-settings` AC-15)."""
 
 from __future__ import annotations
 
@@ -19,6 +20,36 @@ FIGURES = (
     "max_drawdown_pct",
     "max_drawdown_usd",
 )
+
+
+def with_lang(link: str | None, lang: str) -> str | None:
+    """`link` with `lang=` set to `lang` and the rest as it was; None stays None (`A1-settings`
+    spec 6.5)."""
+    if link is None:
+        return None
+    address, hash_mark, fragment = link.partition("#")
+    path, _, query = address.partition("?")
+    pairs = query.split("&") if query else []
+    ours = f"lang={lang}"
+    if any(p.partition("=")[0] == "lang" for p in pairs):
+        pairs = [ours if p.partition("=")[0] == "lang" else p for p in pairs]
+    else:
+        pairs.append(ours)
+    return f"{path}?{'&'.join(pairs)}{hash_mark}{fragment}"
+
+
+def with_lang_links(value: Any, lang: str) -> Any:
+    """A copy of the JSON `value` from `backtester` with `with_lang` applied to every `link`."""
+    if isinstance(value, dict):
+        return {
+            key: with_lang(item, lang)
+            if key == "link" and isinstance(item, str)
+            else with_lang_links(item, lang)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [with_lang_links(item, lang) for item in value]
+    return value
 
 
 def job_answer(part: Part) -> dict[str, Any] | None:

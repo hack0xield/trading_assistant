@@ -4,7 +4,7 @@
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
 - Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; `backtester/web/DESIGN.md` (colours and type); Anthropic docs "Create user profiles and attribute requests" and prompt caching (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
-- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17; `A1-backtests-in-chat` (2026-12-26): AC-31
+- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31
 
 ## 1. Problem and motivation
 
@@ -30,7 +30,7 @@
 - 3.6 Sign-up, password reset by email, roles, per-trader spending caps, plans and payment — later (A4.4, BIZ-11, D-7). *Changed after this spec was done, by `A1-runtime-limits` AC-3–AC-13 (D-1), 2026-12-26: each trader has a monthly spending budget now.*
 - 3.7 Creating Anthropic user profiles — when a second trader joins (D-5); this spec stores and sends an ID the admin sets.
 - 3.8 Renaming, deleting and searching chats; automatic compaction of long chats; live sync of one chat across two open tabs — later, minimal first. *Changed after this spec was done, by `A1-runtime-limits` AC-14–AC-18 (D-3), 2026-12-26: long chats are compacted on Anthropic.*
-- 3.9 UI languages other than English — later; replies follow the language the trader writes in.
+- 3.9 UI languages other than English — later; replies follow the language the trader writes in. *Changed after this spec was done, by A1-settings AC-11, 2026-12-26: replies follow the language of the trader's profile, unless the trader asks for another in a message.*
 - 3.10 Behaviour evals — block 6 `A1-evals` (D-6 fixes which model they run on).
 - 3.11 Memory beyond chat history (BIZ-8.3) — A4.3.
 - 3.12 A Claude Design round and `assistant/web/DESIGN.md` — after this spec, before block 5 (D-9, `assistant/main-spec` D-11).
@@ -95,8 +95,8 @@
 
 ### Instructions and model
 
-- **AC-31** The service shall begin every model request with the assistant's instructions, read from version-controlled files in `assistant/` and the same for every trader, followed by the chat's messages; nothing trader-specific shall come before the instructions. *Changed after this spec was done, by A1-backtests-in-chat AC-8 (D-4), 2026-12-26: the model facts from `assistant/instructions/facts/` come right after the instructions, before the chat's messages.*
-- **AC-32** The service shall take the provider from `MODEL_PROVIDER` (`anthropic` or `openrouter`), the model from `MODEL`, and keys from `ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` in the target file; each `deploy/targets/*.env.example` shall list them with placeholders, with `MODEL=claude-sonnet-5-6` **[P]** in the server example.
+- **AC-31** The service shall begin every model request with the assistant's instructions, read from version-controlled files in `assistant/` and the same for every trader, followed by the chat's messages; nothing trader-specific shall come before the instructions. *Changed after this spec was done, by A1-backtests-in-chat AC-8 (D-4), 2026-12-26: the model facts from `assistant/instructions/facts/` come right after the instructions, before the chat's messages.* *Changed after this spec was done, by A1-settings AC-10 (D-1), 2026-12-26: the trader's profile and own instructions come after the instructions and model facts, before the chat's messages.*
+- **AC-32** The service shall take the provider from `MODEL_PROVIDER` (`anthropic` or `openrouter`), the model from `MODEL`, and keys from `ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` in the target file; each `deploy/targets/*.env.example` shall list them with placeholders, with `MODEL=claude-sonnet-5-6` **[P]** in the server example. *Changed after this spec was done, by A1-settings AC-22 (AC-24), 2026-12-26: `MODEL` is now the default model; a trader's own model choice overrides it for their chat replies.*
 - **AC-33** IF `MODEL_PROVIDER` is not one of the two, `MODEL` is empty, the chosen provider's key is missing, or the Anthropic model has no row in the price table, THEN the service shall not start, and its log shall name the setting.
 - **AC-34** IF the `server` target sets `MODEL_PROVIDER=openrouter`, THEN the assistant shall not start on it, and the deploy or log output shall name the setting.
 - **AC-35** WHERE `MODEL_PROVIDER` is `openrouter`, the chat shall behave as AC-14–AC-24 and AC-44–AC-48, with thinking summaries shown when the model returns them.

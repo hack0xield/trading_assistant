@@ -3,6 +3,31 @@
 
 export type Me = { trader_id: string };
 
+/** `GET` and `PUT /api/profile`; no instructions are `""`. */
+export type Profile = {
+  language: "en" | "ru";
+  tone: "soft" | "strict";
+  detail: "short" | "detailed";
+  time_zone: string;
+  instructions: string;
+};
+
+/** A row of `GET /api/time-zones`: the zone and today's offset, `+02:00`. */
+export type TimeZone = { name: string; offset: string };
+
+/** A model of the menu; no effort levels on OpenRouter. */
+export type OfferedModel = { id: string; name: string; efforts: string[] };
+
+export type ModelChoice = { model: string; effort: string | null };
+
+/** `GET /api/models`: the menu, and the trader's choice as the next message will use it. */
+export type Models = {
+  models: OfferedModel[];
+  default_model: string;
+  default_effort: string | null;
+  choice: ModelChoice;
+};
+
 export type Chat = {
   id: string;
   title: string;

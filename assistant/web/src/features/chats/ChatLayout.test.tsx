@@ -40,6 +40,7 @@ function open(path: string) {
   const fetch = vi.fn(async (url: string) => {
     if (url === "/api/me") return Response.json({ trader_id: "anna" });
     if (url === "/api/chats") return Response.json([gold]);
+    if (url === "/api/profile") return Response.json({ time_zone: "Asia/Kolkata" });
     if (url === "/api/chats/b") return Response.json({ ...gold, messages: [] });
     return Response.json({ code: "not_found" }, { status: 404 });
   });
@@ -131,4 +132,22 @@ test("opens the event stream again after an answer that is no stream", async () 
   act(() => vi.advanceTimersByTime(RETRY_MS));
 
   expect(FakeEventSource.all).toHaveLength(2);
+});
+
+test("st_ac14_ names the trader's zone and its offset in the top bar", async () => {
+  open("/chats/b");
+
+  expect(await screen.findByText("Times in Asia/Kolkata (UTC+05:30)")).toBeInTheDocument();
+});
+
+test("st_ac14_ names the zone and its offset on phones too, once in the chat view", async () => {
+  open("/chats/b");
+
+  const times = await screen.findByText("Times in Asia/Kolkata (UTC+05:30)");
+  expect(screen.getAllByText(/^Times in /)).toHaveLength(1);
+  // jsdom applies no media queries: below 768 px nothing on the line or around it may hide it.
+  expect(times).toHaveClass("type-caption", "text-muted-foreground");
+  for (let node: HTMLElement | null = times; node; node = node.parentElement) {
+    expect(node.className).not.toMatch(/(^|\s)(max-md:sr-only|max-md:hidden|sr-only|hidden)(\s|$)/);
+  }
 });

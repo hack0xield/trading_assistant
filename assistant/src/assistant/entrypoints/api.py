@@ -31,10 +31,11 @@ from assistant.adapters.store import Store, StoreError
 from assistant.app.chat import ChatError, ChatService
 from assistant.app.events import EventFeed
 from assistant.app.ports import Backtester, Model
+from assistant.app.profiles import ProfileError
 from assistant.app.report_backs import ReportBacks
 from assistant.app.tools import TOOLS, backtester_tools
 from assistant.domain.passwords import Scrypt
-from assistant.domain.usage import Price, parse_prices
+from assistant.domain.usage import ModelInfo, NotOffered, parse_models
 from assistant.entrypoints.auth import (
     ApiError,
     OriginCheck,
@@ -50,6 +51,7 @@ from assistant.entrypoints.chat_api import (
     relay_notices,
     uvicorn_exiting,
 )
+from assistant.entrypoints.profile_api import not_offered, profile_error, profile_router
 from assistant.entrypoints.settings import Settings, SettingsError
 
 Now = Callable[[], datetime]
@@ -65,9 +67,9 @@ if not (FILES / "instructions").is_dir():
     FILES = Path(__file__).resolve().parents[3]
 
 
-def build_model(settings: Settings, prices: dict[str, Price]) -> Model:
+def build_model(settings: Settings, models: dict[str, ModelInfo]) -> Model:
     """The provider the settings name (AC-32); `SettingsError` for settings it cannot use."""
-    settings.check_model(prices)
+    settings.check_model(models)
     if settings.model_provider == "anthropic":
         return AnthropicModel(settings.api_key, settings.model)
     return OpenRouterModel(settings.api_key, settings.model)
@@ -214,7 +216,7 @@ def create_app(
     new_token: Callable[[], str] | None = None,
     model: Model | None = None,
     instructions: str | None = None,
-    prices: dict[str, Price] | None = None,
+    models: dict[str, ModelInfo] | None = None,
     new_id: Callable[[], str] | None = None,
     ping_every: float = 15.0,
     notice_every: float = 1.0,
@@ -236,19 +238,19 @@ def create_app(
     json_logs()
     try:
         store = Store.open(Path(db_path) if db_path else env.db_path)
-        if prices is None:
-            prices = parse_prices(json.loads((FILES / "config" / "prices.json").read_text()))
+        if models is None:
+            models = parse_models(json.loads((FILES / "config" / "prices.json").read_text()))
         mcp = json.loads((FILES / "config" / "backtester-mcp-v1.json").read_text(encoding="utf-8"))
         client = backtester or BacktesterClient(backtester_url)
         new_id = new_id or (lambda: uuid.uuid4().hex)
         offered = backtester_tools(mcp["tools"], client)
         chats = ChatService(
             store,
-            model or build_model(env, prices),
+            model or build_model(env, models),
             instructions
             if instructions is not None
             else (FILES / "instructions" / "assistant.md").read_text(encoding="utf-8"),
-            prices,
+            models,
             now,
             new_id,
             tools=(*TOOLS, *offered),
@@ -288,6 +290,8 @@ def create_app(
     app.add_exception_handler(ApiError, api_error)
     app.add_exception_handler(RequestValidationError, bad_request)
     app.add_exception_handler(ChatError, chat_error)
+    app.add_exception_handler(ProfileError, profile_error)
+    app.add_exception_handler(NotOffered, not_offered)
     app.state.current_trader = trader_dependency(store, now)
     app.include_router(
         auth_router(
@@ -301,6 +305,7 @@ def create_app(
     )
 
     app.include_router(chat_router(chats, app.state.current_trader, ping_every, exiting))
+    app.include_router(profile_router(chats, app.state.current_trader))
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

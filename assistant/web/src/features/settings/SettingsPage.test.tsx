@@ -1,0 +1,226 @@
+import "@testing-library/jest-dom/vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createQueryClient, keys } from "../../api/client";
+import type { Profile } from "../../api/types";
+import { routes } from "../../routes";
+
+class FakeEventSource {
+  static CLOSED = 2;
+  readyState = 1;
+  addEventListener() {}
+  close() {}
+}
+
+const stored: Profile = {
+  language: "ru",
+  tone: "strict",
+  detail: "short",
+  time_zone: "Europe/Kyiv",
+  instructions: "Start with the drawdown.",
+};
+
+const zones = [
+  { name: "America/New_York", offset: "-05:00" },
+  { name: "Europe/Kyiv", offset: "+02:00" },
+  { name: "UTC", offset: "+00:00" },
+];
+
+type Put = (body: Profile) => Response | Promise<Response>;
+
+function open(path = "/settings", put: Put = (body) => Response.json(body)) {
+  const sent: Profile[] = [];
+  const fetch = vi.fn(async (url: string, init?: { method: string; body: string }) => {
+    if (url === "/api/me") return Response.json({ trader_id: "anna" });
+    if (url === "/api/chats") return Response.json([]);
+    if (url === "/api/time-zones") return Response.json(zones);
+    if (url === "/api/profile" && init?.method === "PUT") {
+      sent.push(JSON.parse(init.body));
+      return put(JSON.parse(init.body));
+    }
+    if (url === "/api/profile") return Response.json(stored);
+    return Response.json({ code: "not_found" }, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const client = createQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { router, client, sent };
+}
+
+const instructions = () => screen.findByRole("textbox", { name: "Your instructions" });
+const select = (name: string) => screen.getByRole("combobox", { name }) as HTMLSelectElement;
+const press = (group: string, name: string) =>
+  fireEvent.click(within(screen.getByRole("group", { name: group })).getByRole("button", { name }));
+const pressed = (group: string) =>
+  within(screen.getByRole("group", { name: group })).getByRole("button", { pressed: true })
+    .textContent;
+const type = async (text: string) =>
+  fireEvent.change(await instructions(), { target: { value: text } });
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+const status = () => screen.getByRole("status");
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", FakeEventSource);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("st_ac3_ opens from the sidebar and shows the saved profile", async () => {
+  const { router } = open("/chats");
+  fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
+
+  expect(await instructions()).toHaveValue("Start with the drawdown.");
+  expect(router.state.location.pathname).toBe("/settings");
+  expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  expect(select("Language")).toHaveValue("ru");
+  expect([...select("Language").options].map((o) => o.text)).toEqual(["English", "Russian"]);
+  expect(pressed("Tone")).toBe("Strict");
+  expect(pressed("Detail")).toBe("Short");
+  expect(select("Time zone")).toHaveValue("Europe/Kyiv");
+  expect(screen.getByText("24 / 1,500")).toBeInTheDocument();
+  expect(status()).toBeEmptyDOMElement();
+});
+
+test("st_ac3_ opens from the phone's panel, which closes, and leads back to the chats", async () => {
+  const { router } = open("/chats");
+  fireEvent.click(await screen.findByRole("button", { name: "Chat list" }));
+  const panel = await screen.findByRole("dialog");
+  fireEvent.click(await within(panel).findByRole("link", { name: "Settings" }));
+
+  await instructions();
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole("link", { name: "Chats" }));
+  expect(router.state.location.pathname).toBe("/chats");
+});
+
+test("st_ac4_ offers every zone with its offset", async () => {
+  open();
+  await instructions();
+
+  expect([...select("Time zone").options].map((o) => o.text)).toEqual([
+    "America/New_York · UTC−05:00",
+    "Europe/Kyiv · UTC+02:00",
+    "UTC · UTC+00:00",
+  ]);
+});
+
+test("st_ac5_ saves the whole form and says when, in the saved zone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-26T12:52:00Z"));
+  const { sent } = open();
+  await instructions();
+
+  fireEvent.change(select("Language"), { target: { value: "en" } });
+  press("Tone", "Soft");
+  press("Detail", "Detailed");
+  fireEvent.change(select("Time zone"), { target: { value: "America/New_York" } });
+  await type("Be brief.");
+  save();
+
+  await vi.waitFor(() => expect(status()).toHaveTextContent("✓ Saved at 07:52"));
+  expect(sent).toEqual([
+    {
+      language: "en",
+      tone: "soft",
+      detail: "detailed",
+      time_zone: "America/New_York",
+      instructions: "Be brief.",
+    },
+  ]);
+  expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
+});
+
+test("st_ac6_ says the form has unsaved changes and discards them", async () => {
+  open();
+  await instructions();
+  expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
+
+  press("Tone", "Soft");
+  await type("Other words");
+  expect(status()).toHaveTextContent("Unsaved changes");
+  fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+
+  expect(pressed("Tone")).toBe("Strict");
+  expect(await instructions()).toHaveValue("Start with the drawdown.");
+  expect(status()).toBeEmptyDOMElement();
+});
+
+test("st_ac6_ keeps one choice pressed and restores what was last saved", async () => {
+  open();
+  await instructions();
+
+  press("Tone", "Strict");
+  expect(pressed("Tone")).toBe("Strict");
+
+  press("Tone", "Soft");
+  save();
+  await vi.waitFor(() => expect(status()).toHaveTextContent("✓ Saved at"));
+  press("Tone", "Strict");
+  fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+
+  expect(pressed("Tone")).toBe("Soft");
+});
+
+test("st_ac6_ keeps what it showed while the assistant changes the profile", async () => {
+  const { client } = open();
+  await instructions();
+
+  client.setQueryData(keys.profile, { ...stored, tone: "soft" });
+  await new Promise((done) => setTimeout(done, 10));
+
+  expect(pressed("Tone")).toBe("Strict");
+  expect(status()).toBeEmptyDOMElement();
+});
+
+test("st_ac7_ counts code points and stops a save over the limit", async () => {
+  const { sent } = open();
+  await type("😀".repeat(1500));
+  expect(screen.getByText("1,500 / 1,500")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+  await type("a".repeat(1612));
+
+  expect(screen.getByText("1,612 / 1,500")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "✕ 112 characters over the limit. Shorten them to save.",
+  );
+  expect(await instructions()).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  save();
+  expect(sent).toEqual([]);
+});
+
+test("st_ac8_ shows why a save failed and keeps the changes", async () => {
+  open("/settings", () => Response.json({}, { status: 503 }));
+  await type("Mine");
+  save();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not save: the service did not answer · HTTP 503. Your changes are still here.",
+  );
+  expect(await instructions()).toHaveValue("Mine");
+  expect(status()).toHaveTextContent("Unsaved changes");
+});
+
+test("st_ac8_ says the service could not be reached when no answer came", async () => {
+  open("/settings", () => Promise.reject(new TypeError("Failed to fetch")));
+  await type("Mine");
+  save();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not save: the service could not be reached. Your changes are still here.",
+  );
+  expect(await instructions()).toHaveValue("Mine");
+});

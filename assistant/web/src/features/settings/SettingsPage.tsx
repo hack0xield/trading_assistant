@@ -1,0 +1,311 @@
+// The trader's profile and own instructions (`A1-settings` AC-3–AC-8; artboards Settings,
+// SettingsPhoneDark). The form holds what it showed when opened or last saved: a change the
+// assistant makes meanwhile does not move it, and the later save wins (spec 6.1, 6.2).
+
+import { ChevronLeftIcon } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { Link } from "react-router";
+import { Button, buttonVariants } from "#components/ui/button";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "#components/ui/field";
+import { NativeSelect, NativeSelectOption } from "#components/ui/native-select";
+import { Skeleton } from "#components/ui/skeleton";
+import { Textarea } from "#components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "#components/ui/toggle-group";
+import { clockIn } from "#lib/time";
+import { cn } from "#lib/utils";
+import { ApiError, useProfile, useSaveProfile, useTimeZones } from "../../api/client";
+import type { Profile, TimeZone } from "../../api/types";
+
+/** `A1-settings` AC-1; counted in code points, as the service counts. */
+const MAX_INSTRUCTIONS = 1500;
+
+const FIELDS = ["language", "tone", "detail", "time_zone", "instructions"] as const;
+const same = (a: Profile, b: Profile) => FIELDS.every((field) => a[field] === b[field]);
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** A failed call's reason, and its HTTP status when there was an answer. */
+function failure(error: Error): string {
+  if (!(error instanceof ApiError)) return "the service could not be reached";
+  const reason =
+    error.code === "too_long"
+      ? "the instructions are too long"
+      : error.code === "invalid"
+        ? "a value is not allowed"
+        : error.status >= 500
+          ? "the service did not answer"
+          : "the service refused it";
+  return `${reason} · HTTP ${error.status}`;
+}
+
+type RowProps = { id: string; label: string; description: string; children: ReactNode };
+
+/** A row of the Assistant section: label and description, then the control; stacked on phones. */
+function Row({ id, label, description, children }: RowProps) {
+  return (
+    <Field className="grid items-center gap-x-6 gap-y-2 border-t px-4 py-3.5 md:grid-cols-[280px_minmax(0,1fr)]">
+      <FieldContent>
+        <FieldLabel id={`${id}-label`} htmlFor={id} className="text-[13px]">
+          {label}
+        </FieldLabel>
+        <FieldDescription className="text-xs group-has-data-horizontal/field:text-wrap">
+          {description}
+        </FieldDescription>
+      </FieldContent>
+      <div>{children}</div>
+    </Field>
+  );
+}
+
+type SegmentedProps<T extends string> = {
+  id: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+};
+
+function Segmented<T extends string>({ id, value, options, onChange }: SegmentedProps<T>) {
+  return (
+    <ToggleGroup
+      id={id}
+      aria-labelledby={`${id}-label`}
+      variant="outline"
+      spacing={0}
+      value={[value]}
+      // Pressing the pressed one would leave none: one is always chosen.
+      onValueChange={(chosen) => chosen.length > 0 && onChange(chosen[0] as T)}
+    >
+      {options.map(([option, label]) => (
+        <ToggleGroupItem
+          key={option}
+          value={option}
+          className="group-data-[spacing=0]/toggle-group:px-4 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-11"
+        >
+          {label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] }) {
+  const [shown, setShown] = useState(profile);
+  const [form, setForm] = useState(profile);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const save = useSaveProfile();
+  const dirty = !same(form, shown);
+  const length = [...form.instructions].length;
+  const over = length - MAX_INSTRUCTIONS;
+  const set = (changes: Partial<Profile>) => setForm((current) => ({ ...current, ...changes }));
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (over > 0 || save.isPending) return;
+    const sent = form;
+    save.mutate(sent, {
+      onSuccess: (saved) => {
+        setShown(saved);
+        // What was typed while the save ran stays.
+        setForm((current) => (same(current, sent) ? saved : current));
+        setSavedAt(new Date().toISOString());
+      },
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <p className="text-muted-foreground">
+        How the assistant talks to you. Saved for your account; the next reply in any chat uses
+        them.
+      </p>
+
+      <section className="rounded-md border">
+        <h3 className="px-4 py-3 text-sm font-semibold">Assistant</h3>
+        <Row
+          id="language"
+          label="Language"
+          description="The language it writes in, and of the run viewer it links to."
+        >
+          <NativeSelect
+            id="language"
+            name="language"
+            autoComplete="off"
+            className="w-full max-md:[&>select]:h-11 max-md:[&>select]:text-base"
+            value={form.language}
+            onChange={(event) => set({ language: event.target.value as Profile["language"] })}
+          >
+            <NativeSelectOption value="en">English</NativeSelectOption>
+            <NativeSelectOption value="ru">Russian</NativeSelectOption>
+          </NativeSelect>
+        </Row>
+        <Row
+          id="tone"
+          label="Tone"
+          description="How plainly it points out mistakes and broken rules."
+        >
+          <Segmented
+            id="tone"
+            value={form.tone}
+            options={[
+              ["soft", "Soft"],
+              ["strict", "Strict"],
+            ]}
+            onChange={(tone) => set({ tone })}
+          />
+        </Row>
+        <Row
+          id="detail"
+          label="Detail"
+          description="How long its replies are unless you ask otherwise."
+        >
+          <Segmented
+            id="detail"
+            value={form.detail}
+            options={[
+              ["short", "Short"],
+              ["detailed", "Detailed"],
+            ]}
+            onChange={(detail) => set({ detail })}
+          />
+        </Row>
+        <Row
+          id="time-zone"
+          label="Time zone"
+          description="Times in the chat and in messages it sends first."
+        >
+          <NativeSelect
+            id="time-zone"
+            name="time_zone"
+            autoComplete="off"
+            className="w-full max-md:[&>select]:h-11 max-md:[&>select]:text-base"
+            value={form.time_zone}
+            onChange={(event) => set({ time_zone: event.target.value })}
+          >
+            {zones.map((zone) => (
+              <NativeSelectOption key={zone.name} value={zone.name}>
+                {`${zone.name} · UTC${zone.offset.replace("-", "−")}`}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Row>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">
+          <label htmlFor="instructions">Your instructions</label>
+        </h3>
+        <p id="instructions-note" className="text-xs text-muted-foreground">
+          They come after our default instructions in every chat and can change how the assistant
+          behaves, even replace the default. That is your choice: we test only the default. Only you
+          can change them, here; the assistant can’t.
+        </p>
+        <Textarea
+          id="instructions"
+          name="instructions"
+          autoComplete="off"
+          rows={7}
+          className="field-sizing-fixed resize-y max-md:h-[calc(12lh+1.25rem)]"
+          aria-describedby="instructions-note instructions-count"
+          aria-invalid={over > 0}
+          value={form.instructions}
+          onChange={(event) => set({ instructions: event.target.value })}
+        />
+        <div className="flex items-start gap-3 text-xs">
+          {over > 0 && (
+            <p role="alert" className="text-error">
+              ✕ {count(over)} {over === 1 ? "character" : "characters"} over the limit. Shorten{" "}
+              {over === 1 ? "it" : "them"} to save.
+            </p>
+          )}
+          <span
+            id="instructions-count"
+            className={cn(
+              "ml-auto shrink-0",
+              over > 0 ? "font-semibold text-error" : "text-muted-foreground",
+            )}
+          >
+            {count(length)} / {count(MAX_INSTRUCTIONS)}
+          </span>
+        </div>
+      </section>
+
+      {save.isError && (
+        <p role="alert" className="rounded-md bg-error-bg px-2.5 py-1.5 text-error">
+          ✕ Could not save: {failure(save.error)}. Your changes are still here.
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+        <Button type="submit" className="px-4 max-md:h-11" disabled={over > 0 || save.isPending}>
+          Save
+        </Button>
+        {dirty && (
+          <Button
+            variant="ghost"
+            className="max-md:h-11"
+            onClick={() => {
+              setForm(shown);
+              save.reset();
+            }}
+          >
+            Discard changes
+          </Button>
+        )}
+        <span role="status" className="text-xs text-muted-foreground">
+          {dirty ? "Unsaved changes" : savedAt && `✓ Saved at ${clockIn(savedAt, shown.time_zone)}`}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+export function SettingsPage({ reconnecting }: { reconnecting: boolean }) {
+  const profile = useProfile();
+  const zones = useTimeZones();
+  // The form starts from what the service holds now, not from an answer kept from before.
+  const fresh = profile.isFetchedAfterMount ? profile.data : undefined;
+  const error = profile.error ?? zones.error;
+  return (
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b px-1 md:px-6">
+        <Link to="/chats" className={cn(buttonVariants({ variant: "ghost" }), "h-11 md:hidden")}>
+          <ChevronLeftIcon aria-hidden="true" />
+          Chats
+        </Link>
+        <h2 className="min-w-0 flex-1 truncate type-page-title">Settings</h2>
+        {reconnecting && (
+          <span className="shrink-0 pr-2 text-warning md:hidden">⚠ Reconnecting…</span>
+        )}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-188 px-4 pt-4 pb-6 md:pt-8 md:pb-10">
+          {fresh && zones.data ? (
+            <SettingsForm profile={fresh} zones={zones.data} />
+          ) : error ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-md bg-error-bg p-3 text-error"
+            >
+              <p className="flex-1">✕ Could not load your settings: {failure(error)}.</p>
+              <Button
+                variant="outline"
+                className="max-md:h-11"
+                onClick={() => {
+                  void profile.refetch();
+                  void zones.refetch();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <div aria-busy="true" className="flex flex-col gap-6">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-72" />
+              <Skeleton className="h-44" />
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
