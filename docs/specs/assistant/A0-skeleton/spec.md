@@ -8,6 +8,7 @@
 - Changed later: `A0-account-source` (2026-12-25, after this spec was done): AC-30
 - Changed later: `A1-backtests-in-chat` (2026-12-26, after this spec was done): AC-5, AC-45
 - Changed later: `A0-calendar` (2026-12-25, after this spec was done): AC-5, AC-6, AC-23
+- Changed later: server upgrade (founder, 2026-12-26, after this spec was done): 7.1
 
 ## 1. Problem and motivation
 
@@ -142,7 +143,7 @@
 
 ## 7. Non-functional requirements
 
-- 7.1 Resources: the `assistant` container runs with a memory limit of 512 MiB **[P]** on every target, since the server's 3.3 GiB are shared with the MT5 terminal under Wine and `backtester`'s services.
+- 7.1 Resources: the `assistant` container runs with a memory limit of 512 MiB **[P]** on every target, since the server's 3.3 GiB are shared with the MT5 terminal under Wine and `backtester`'s services. *Changed after this spec was done, by the server upgrade (founder, 2026-12-26): the server has 8192 MB (`B0-deploy-skeleton` 1.4); the limit stays 512 MiB.*
 - 7.2 Security: the target file is `chmod 600` and git-ignored; no secret is in the image or its build context; the container runs as a non-root user; nothing but `ASSISTANT_PORT` on `127.0.0.1` is published (AC-22).
 - 7.3 Observability: logs are JSON lines on stdout and stderr, kept by Docker with the host's log limits (`deploy-ops` 2.6, 2.8).
 - 7.4 Check speed: `./check.sh` in `assistant/` finishes within 30 s **[P]** on the founder's machine, so it stays the fast gate.
