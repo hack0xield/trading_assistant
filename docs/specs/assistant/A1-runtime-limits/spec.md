@@ -59,11 +59,12 @@
 
 ### Long chats
 
-- **AC-14** WHERE `MODEL_PROVIDER` is `anthropic`, IF a chat's history no longer fits the model's context window, THEN the service shall send the model a summary of the chat's older turns, written by the model, in place of those turns, and the reply shall go on.
+- **AC-14** WHERE `MODEL_PROVIDER` is `anthropic`, WHEN a chat's model request reaches 150,000 **[P]** input tokens, the service shall send the model a summary of the chat's older turns, written by the model, in place of those turns, and the reply shall go on.
 - **AC-15** WHEN a chat's older turns are summarised, the chat app shall keep showing the chat's whole history, with a notice after the last summarised turn saying that the turns above it reach the assistant as a summary, also after a reload.
 - **AC-16** WHEN a message is sent in a chat that has a summary, the service's model request shall hold that summary and the turns after it, not the summarised turns, also after a restart or redeploy of the service.
 - **AC-17** WHEN a model call summarises turns, the service shall record in its ledger entry the tokens and the cost of writing the summary.
 - **AC-18** IF a chat still does not fit the model's context window after its older turns are summarised, THEN the chat app shall tell the trader to start a new chat, and the service shall not shorten what the model sees in any other way.
+- **AC-21** IF the provider returns an empty summary, THEN the service shall keep the chat's turns as they were, log the failure with the chat ID, and try again at the chat's next model request; a chat that then no longer fits is handled as AC-18 says.
 - **AC-19** WHERE `MODEL_PROVIDER` is `openrouter`, IF a chat no longer fits the model's context window, THEN the service shall handle it as `A0-runtime` AC-23 says.
 
 ### Server
@@ -81,6 +82,7 @@
 - 6.7 A reply of many rounds on an expensive model → the budget, not the ceiling, ends it (AC-10).
 - 6.8 Report-backs and other notices in the summarised part → they reach the model inside the summary (AC-16).
 - 6.9 The trader opens a chat whose summary was made in another tab → the notice of AC-15 shows after a reload.
+- 6.10 Anthropic's compaction may return an empty summary when the request defines tools, as every chat request does (Anthropic docs "Compaction at a token threshold", read 2026-12-26) → AC-21.
 
 ## 7. Non-functional requirements
 
@@ -103,9 +105,9 @@
 
 ## 10. Decisions
 
-- **D-1** Each trader has a monthly budget in USD, counted from the usage ledger by calendar month in UTC, set per trader by the admin with a default in the target file. It replaces the 20-round cap as the cost guard; a ceiling of 500 **[P]** rounds stays only against a stuck loop (founder, 2026-12-26). This replaces `A0-runtime` D-7's "per-trader caps come later" and settles ARCH-7.1's "per-user limits" for spending: `implement` adds to ARCH-1.3 that each trader has a monthly budget, and to ARCH-7.1 that the budget is the one per-user limit built before more users (this spec D-1). Why: long tasks run like standard Claude, and the cost stays bounded where it matters, per trader. Rejected: 20 rounds — ends tasks halfway; no ceiling — a stuck loop would spend the whole budget in one reply; a budget in tokens — models differ in price and the trader picks the model (`assistant/main-spec` D-12).
+- **D-1** Each trader has a monthly budget in USD, counted from the usage ledger by calendar month in UTC, set per trader by the admin with a default in the target file. It replaces the 20-round cap as the cost guard; a ceiling of 500 **[P]** rounds stays only against a stuck loop (founder, 2026-12-26). This replaces `A0-runtime` D-7's "per-trader caps come later" and settles ARCH-7.1's "per-user limits" for spending: `implement` adds to ARCH-1.3 that each trader has a monthly budget, and to ARCH-7.1 that the budget is the one per-user limit built before more users (this spec D-1); the root `CLAUDE.md` gotcha "Single user first" says so since 2026-12-26. Why: long tasks run like standard Claude, and the cost stays bounded where it matters, per trader. Rejected: 20 rounds — ends tasks halfway; no ceiling — a stuck loop would spend the whole budget in one reply; a budget in tokens — models differ in price and the trader picks the model (`assistant/main-spec` D-12).
 - **D-2** Only calls of purpose `chat` stop when the budget is used up; alerts, briefs, warnings and evals run and count (founder, 2026-12-26). Why: `A0-runtime` D-7 — alerts and drawdown warnings must not stop when a trader's credit runs out. Rejected: one stop for every purpose — a trader near a drawdown limit would get no warning.
-- **D-3** A chat that outgrows the context window is compacted by the model provider: the API summarises its older turns, the summary is stored with the chat, and the chat app keeps the whole history (founder, 2026-12-26). This replaces `A0-runtime` AC-23 and non-goal 3.8 on Anthropic; OpenRouter on `local` keeps AC-23 (AC-19). Why: a long analysis goes on in one chat, with no summarising code of ours. Rejected: "start a new chat" — loses the task's thread; our own summariser — more code for the same result; clearing old tool results only — does not bound a chat's length.
+- **D-3** A chat that nears the context window is compacted by the model provider at a token threshold: the API summarises its older turns, the summary is stored with the chat, and the chat app keeps the whole history (founder, 2026-12-26). This replaces `A0-runtime` AC-23 and non-goal 3.8 on Anthropic; OpenRouter on `local` keeps AC-23 (AC-19). Why: a long analysis goes on in one chat, with no summarising code of ours. Rejected: "start a new chat" — loses the task's thread; our own summariser — more code for the same result; clearing old tool results only — does not bound a chat's length.
 
 ## 11. Open questions
 

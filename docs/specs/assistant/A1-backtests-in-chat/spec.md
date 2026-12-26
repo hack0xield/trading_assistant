@@ -3,7 +3,7 @@
 - Status: draft
 - Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
 - Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp`, `B4-api`, `B4-jobs`; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
-- Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2)
+- Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2); `A0-skeleton` AC-45 for the webhook path and AC-5 for the health body (D-8)
 
 ## 1. Problem and motivation
 
@@ -47,18 +47,19 @@
 ### Tools
 
 - **AC-1** WHEN the service builds a model request for a chat reply, it shall offer the model `current_time` and these `backtester` tools, with the names, descriptions and input schemas that `backtester/contract/mcp-v1.json` holds for them: `list_strategy_types`, `get_strategy_schema`, `list_strategies`, `get_strategy_config`, `list_datasets`, `get_dataset_versions`, `run_backtest`, `get_job`, `list_jobs`, `find_runs`, `get_run_summary`, `get_trades`, `get_run_breakdown`, `compare_runs`, `list_live_runs`, `cancel_job`. (covers `A1.2`, `BTS-1.24`, `BIZ-8.2`)
-- **AC-2** The service shall offer the model no tool that starts, stops or deletes a run, and no tool that `mcp-v1.json` marks destructive other than `cancel_job`, which AC-36 limits. (covers `ARCH-5.2`)
+- **AC-2** The service shall offer the model no tool that starts or stops a live or signal run or deletes any run, and no tool that `mcp-v1.json` marks destructive other than `cancel_job`, which AC-36 limits. (covers `ARCH-5.2`)
 - **AC-3** WHEN the model calls a `backtester` tool, the service shall call it on `backtester`'s MCP with `X-Requester` set to the logged-in trader's ID, so a job it starts records that trader as requester, and give the model the tool's result. (covers `A1.2`, `ARCH-5.3`)
 - **AC-4** IF a `backtester` tool call returns a tool error, THEN the chat app shall show that tool call as failed, and the model shall get the error text as the tool result.
 - **AC-5** IF `backtester`'s MCP cannot be reached, or does not answer a call within 30 s **[P]** beyond the call's `wait_seconds`, THEN the tool call shall fail with a result that names `backtester` as unavailable, and the reply shall go on.
 - **AC-6** WHEN the model calls `get_job` with `wait_seconds` in a reply, the service shall let it wait no more than what is left of 10 minutes **[P]** of `get_job` waiting for that whole reply, and not at all once that is used up; the tool result is the job's state when the wait ends. (covers `BTS-1.13`)
 - **AC-7** IF the `backtester` tools the service offers differ from `backtester/contract/mcp-v1.json` in a name, an input schema or a tool that is missing there, THEN `assistant`'s `./check.sh` shall fail naming the tool. (covers `ARCH-5.1`)
 - **AC-36** WHEN the model calls `cancel_job`, the service shall call it on `backtester` only if the job's requester is the logged-in trader; otherwise the tool call shall fail with an error saying the job is not the trader's, and no job shall be cancelled. (covers `ARCH-5.3`)
+- **AC-38** WHILE a tool call of a reply waits on `backtester`, the service shall go on answering other chats, the webhook and its scheduled work, and it shall run the tool calls one model round asks for at the same time. (covers `BTS-1.13`)
 
 ### Instructions and model facts
 
 - **AC-8** The service shall put the model facts, read from version-controlled files in `assistant/instructions/facts/`, right after the assistant instructions in every model request, the same for every trader, with nothing trader-specific before them (`A0-runtime` AC-31).
-- **AC-9** The file `assistant/instructions/facts/backtester.md` shall state, each in one line that names its source (a setting, a file or a spec item), the server's values of: the number of jobs that run at once (`JOB_WORKERS`, 2), the number of jobs that may wait before a new one is refused (20), the memory budget all runs share and that a larger run is refused as `too_large` (`RUN_MEMORY_MIB`, 2300 MiB), that a run covers one instrument, that history the price cache lacks is fetched from the single MT5 terminal and makes a new long range slow, that a request with the same inputs as a stored run reuses that run, and that a job interrupted by a redeploy runs once more.
+- **AC-9** The file `assistant/instructions/facts/backtester.md` shall state, each in one line that names its source (a setting, a file or a spec item), the server's values of: the number of jobs that run at once (`JOB_WORKERS`, 2), the number of jobs that may wait before a new one is refused (20), the memory budget all runs share and that a larger run is refused as `too_large` (`RUN_MEMORY_MIB`, 2300 MiB), that a job computing longer than `JOB_TIMEOUT_S` (900 s) fails with `error_code` `timeout`, that a run covers one instrument, that history the price cache lacks is fetched from the single MT5 terminal and makes a new long range slow, that a request with the same inputs as a stored run reuses that run, and that a job interrupted by a redeploy runs once more.
 - **AC-10** The assistant instructions shall tell the model that, when a job it started is still queued or running as it stops waiting, it tells the trader the backtest has started and that the result will come in this chat. (covers `BTS-1.13`)
 - **AC-11** The assistant instructions shall tell the model that, when a job fails with `error_code` `short_history`, it asks the trader before running the job again with `accept_short_history`.
 - **AC-37** The assistant instructions shall tell the model to call `get_run_summary` for a run before it discusses that run's results, also for a job a report-back reported. (covers `BIZ-3.5`)
@@ -77,11 +78,12 @@
 ### Events and report-back
 
 - **AC-20** WHEN the service starts with a stored event cursor, it shall read `backtester`'s events after that cursor and handle them in ID order before it handles any webhook, storing the cursor as each is handled. (covers `ARCH-5.6`)
-- **AC-21** WHEN the service starts with no stored event cursor, it shall set the cursor to `backtester`'s newest event ID and handle no event at or below it.
+- **AC-21** WHEN the service starts with no stored event cursor, it shall read the event feed page by page to its end, set the cursor to the last event ID it read, and handle no event at or below it.
 - **AC-22** WHEN `backtester`'s webhook reaches the service, the service shall read the events after its cursor from `backtester`'s event feed and handle those, within 10 s **[P]** of the webhook while `backtester` answers. (covers `ARCH-5.6`, `BTS-1.13`)
 - **AC-23** WHEN a `job.finished` event names a job that a `run_backtest` call in a chat returned, the service shall add one report-back to each such chat: a message sent by the assistant with the job's final result card (AC-14–AC-18) and one line that says the backtest of its strategy finished, failed with its error, or was cancelled, with no model call; shown live in the open chat and marked unread otherwise (`A0-runtime` AC-25). (covers `BTS-1.13`, `BIZ-9.1`)
 - **AC-24** IF a `job.finished` event names a job that no chat's `run_backtest` returned, THEN the service shall add no message.
 - **AC-35** IF a chat already shows a job's final state in a result card when its `job.finished` event is handled, THEN the service shall add no report-back to that chat.
+- **AC-39** WHEN a trader retries a reply whose `run_backtest` calls returned jobs (`A0-runtime` AC-46), the service shall still add the report-backs of those jobs to that chat (AC-23).
 - **AC-25** The service shall handle each event ID at most once, across restarts and redeploys, and add at most one report-back per job to each chat. (covers `ARCH-5.6`)
 - **AC-26** WHILE a reply is being written in a chat, WHEN a job of that chat finishes, the service shall add its report-back after that reply ends.
 - **AC-27** WHEN the model gets a later request in a chat with a report-back, the history it sees shall hold that report-back as a notice with the job's strategy, status, run ID, link, error and the figures its card shows.
@@ -89,7 +91,7 @@
 - **AC-29** IF a webhook body holds an event that `backtester`'s event feed does not hold, THEN the service shall add no message for it. (D-7)
 - **AC-30** WHEN a request for the webhook path reaches the chat's public HTTPS address, the proxy shall not pass it to the service; the webhook is reachable only on the `trading` network.
 - **AC-31** The file `backtester/deploy/targets/server.env.example` shall name, in its `AGENTS_WEBHOOK_URL` comment, the URL of `assistant`'s webhook on the `trading` network, and `assistant/README.md` shall name it too.
-- **AC-32** The service's `health` answer shall show how many events the cursor is behind `backtester`'s newest event, or that the feed can't be read. (main-spec 4.8.1)
+- **AC-32** The service's `health` answer shall show its event cursor and the UTC time of its last read of the event feed to its end, or that the feed can't be read. (main-spec 4.8.1)
 
 ### Server
 
@@ -98,7 +100,7 @@
 
 ## 6. Edge cases
 
-- 6.1 `run_backtest` reuses a finished run (`reused` true) → the card is `done` with DESIGN.md's reused note in the reply; no report-back follows (AC-35).
+- 6.1 `run_backtest` with the inputs of a stored run → the job answers `queued` and turns `done` with `reused` true moments later (`B4-jobs` AC-29); a card that read it `done` shows DESIGN.md's reused note, and no report-back follows it (AC-35); otherwise the report-back brings the done card.
 - 6.2 The model calls `get_job` twice on one job in a reply → one card with the last state (AC-12).
 - 6.3 Two chats start the same request while it is queued or running, of one trader or of two → `backtester` answers both with one job, whose requester is the first caller (`B4-jobs` AC-28, `B4-mcp` AC-13); each chat gets its own report-back (AC-23). A second trader learns nothing new from it: their own `run_backtest` already returned that job (gap 6.2 as it stands).
 - 6.4 A job finishes while the service is down → handled at the next start from the cursor (AC-20).
@@ -147,6 +149,7 @@
 - **D-5** `list_jobs` is offered as `mcp-v1` defines it, every requester's jobs included, and `cancel_job` is offered for the trader's own jobs only: our loop reads the job's requester first and refuses another's (AC-36) (founder, 2026-12-26). Why: the whole queue is what tells the trader how busy `backtester` is, and an analysis needs to cancel its own dead ends (`A1-autonomous-analysis`); checking the requester closes the half of gap 6.2 that `cancel_job` opened. Rejected: `list_jobs` limited to the trader's own jobs — hides the load the trader asks about; no `cancel_job` — the trader can't stop a needless run from chat; `cancel_job` on any job — one trader could cancel another's.
 - **D-6** ARCH-7.3 is read as "every strategy stat comes from a backtest result", and every other number in a reply is quoted from a tool result (main-spec 2.4, gap 6.1) (founder, 2026-12-26). `implement` adds this note to ARCH-7.3 and marks gap 6.1 settled. Why: account and calendar figures (A2, A3) are not backtest results but must not be invented either. Rejected: ARCH-7.3 as worded — forbids non-backtest numbers that later blocks need.
 - **D-7** `backtester`'s webhook only wakes the service, which then reads the event feed from its cursor; the webhook body is never handled itself (AC-22, AC-29) (founder, 2026-12-26). Why: the webhook is unsigned (`B4-jobs` D-6), and the feed is the record (ARCH-5.6). Rejected: handling the body — anyone on the `trading` network could plant a report-back.
+- **D-8** On `CHAT_HOST`, the proxy answers 404 for the webhook path as it does for `/api/health`, and the health answer shows the event feed's state (AC-30, AC-32) (founder, 2026-12-26). `implement` adds the webhook path to ARCH-6.10's private paths for `CHAT_HOST`, and the 5.4 notes on `A0-skeleton` AC-45 and AC-5 are in place. Why: the webhook is unsigned (`B4-jobs` D-6), so it stays on the `trading` network; the feed has no newest-event field (`B4-api` AC-26), so health shows when the cursor last caught up instead of a lag count. Rejected: passing the webhook path like any other — anyone on the internet could wake the service; a lag count — paging the whole feed on every health check.
 
 ## 11. Open questions
 
