@@ -44,7 +44,7 @@ There is no root workspace, so `cd backtester`, `cd assistant` or `cd proxy` fir
 - The official `MetaTrader5` package is Windows-only. It runs inside Wine, and Linux code reaches it through a bridge, so never import it directly in Linux-side code.
 - Live mode must refuse to start on a non-demo account. Never place orders on traders' accounts: investor-password access is read-only.
 - No login for now in `backtester`: anyone using its web UI can do everything. `assistant` has a minimal login (`A0-runtime` D-3). Starting or stopping live runs is never exposed through the `assistant` MCP access.
-- **Single user first, multi-user by design** (ARCH-7.1). Only the founder uses the product for now. Multi-user needs shape only overall architecture; don't build login, roles or per-user limits yet.
+- **Single user first, multi-user by design** (ARCH-7.1). Only the founder uses the product for now. Multi-user needs shape only overall architecture; don't build login, roles or per-user limits yet. One exception: each trader's monthly spending budget in `assistant` (`A1-runtime-limits` D-1).
 - `assistant` never imports `backtester` code. Each project has its own dependencies, Dockerfile, compose file and deploy.
 - Every stat the assistant shows must come from a backtest result. Never estimate or make up numbers.
 - The web UI and MCP go through the same REST API (ARCH-4.7). Every run opens from a UI link with its run ID in the path; the assistant sends that link.
