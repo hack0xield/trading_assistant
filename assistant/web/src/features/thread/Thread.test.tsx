@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../api/client";
 import { RETRY_MS } from "../../api/events";
-import type { Chat, Message, MessageStatus, Part } from "../../api/types";
+import type { CardJob, CardPart, Chat, Message, MessageStatus, Part } from "../../api/types";
 import { routes } from "../../routes";
 
 class FakeEventSource {
@@ -334,4 +334,75 @@ test("rt_ac25_ shows a notice that arrives in the open chat", async () => {
   });
 
   expect(await screen.findByText("Gold broke 1900.")).toBeInTheDocument();
+});
+
+const resultCard = (status: CardJob["status"], more: Partial<CardJob> = {}): CardPart => ({
+  type: "card",
+  key: "J1",
+  job: {
+    job_id: "J1",
+    status,
+    strategy: "sample/one",
+    from: "2025-01-02",
+    to: "2025-06-30",
+    ...more,
+  },
+  summary: null,
+  summary_error: null,
+  read_at: "2026-12-24T10:00:00.000Z",
+});
+
+test("bc_ac14_ shows a reply's cards after its activity rows and before its text", async () => {
+  open([
+    question,
+    message("r", "assistant", [
+      { type: "text", text: "Let me run it." },
+      toolPart,
+      { type: "text", text: "Started." },
+      resultCard("queued"),
+    ]),
+  ]);
+
+  const card = await screen.findByRole("article", { name: "Backtest result" });
+  expect(card.closest("[data-role=assistant]")).toHaveTextContent(
+    /Let me run it\..*current_time.*sample\/one.*job J1.*Started\./,
+  );
+});
+
+test("bc_ac14_ replaces the reply's cards as the stream sends them", async () => {
+  open([question, message("r", "assistant", [], "writing")]);
+  const source = await opened("/replies/r/stream");
+  emit(source, { type: "snapshot", message: message("r", "assistant", [toolPart], "writing") });
+
+  emit(source, { type: "cards", cards: [resultCard("queued")] });
+  expect(screen.getByRole("article")).toHaveTextContent("Queued");
+  emit(source, { type: "text", delta: "Running now." });
+  emit(source, { type: "cards", cards: [resultCard("running")] });
+
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("article")).toHaveTextContent("Running");
+  expect(screen.getByText("Running now.")).toBeInTheDocument();
+});
+
+test("bc_ac17_ shows a report-back that arrives as a message the assistant sends first", async () => {
+  vi.stubEnv("TZ", "Europe/Kyiv");
+  open([question]);
+  await screen.findByText("What time is it?");
+
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: message("n", "notice", [
+      resultCard("cancelled"),
+      { type: "text", text: "The backtest of sample/one was cancelled." },
+    ]),
+  });
+
+  const line = await screen.findByText("The backtest of sample/one was cancelled.");
+  const notice = line.closest<HTMLElement>("[data-role=notice]");
+  expect(notice).toHaveTextContent(
+    /^Sent by the assistant · 12:00.*Backtest cancelled.*was cancelled\.$/,
+  );
+  expect(notice).not.toHaveTextContent("Notice");
+  vi.unstubAllEnvs();
 });

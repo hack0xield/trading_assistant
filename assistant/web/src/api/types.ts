@@ -12,7 +12,66 @@ export type Chat = {
   writing: boolean;
 };
 
+/** A `backtester` job answer as the service read it; only the fields a result card shows. */
+export type CardJob = {
+  job_id: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  run_id?: string | null;
+  strategy?: string;
+  overrides?: Record<string, unknown> | null;
+  config?: { instruments?: string[]; timeframes?: string[] };
+  from?: string;
+  to?: string;
+  progress?: string | null;
+  error?: string | null;
+  error_code?: string | null;
+  link?: string | null;
+  reused?: boolean;
+  created_utc?: string;
+  finished_utc?: string | null;
+};
+
+/** A `backtester` run summary; only the fields a result card shows. */
+export type RunSummary = {
+  run_id: string;
+  link?: string | null;
+  type?: string;
+  /** The strategy's name; `-` for a run stored without one. */
+  strategy?: string;
+  symbol?: string;
+  timeframes?: string[];
+  from?: string;
+  to?: string;
+  tier?: "untested" | "rare" | "popular";
+  created_utc?: string;
+  metrics?: {
+    net_usd?: number | null;
+    trades?: number | null;
+    /** A fraction: 0.413 is 41.3%. */
+    win_rate?: number | null;
+    profit_factor?: number | null;
+    avg_r?: number | null;
+    /** A drawdown, as a positive number. */
+    max_drawdown_pct?: number | null;
+    max_drawdown_usd?: number | null;
+  };
+  warnings?: number;
+};
+
+/** A backtest's result card (`A1-backtests-in-chat` AC-12–AC-19). */
+export type CardPart = {
+  type: "card";
+  /** The job ID, or the run ID of a card with no job. */
+  key: string;
+  job: CardJob | null;
+  summary: RunSummary | null;
+  summary_error: { reason: string; status: number | null } | null;
+  /** When the service read the job answer. */
+  read_at: string | null;
+};
+
 export type Part =
+  | CardPart
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | {

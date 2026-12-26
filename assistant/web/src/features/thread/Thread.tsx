@@ -11,9 +11,10 @@ import {
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { createContext, type FormEvent, useContext } from "react";
 import { Button } from "#components/ui/button";
-import type { MessageStatus, OpenChat } from "../../api/types";
+import type { CardPart, MessageStatus, OpenChat } from "../../api/types";
 import { Markdown } from "./Markdown";
 import { StatusMark, Thinking, ToolCall } from "./parts";
+import { clock, ResultCard } from "./ResultCard";
 import { refusal, useChatRuntime } from "./useChatRuntime";
 
 /** The one reply that can be retried, and how. */
@@ -36,18 +37,31 @@ function AssistantMessage() {
   const id = useAuiState((s) => s.message.id);
   const status = useAuiState((s) => s.message.metadata.custom.status) as MessageStatus | undefined;
   const notice = useAuiState((s) => s.message.metadata.custom.notice) === true;
+  const createdAt = useAuiState((s) => s.message.createdAt);
+  // A notice with a result card is a report-back: a message the assistant sends first.
+  const reportBack = useAuiState(
+    (s) => notice && s.message.content.some((p) => p.type === "data" && p.name === "card"),
+  );
   const { id: retryId, retry } = useContext(Retry);
+  const boxed = notice && !reportBack;
   return (
     <MessagePrimitive.Root
       data-role={notice ? "notice" : "assistant"}
-      className={notice ? "flex flex-col gap-2 rounded-md border px-3 py-2" : "flex flex-col gap-2"}
+      className={boxed ? "flex flex-col gap-2 rounded-md border px-3 py-2" : "flex flex-col gap-2"}
     >
-      {notice && <p className="text-muted-foreground">Notice</p>}
+      {boxed && <p className="text-muted-foreground">Notice</p>}
+      {reportBack && (
+        <p className="text-xs text-muted-foreground">
+          Sent by the assistant · {clock(createdAt.toISOString())}
+        </p>
+      )}
       <MessagePrimitive.Parts>
         {({ part }) => {
           if (part.type === "text") return <Markdown />;
           if (part.type === "reasoning") return <Thinking />;
           if (part.type === "tool-call") return <ToolCall {...part} />;
+          if (part.type === "data" && part.name === "card")
+            return <ResultCard card={part.data as CardPart} />;
           return null;
         }}
       </MessagePrimitive.Parts>

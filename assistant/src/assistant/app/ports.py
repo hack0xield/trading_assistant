@@ -1,16 +1,17 @@
 """The ports the use cases need. `adapters.store.Store` satisfies `Store`; the model providers
-in `adapters` and the scripted fake in `tests/fakes.py` satisfy `Model`."""
+in `adapters` and the scripted fake in `tests/fakes.py` satisfy `Model`;
+`adapters.backtester.BacktesterClient` and the fake there satisfy `Backtester`."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
 from assistant.domain.calendar import CalendarEvent, SourceWeek
-from assistant.domain.chats import Chat, Message, ModelTurn
+from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.traders import Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
 
@@ -26,6 +27,21 @@ class CalendarState:
 
     fetched: datetime | None
     covered_until: datetime | None
+
+
+@dataclass(frozen=True)
+class ChatJob:
+    """A backtest job that a `run_backtest` call in a chat returned (`A1-backtests-in-chat`
+    AC-23)."""
+
+    trader_id: str
+    chat_id: str
+    job_id: str
+    job: dict[str, Any]  # the answer the chat got
+    sent: bool  # its report-back is added, or is not owed (AC-35)
+    # The report-back's parts, built and not yet added: owed while not `sent`, kept for a retry
+    # once closed (AC-35, AC-39); None once added
+    held: list[Part] | None
 
 
 class Store(Protocol):
@@ -89,8 +105,11 @@ class Store(Protocol):
 
     def message(self, trader_id: str, chat_id: str, message_id: str) -> Message | None: ...
 
-    def delete_message(self, trader_id: str, chat_id: str, message_id: str) -> bool:
-        """With its model turns."""
+    def delete_message(
+        self, trader_id: str, chat_id: str, message_id: str, reopen: Sequence[str] = ()
+    ) -> bool:
+        """With its model turns. In the same write, the closed report-backs of the jobs in
+        `reopen` are owed again in the chat (`A1-backtests-in-chat` AC-39)."""
         ...
 
     def last_notice_seq(self) -> int:
@@ -101,6 +120,56 @@ class Store(Protocol):
     def notices_after(self, seq: int) -> list[tuple[int, str, Message]]:
         """Every trader's notices added after place `seq`, oldest first, each with its place and
         trader ID."""
+        ...
+
+    # Report-backs (`A1-backtests-in-chat` AC-23–AC-26, AC-39)
+
+    def add_chat_job(
+        self,
+        trader_id: str,
+        chat_id: str,
+        job_id: str,
+        job: dict[str, Any],
+        held: list[Part] | None = None,
+    ) -> None:
+        """Once per chat and job, in one write with its report-back's `held` parts when given:
+        a later call changes nothing. It outlives the reply."""
+        ...
+
+    def chat_jobs(self, job_id: str) -> list[ChatJob]:
+        """The job in every trader's chats: an event names no chat."""
+        ...
+
+    def held_jobs(self, trader_id: str | None = None, chat_id: str | None = None) -> list[ChatJob]:
+        """Those whose report-back waits, of one chat or, with no arguments, of all; in the
+        order the chats got the jobs."""
+        ...
+
+    def hold_report_back(
+        self, trader_id: str, chat_id: str, job_id: str, parts: list[Part]
+    ) -> None: ...
+
+    def send_report_back(self, trader_id: str, job_id: str, notice: Message) -> bool:
+        """In one write, adds the notice to its chat, marks the chat unread and the job sent in
+        it. False, and nothing changes, when the job is already sent or not the chat's."""
+        ...
+
+    def close_report_back(
+        self, trader_id: str, chat_id: str, job_id: str, parts: list[Part] | None = None
+    ) -> None:
+        """Marks the job sent in the chat with no notice (AC-35), keeping `parts`, or the parts
+        held, for a retry that removes the card that showed it (AC-39)."""
+        ...
+
+    def add_finished_job(
+        self, job_id: str, kept: dict[str, Any], now: datetime, forget_before: datetime
+    ) -> None:
+        """Keeps what the job's `job.finished` event brought (`kept`), replacing what an earlier
+        one did, and forgets those kept before `forget_before`."""
+        ...
+
+    def finished_job(self, job_id: str, since: datetime) -> dict[str, Any] | None:
+        """What the job's `job.finished` event brought, kept at or after `since`."""
         ...
 
     def add_turn(self, trader_id: str, chat_id: str, turn: ModelTurn) -> bool: ...
@@ -146,6 +215,53 @@ class Store(Protocol):
         ...
 
     def calendar_state(self) -> CalendarState: ...
+
+    # `backtester`'s event feed: one cursor for the service (`A1-backtests-in-chat` AC-25)
+
+    def event_cursor(self) -> int | None:
+        """The last event ID handled or skipped; `None` before the first catch-up (AC-21)."""
+        ...
+
+    def set_event_cursor(self, event_id: int) -> None: ...
+
+
+# The `backtester` port (`A1-backtests-in-chat` AC-3, AC-5).
+
+
+class BacktesterError(Exception):
+    """`backtester` cannot be reached, did not answer in time, or answered an HTTP error,
+    whose status is `status`."""
+
+    def __init__(self, reason: str, status: int | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+@dataclass(frozen=True)
+class ToolAnswer:
+    """What a `backtester` tool answered: its JSON result, or the error text when `error`."""
+
+    error: bool
+    result: Any
+
+
+class Backtester(Protocol):
+    """Every call raises `BacktesterError`."""
+
+    async def call_tool(
+        self, name: str, args: dict[str, Any], requester: str, timeout_s: float
+    ) -> ToolAnswer:
+        """One MCP tool call made as `requester`, given up after `timeout_s` seconds."""
+        ...
+
+    async def job(self, job_id: str) -> dict[str, Any]: ...
+
+    async def run_summary(self, run_id: str) -> dict[str, Any]: ...
+
+    async def events(self, after: int, limit: int) -> dict[str, Any]:
+        """The feed's events with an ID above `after`, oldest first, at most `limit`."""
+        ...
 
 
 # The model port (`A0-runtime` 1.4 of the plan). A provider streams one model call as events.

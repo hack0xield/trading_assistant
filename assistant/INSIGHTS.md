@@ -21,6 +21,7 @@ _None yet._
 
 - **2026-12-25**: Anthropic requests send no server-side `fallbacks`, although the `claude-api` skill adds them by default for `claude-sonnet-5-6` (founder): a refusal ends the reply and the ledger keeps one model per call. Why: rare in trading chat, and a fallback model breaks one-model ledger entries and the price table. Ref: `A0-runtime` 6.4, AC-45, AC-26
 - **2026-12-25**: `.dockerignore` is a whitelist (`*`, then `!` lines), so every new `COPY` source in the `Dockerfile` needs its own `!` line. Why: `./check.sh` builds no image, so only a deploy shows the missing file. Ref: `assistant/.dockerignore`
+- **2026-12-26**: `ChatService.recover()` is synchronous and runs in `create_app` before the event loop, and a Stop cancels the reply task; so a `backtester` read that a report-back needs must finish and be stored where the event cursor protects it (`job_finished`), not in a reply or at recovery. Ref: `assistant/src/assistant/app/report_backs.py` `read_finished`, `keep_job`
 
 ## Tool & Library Notes
 
@@ -35,6 +36,8 @@ _None yet._
 - **2026-12-25**: Myfxbook's `lastUpdateDate` is UTC, while trade and transfer times are the broker's server time cut to the minute; the history drops the symbol's suffix (`BTCUSD-T` → `BTCUSD`). Ref: `assistant/src/assistant/adapters/myfxbook.py` `_update_time`
 - **2026-12-25**: The Forex Factory feed allows about 2 downloads per 5 minutes per file (else a "Request Denied" HTML page, HTTP status unknown), and the service fetches at startup when due, so a deploy plus `asst calendar fetch` uses both; wait 5 minutes before another deploy or fetch. Ref: `assistant/src/assistant/entrypoints/calendar.py` `fetch_daily`, `docs/guides/calendar-source.md` 2.5
 - **2026-12-25**: The Forex Factory feed gives every time in New York time, holidays too, so a far-east holiday lands on the day before (NZD Christmas: `2026-12-24T15:00:00-05:00`), and `assistant` stores it all-day on that New York date (AC-25). Mind this in holiday reminders. Ref: `assistant/tests/data/calendar/ff_calendar_thisweek.json`, `A0-calendar` AC-25
+- **2026-12-26**: `mcp` 2.3.0's `ClientSession.call_tool` sends `tools/list` first when the session hasn't listed the tool, so with one session per call use `session.send_request` for `tools/call`. Ref: `assistant/src/assistant/adapters/backtester.py`
+- **2026-12-26**: `mcp` 2.3.0's `streamable_http_client` turns an HTTP 4xx/5xx into a generic JSON-RPC error without the status; keep the status with an `httpx2` response event hook. Ref: `assistant/src/assistant/adapters/backtester.py`
 
 ## Recurring Errors & Fixes
 

@@ -1,7 +1,7 @@
 """The v1 contract with `assistant` (B4-api AC-31–AC-34, D-6; B4-mcp AC-19–AC-22, D-4):
 `contract/v1.json` holds the agent-facing operations and the webhooks of the API's schema, every
-`$ref` resolved inline; `contract/mcp-v1.json` holds the name, input schema and annotations of
-each MCP tool.
+`$ref` resolved inline; `contract/mcp-v1.json` holds the name, description, input schema and
+annotations of each MCP tool.
 
 `python -m backtester.entrypoints.contract` prints how the files differ from the API and `/mcp`
 and exits 1 when they do; `--write` rewrites both, or refuses and writes neither when either
@@ -279,7 +279,7 @@ def problem(old: dict | None, new: dict) -> str | None:
 
 
 def mcp_tools() -> dict:
-    """The tools `/mcp` lists, sorted by name, without descriptions."""
+    """The tools `/mcp` lists, sorted by name."""
     import anyio
 
     from backtester.entrypoints.mcp_server import build_mcp
@@ -288,7 +288,8 @@ def mcp_tools() -> dict:
     tools = []
     for tool in listed:
         dump = tool.model_dump(by_alias=True, exclude_none=True)
-        tools.append({k: dump[k] for k in ("name", "inputSchema", "annotations") if k in dump})
+        keys = ("name", "description", "inputSchema", "annotations")
+        tools.append({k: dump[k] for k in keys if k in dump})
     return {"tools": sorted(tools, key=lambda t: t["name"])}
 
 

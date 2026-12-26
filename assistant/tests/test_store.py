@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -213,3 +214,78 @@ def test_calendar_events_go_by_the_callers_days(path: Path) -> None:
 
     assert [e.title for e in day] == ["the 23rd", "late"]
     assert [e.title for e in from_noon] == ["the 23rd", "the 24th", "next"]
+
+
+def test_a_chats_job_is_kept_once_and_its_report_back_added_once(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    store.add_chat_job("anna", "c1", "j1", {"status": "queued"})
+    store.add_chat_job("anna", "c1", "j1", {"status": "running"})
+    store.add_chat_job("boris", "c1", "j2", {})  # not boris's chat
+    parts = [{"type": "text", "text": "finished"}]
+    store.hold_report_back("anna", "c1", "j1", parts)
+
+    reopened = Store.open(path)
+    [held] = reopened.held_jobs()
+    assert (held.job, held.sent, held.held) == ({"status": "queued"}, False, parts)
+    assert reopened.held_jobs("boris", "c1") == []
+    assert reopened.chat_jobs("j2") == []
+
+    notice = Message("m1", "c1", "notice", parts, "complete", NOW)
+    assert not reopened.send_report_back("boris", "j1", notice)
+    assert reopened.send_report_back("anna", "j1", notice)
+    assert not reopened.send_report_back("anna", "j1", replace(notice, id="m2"))
+
+    assert reopened.messages("anna", "c1") == [notice]
+    assert reopened.chat("anna", "c1").unread is True
+    assert reopened.held_jobs() == []
+    assert reopened.chat_jobs("j1")[0].sent is True
+
+
+def test_a_closed_report_back_reopens_only_in_its_own_chat(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    store.add_chat_job("anna", "c1", "j1", {})
+    parts = [{"type": "text", "text": "finished"}]
+    for message_id in ("m1", "m2", "m3"):
+        store.add_message("anna", Message(message_id, "c1", "assistant", [], "failed", NOW))
+
+    assert store.delete_message("anna", "c1", "m1", reopen=["j1"])  # not closed: nothing owed
+    assert store.held_jobs() == []
+    store.close_report_back("anna", "c1", "j1", parts)
+    assert store.held_jobs() == []
+    assert not store.delete_message("boris", "c1", "m2", reopen=["j1"])
+    assert store.held_jobs() == []
+    assert store.delete_message("anna", "c1", "m2", reopen=["j1"])
+
+    [held] = Store.open(path).held_jobs("anna", "c1")
+    assert (held.job_id, held.sent, held.held) == ("j1", False, parts)
+
+    notice = Message("n1", "c1", "notice", parts, "complete", NOW)
+    assert store.send_report_back("anna", "j1", notice)
+    assert store.delete_message("anna", "c1", "m3", reopen=["j1"])  # added: never owed again
+    assert store.held_jobs() == []
+
+
+def test_a_chats_job_kept_with_its_report_back_holds_it_at_once(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    parts = [{"type": "text", "text": "finished"}]
+    store.add_chat_job("anna", "c1", "j1", {"status": "queued"}, parts)
+    store.add_chat_job("anna", "c1", "j1", {"status": "queued"}, [])  # kept once
+
+    [held] = Store.open(path).held_jobs("anna", "c1")
+    assert (held.job_id, held.sent, held.held) == ("j1", False, parts)
+
+
+def test_a_finished_jobs_event_is_kept_until_forgotten(path: Path) -> None:
+    store = Store.open(path)
+    event = {"event_id": 7, "job_id": "j1", "data": {"status": "done"}}
+    later = NOW + timedelta(minutes=10)
+    store.add_finished_job("j1", event, NOW, NOW - timedelta(minutes=10))
+
+    assert Store.open(path).finished_job("j1", NOW) == event
+    assert store.finished_job("j1", NOW + timedelta(seconds=1)) is None
+    assert store.finished_job("j2", NOW) is None
+    store.add_finished_job("j2", {**event, "job_id": "j2"}, later, later - timedelta(minutes=5))
+    assert store.finished_job("j1", NOW - timedelta(days=1)) is None  # forgotten

@@ -24,12 +24,15 @@ from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.types import Scope
 
-from assistant.adapters.backtester import reachable
+from assistant.adapters.backtester import BacktesterClient, reachable
 from assistant.adapters.model_anthropic import AnthropicModel
 from assistant.adapters.model_openrouter import OpenRouterModel
 from assistant.adapters.store import Store, StoreError
 from assistant.app.chat import ChatError, ChatService
-from assistant.app.ports import Model
+from assistant.app.events import EventFeed
+from assistant.app.ports import Backtester, Model
+from assistant.app.report_backs import ReportBacks
+from assistant.app.tools import TOOLS, backtester_tools
 from assistant.domain.passwords import Scrypt
 from assistant.domain.usage import Price, parse_prices
 from assistant.entrypoints.auth import (
@@ -53,6 +56,9 @@ Now = Callable[[], datetime]
 
 log = logging.getLogger("assistant")
 
+# `backtester`'s webhook: a wake-up only, on the `trading` network (`A1-backtests-in-chat` D-7, D-8)
+WEBHOOK = "/api/webhooks/backtester"
+
 # The folder of `instructions/` and `config/`: /app in the image, the project in a checkout.
 FILES = Path("/app")
 if not (FILES / "instructions").is_dir():
@@ -65,6 +71,11 @@ def build_model(settings: Settings, prices: dict[str, Price]) -> Model:
     if settings.model_provider == "anthropic":
         return AnthropicModel(settings.api_key, settings.model)
     return OpenRouterModel(settings.api_key, settings.model)
+
+
+def read_facts(folder: Path) -> list[str]:
+    """The model facts files, `*.md` of `folder` in name order (`A1-backtests-in-chat` AC-8)."""
+    return [f.read_text(encoding="utf-8") for f in sorted(folder.glob("*.md"))]
 
 
 async def bad_request(request: Request, error: Exception) -> JSONResponse:
@@ -85,6 +96,15 @@ def _calendar_fetched(store: Store) -> str | None:
     except StoreError:
         return None
     return None if fetched is None else _utc_iso(fetched)
+
+
+def _event_cursor(store: Store) -> int | None:
+    """The stored event cursor; `None` before the first catch-up or when the store cannot be
+    read, which the health status says itself."""
+    try:
+        return store.event_cursor()
+    except StoreError:
+        return None
 
 
 class RequestLog:
@@ -201,6 +221,8 @@ def create_app(
     exiting: Callable[[], bool] = uvicorn_exiting,
     make_calendar: MakeSource | None = None,
     calendar_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    backtester: Backtester | None = None,
+    feed_every: float = 30.0,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
@@ -216,6 +238,10 @@ def create_app(
         store = Store.open(Path(db_path) if db_path else env.db_path)
         if prices is None:
             prices = parse_prices(json.loads((FILES / "config" / "prices.json").read_text()))
+        mcp = json.loads((FILES / "config" / "backtester-mcp-v1.json").read_text(encoding="utf-8"))
+        client = backtester or BacktesterClient(backtester_url)
+        new_id = new_id or (lambda: uuid.uuid4().hex)
+        offered = backtester_tools(mcp["tools"], client)
         chats = ChatService(
             store,
             model or build_model(env, prices),
@@ -224,9 +250,14 @@ def create_app(
             else (FILES / "instructions" / "assistant.md").read_text(encoding="utf-8"),
             prices,
             now,
-            new_id or (lambda: uuid.uuid4().hex),
+            new_id,
+            tools=(*TOOLS, *offered),
+            facts=read_facts(FILES / "instructions" / "facts"),
+            backtester=client,
         )
         chats.recover()  # before any request, so before any new reply (spec 6.2)
+        report_backs = ReportBacks(chats.store, client, chats.relay_notices, now, new_id)
+        feed = EventFeed(store, client, report_backs.job_finished, now, every=feed_every)
     except (StoreError, SettingsError) as e:
         log.error("%s", e)
         raise SystemExit(1) from e
@@ -235,6 +266,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks = [
             asyncio.create_task(relay_notices(chats, notice_every)),
+            asyncio.create_task(feed.run()),
             asyncio.create_task(
                 fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
             ),
@@ -250,7 +282,8 @@ def create_app(
     app = FastAPI(title="assistant", version=version, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)  # fmt: skip
     app.state.chats = chats
-    app.add_middleware(OriginCheck, origin=origin)
+    app.state.feed = feed
+    app.add_middleware(OriginCheck, origin=origin, exempt=(WEBHOOK,))
     app.add_middleware(RequestLog, now=now)  # added last, so it also logs what is refused
     app.add_exception_handler(ApiError, api_error)
     app.add_exception_handler(RequestValidationError, bad_request)
@@ -271,10 +304,11 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        writable, answers, fetched = await asyncio.gather(
+        writable, answers, fetched, cursor = await asyncio.gather(
             asyncio.to_thread(store.writable),
             reachable(backtester_url, backtester_transport),
             asyncio.to_thread(_calendar_fetched, store),
+            asyncio.to_thread(_event_cursor, store),
         )
         return JSONResponse(
             {
@@ -283,9 +317,18 @@ def create_app(
                 "db": "ok" if writable else "error",
                 "backtester": "ok" if answers else "unreachable",
                 "calendar_fetched": fetched,
+                "event_cursor": cursor,
+                "events_read": None if feed.events_read is None else _utc_iso(feed.events_read),
+                "event_feed": "ok" if feed.reachable else "unreachable",
             },
             status_code=200 if writable else 503,
         )
+
+    @app.post(WEBHOOK, status_code=204)
+    async def webhook() -> Response:
+        """Wakes the event reader; the body is never read (AC-22, AC-29)."""
+        feed.wake()
+        return Response(status_code=204)
 
     @app.get("/api/version")
     async def api_version() -> dict[str, str]:

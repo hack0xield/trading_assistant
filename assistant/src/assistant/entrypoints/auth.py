@@ -50,14 +50,20 @@ def origin_of(url: str) -> str | None:
 
 class OriginCheck:
     """ASGI middleware: a request that can change state is taken only from the chat app's own
-    origin. With no origin set, none is."""
+    origin. With no origin set, none is. The `exempt` paths are not the chat app's: `backtester`'s
+    webhook, which changes nothing itself (`A1-backtests-in-chat` D-7)."""
 
-    def __init__(self, app: Any, origin: str | None) -> None:
+    def __init__(self, app: Any, origin: str | None, exempt: tuple[str, ...] = ()) -> None:
         self.app = app
         self.origin = origin.encode("latin-1") if origin else None
+        self.exempt = exempt
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS:
+        if (
+            scope["type"] == "http"
+            and scope["method"] not in SAFE_METHODS
+            and scope["path"] not in self.exempt
+        ):
             if self.origin is None or dict(scope["headers"]).get(b"origin") != self.origin:
                 refusal = JSONResponse({"code": "bad_origin"}, status_code=403)
                 await refusal(scope, receive, send)
