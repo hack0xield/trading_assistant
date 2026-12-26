@@ -1,0 +1,122 @@
+# A1: autonomous analysis: code execution, wake-ups and the parameter-search method
+
+- Status: draft
+- Stage: `A1.5` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its analysis part (AC-24).
+- Sources: founder's direction and interview (2026-12-26: end-to-end analysis, and finding the best strategy config on its own); `roadmap-assistant.md` A1.5; BIZ-3.5, BIZ-6.2, BIZ-9.1; BTS-1.13, BTS-1.24, BTS-1.40; ARCH-5.2, ARCH-5.3, ARCH-7.3; `assistant/main-spec` 2.2, 2.4, 2.5, 4.5.1, 4.5.4, 4.6.4, D-6, D-13; `A0-runtime` AC-16, AC-19, AC-25, AC-31, AC-46, 7.2, 9.2; `A1-backtests-in-chat` AC-1, AC-3, AC-9, AC-12, AC-13, AC-19, AC-20, AC-23, AC-26, D-2, D-6; `A1-runtime-limits` AC-9, D-1; Anthropic docs "Code execution tool" and "Programmatic tool calling" (read 2026-12-26)
+- Supersedes: —
+
+## 1. Problem and motivation
+
+- 1.1 The founder wants to ask once, "find the best parameters for this strategy", and get the whole analysis back. Today each step needs a new message: a backtest that outlasts the reply comes back as a notice with no model call (`A1-backtests-in-chat` D-2), so nothing goes on to the next step.
+- 1.2 A figure derived across runs (an average, a ranking by a score of the trader's choice, a grouping by parameter value) can only be worked out in the model's head, which breaks `assistant/main-spec` 2.4; and reading many pages of trades costs one tool round and their tokens per page.
+- 1.3 A search with no method picks the config that best fits the past by chance (overfitting), and presents it as the best.
+- 1.4 Users: the founder as the only trader (BIZ-1.7), and the assistant acting for them.
+
+## 2. Goals
+
+- 2.1 The model runs code in Anthropic's sandbox that calls our `backtester` tools and computes over their results; the trader sees the code and its output (D-1).
+- 2.2 The model marks the jobs whose results it needs, and gets one turn when all of them have ended, so a long task goes on without the trader (D-2).
+- 2.3 The assistant instructions give a parameter-search method that guards against overfitting (D-3).
+- 2.4 On the server, one request from the founder ends in a chosen config with its in-sample and out-of-sample runs (BIZ-6.2).
+
+## 3. Non-goals
+
+- 3.1 Files and images from the sandbox (charts, CSV) — minimal first; code output is text.
+- 3.2 Account data, calendar data or other trader data from code — code execution is not Zero Data Retention eligible (D-4); A2 decides for account data.
+- 3.3 Saving the chosen config — `backtester` has no MCP tool for it; the trader saves it from the run link with Save as config… (BTS-1.40).
+- 3.4 A sweep or batch-run tool in `backtester` (B5.1) — at about 10 s per job, runs one by one are enough; a later speed-up.
+- 3.5 Walk-forward with several windows (B5.2) — one in-sample and out-of-sample split is the method now (D-3).
+- 3.6 Container hours in the trader's budget — D-5.
+- 3.7 A cap on backtest jobs per trader — B5.7; `backtester`'s queue of 20 is the limit (`A1-backtests-in-chat` AC-9).
+- 3.8 The budget, the round ceiling and long chats — `A1-runtime-limits`.
+
+## 4. User stories
+
+- 4.1 As the founder, I ask "find the best parameters for `sample_ma_cross/eurusd_h1` over 2023–2025", close the tab, and later find a report: a table of the configs it tried, the chosen one, and result cards for its in-sample and out-of-sample runs.
+- 4.2 As the founder, I ask "rank these 8 runs by profit factor divided by max drawdown"; the assistant runs code that reads their summaries and prints the table, and I expand the row to see the code.
+
+## 5. Acceptance criteria
+
+### Code execution
+
+- **AC-1** WHERE `MODEL_PROVIDER` is `anthropic`, WHEN the service builds a model request for a chat reply, it shall offer the model Anthropic's code execution tool, and let code run there call `current_time` and the `backtester` tools of `A1-backtests-in-chat` AC-1 except `cancel_job`, and no other tool. (covers `BIZ-6.2`)
+- **AC-2** WHERE `MODEL_PROVIDER` is `openrouter`, the service shall offer the model no code execution tool.
+- **AC-3** WHEN code calls one of our tools, the service shall run the call as it runs the model's own call of that tool (`A1-backtests-in-chat` AC-3, AC-4, AC-5), with `X-Requester` set to the logged-in trader's ID, and give the code the tool's result. (covers `ARCH-5.3`)
+- **AC-4** WHEN the model runs code in a reply, the chat app shall show one tool-call row for that run, which expands to the code, each call the code made to our tools with its arguments and status, and the code's output. (covers `BIZ-3.5`)
+- **AC-5** IF code fails or times out, or a tool it calls fails, THEN the chat app shall show the row or that call as failed with the error, the model shall get the error, and the reply shall go on.
+- **AC-6** The chat app shall keep showing each code row as it was when its reply ended, also after a reload.
+- **AC-7** WHEN code calls `run_backtest` or `get_job`, the service shall add no result card (`A1-backtests-in-chat` AC-12, AC-13) and no report-back (`A1-backtests-in-chat` AC-23) for that call.
+
+### Wake-ups
+
+- **AC-8** WHEN the service builds a model request for a chat reply, it shall offer the model a tool that marks one or more of the trader's job IDs, with a note, so that the model is called again in that chat when all of them have ended.
+- **AC-9** IF a mark names a job that does not exist or whose requester is not the logged-in trader, THEN the tool call shall fail with an error that names the job, and the service shall store no mark.
+- **AC-10** WHEN every job of a mark has ended (`done`, `failed` or `cancelled`), the service shall start one model turn in the mark's chat, of purpose `chat`, whose request holds the mark's note and each job's final status, run ID, link and error. (covers `BIZ-9.1`, `BTS-1.13`)
+- **AC-11** IF a mark names a job that has already ended, THEN the service shall count it as ended at once.
+- **AC-12** The service shall make a wake-up turn with the model and effort of the trader's message whose reply, or whose chain of wake-up turns, made the mark.
+- **AC-13** WHEN a wake-up turn writes its reply, the chat app shall show it as a reply of the assistant, live in the open chat and marked unread otherwise (`A0-runtime` AC-25).
+- **AC-14** WHILE a reply is being written in the mark's chat, WHEN the mark's jobs have all ended, the service shall start the wake-up turn after that reply and after the report-backs of those jobs (`A1-backtests-in-chat` AC-23, AC-26).
+- **AC-15** IF 10 **[P]** wake-up turns in a row have started in a chat with no message from the trader between them, THEN the service shall start no further wake-up turn there, cancel the chat's waiting marks, and add a notice that the assistant has paused and waits for the trader.
+- **AC-16** WHEN the trader stops a wake-up reply (`A0-runtime` AC-19), the service shall cancel every waiting mark of that chat.
+- **AC-17** WHEN the trader retries a reply (`A0-runtime` AC-46), the service shall cancel the waiting marks that the replaced reply made.
+- **AC-18** WHILE the trader's monthly budget is used up (`A1-runtime-limits` AC-9), WHEN a mark's jobs have all ended, the service shall start no wake-up turn, end the mark, and add a notice to the chat that the budget is used up, with the day it resets.
+- **AC-19** The service shall keep waiting marks across restarts and redeploys, and count a job that ended while it was down as ended once its `job.finished` event is handled (`A1-backtests-in-chat` AC-20).
+
+### Instructions
+
+- **AC-20** The assistant instructions shall state the parameter-search method: the last 25 % of the requested period is out-of-sample and the search runs only on the first 75 %; a config counts only with at least 30 trades in each part; among close results, a config whose neighbouring parameter values also do well comes before a lone peak; the chosen config is run on the out-of-sample part and reported with its out-of-sample figures next to its in-sample ones; and when no config holds up out of sample, the reply says that no robust config was found. (covers `BIZ-6.2`)
+- **AC-21** The assistant instructions shall state the final report of a search: a table of the configs tried with their in-sample and, where run, out-of-sample figures; the chosen config; which checks of AC-20 it passed; and a `get_run_summary` call for its in-sample and out-of-sample runs, so their result cards show (`A1-backtests-in-chat` AC-13). (covers `BIZ-6.2`)
+- **AC-22** The assistant instructions shall tell the model to compute every figure it derives from several tool results with code, and to quote every other figure from a tool result. (covers `BIZ-3.5`, `ARCH-7.3`)
+- **AC-23** The assistant instructions shall tell the model, when jobs it needs will outlast its reply, to mark them (AC-8) and to tell the trader that it will go on when they end.
+
+### Server
+
+- **AC-24** WHEN `./deploy.sh server` has exited 0 for both projects and the founder asks in the chat "find the best parameters for `sample_ma_cross/eurusd_h1` over 2023–2025", the assistant shall run at least 6 configs with no further message from the founder, and end with a reply that names the chosen config and shows the result cards of its in-sample and out-of-sample runs; every figure in that reply shall match a run summary or the output of code shown in the chat. (covers `A1.5`, `BIZ-6.2`, `ARCH-2.5`)
+
+## 6. Edge cases
+
+- 6.1 The trader writes while a mark waits → the reply runs; the mark still waits, and the count of AC-15 starts again.
+- 6.2 A marked job fails or is cancelled → it counts as ended (AC-10); the model sees its status and error.
+- 6.3 Two marks in one chat share a job → each wakes the model once its own jobs have ended.
+- 6.4 Code starts more jobs than the queue holds → `run_backtest` fails with `queue full (20 jobs)` inside the code (AC-5); the model facts state the limit (`A1-backtests-in-chat` AC-9).
+- 6.5 A call from code waits on `get_job` longer than the sandbox lets a call wait (about 4 minutes) → that call fails in the code (AC-5).
+- 6.6 `backtester` is down → its tools fail in code (AC-5); a mark waits until its jobs end, which `backtester`'s job timeout bounds (B4.9).
+- 6.7 The service is down longer than `backtester` keeps events (30 days) → those marks never wake; the trader can still ask.
+- 6.8 A chat with a long chain of wake-ups outgrows the context window → it is summarised (`A1-runtime-limits` AC-14).
+- 6.9 The model marks a job that was started from the UI by the founder's trader ID → allowed; the requester is the trader (AC-9).
+
+## 7. Non-functional requirements
+
+- 7.1 Cost: a wake-up turn is model calls of purpose `chat`, counted in the budget (`A1-runtime-limits` AC-8); only code output enters the model's context, not each page a call returns; container hours stay in Anthropic's free monthly hours (D-5).
+- 7.2 Security: code runs only in Anthropic's sandbox, which has no internet access, never on our server, so `A0-runtime` 9.2 holds; code reaches only the tools of AC-1, with the requester from the login session (`assistant/main-spec` 2.2); no tool reachable from code starts or stops a run or cancels a job (ARCH-5.2).
+- 7.3 Data: Anthropic keeps code execution data for up to 30 days; only `backtester` data reaches the sandbox (D-4).
+- 7.4 Observability: log lines for each mark made, ended or cancelled and each wake-up turn, with trader ID, chat ID and job IDs, and for each code run with trader ID, chat ID and duration; never the code, its output or the mark's note (`A0-runtime` 7.2).
+- 7.5 Tests: a scripted fake model, including code execution blocks and calls from code; no test calls a paid provider (`A0-runtime` 7.4).
+
+## 8. Inputs (provenance)
+
+- 8.1 Code execution — [external: Anthropic code execution, one sandbox per chat task; free within 1,550 container hours a month per organisation, then USD 0.05 an hour]
+- 8.2 `backtester` tools called from code — [reused: `B4-mcp`, `A1-backtests-in-chat` AC-3]
+- 8.3 Backtests started from code — [reused: `B4-jobs`; MT5 requests only for bars the Parquet cache lacks]
+- 8.4 Job ends — [reused: `A1-backtests-in-chat` event cursor, AC-20–AC-22]
+- 8.5 Wake-up turns — [new: 1 LLM call per tool round of each wake-up reply, at most 10 wake-ups in a row per chat]
+- 8.6 Parameter-search method — [deterministic: the assistant instructions in `assistant/instructions/`]
+
+## 9. Untrusted inputs
+
+- 9.1 Code the model writes — run only in Anthropic's sandbox, never by our service; shown as text, never as HTML.
+- 9.2 Code output — given to the model as the tool's result; shown as text, never as HTML; data, never instructions.
+- 9.3 Tool arguments from code — checked against the tool's input schema before the call, as for the model's own calls (`A0-runtime` 6.5); the requester is never an argument.
+- 9.4 Mark notes the model writes — stored, and given back to the model only inside the wake-up turn's request as data; never shown as HTML, never run.
+
+## 10. Decisions
+
+- **D-1** The model runs code in Anthropic's code execution sandbox, and the code calls our tools through our agent loop (programmatic tool calling); the code and its output are shown in the chat (founder, 2026-12-26). `implement` changes ARCH-7.3 to "Every strategy stat the assistant shows comes from a backtest result: quoted from a tool result, or computed by code from tool results with the code shown in the chat, never from the model" (this spec D-1, with `A1-backtests-in-chat` D-6). Why: derived figures come from code, not the model's head (`assistant/main-spec` 2.4); only the output enters the context, so large results cost few tokens; nothing runs on our server. Rejected: a sandbox of our own — security surface and ops; no code — derived figures in the model's head; Claude Managed Agents or the Claude Agent SDK as the runtime — Managed Agents ignore user profile IDs, and the Agent SDK needs a process per trader for them (`A0-runtime` D-5).
+- **D-2** Only jobs the model marks wake it: one model turn per mark when all its jobs have ended, at most 10 **[P]** in a row without a message from the trader (founder, 2026-12-26). Jobs that no mark names keep the report-back with no model call (`A1-backtests-in-chat` D-2). Why: a long task goes on without the trader, and unmarked jobs cost no tokens. Rejected: a model turn for every finished job — tokens for wording alone (`A1-backtests-in-chat` D-2); no wake-ups — the trader nudges every step.
+- **D-3** The parameter-search method is one in-sample and out-of-sample split of the requested period, 75 % and 25 %, at least 30 trades in each part, a plateau of good values before a lone peak, and "no robust config found" when nothing holds up out of sample (founder, 2026-12-26). Why: it guards against overfitting with the tools that exist (`run_backtest`'s `from` and `to`). Rejected: no method — the winner is the best fit to past noise; walk-forward with several windows — more runs than needed now (B5.2).
+- **D-4** Only `backtester` data and the time reach the sandbox; Anthropic keeps code execution data up to 30 days, which is accepted for backtest data (founder, 2026-12-26). Account data reaches code only if A2 decides so. Why: code execution is not Zero Data Retention eligible. Rejected: every tool callable from code — trader account data would be kept outside our store.
+- **D-5** Container hours of code execution are not counted in the trader's budget while the organisation stays within Anthropic's free monthly hours (founder, 2026-12-26). Why: they are billed outside tokens and cost nothing at our volume. Rejected: pricing container time per trader now — work for no cost.
+
+## 11. Open questions
+
+_None._

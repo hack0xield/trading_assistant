@@ -38,8 +38,10 @@ Stages for project 2, `assistant`. Requirements are in [product.md](product.md) 
 - **A1.2** Connected to `backtester` via MCP: list strategies, run backtests, return run links (BIZ-1.6, BIZ-6.1, BIZ-10.4, BTS-1.4, BTS-1.24).
 - **A1.3** First rollout: founder only (BIZ-1.7).
 - **A1.4** **[P]** Behaviour evals on fixed conversations: every stat comes from a backtest result, tone matches the trader's setting, no other trader's data appears. Run before each deploy (BIZ-3.5, BIZ-5.6, BTS-1.1).
+- **A1.5** Autonomous strategy analysis: the assistant searches a strategy's parameters end to end on its own, with code execution and wake-ups when its jobs end, and reports the best config with an out-of-sample check (BIZ-6.2; founder, 2026-12-26).
+- **A1.6** A monthly spending budget per trader instead of fixed limits on a reply, and long chats that go on past the context window (BIZ-10.6; founder, 2026-12-26).
 
-**Done when:** **[P]** the founder asks the assistant in chat for a backtest and gets the run link from `backtester`, and the A1.4 evals pass against the server deploy.
+**Done when:** **[P]** the founder asks the assistant in chat for a backtest and gets the run link from `backtester`; asked to find the best parameters for a strategy, the assistant runs the search with no further message and reports the chosen config with its in-sample and out-of-sample runs; a trader whose budget is used up gets no reply; and the A1.4 evals pass against the server deploy.
 
 ### Stage A2: Account monitoring and discipline
 
