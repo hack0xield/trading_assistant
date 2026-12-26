@@ -1,6 +1,6 @@
 # A1: backtests in chat: `backtester` tools, result cards and report-back
 
-- Status: draft
+- Status: done
 - Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
 - Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp` (AC-20, AC-22), `B4-api`, `B4-jobs`; `B4-launcher` AC-38; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
 - Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2); `A0-skeleton` AC-45 for the webhook path and AC-5 for the health body (D-8)
