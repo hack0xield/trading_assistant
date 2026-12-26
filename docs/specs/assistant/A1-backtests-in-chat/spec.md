@@ -1,8 +1,8 @@
 # A1: backtests in chat: `backtester` tools, result cards and report-back
 
 - Status: draft
-- Stage: `A1.1`, `A1.2`, `A1.3` — Done when: "**[P]** the founder asks the assistant in chat for a backtest and gets the run link from `backtester`, and the A1.4 evals pass against the server deploy." This spec meets its first part; the evals are `A1-evals`.
-- Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `B4-mcp`, `B4-api`, `B4-jobs`; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
+- Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
+- Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp`, `B4-api`, `B4-jobs`; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
 - Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2)
 
 ## 1. Problem and motivation
@@ -26,7 +26,7 @@
 - 3.1 Trader profile, Settings page, free-text instructions, `get_profile`, `update_profile`, the model picker (main-spec D-10, D-12), `?lang=` on run links (main-spec 4.5.3) and gap 6.7 — spec `A1-settings` (D-1). Until it is built, run links are passed as `backtester` gives them.
 - 3.2 Restyling block 1's screens (login, thread, activity rows, chat list, states) to `assistant/web/DESIGN.md` — spec `A1-chat-restyle` (D-1). This spec builds only the result card to DESIGN.md.
 - 3.3 `A1.4` behaviour evals — block 6 `A1-evals`.
-- 3.4 `cancel_job` for the model — one trader could cancel another's job while every caller sees every job (main-spec gap 6.2, D-5).
+- 3.4 *Dropped 2026-12-26: `cancel_job` is offered for the trader's own jobs (AC-36, D-5).*
 - 3.5 Per-trader run and job visibility (main-spec gap 6.2, BTS-1.22) — closed before a second trader joins (A4.4, main-spec 8.5.4). `find_runs` and `list_jobs` show every requester's runs and jobs meanwhile (D-5).
 - 3.6 Cards for `find_runs`, `compare_runs`, live and signal runs (`list_live_runs`) — DESIGN.md Known Gaps; those results show as tool calls only.
 - 3.7 Queue position on a queued card and the first warning's text on a done card (DESIGN.md shows both) — no tool answer holds them: the job answer has no position, and the run summary gives only the number of warnings (`B4-api` AC-11).
@@ -40,18 +40,20 @@
 - 4.1 As the founder, I ask "backtest `sample_ma_cross/eurusd_h1` for 2025", see a card with net P&L, trades and win rate, and open the run from its link.
 - 4.2 As the founder, I ask for a long backtest; the assistant says it started, and a while later the result card appears in the same chat, marked unread if I am in another chat.
 - 4.3 As the founder, I ask "how busy is the backtester?" and the assistant answers from `list_jobs` and its facts: how many jobs run at once, how many wait, and whether my run fits the memory budget.
+- 4.4 As the founder, I ask the assistant to cancel a backtest I started that is no longer needed, and it cancels it; it cannot cancel another trader's.
 
 ## 5. Acceptance criteria
 
 ### Tools
 
-- **AC-1** WHEN the service builds a model request for a chat reply, it shall offer the model `current_time` and these `backtester` tools, with the names, descriptions and input schemas that `backtester/contract/mcp-v1.json` holds for them: `list_strategy_types`, `get_strategy_schema`, `list_strategies`, `get_strategy_config`, `list_datasets`, `get_dataset_versions`, `run_backtest`, `get_job`, `list_jobs`, `find_runs`, `get_run_summary`, `get_trades`, `get_run_breakdown`, `compare_runs`, `list_live_runs`. (covers `A1.2`, `BTS-1.24`, `BIZ-8.2`)
-- **AC-2** The service shall offer the model no tool that cancels a job, starts, stops or deletes a run, or that `mcp-v1.json` marks destructive. (covers `ARCH-5.2`)
+- **AC-1** WHEN the service builds a model request for a chat reply, it shall offer the model `current_time` and these `backtester` tools, with the names, descriptions and input schemas that `backtester/contract/mcp-v1.json` holds for them: `list_strategy_types`, `get_strategy_schema`, `list_strategies`, `get_strategy_config`, `list_datasets`, `get_dataset_versions`, `run_backtest`, `get_job`, `list_jobs`, `find_runs`, `get_run_summary`, `get_trades`, `get_run_breakdown`, `compare_runs`, `list_live_runs`, `cancel_job`. (covers `A1.2`, `BTS-1.24`, `BIZ-8.2`)
+- **AC-2** The service shall offer the model no tool that starts, stops or deletes a run, and no tool that `mcp-v1.json` marks destructive other than `cancel_job`, which AC-36 limits. (covers `ARCH-5.2`)
 - **AC-3** WHEN the model calls a `backtester` tool, the service shall call it on `backtester`'s MCP with `X-Requester` set to the logged-in trader's ID, so a job it starts records that trader as requester, and give the model the tool's result. (covers `A1.2`, `ARCH-5.3`)
 - **AC-4** IF a `backtester` tool call returns a tool error, THEN the chat app shall show that tool call as failed, and the model shall get the error text as the tool result.
 - **AC-5** IF `backtester`'s MCP cannot be reached, or does not answer a call within 30 s **[P]** beyond the call's `wait_seconds`, THEN the tool call shall fail with a result that names `backtester` as unavailable, and the reply shall go on.
-- **AC-6** WHEN the model calls `get_job` with `wait_seconds` in a reply, the service shall let it wait no more than what is left of 30 s of `get_job` waiting for that whole reply, and not at all once that is used up; the tool result is the job's state when the wait ends. (covers `BTS-1.13`)
+- **AC-6** WHEN the model calls `get_job` with `wait_seconds` in a reply, the service shall let it wait no more than what is left of 10 minutes **[P]** of `get_job` waiting for that whole reply, and not at all once that is used up; the tool result is the job's state when the wait ends. (covers `BTS-1.13`)
 - **AC-7** IF the `backtester` tools the service offers differ from `backtester/contract/mcp-v1.json` in a name, an input schema or a tool that is missing there, THEN `assistant`'s `./check.sh` shall fail naming the tool. (covers `ARCH-5.1`)
+- **AC-36** WHEN the model calls `cancel_job`, the service shall call it on `backtester` only if the job's requester is the logged-in trader; otherwise the tool call shall fail with an error saying the job is not the trader's, and no job shall be cancelled. (covers `ARCH-5.3`)
 
 ### Instructions and model facts
 
@@ -59,6 +61,7 @@
 - **AC-9** The file `assistant/instructions/facts/backtester.md` shall state, each in one line that names its source (a setting, a file or a spec item), the server's values of: the number of jobs that run at once (`JOB_WORKERS`, 2), the number of jobs that may wait before a new one is refused (20), the memory budget all runs share and that a larger run is refused as `too_large` (`RUN_MEMORY_MIB`, 2300 MiB), that a run covers one instrument, that history the price cache lacks is fetched from the single MT5 terminal and makes a new long range slow, that a request with the same inputs as a stored run reuses that run, and that a job interrupted by a redeploy runs once more.
 - **AC-10** The assistant instructions shall tell the model that, when a job it started is still queued or running as it stops waiting, it tells the trader the backtest has started and that the result will come in this chat. (covers `BTS-1.13`)
 - **AC-11** The assistant instructions shall tell the model that, when a job fails with `error_code` `short_history`, it asks the trader before running the job again with `accept_short_history`.
+- **AC-37** The assistant instructions shall tell the model to call `get_run_summary` for a run before it discusses that run's results, also for a job a report-back reported. (covers `BIZ-3.5`)
 
 ### Result cards
 
@@ -108,6 +111,7 @@
 - 6.11 Event types other than `job.finished` → the cursor moves past them, nothing else (3.10).
 - 6.12 `run_backtest` returns `link` null on a target without `WEB_BASE_URL` → card without link (AC-18).
 - 6.13 A tool result larger than the model should read (`get_trades` of a big run) → pages of at most 100 as `B4-mcp` 5.1 sets; nothing added here.
+- 6.14 The model tries to cancel a job of another requester, the UI's `admin` included → the call fails and nothing is cancelled (AC-36).
 
 ## 7. Non-functional requirements
 
@@ -122,7 +126,7 @@
 - 8.2 Run summaries for done cards — [reused: `B4-api` AC-9–AC-11, one REST read per done card]
 - 8.3 Event feed and webhook — [reused: `B4-api` AC-24–AC-26, `B4-jobs` AC-34]
 - 8.4 Backtests the model starts — [reused: `B4-jobs`; MT5 requests only for bars the Parquet cache lacks, `B4-jobs` 8.3]
-- 8.5 Model calls — [new: 1 LLM call per tool round of a reply, as `A0-runtime` 8.2 counts them, capped at 20 rounds; report-backs 0]
+- 8.5 Model calls — [new: 1 LLM call per tool round of a reply, as `A0-runtime` 8.2 counts them, up to the ceiling of `A1-runtime-limits` AC-1 and bounded by the trader's budget; report-backs 0]
 - 8.6 Model facts — [deterministic: `assistant/instructions/facts/*.md`, written by hand from `backtester`'s code and server target example]
 - 8.7 Logged-in trader ID — [reused: `A0-runtime` login session]
 - 8.8 Card look — [reused: `assistant/web/DESIGN.md` Backtest result card]
@@ -140,7 +144,7 @@
 - **D-2** A report-back on `job.finished` is a notice with the final result card and one fixed line, made with no model call; the model sees it in later turns as a notice (AC-23, AC-27) (founder, 2026-12-26). This replaces `assistant/main-spec` D-6 for report-backs only; alerts and briefs keep D-6. `implement` adds the note to main-spec D-6 and 4.4.2. Why: the card carries every number, so a model turn would spend tokens only on wording (main-spec 2.8); the notice keeps the result in the conversation, which was D-6's reason to reject templates. Rejected: a model turn per finished job — one LLM call per job for wording.
 - **D-3** A card stays as its reply ended; the final state of a job that was still running comes in the report-back's own card (founder, 2026-12-26). Why: a stored reply then never changes, and the report-back marks the chat unread. Rejected: updating the card in place — a reply that changes after it ended, and nothing tells the trader it changed.
 - **D-4** `backtester`'s technical limits reach the model as **model facts**: version-controlled files in `assistant/instructions/facts/`, one per source, each line a fact with its source, put after the assistant instructions in every request (AC-8, AC-9). They state the server's values. A rule in `backtester/CLAUDE.md` says that a change to a limit the facts state updates `assistant/instructions/facts/backtester.md` in the same change, and `assistant/CLAUDE.md` says what the folder is for; `implement` writes both lines. Block 7 puts the account source's limits there too (main-spec 4.7.3) (founder, 2026-12-26). Why: one place, beside the code's own rules, to check when a limit changes. Rejected: an MCP tool or REST endpoint for the limits — the founder wants no such exposure; mirrored variables in `assistant`'s target file — they drift silently and are not reviewed with the code; the limits inside `assistant.md` — mixed with behaviour rules, harder to keep in step.
-- **D-5** `list_jobs` is offered as `mcp-v1` defines it, every requester's jobs included, and `cancel_job` is not offered (founder, 2026-12-26). Why: the whole queue is what tells the trader how busy `backtester` is; only the founder uses the product, and gap 6.2 is closed before a second trader (3.5). Rejected: `list_jobs` limited to the trader's own jobs — hides the load the trader asks about; `cancel_job` — could cancel another trader's job.
+- **D-5** `list_jobs` is offered as `mcp-v1` defines it, every requester's jobs included, and `cancel_job` is offered for the trader's own jobs only: our loop reads the job's requester first and refuses another's (AC-36) (founder, 2026-12-26). Why: the whole queue is what tells the trader how busy `backtester` is, and an analysis needs to cancel its own dead ends (`A1-autonomous-analysis`); checking the requester closes the half of gap 6.2 that `cancel_job` opened. Rejected: `list_jobs` limited to the trader's own jobs — hides the load the trader asks about; no `cancel_job` — the trader can't stop a needless run from chat; `cancel_job` on any job — one trader could cancel another's.
 - **D-6** ARCH-7.3 is read as "every strategy stat comes from a backtest result", and every other number in a reply is quoted from a tool result (main-spec 2.4, gap 6.1) (founder, 2026-12-26). `implement` adds this note to ARCH-7.3 and marks gap 6.1 settled. Why: account and calendar figures (A2, A3) are not backtest results but must not be invented either. Rejected: ARCH-7.3 as worded — forbids non-backtest numbers that later blocks need.
 - **D-7** `backtester`'s webhook only wakes the service, which then reads the event feed from its cursor; the webhook body is never handled itself (AC-22, AC-29) (founder, 2026-12-26). Why: the webhook is unsigned (`B4-jobs` D-6), and the feed is the record (ARCH-5.6). Rejected: handling the body — anyone on the `trading` network could plant a report-back.
 
