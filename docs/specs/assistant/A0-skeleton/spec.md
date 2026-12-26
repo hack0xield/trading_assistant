@@ -6,6 +6,7 @@
 - Supersedes: `B2-run-viewer` D-2, in part: where the proxy runs and which target file sets `PUBLIC_HOST` and `PUBLIC_ACCESS` (D-1)
 - Changed later: `A0-runtime` (2026-12-25, after this spec was done): AC-12
 - Changed later: `A0-account-source` (2026-12-25, after this spec was done): AC-30
+- Changed later: `A1-backtests-in-chat` (2026-12-26, after this spec was done): AC-5, AC-45
 - Changed later: `A0-calendar` (2026-12-25, after this spec was done): AC-5, AC-6, AC-23
 
 ## 1. Problem and motivation
@@ -52,7 +53,7 @@
 
 ### Service
 
-- **AC-5** WHILE the store can be opened and written, `GET /api/health` shall answer 200 with a JSON object holding `status` `ok`, `version` (the deployed image tag), `db` `ok` and `backtester` (`ok` or `unreachable`). (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-19, 2026-12-25: the health body also holds `calendar_fetched`, the UTC time of the last successful calendar fetch or `null`.*
+- **AC-5** WHILE the store can be opened and written, `GET /api/health` shall answer 200 with a JSON object holding `status` `ok`, `version` (the deployed image tag), `db` `ok` and `backtester` (`ok` or `unreachable`). (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-19, 2026-12-25: the health body also holds `calendar_fetched`, the UTC time of the last successful calendar fetch or `null`.* *Changed after this spec was done, by `A1-backtests-in-chat` AC-32 (D-8), 2026-12-26: the health body also shows the event cursor and the time of the last read of `backtester`'s event feed to its end, or that the feed can't be read.*
 - **AC-6** IF the store cannot be opened or written, THEN `GET /api/health` shall answer 503 with `status` `degraded` and `db` `error`, so the service's health check fails. (covers `A0.6`) *Changed after this spec was done, by `A0-calendar` AC-19, AC-21, 2026-12-25: the degraded body also holds `calendar_fetched`, `null` when the store can't be read.*
 - **AC-7** IF `backtester` does not answer a read of its API that needs no MT5 within 2 s **[P]**, THEN `GET /api/health` shall report `backtester` `unreachable` and answer as AC-5 or AC-6 say. (covers `A0.6`)
 - **AC-8** IF the store cannot be opened when the service starts, THEN the service shall log a line naming the database path and exit non-zero, so its restart policy starts it again (`deploy-ops` 2.2). (covers `A0.6`)
@@ -102,7 +103,7 @@
 ### Shared proxy
 
 - **AC-44** WHERE the target file of `proxy/` sets `PUBLIC_HOST`, `CHAT_HOST` or both, WHEN `./deploy.sh <target>` runs in `proxy/`, it shall start the proxy publishing ports 80 and 443 on all interfaces with a Let's Encrypt certificate for each host set, redirecting HTTP to HTTPS, print the output of `./status.sh <target>` and exit 0 (D-1). (covers `A0.6`)
-- **AC-45** WHEN a request for `CHAT_HOST` reaches the proxy for any path but `/api/health`, the proxy shall pass it to `http://assistant:8000` unchanged, whatever its method and whatever `PUBLIC_ACCESS` says (D-1). (covers `A0.6`)
+- **AC-45** WHEN a request for `CHAT_HOST` reaches the proxy for any path but `/api/health`, the proxy shall pass it to `http://assistant:8000` unchanged, whatever its method and whatever `PUBLIC_ACCESS` says (D-1). (covers `A0.6`) *Changed after this spec was done, by `A1-backtests-in-chat` AC-30 (D-8), 2026-12-26: the webhook path is not passed either; it answers 404 like `/api/health`.*
 - **AC-46** IF a request for `CHAT_HOST` reaches the proxy for `/api/health`, THEN the proxy shall answer 404 without passing it to `assistant` (D-1). (covers `A0.6`)
 - **AC-47** WHEN a request for `PUBLIC_HOST` reaches the proxy, the proxy shall answer it as `B2-run-viewer` AC-46, AC-47 and AC-57 and `B6-open-access` AC-1 to AC-4 say, passing what they pass to `http://backtester:8000`, whether `CHAT_HOST` is set or not. (covers `A0.6`)
 - **AC-48** IF the target file of `proxy/` sets neither `PUBLIC_HOST` nor `CHAT_HOST`, THEN its `deploy.sh` shall exit 1 with a message saying there is no host to serve, and start nothing. (covers `A0.6`)

@@ -145,7 +145,7 @@ flowchart LR
 ### 4.5 Tools the model sees
 
 - 4.5.1 **`backtester` MCP** (`backtester/contract/mcp-v1.json`), called by our agent loop as an MCP client (D-4). **[P]** The loop offers a subset per stage: in A1, listing strategies and types, reading a schema and a strategy config (`get_strategy_config`), listing datasets and their versions (`list_datasets`, `get_dataset_versions`), running a backtest, reading a job, finding runs, run summaries, trades, breakdowns and comparisons, and listing live runs. `list_jobs` is offered with every requester's jobs, and `cancel_job` for the trader's own jobs only, checked by our loop (`A1-backtests-in-chat` D-5, AC-36).
-- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_trades`, `get_flags`; from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
+- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_account_trades`, `get_flags` (named apart from `backtester`'s `get_trades`, which A1 offers); from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
 - 4.5.3 Run links carry `?lang=` from the trader's profile (BTS-1.45).
 - 4.5.4 **Code execution**: Anthropic's code execution sandbox, whose code calls `current_time` and the `backtester` tools except `cancel_job` through our loop, with the requester from the session; only `backtester` data reaches it (`A1-autonomous-analysis` D-1, D-4).
 
@@ -164,7 +164,7 @@ flowchart LR
 
 ### 4.8 Cross-cutting
 
-- 4.8.1 **Logs**: structured JSON lines with trader ID, chat ID and provider request ID; never credentials, passwords, message text or thinking (`A0-runtime` 7.2). `health` reports the `backtester` link, the event cursor lag, the last account poll and the last calendar fetch.
+- 4.8.1 **Logs**: structured JSON lines with trader ID, chat ID and provider request ID; never credentials, passwords, message text or thinking (`A0-runtime` 7.2). `health` reports the `backtester` link, the event feed state (`A1-backtests-in-chat` AC-32), the last account poll and the last calendar fetch.
 - 4.8.2 **Untrusted inputs**:
   - trader chat text: it may try to make the model act for another trader or invent numbers. Defended by 2.2 and 2.4, not by prompt wording.
   - the trader's free-text instructions: only the trader writes them, on the Settings page; no tool writes them, so text in a tool result can't plant them (D-10). They change only that trader's chats.
@@ -249,7 +249,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
-| 7 | `A2-accounts` | A2.1 | 2, 5 | connecting a trading account outside chat (D-9); polling account state into `assistant`; `get_account_state`, `get_trades`; the account source's known limits in the assistant instructions (4.7.3) |
+| 7 | `A2-accounts` | A2.1 | 2, 5 | connecting a trading account outside chat (D-9); polling account state into `assistant`; `get_account_state`, `get_account_trades`; the account source's known limits in the assistant instructions (4.7.3) |
 | 8 | `A2-discipline` | A2.2 | 7 | discipline rules with defaults and trader overrides; a trade review message after each closed trade; flags stored and messaged |
 | 9 | `A2-challenge-guard` | A2.3 | 7 | challenge rules per account (BIZ-2.4); warnings as daily and max drawdown near their limits, once per level |
 
