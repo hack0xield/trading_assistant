@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat · phone · the assistant went on by itself</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.wp-row{all:unset;display:flex;align-items:center;gap:8px;height:44px;cursor:pointer;min-width:0;color:var(--muted);font-size:14px}
+.wp-mono{font-family:'Geist Mono',monospace;font-size:13px;color:var(--fg)}
+.wp-prose{margin:0;font-size:15px;line-height:1.5}
+.wp-meta{margin:0;font-size:12px;color:var(--muted)}
+.wp-lab{font-size:12px;font-weight:500;color:var(--muted)}
+</style>
+</helmet>
+<div style="{{vars}};position:relative;width:390px;height:1100px;display:flex;flex-direction:column;background:var(--surface);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums;overflow:hidden">
+<header style="height:48px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:0 4px;border-bottom:1px solid var(--border)">
+<button aria-label="Chat list" style="width:44px;height:44px;border:none;border-radius:4px;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+<h1 style="margin:0;flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:12px">Find the best parameters for sample_ma_cross</h1>
+</header>
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:16px 12px 8px;gap:20px">
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<p class="wp-meta">Sent by the assistant · 15:52</p>
+<dc-import name="ResultCard" theme="{{theme}}" state="outsample" phone="{{true}}" hint-size="366px,330px"></dc-import>
+<p class="wp-prose">The backtest of sample_ma_cross/eurusd_h1 finished.</p>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<p class="wp-meta">The assistant went on by itself · 15:52</p>
+<div style="display:flex;flex-direction:column">
+<button class="wp-row" aria-expanded="true"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span style="color:var(--fg);font-weight:500;white-space:nowrap;flex-shrink:0">Woke up</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">1 of 1 backtest ended</span></button>
+<div style="margin-left:20px;display:flex;flex-direction:column;gap:8px;padding:4px 0 8px">
+<span class="wp-lab">Its note to itself</span>
+<p style="margin:0;background:var(--s2);border-radius:4px;padding:8px 10px;font-size:14px;line-height:1.5">Out-of-sample run of the chosen config (fast 20, slow 50, stop_points 40). Compare it with its in-sample figures and write the final report.</p>
+<span class="wp-lab">Backtests it waited for</span>
+<ul style="list-style:none;margin:0;padding:6px 10px;background:var(--s2);border-radius:4px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px">
+<li style="display:flex;align-items:center;gap:8px"><span aria-hidden="true">✓</span><span class="wp-mono">job j_8c10</span><span>done</span></li>
+<li style="padding-left:20px;font-family:'Geist Mono',monospace;font-size:12px">run 20261226-135109-e81c</li>
+</ul>
+</div>
+<button class="wp-row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span style="color:var(--fg);font-weight:500;white-space:nowrap;flex-shrink:0">Thinking</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Out-of-sample profit factor 1.31…</span></button>
+<button class="wp-row"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span class="wp-mono">get_run_summary</span><span>finished</span></button>
+</div>
+<p class="wp-prose">It holds up out of sample: profit factor 1.31 against 1.58 in-sample, over 34 trades. The full report follows.</p>
+</div>
+
+</div>
+<div style="flex-shrink:0;padding:8px 12px 12px"><dc-import name="Composer" theme="{{theme}}" phone="{{true}}" hint-size="366px,104px"></dc-import></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"dark"},"$preview":{"width":390,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff';
+    const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316';
+    const theme = this.props.theme || 'dark';
+    return { vars: theme === 'dark' ? D : L, theme };
+  }
+}
+</script>
+</body>
+</html>

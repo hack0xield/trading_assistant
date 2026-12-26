@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Composer · model and effort · states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:1680px;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column">
+<div style="display:flex">
+<header style="width:840px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:40px 36px 8px;display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Composer · model and effort</h1>
+<p style="margin:0;color:#5f6672">The trader picks the model and the effort for the messages after it (<span style="font-family:'Geist Mono',monospace;font-size:12px">assistant/main-spec</span> D-12, block 13). Two ghost menus at the bottom left of the composer box, Send stays at the bottom right, so the textarea gets a row of its own. The model menu lists the priced models, Sonnet 5.6 by default; the effort menu lists only the levels the chosen model supports, medium by default. Phones: one 44 px button opens a sheet with both.</p>
+</header>
+<div style="width:840px;background:#0b0c0e"></div>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<div style="display:flex">
+<section style="width:840px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:24px 36px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#5f6672">{{r.label}}</h2>
+<div style="background:#ffffff;padding:16px 24px 20px;display:flex;flex-direction:column;justify-content:flex-end;min-height:{{r.h}}"><dc-import name="Composer" theme="light" menu="{{r.menu}}" phone="{{r.phone}}" writing="{{r.writing}}" text="{{r.text}}" hint-size="720px,96px"></dc-import></div>
+</section>
+<section style="width:840px;box-sizing:border-box;background:#0b0c0e;color:#e6e8eb;padding:24px 36px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#9aa1ab">{{r.labelDark}}</h2>
+<div style="background:#111316;padding:16px 24px 20px;display:flex;flex-direction:column;justify-content:flex-end;min-height:{{r.h}}"><dc-import name="Composer" theme="dark" menu="{{r.menu}}" phone="{{r.phone}}" writing="{{r.writing}}" text="{{r.textDark}}" hint-size="720px,96px"></dc-import></div>
+</section>
+</div>
+</sc-for>
+<div style="display:flex">
+<div style="width:840px;height:40px;background:#f7f8fa"></div><div style="width:840px;height:40px;background:#0b0c0e"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1680,"height":1580}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const row = (label, o = {}) => ({ label, labelDark: o.labelDark || `${label} · dark`, menu: 'none', phone: false, writing: false, text: '', textDark: o.text || '', h: '96px', ...o });
+    return { rows: [
+      row('Closed · Sonnet 5.6 and medium, the defaults'),
+      row('Model menu open · priced models; the chosen one ticked and filled', { menu: 'model', h: '300px', text: 'Is this robust enough to trade on a demo account?' }),
+      row('Effort menu open · only the levels the chosen model supports', { menu: 'effort', h: '300px', text: 'Is this robust enough to trade on a demo account?' }),
+      row('While a reply is written · Stop in place of Send; the menus still work and apply to the next message', { writing: true }),
+      row('Phone · light · one button for both, 44 px', { phone: true, labelDark: 'Phone · dark · with a message typed', text: 'Now with slow 60' }),
+    ] };
+  }
+}
+</script>
+</body>
+</html>

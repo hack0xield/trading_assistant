@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code execution row</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.cr-row{all:unset;display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0;color:var(--muted)}
+.cr-row:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.cr-lab{font-size:12px;font-weight:500;color:var(--muted)}
+.cr-pre{margin:0;background:var(--s2);border-radius:4px;padding:8px 10px;font-family:'Geist Mono',monospace;font-size:12px;line-height:1.5;color:var(--fg);white-space:pre;overflow:auto;max-height:240px}
+</style>
+</helmet>
+<div style="{{vars}};width:{{w}};box-sizing:border-box;background:var(--surface);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:{{fs}};line-height:1.4;font-variant-numeric:tabular-nums;padding:{{pad}};display:flex;flex-direction:column;gap:{{gap}}">
+
+<div style="align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px;font-size:{{proseFs}};line-height:{{proseLh}}">Rank my last 8 runs of margin_zone_e50/eurusd_c by profit factor divided by max drawdown.</div>
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-direction:column">
+<button class="cr-row" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span style="color:var(--fg);font-weight:500">Thinking</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Eight runs, one score each: code can read the summaries and divide…</span></button>
+
+<button class="cr-row" aria-expanded="{{c.open}}" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="{{c.chev}}" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true" style="color:{{c.color}}">{{c.glyph}}</span><span style="font-family:'Geist Mono',monospace;font-size:{{monoFs}};color:var(--fg)">code_execution</span><span style="color:{{c.color}}">{{c.word}}</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">· {{c.count}}</span></button>
+
+<sc-if value="{{c.open}}" hint-placeholder-val="{{true}}">
+<div style="margin-left:20px;display:flex;flex-direction:column;gap:8px;padding:4px 0 8px">
+<span class="cr-lab">Code · Python</span>
+<pre class="cr-pre">{{c.code}}</pre>
+<span class="cr-lab">Calls to our tools · {{n}}</span>
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;background:var(--s2);border-radius:4px;padding:4px 10px">
+<sc-for list="{{c.calls}}" as="k" hint-placeholder-count="9">
+<li style="display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-height:24px;padding:2px 0;color:var(--muted);font-size:12px">
+<span aria-hidden="true" style="color:{{k.color}}">{{k.glyph}}</span>
+<span style="font-family:'Geist Mono',monospace;font-size:12px;color:var(--fg)">{{k.name}}</span>
+<span style="flex:1 1 0;min-width:0;font-family:'Geist Mono',monospace;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;order:{{argOrder}};flex-basis:{{argBasis}}">{{k.args}}</span>
+<span style="color:{{k.color}}">{{k.word}}</span>
+<sc-if value="{{k.error}}" hint-placeholder-val="{{false}}"><span style="flex-basis:100%;order:9;font-family:'Geist Mono',monospace;font-size:12px;color:var(--err);padding:0 0 2px 18px;overflow-wrap:anywhere">{{k.error}}</span></sc-if>
+</li>
+</sc-for>
+</ul>
+<span class="cr-lab" style="color:{{c.outColor}}">{{c.outLabel}}</span>
+<pre class="cr-pre" style="background:{{c.outBg}};color:{{c.outColor}}">{{c.output}}</pre>
+</div>
+</sc-if>
+
+<sc-if value="{{c.retry}}" hint-placeholder-val="{{false}}">
+<button class="cr-row" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:{{monoFs}};color:var(--fg)">code_execution</span><span>finished</span><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">· 9 calls to our tools</span></button>
+</sc-if>
+</div>
+
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">{{c.answer}}</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["collapsed","open","failed","callfailed"],"default":"open"},"phone":{"editor":"boolean","default":false},"$preview":{"width":768,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea';
+    const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513';
+    const phone = !!this.props.phone;
+    const state = this.props.state || 'open';
+    const runs = ['20261224-101544-b7e2', '20261225-121204-a3f9', '20261223-160233-0c4d', '20261222-094410-9a11', '20261224-113020-f3b8', '20261221-142251-2e70', '20261223-171505-d61c', '20261225-122915-7c1e'];
+    const ok = (name, args) => ({ glyph: '✓', name, args, word: 'finished', color: 'inherit', error: '' });
+    const bad = (name, args, error) => ({ glyph: '✕', name, args, word: 'failed', color: 'var(--err)', error });
+    const find = ok('find_runs', '{ "strategy": "margin_zone_e50/eurusd_c", "limit": 8 }');
+    const sum = (id) => ok('get_run_summary', `{ "run_id": "${id}" }`);
+    const code = [
+      'import json',
+      '',
+      'found = json.loads(await find_runs(strategy="margin_zone_e50/eurusd_c", limit=8))',
+      'rows = []',
+      'for run in found["runs"]:',
+      '    s = json.loads(await get_run_summary(run_id=run["run_id"]))',
+      '    score = s["profit_factor"] / abs(s["max_drawdown_pct"])',
+      '    rows.append((score, run["run_id"], s["profit_factor"], s["max_drawdown_pct"]))',
+      '',
+      'for score, run_id, pf, dd in sorted(rows, reverse=True):',
+      '    print(f"{run_id}  PF {pf:.2f}  DD {dd:.1f}%  score {score:.2f}")',
+    ].join('\n');
+    const codeTry = [
+      'import json',
+      '',
+      'found = json.loads(await find_runs(strategy="margin_zone_e50/eurusd_c", limit=8))',
+      'rows, skipped = [], []',
+      'for run in found["runs"]:',
+      '    try:',
+      '        s = json.loads(await get_run_summary(run_id=run["run_id"]))',
+      '    except ToolError as e:',
+      '        skipped.append(f"{run[\'run_id\']}: {e.code}")',
+      '        continue',
+      '    score = s["profit_factor"] / abs(s["max_drawdown_pct"])',
+      '    rows.append((score, run["run_id"], s["profit_factor"], s["max_drawdown_pct"]))',
+      '',
+      'for score, run_id, pf, dd in sorted(rows, reverse=True):',
+      '    print(f"{run_id}  PF {pf:.2f}  DD {dd:.1f}%  score {score:.2f}")',
+      'print("skipped", *skipped)',
+    ].join('\n');
+    const out = [
+      '20261224-101544-b7e2  PF 1.71  DD -4.1%  score 0.42',
+      '20261225-121204-a3f9  PF 1.62  DD -4.8%  score 0.34',
+      '20261223-160233-0c4d  PF 1.48  DD -5.2%  score 0.28',
+      '20261222-094410-9a11  PF 1.39  DD -5.9%  score 0.24',
+      '20261224-113020-f3b8  PF 1.22  DD -6.3%  score 0.19',
+      '20261221-142251-2e70  PF 1.05  DD -6.8%  score 0.15',
+      '20261223-171505-d61c  PF 0.97  DD -7.4%  score 0.13',
+      '20261225-122915-7c1e  PF 0.84  DD -7.9%  score 0.11',
+    ];
+    const outSkip = out.filter((l) => !l.startsWith('20261221')).concat(['skipped 20261221-142251-2e70: not_found']);
+    const answer = 'Run 20261224-101544-b7e2 ranks first with a score of 0.42 (profit factor 1.71, max drawdown −4.1%); yesterday’s 30-point-stop run is last at 0.11. The scores are the code’s output; open the row to check them.';
+    const base = { open: true, chev: 'M2 4l4 4 4-4', glyph: '✓', word: 'finished', color: 'inherit', code, calls: [find, ...runs.map(sum)], count: '9 calls to our tools', outLabel: 'Output', output: out.join('\n'), outBg: 'var(--s2)', outColor: 'var(--fg)', retry: false, answer };
+    const C = {
+      collapsed: { ...base, open: false, chev: 'M4 2l4 4-4 4' },
+      open: base,
+      failed: { ...base, glyph: '✕', word: 'failed', color: 'var(--err)', count: '3 calls to our tools', calls: [find, sum(runs[0]), sum(runs[1])], outLabel: '✕ Error', outBg: 'var(--errbg)', outColor: 'var(--err)', output: 'Traceback (most recent call last):\n  File "<code>", line 7, in <module>\nZeroDivisionError: float division by zero', retry: true, answer: 'One run has no drawdown at all, so dividing by it failed. I ran the code again with that run left out of the score: run 20261224-101544-b7e2 still ranks first at 0.42.' },
+      callfailed: { ...base, code: codeTry, count: '9 calls to our tools, 1 failed', calls: [find, ...runs.map((r) => r === runs[5] ? bad('get_run_summary', `{ "run_id": "${r}" }`, '{ "code": "not_found", "message": "no run 20261221-142251-2e70" }') : sum(r))], output: outSkip.join('\n'), answer: 'Seven of the eight runs ranked; one was deleted, so its summary could not be read. Run 20261224-101544-b7e2 ranks first at 0.42.' },
+    };
+    return {
+      vars: this.props.theme === "dark" ? D : L, c: C[state] || base, n: (C[state] || base).calls.length,
+      w: phone ? '390px' : '768px', pad: phone ? '16px 12px' : '20px 24px', gap: phone ? '20px' : '24px',
+      fs: phone ? '15px' : '13px', proseFs: phone ? '15px' : '14px', proseLh: phone ? '1.5' : '1.55',
+      rowH: phone ? '44px' : '28px', monoFs: phone ? '13px' : '12px',
+      argOrder: phone ? '8' : '0', argBasis: phone ? '100%' : '0',
+    };
+  }
+}
+</script>
+</body>
+</html>

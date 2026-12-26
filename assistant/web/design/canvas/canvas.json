@@ -100,6 +100,90 @@
       "w": 390,
       "h": 1300,
       "title": "Settings · phone · dark · over the limit"
+    },
+    "ResultCardStates2.dc.html": {
+      "x": 1520,
+      "y": 10600,
+      "w": 1440,
+      "h": 1180,
+      "title": "Backtest result card · round 2 states, light and dark"
+    },
+    "CodeRunStates.dc.html": {
+      "x": 3040,
+      "y": 7660,
+      "w": 1680,
+      "h": 4610,
+      "title": "Code execution row · states, light and dark"
+    },
+    "CodeRun.dc.html": {
+      "x": 7408,
+      "y": 9690,
+      "w": 768,
+      "h": 980,
+      "title": "Code execution row · component"
+    },
+    "NoticeStates.dc.html": {
+      "x": 4800,
+      "y": 7660,
+      "w": 1680,
+      "h": 2530,
+      "title": "Chat notices · waiting, paused, budget, long chats · light and dark"
+    },
+    "WakeUp.dc.html": {
+      "x": 1520,
+      "y": 7660,
+      "w": 1440,
+      "h": 1600,
+      "title": "Chat · desktop · light · the assistant went on by itself"
+    },
+    "WakeUpPhone.dc.html": {
+      "x": 1520,
+      "y": 9380,
+      "w": 390,
+      "h": 1100,
+      "title": "Chat · phone · dark · the assistant went on by itself"
+    },
+    "ComposerStates.dc.html": {
+      "x": 4800,
+      "y": 10260,
+      "w": 1680,
+      "h": 1580,
+      "title": "Composer · model and effort · light and dark"
+    },
+    "ComposerPhone.dc.html": {
+      "x": 1990,
+      "y": 9380,
+      "w": 390,
+      "h": 844,
+      "title": "Composer · phone · light · model and effort sheet"
+    },
+    "SearchReportStates.dc.html": {
+      "x": 6560,
+      "y": 7660,
+      "w": 1440,
+      "h": 1860,
+      "title": "Search report · desktop light, phone dark"
+    },
+    "Notice.dc.html": {
+      "x": 7408,
+      "y": 10790,
+      "w": 768,
+      "h": 420,
+      "title": "Chat notices · component"
+    },
+    "Composer.dc.html": {
+      "x": 7408,
+      "y": 11330,
+      "w": 720,
+      "h": 98,
+      "title": "Composer with model and effort · component"
+    },
+    "SearchReport.dc.html": {
+      "x": 6560,
+      "y": 9690,
+      "w": 768,
+      "h": 1440,
+      "title": "Search report reply · component"
     }
   },
   "order": [
@@ -115,7 +199,19 @@
     "ResultCardStates.dc.html",
     "ChatStates.dc.html",
     "Settings.dc.html",
-    "SettingsPhoneDark.dc.html"
+    "SettingsPhoneDark.dc.html",
+    "ResultCardStates2.dc.html",
+    "CodeRunStates.dc.html",
+    "CodeRun.dc.html",
+    "NoticeStates.dc.html",
+    "WakeUp.dc.html",
+    "WakeUpPhone.dc.html",
+    "ComposerStates.dc.html",
+    "ComposerPhone.dc.html",
+    "SearchReportStates.dc.html",
+    "Notice.dc.html",
+    "Composer.dc.html",
+    "SearchReport.dc.html"
   ],
   "notes": {
     "mock": {
@@ -124,6 +220,27 @@
       "w": 520,
       "text": "Every number, name and time on these artboards is mock data for the mockups. Built screens show only values from the API.",
       "color": "orange"
+    },
+    "round2": {
+      "x": 1520,
+      "y": 7380,
+      "text": "Round 2 · result card endings, code, wake-ups, budget, long chats, model and effort",
+      "kind": "title1",
+      "maxW": 6700
+    },
+    "round2decisions": {
+      "x": 0,
+      "y": 7660,
+      "w": 1400,
+      "color": "green",
+      "text": "Round 2 decisions, all proposals [P] until the founder approves\n\n1. Result card: cancelled is ■ and neutral, with no figures and no link; done with unreadable figures keeps ✓, the run ID and Open run ›, and says why in a warning strip (reason · HTTP status); a timeout is any failed job, error and code.\n2. Code: one tool row, code_execution, with \"· n calls to our tools\". Opened: Code · Python, then each call to our tools (glyph, name, arguments, state; a failed call's error under it), then Output, or ✕ Error on the error tint. Each block at most 240 px, then scrolls. No cards from calls in code.\n3. Wake-up reply: the muted line \"The assistant went on by itself · HH:MM\" (a report-back keeps \"Sent by the assistant\"). Its first activity row, Woke up, collapsed, previews \"n of n backtests ended · note\"; opened, it shows the note and the backtests it waited for (glyph, job, status, run ID or error). Unread in the list as round 1.\n4. Waiting: a muted \"◌ Waiting for n backtests · the assistant goes on when they end\" under the reply that made the mark, while it waits; \"■ Stopped waiting for n backtests.\" once Stop or Retry cancels it; gone when the wake-up starts. Nothing in the chat list.\n5. Paused, 80 % of budget and budget-at-wake-up are warning strips in the thread with their time at the right. Budget used up at send: a warning line under the composer, message kept, Send still on. A reply the budget ended: a warning end line, no Retry. Money as \"161.20 of 200.00 USD\"; reset as \"2027-01-01 at 02:00 (UTC+02:00)\", 00:00 UTC in the trader's zone.\n6. Compaction: a divider with a centred muted line \"The assistant sees the messages above as a summary · HH:MM\".\n7. Composer: the textarea on its own row, then a bar: Model and Effort as ghost menus (28 px) at the left, Send at the right. Menus are radio lists: chosen = ✓ and surface-2, \"default\" muted, model ID in mono. Phone: one 44 px button \"Sonnet 5.6 · medium\" opens a sheet with model radios and an effort segmented control.\n8. Round 1 text to align in DESIGN.md: the report-back line is fixed text (The backtest of <strategy> finished / failed / was cancelled; BIC AC-23, D-2); the tool-round limit is 500 (RL AC-2); the too-long strip stays only for RL AC-18 and AC-19; the queued card's place in line and the done card's first warning text go (no tool answer holds them, BIC 3.7).\n9. Search report: no new component; round 1's table and card rules hold."
+    },
+    "round2questions": {
+      "x": 0,
+      "y": 9620,
+      "w": 1400,
+      "color": "orange",
+      "text": "Spec questions for the founder (behaviour, not look; the canvas shows the proposal)\n\nQ1 AA AC-10: may the chat show a wake-up's input, the mark's note and its jobs' states, kept after a reload? Spec 9.4 gives the note back only to the model. If not, drop the Woke up row's details and keep only the muted line.\nQ2 AA AC-8, AC-23: the waiting cue needs the chat app to know a chat's waiting marks and their cancelling. No criterion covers it: add one, or drop the cue?\nQ3 AA AC-16, AC-17, 6.1: with no reply running, the trader cannot cancel waiting marks (writing keeps them). Should there be a Stop waiting action?\nQ4 main-spec D-12: is the model and effort choice per chat or per trader, and does it last across a reload and into a new chat? The menu's \"in this chat\" is a placeholder.\nQ5 D-12: where do display names (Sonnet 5.6) come from? The price table holds model IDs. A name column there?\nQ6 D-12: when the trader picks a model that lacks the chosen effort level, what applies: medium, or the nearest level?\nQ7 RL AC-15: can the trader read a chat's summary? The design shows only the marker.\nQ8 RL AC-9: should the chat app know before a send that the budget is used up (notice on opening the chat, Send off), or only after a refused send, as drawn?\nQ9 AA AC-8: the marking tool has no name; wait_for_jobs on the canvas is a placeholder for the plan."
     }
   },
   "designSystems": []

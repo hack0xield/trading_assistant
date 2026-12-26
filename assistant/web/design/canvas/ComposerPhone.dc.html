@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Composer · phone · model and effort sheet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.cs-opt{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-radius:4px;cursor:pointer}
+.cs-lab{margin:0;font-size:13px;font-weight:500;color:var(--muted)}
+</style>
+</helmet>
+<div style="{{vars}};position:relative;width:390px;height:844px;display:flex;flex-direction:column;background:var(--surface);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums;overflow:hidden">
+<header style="height:48px;flex-shrink:0;display:flex;align-items:center;gap:4px;padding:0 4px;border-bottom:1px solid var(--border)">
+<button aria-label="Chat list" style="width:44px;height:44px;border:none;border-radius:4px;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+<h1 style="margin:0;flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:12px">Find the best parameters for sample_ma_cross</h1>
+</header>
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:16px 12px 8px;gap:20px">
+<div style="align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px;font-size:15px;line-height:1.5">Is this robust enough to trade on a demo account?</div>
+<p style="margin:0;font-size:15px;line-height:1.5">It passed every check of the method, but one split is thin evidence. Run it live on the demo account for a month before you trust it.</p>
+</div>
+<div style="flex-shrink:0;padding:8px 12px 12px"><dc-import name="Composer" theme="{{theme}}" phone="{{true}}" text="Check it on GBPUSD too" hint-size="366px,104px"></dc-import></div>
+
+<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(0,0,0,.4)"></div>
+<section role="dialog" aria-label="Model and effort" style="position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:4px 4px 0 0;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:8px 12px 20px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:8px"><h2 style="margin:0;flex:1;padding-left:4px;font-size:16px;font-weight:600">Model and effort</h2><button aria-label="Close" style="width:44px;height:44px;border:none;border-radius:4px;background:transparent;color:var(--fg);display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6"></path></svg></button></div>
+<div role="radiogroup" aria-label="Model" style="display:flex;flex-direction:column;gap:2px">
+<p class="cs-lab" style="padding:0 4px 4px">Model</p>
+<sc-for list="{{models}}" as="m" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{m.on}}" class="cs-opt" style="background:{{m.bg}}"><span aria-hidden="true" style="width:16px">{{m.check}}</span><span style="font-weight:{{m.weight}}">{{m.name}}</span><span style="color:var(--muted);font-size:13px">{{m.note}}</span></button>
+</sc-for>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p class="cs-lab" style="padding:0 4px">Effort · the levels Sonnet 5.6 supports</p>
+<div role="radiogroup" aria-label="Effort" style="display:flex;border:1px solid var(--border2);border-radius:4px;overflow:hidden">
+<sc-for list="{{efforts}}" as="e" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{e.on}}" style="flex:1;height:44px;border:none;border-left:{{e.edge}};background:{{e.bg}};color:{{e.fg}};font:inherit;font-size:15px">{{e.name}}</button>
+</sc-for>
+</div>
+</div>
+<p style="margin:0;padding:0 4px;font-size:13px;color:var(--muted)">Medium is the default. Higher effort thinks longer and costs more. Applies to your next messages in this chat, until you change it.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--bg:#f7f8fa;--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff';
+    const D = '--bg:#0b0c0e;--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316';
+    const theme = this.props.theme || 'light';
+    const m = (name, on, note = '') => ({ name, on, note, check: on ? '✓' : '', weight: on ? 500 : 400, bg: on ? 'var(--s2)' : 'transparent' });
+    const e = (name, on, i) => ({ name, on, bg: on ? 'var(--primary)' : 'var(--surface)', fg: on ? 'var(--pf)' : 'var(--fg)', edge: i ? '1px solid var(--border2)' : 'none' });
+    return {
+      vars: theme === 'dark' ? D : L, theme,
+      models: [m('Fable 5.2', false), m('Opus 5.6', false), m('Sonnet 5.6', true, 'default'), m('Haiku 5.5', false)],
+      efforts: [e('Low', false, 0), e('Medium', true, 1), e('High', false, 2), e('Max', false, 3)],
+    };
+  }
+}
+</script>
+</body>
+</html>

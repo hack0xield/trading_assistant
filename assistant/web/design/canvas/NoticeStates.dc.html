@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat notices · states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:1680px;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column">
+<div style="display:flex">
+<header style="width:840px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:40px 36px 8px;display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Notices: waiting, paused, budget, long chats</h1>
+<p style="margin:0;color:#5f6672">Limits use round 1’s warning strip, glyph first; a notice the service adds on its own carries its time at the right. The assistant’s own waiting is a muted line (◌ while it waits, ■ once it stopped), like <span style="font-weight:500">◌ Writing…</span> and <span style="font-weight:500">■ Stopped.</span> Every budget notice shows the spend, the budget and the reset: 00:00 UTC on the first of the month, shown in the trader’s zone.</p>
+</header>
+<div style="width:840px;background:#0b0c0e"></div>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+<div style="display:flex">
+<section style="width:840px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:24px 36px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#5f6672">{{r.label}}</h2>
+<dc-import name="Notice" theme="light" kind="{{r.key}}" phone="{{r.phone}}" hint-size="768px,200px"></dc-import>
+</section>
+<section style="width:840px;box-sizing:border-box;background:#0b0c0e;color:#e6e8eb;padding:24px 36px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#9aa1ab">{{r.labelDark}}</h2>
+<dc-import name="Notice" theme="dark" kind="{{r.keyDark}}" phone="{{r.phone}}" hint-size="768px,200px"></dc-import>
+</section>
+</div>
+</sc-for>
+<div style="display:flex">
+<div style="width:840px;height:40px;background:#f7f8fa"></div><div style="width:840px;height:40px;background:#0b0c0e"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1680,"height":2530}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const row = (key, label, phone = false, keyDark = key, labelDark = `${label} · dark`) => ({ key, label, phone, keyDark, labelDark });
+    return { rows: [
+      row('waiting', '◌ Waiting cue [P] · under the reply that marked jobs, while the mark waits (AA AC-8, AC-23)'),
+      row('stopped', '■ Stopped waiting [P] · the cue once Stop or Retry cancelled the mark (AA AC-16, AC-17)'),
+      row('paused', '⚠ Paused after 50 wake-ups in a row · a notice after the last one (AA AC-15)'),
+      row('wakebudget', '⚠ Marked jobs ended while the budget is used up · no wake-up (AA AC-18)'),
+      row('budget80', '⚠ 80 % of the monthly budget used · once a month, after the reply that crossed it (RL AC-11)'),
+      row('budgetout', '⚠ Budget used up · refused at the composer; the message stays, Send stays on (RL AC-9, AC-13)'),
+      row('budgetend', '⚠ A reply the budget ended · no Retry, which would be refused (RL AC-10)'),
+      row('rounds', '⚠ The safety ceiling · 500 tool rounds, in place of round 1’s 20 (RL AC-2)'),
+      row('compaction', 'Compaction marker · after the last summarised turn; the whole history still shows (RL AC-15)'),
+      row('toolong', '⚠ Too long even after summarising · round 1’s strip, now only for RL AC-18 and AC-19'),
+      row('paused', 'Phone · light · paused', true, 'budgetout', 'Phone · dark · budget used up at the composer'),
+    ] };
+  }
+}
+</script>
+</body>
+</html>

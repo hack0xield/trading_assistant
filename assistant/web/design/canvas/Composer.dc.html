@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Composer with model and effort</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.cp-trig{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;padding:0 8px;border-radius:4px;color:var(--fg);cursor:pointer;white-space:nowrap}
+.cp-trig:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.cp-menu{box-sizing:border-box;background:var(--surface);border:1px solid var(--border2);border-radius:4px;box-shadow:0 12px 32px rgba(0,0,0,.24);padding:4px;display:flex;flex-direction:column}
+.cp-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:4px;cursor:pointer}
+.cp-head{padding:6px 8px 4px;font-size:12px;font-weight:500;color:var(--muted)}
+.cp-foot{border-top:1px solid var(--border);margin-top:4px;padding:6px 8px 4px;font-size:11px;color:var(--muted)}
+</style>
+</helmet>
+<div style="{{vars}};width:{{w}};box-sizing:border-box;color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:4px">
+
+<sc-if value="{{modelOpen}}" hint-placeholder-val="{{false}}">
+<div role="menu" aria-label="Model" class="cp-menu" style="width:320px;margin-left:4px">
+<div class="cp-head">Model</div>
+<sc-for list="{{models}}" as="m" hint-placeholder-count="4">
+<button role="menuitemradio" aria-checked="{{m.on}}" class="cp-item" style="background:{{m.bg}}"><span aria-hidden="true" style="width:14px">{{m.check}}</span><span style="font-weight:{{m.weight}}">{{m.name}}</span><span style="color:var(--muted);font-size:12px">{{m.note}}</span><span style="flex:1"></span><span style="font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted)">{{m.id}}</span></button>
+</sc-for>
+<div class="cp-foot">Applies to your next messages in this chat, until you change it.</div>
+</div>
+</sc-if>
+
+<sc-if value="{{effortOpen}}" hint-placeholder-val="{{false}}">
+<div role="menu" aria-label="Effort" class="cp-menu" style="width:260px;margin-left:104px">
+<div class="cp-head">Effort · the levels Sonnet 5.6 supports</div>
+<sc-for list="{{efforts}}" as="m" hint-placeholder-count="4">
+<button role="menuitemradio" aria-checked="{{m.on}}" class="cp-item" style="background:{{m.bg}}"><span aria-hidden="true" style="width:14px">{{m.check}}</span><span style="font-weight:{{m.weight}}">{{m.name}}</span><span style="color:var(--muted);font-size:12px">{{m.note}}</span></button>
+</sc-for>
+<div class="cp-foot">Higher effort thinks longer and costs more. Applies to your next messages.</div>
+</div>
+</sc-if>
+
+<form style="box-sizing:border-box;display:flex;flex-direction:column;gap:2px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);padding:{{formPad}}">
+<label style="display:flex;padding-left:{{textPad}}"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Message</span><textarea rows="{{rows}}" placeholder="{{placeholder}}" disabled="{{writing}}" style="flex:1;resize:none;border:none;outline:none;background:transparent;color:var(--fg);font:inherit;font-size:{{inputFs}};line-height:1.5;padding:4px 0">{{text}}</textarea></label>
+<div style="display:flex;align-items:center;gap:2px">
+<sc-if value="{{phone}}" hint-placeholder-val="{{false}}">
+<button type="button" class="cp-trig" aria-haspopup="dialog" style="height:44px;font-size:15px"><span>Sonnet 5.6 · medium</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="var(--muted)" stroke-width="1.5"></path></svg></button>
+</sc-if>
+<sc-if value="{{desktop}}" hint-placeholder-val="{{true}}">
+<button type="button" class="cp-trig" aria-haspopup="menu" aria-expanded="{{modelOpen}}" aria-label="Model: Sonnet 5.6" style="height:28px;background:{{modelBg}}"><span>Sonnet 5.6</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="var(--muted)" stroke-width="1.5"></path></svg></button>
+<button type="button" class="cp-trig" aria-haspopup="menu" aria-expanded="{{effortOpen}}" aria-label="Effort: medium" style="height:28px;background:{{effortBg}}"><span style="color:var(--muted)">Effort</span><span>medium</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="var(--muted)" stroke-width="1.5"></path></svg></button>
+</sc-if>
+<span style="flex:1"></span>
+<sc-if value="{{writing}}" hint-placeholder-val="{{false}}">
+<button type="button" style="height:{{btnH}};padding:0 12px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--fg);font:inherit;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><span aria-hidden="true">■</span>Stop</button>
+</sc-if>
+<sc-if value="{{sendDesk}}" hint-placeholder-val="{{true}}">
+<button type="submit" style="height:32px;padding:0 12px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);font:inherit;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M3 6l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>Send</button>
+</sc-if>
+<sc-if value="{{sendPhone}}" hint-placeholder-val="{{false}}">
+<button type="submit" aria-label="Send" style="width:44px;height:44px;border:none;border-radius:4px;background:var(--primary);color:var(--pf);display:inline-flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M3 6l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg></button>
+</sc-if>
+</div>
+</form>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"menu":{"editor":"enum","options":["none","model","effort"],"default":"none"},"phone":{"editor":"boolean","default":false},"writing":{"editor":"boolean","default":false},"text":{"editor":"text","default":""},"$preview":{"width":720,"height":98}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff';
+    const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316';
+    const phone = !!this.props.phone;
+    const writing = !!this.props.writing;
+    const menu = phone ? 'none' : (this.props.menu || 'none');
+    const item = (name, id, on, note = '') => ({ name, id, on, note, check: on ? '✓' : '', weight: on ? 500 : 400, bg: on ? 'var(--s2)' : 'transparent' });
+    return {
+      vars: this.props.theme === 'dark' ? D : L, phone, desktop: !phone, writing,
+      sendDesk: !phone && !writing, sendPhone: phone && !writing,
+      modelOpen: menu === 'model', effortOpen: menu === 'effort',
+      modelBg: menu === 'model' ? 'var(--s2)' : 'transparent', effortBg: menu === 'effort' ? 'var(--s2)' : 'transparent',
+      models: [item('Fable 5.2', 'claude-fable-5-2', false), item('Opus 5.6', 'claude-opus-5-6', false), item('Sonnet 5.6', 'claude-sonnet-5-6', true, 'default'), item('Haiku 5.5', 'claude-haiku-5-5', false)],
+      efforts: [item('low', '', false), item('medium', '', true, 'default'), item('high', '', false), item('max', '', false)],
+      w: phone ? '366px' : '720px', formPad: phone ? '4px 4px 4px 4px' : '6px 6px 6px 6px', textPad: phone ? '8px' : '8px',
+      rows: phone ? 1 : 2, inputFs: phone ? '16px' : '14px', btnH: phone ? '44px' : '32px',
+      placeholder: writing ? 'Writing a reply…' : 'Message the assistant', text: this.props.text || '',
+    };
+  }
+}
+</script>
+</body>
+</html>

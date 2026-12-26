@@ -47,7 +47,19 @@ body{margin:0}
 
 <sc-if value="{{c.isFailed}}" hint-placeholder-val="{{false}}">
 <div style="border-top:1px solid var(--border);padding:12px 16px">
-<p style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">✕</span><span>No price data for XAUUSD before 2025-03-01; the period starts 2025-01-02. <span style="font-family:'Geist Mono',monospace">no_price_data</span></span></p>
+<p style="margin:0;display:flex;gap:8px;background:var(--errbg);color:var(--err);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">✕</span><span>{{c.error}} <span style="font-family:'Geist Mono',monospace">{{c.code}}</span></span></p>
+</div>
+</sc-if>
+
+<sc-if value="{{c.isCancelled}}" hint-placeholder-val="{{false}}">
+<div style="border-top:1px solid var(--border);padding:12px 16px">
+<p style="margin:0;color:var(--muted);font-size:12px">Cancelled before it finished, so it has no figures and no run to open.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{c.isUnread}}" hint-placeholder-val="{{false}}">
+<div style="border-top:1px solid var(--border);padding:12px 16px">
+<p style="margin:0;display:flex;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px;font-size:12px"><span aria-hidden="true">⚠</span><span>{{c.unread}}</span></p>
 </div>
 </sc-if>
 
@@ -59,14 +71,14 @@ body{margin:0}
 </div>
 </article>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["done","warnings","loss","reused","queued","running","failed"],"default":"done"},"phone":{"editor":"boolean","default":false},"$preview":{"width":600,"height":340}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["done","warnings","loss","reused","queued","running","failed","cancelled","unread","timeout","insample","outsample","oosrunning"],"default":"done"},"phone":{"editor":"boolean","default":false},"$preview":{"width":600,"height":340}}'>
 class Component extends DCLogic {
   renderVals() {
     const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea;--profit:#0b7285;--loss:#c92a2a';
     const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513;--profit:#3bc9db;--loss:#ff6b6b';
     const state = this.props.state || 'done';
     const phone = !!this.props.phone;
-    const base = { strategy: 'margin_zone_e50/eurusd_c', tier: 'rare · 3', meta: 'EURUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:12', id: 'run 20261225-121204-a3f9', link: true, statusColor: 'var(--fg)', glyph: '✓', status: 'Backtest done', isDone: true, isRunning: false, isFailed: false, warnings: '', reused: '' };
+    const base = { strategy: 'margin_zone_e50/eurusd_c', tier: 'rare · 3', meta: 'EURUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:12', id: 'run 20261225-121204-a3f9', link: true, statusColor: 'var(--fg)', glyph: '✓', status: 'Backtest done', isDone: true, isRunning: false, isFailed: false, isCancelled: false, isUnread: false, warnings: '', reused: '' };
     const stats = (t, w, pf, r, dd, ddu) => [
       { label: 'Trades', value: t, color: 'var(--fg)', sub: '' },
       { label: 'Win rate', value: w, color: 'var(--fg)', sub: '' },
@@ -82,7 +94,13 @@ class Component extends DCLogic {
       reused: { ...base, ...good, time: '14:40', reused: 'Same inputs as the run of 2026-12-25 14:12 (UTC+02:00), so it opened that run instead of running again.' },
       queued: { ...base, glyph: '◌', status: 'Queued · 2nd in line', statusColor: 'var(--fg)', strategy: 'margin_zone_e50/eurusd_c · stop_points 30', time: '14:29', isDone: false, isRunning: true, pct: 0, pctCss: '0%', progressNote: 'Waiting for the backtest ahead of it. Results appear in this chat when it finishes.', id: 'job j_7f3a', link: false },
       running: { ...base, glyph: '◌', status: 'Running · 46%', statusColor: 'var(--fg)', strategy: 'margin_zone_e50/eurusd_c · stop_points 30', time: '14:29', isDone: false, isRunning: true, pct: 46, pctCss: '46%', progressNote: '3 of 6 months simulated · updated 14:30:12. Results appear in this chat when it finishes.', id: 'job j_7f3a', link: false },
-      failed: { ...base, glyph: '✕', status: 'Backtest failed', statusColor: 'var(--err)', strategy: 'margin_zone_e50/xauusd_a', meta: 'XAUUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:35', isDone: false, isFailed: true, id: 'job j_9c21', link: false },
+      failed: { ...base, glyph: '✕', status: 'Backtest failed', statusColor: 'var(--err)', strategy: 'margin_zone_e50/xauusd_a', meta: 'XAUUSD · M5 + H4 · 2025-01-02 → 2025-06-30', time: '14:35', isDone: false, isFailed: true, id: 'job j_9c21', link: false, error: 'No price data for XAUUSD before 2025-03-01; the period starts 2025-01-02.', code: 'no_price_data' },
+      cancelled: { ...base, glyph: '■', status: 'Backtest cancelled', statusColor: 'var(--muted)', strategy: 'margin_zone_e50/eurusd_c · stop_points 30', time: '14:33', isDone: false, isCancelled: true, id: 'job j_7f3a', link: false },
+      unread: { ...base, time: '14:52', isDone: false, isUnread: true, unread: 'Could not read the run’s figures: backtester did not answer · HTTP 503. Open the run to see them.' },
+      timeout: { ...base, glyph: '✕', status: 'Backtest failed', statusColor: 'var(--err)', meta: 'EURUSD · M5 + H4 · 2015-01-02 → 2025-06-30', time: '15:06', isDone: false, isFailed: true, id: 'job j_b412', link: false, error: 'The backtest computed for longer than 900 s, the limit per job.', code: 'timeout' },
+      oosrunning: { ...base, glyph: '◌', status: 'Running · 12%', strategy: 'sample_ma_cross/eurusd_h1 · fast 20 · slow 50 · stop_points 40', tier: 'untested', meta: 'EURUSD · H1 · 2025-04-01 → 2025-12-31', time: '15:47', isDone: false, isRunning: true, pct: 12, pctCss: '12%', progressNote: '1 of 9 months simulated · updated 15:47:40. Results appear in this chat when it finishes.', id: 'job j_8c10', link: false },
+      insample: { ...base, strategy: 'sample_ma_cross/eurusd_h1 · fast 20 · slow 50 · stop_points 40', tier: 'untested', meta: 'EURUSD · H1 · 2023-01-02 → 2025-04-01', time: '15:31', id: 'run 20261226-133012-5d0e', net: '+2,146.80', netColor: 'var(--profit)', stats: stats('118', '44.1%', '1.58', '0.31R', '−6.2%', '−641.30 USD') },
+      outsample: { ...base, strategy: 'sample_ma_cross/eurusd_h1 · fast 20 · slow 50 · stop_points 40', tier: 'untested', meta: 'EURUSD · H1 · 2025-04-01 → 2025-12-31', time: '15:52', id: 'run 20261226-135109-e81c', net: '+512.40', netColor: 'var(--profit)', stats: stats('34', '41.2%', '1.31', '0.18R', '−4.4%', '−472.90 USD') },
     };
     return { vars: (this.props.theme === 'dark' ? D : L), c: C[state] || C.done, w: phone ? '366px' : '560px', cols: phone ? 3 : 5, btnH: phone ? '44px' : '32px' };
   }

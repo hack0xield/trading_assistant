@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat notices</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.nt-row{all:unset;display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0;color:var(--muted)}
+.nt-strip{margin:0;display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warn);border-radius:4px;padding:6px 10px}
+.nt-mine{align-self:flex-end;max-width:80%;background:var(--s2);border-radius:4px;padding:8px 12px}
+</style>
+</helmet>
+<div style="{{vars}};width:{{w}};box-sizing:border-box;background:var(--surface);color:var(--fg);font-family:'Geist',system-ui,sans-serif;font-size:{{fs}};line-height:1.4;font-variant-numeric:tabular-nums;padding:{{pad}};display:flex;flex-direction:column;gap:{{gap}}">
+
+<sc-if value="{{k.waiting}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-direction:column">
+<button class="nt-row" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:{{monoFs}};color:var(--fg)">run_backtest</span><span>finished</span></button>
+<button class="nt-row" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:{{monoFs}};color:var(--fg)">wait_for_jobs</span><span>finished</span></button>
+</div>
+<dc-import name="ResultCard" theme="{{theme}}" state="oosrunning" phone="{{phone}}" hint-size="560px,190px"></dc-import>
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">I’ve started the chosen config on the out-of-sample part, 2025-04-01 → 2025-12-31. I’ll go on when it ends, so you can close this tab.</p>
+<p role="status" style="margin:0;color:var(--muted)"><span aria-hidden="true">◌</span> Waiting for 1 backtest · the assistant goes on when it ends</p>
+</div>
+</sc-if>
+
+<sc-if value="{{k.stopped}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:8px">
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">I’ve started the chosen config on the out-of-sample part, 2025-04-01 → 2025-12-31. I’ll go on when it ends, so you can close this tab.</p>
+<p style="margin:0;color:var(--muted)"><span aria-hidden="true">■</span> Stopped waiting for 1 backtest.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{k.tail}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:8px">
+<sc-if value="{{k.wake}}" hint-placeholder-val="{{false}}"><p style="margin:0;font-size:12px;color:var(--muted)">The assistant went on by itself · 17:20</p></sc-if>
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">{{k.tailText}}</p>
+</div>
+</sc-if>
+
+<sc-if value="{{k.strip}}" hint-placeholder-val="{{false}}">
+<p role="status" class="nt-strip" style="align-items:flex-start"><span aria-hidden="true">⚠</span><span style="flex:1">{{k.stripText}}</span><span style="font-size:11px">{{k.time}}</span></p>
+</sc-if>
+
+<sc-if value="{{k.ended}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-direction:column">
+<button class="nt-row" style="height:{{rowH}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg><span aria-hidden="true">✓</span><span style="font-family:'Geist Mono',monospace;font-size:{{monoFs}};color:var(--fg)">code_execution</span><span>finished</span><span>· 5 calls to our tools</span></button>
+</div>
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">{{k.endedText}}</p>
+<p class="nt-strip"><span aria-hidden="true">⚠</span><span style="flex:1">{{k.endLine}}</span></p>
+</div>
+</sc-if>
+
+<sc-if value="{{k.composer}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:6px">
+<dc-import name="Composer" theme="{{theme}}" phone="{{phone}}" text="Now try fast 25 and slow 60 on the same period." hint-size="720px,96px"></dc-import>
+<p role="alert" style="margin:0;color:var(--warn);font-size:12px"><span aria-hidden="true">⚠</span> Your monthly budget is used up: 200.31 of 200.00 USD. It resets on 2027-01-01 at 02:00 (UTC+02:00). Your message stays here.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{k.compaction}}" hint-placeholder-val="{{false}}">
+<div style="display:flex;flex-direction:column;gap:{{gap}}">
+<p style="margin:0;font-size:{{proseFs}};line-height:{{proseLh}}">So far fast 20 with slow 50 leads in-sample, and its neighbours hold up too. The out-of-sample run comes next.</p>
+<div role="separator" aria-label="The assistant sees the messages above as a summary" style="display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px">
+<span style="flex:1;border-top:1px solid var(--border2)"></span><span style="text-align:center">The assistant sees the messages above as a summary · 16:40</span><span style="flex:1;border-top:1px solid var(--border2)"></span>
+</div>
+<div class="nt-mine" style="font-size:{{proseFs}};line-height:{{proseLh}}">Before that, how many trades did fast 15 make in-sample?</div>
+</div>
+</sc-if>
+
+<sc-if value="{{k.toolong}}" hint-placeholder-val="{{false}}">
+<p class="nt-strip"><span aria-hidden="true">⚠</span><span style="flex:1">This chat is too long for the model, even with its older messages summarised.</span><a href="#" style="color:var(--warn);text-decoration:underline;text-underline-offset:2px">Start a new chat</a></p>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"kind":{"editor":"enum","options":["waiting","stopped","paused","budget80","budgetout","budgetend","rounds","wakebudget","compaction","toolong"],"default":"waiting"},"phone":{"editor":"boolean","default":false},"$preview":{"width":768,"height":420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const L = '--surface:#ffffff;--s2:#f1f3f5;--border:#e3e6ea;--border2:#cfd4da;--fg:#16181d;--muted:#5f6672;--primary:#16181d;--pf:#ffffff;--warn:#8a6100;--warnbg:#fff6dc;--err:#b42318;--errbg:#fdecea';
+    const D = '--surface:#111316;--s2:#181b1f;--border:#24282e;--border2:#333941;--fg:#e6e8eb;--muted:#9aa1ab;--primary:#e6e8eb;--pf:#111316;--warn:#e0b341;--warnbg:#2a2310;--err:#f97066;--errbg:#2c1513';
+    const phone = !!this.props.phone;
+    const theme = this.props.theme || 'light';
+    const kind = this.props.kind || 'waiting';
+    const reset = 'It resets on 2027-01-01 at 02:00 (UTC+02:00).';
+    const K = {
+      waiting: { waiting: true },
+      stopped: { stopped: true },
+      paused: { tail: true, wake: true, tailText: 'None of these six beat fast 20 with slow 50 either. I’ve started six more around it and will go on when they end.', strip: true, stripText: 'Paused after 50 replies in a row on its own. It no longer waits for its backtests; write to it to go on.', time: '17:20' },
+      budget80: { tail: true, tailText: 'Fast 20 with slow 50 holds up out of sample: profit factor 1.31 against 1.58 in-sample.', strip: true, stripText: `80% of your monthly budget is used: 161.20 of 200.00 USD. ${reset}`, time: '16:05' },
+      budgetout: { composer: true },
+      budgetend: { ended: true, endedText: 'Four of the six configs are in. So far fast 20 with slow 50 leads, and I was about to check its', endLine: `Ended: your monthly budget is used up, 201.12 of 200.00 USD. ${reset}` },
+      rounds: { ended: true, endedText: 'I’ve read 480 of the 512 trade pages so far; the losing streaks cluster in the first hour of the London session, and', endLine: 'Stopped at the safety limit of 500 tool rounds.' },
+      wakebudget: { strip: true, stripText: `The 6 backtests it was waiting for ended, but your monthly budget is used up, so the assistant did not go on. ${reset}`, time: '18:02' },
+      compaction: { compaction: true },
+      toolong: { toolong: true },
+    };
+    return {
+      vars: theme === 'dark' ? D : L, theme, phone, k: K[kind] || K.waiting,
+      w: phone ? '390px' : '768px', pad: phone ? '16px 12px' : '20px 24px', gap: phone ? '20px' : '24px',
+      fs: phone ? '15px' : '13px', proseFs: phone ? '15px' : '14px', proseLh: phone ? '1.5' : '1.55', inputFs: phone ? '16px' : '14px',
+      rowH: phone ? '44px' : '28px', monoFs: phone ? '13px' : '12px', btnH: phone ? '44px' : '32px',
+    };
+  }
+}
+</script>
+</body>
+</html>

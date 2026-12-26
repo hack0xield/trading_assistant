@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backtest result card · round 2 states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:1440px;font-family:'Geist',system-ui,sans-serif;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;display:flex;flex-direction:column">
+<div style="display:flex">
+<header style="width:720px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:40px 64px 8px;display:flex;flex-direction:column;gap:6px">
+<h1 style="margin:0;font-size:20px;font-weight:600">Backtest result card · round 2 states</h1>
+<p style="margin:0;color:#5f6672">Three more endings of a job (<span style="font-family:'Geist Mono',monospace;font-size:12px">A1-backtests-in-chat</span> AC-9, AC-16, AC-17), built from the same parts as round 1. Each still shows the head, the tier and the job or run ID; only a card with a run has <span style="font-weight:500">Open run ›</span>.</p>
+</header>
+<div style="width:720px;background:#0b0c0e"></div>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+<div style="display:flex">
+<section style="width:720px;box-sizing:border-box;background:#f7f8fa;color:#16181d;padding:24px 64px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#5f6672">{{r.label}}</h2>
+<dc-import name="ResultCard" theme="light" state="{{r.key}}" phone="{{r.phone}}" hint-size="560px,280px"></dc-import>
+</section>
+<section style="width:720px;box-sizing:border-box;background:#0b0c0e;color:#e6e8eb;padding:24px 64px 8px;display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:500;color:#9aa1ab">{{r.label}} · dark</h2>
+<dc-import name="ResultCard" theme="dark" state="{{r.key}}" phone="{{r.phone}}" hint-size="560px,280px"></dc-import>
+</section>
+</div>
+</sc-for>
+<div style="display:flex">
+<div style="width:720px;height:40px;background:#f7f8fa"></div><div style="width:720px;height:40px;background:#0b0c0e"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { rows: [
+      { key: 'cancelled', phone: false, label: '■ Cancelled · neutral, like Stopped; no figures, no run link (AC-17)' },
+      { key: 'unread', phone: false, label: '✓ Done, figures could not be read · warning strip with the reason; the run ID and link stay (AC-16)' },
+      { key: 'timeout', phone: false, label: '✕ Failed · timeout: the job’s error and code, as any failed job (AC-9, AC-17)' },
+      { key: 'unread', phone: true, label: 'Phone · figures could not be read, 44 px link' },
+    ] };
+  }
+}
+</script>
+</body>
+</html>
