@@ -1,6 +1,6 @@
 # A1: behaviour evals: fixed conversations graded for numbers, language, tone and isolation
 
-- Status: draft
+- Status: approved
 - Stage: `A1.4` (block 6 of `assistant/main-spec`) — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its last part, "the A1.4 evals pass against the server deploy" (AC-29).
 - Sources: founder interview (2026-12-27; all **[P]** answers accepted, with changes: checks in code where they can be, the judge on OpenRouter and configurable, run once by the agent after implementing, no `--no-judge`); `roadmap-assistant.md` A1.4 and the A1 "Done when"; BIZ-1.2, BIZ-2.2.9, BIZ-2.2.13, BIZ-3.5, BIZ-5.6, BIZ-10.5; BTS-1.1; ARCH-7.3; `assistant/main-spec` 2.4, 2.9, 4.8.1, 4.8.3, block 6, D-10, D-12, D-13, D-14; `A0-runtime` AC-13, AC-29, AC-34, AC-42, 6.9, D-5, D-6, D-7; `A1-settings` AC-2, AC-11, AC-28, 3.8, 6.3; `A1-backtests-in-chat` AC-5, AC-6, AC-23, AC-27, AC-37; `A1-runtime-limits` D-2; `A1-autonomous-analysis` D-6; `assistant/instructions/assistant.md`; `assistant/INSIGHTS.md`
 - Supersedes: — (narrows `A0-runtime` D-5, see D-2)
