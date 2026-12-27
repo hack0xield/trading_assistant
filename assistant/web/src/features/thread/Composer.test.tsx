@@ -126,3 +126,38 @@ test("cr_ac31_ while a reply is written the box is locked and Stop replaces Send
   expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Stop" })).toHaveTextContent("■Stop");
 });
+
+const BUDGET = {
+  code: "budget_used_up",
+  spend_usd: "200.31",
+  budget_usd: "200.00",
+  resets_at: "2027-01-01T00:00:00.000Z",
+};
+const overBudget = () => Response.json(BUDGET, { status: 402 });
+const BUDGET_LINE =
+  "⚠ Your monthly budget is used up: 200.31 of 200.00 USD. It resets on 2027-01-01 at 00:00 (UTC+00:00). Your message stays here.";
+
+test("rl_ac9_ rl_ac13_ a send over the budget keeps the message, warns and leaves Send on", async () => {
+  const posted = open([], overBudget);
+  type("Fast 25?");
+
+  fireEvent.click(sendButton());
+
+  const line = await screen.findByRole("alert");
+  expect(line).toHaveTextContent(BUDGET_LINE);
+  expect(line).toHaveClass("text-warning");
+  await vi.waitFor(() => expect(input().value).toBe("Fast 25?"));
+  expect(sendButton()).toBeEnabled();
+  expect(posted()).toBe(1);
+
+  fireEvent.click(sendButton());
+  await vi.waitFor(() => expect(posted()).toBe(2));
+});
+
+test("rl_ac9_ a retry over the budget says the same", async () => {
+  open([message("q", "user", "complete"), message("r", "assistant", "failed")], overBudget);
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(BUDGET_LINE);
+});

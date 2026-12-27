@@ -1,8 +1,8 @@
 # A1: runtime limits: a budget per trader, a high round ceiling and long chats
 
-- Status: draft
+- Status: done
 - Stage: `A1.6` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its budget part (AC-20).
-- Sources: founder's direction and interview (2026-12-26: the assistant behaves like standard Claude, with as few limits as possible); `roadmap-assistant.md` A1.6; BIZ-1.7, BIZ-10.1, BIZ-10.6; ARCH-1.3, ARCH-7.1; `assistant/main-spec` 2.6, 2.8, 3.5.5, D-13; `A0-runtime` AC-18, AC-19, AC-22, AC-23, AC-25–AC-30, AC-43, 3.6, 3.8, D-7; Anthropic docs "Compaction overview" and "Compaction at a token threshold" (read 2026-12-26)
+- Sources: founder's direction and interview (2026-12-26: the assistant behaves like standard Claude, with as few limits as possible; 2026-12-27: all **[P]** answers accepted); `roadmap-assistant.md` A1.6; BIZ-1.7, BIZ-10.1, BIZ-10.6; ARCH-1.3, ARCH-7.1; `assistant/main-spec` 2.6, 2.8, 3.5.5, D-13; `A0-runtime` AC-18, AC-19, AC-22, AC-23, AC-25–AC-30, AC-43, 3.6, 3.8, D-7; `A1-settings` AC-14; `A1-chat-restyle` AC-19; `assistant/web/DESIGN.md` (How a reply ended, Notices in the thread, Compaction marker, Composer refusals; artboard NoticeStates; chat design round 2, approved 2026-12-26); Anthropic docs "Compaction overview" and "Compaction at a token threshold" (read 2026-12-26, rechecked 2026-12-27)
 - Supersedes: `A0-runtime` AC-22 (20 tool rounds), AC-23 (a chat too long for the context window), non-goals 3.6 (per-trader caps) and 3.8 (compaction), and D-7's "per-trader caps come later" (D-1, D-3)
 
 ## 1. Problem and motivation
@@ -28,6 +28,8 @@
 - 3.5 Container hours of code execution in the budget — `A1-autonomous-analysis` D-5.
 - 3.6 A cap on backtest jobs per trader — B5.7; `backtester`'s queue is the limit meanwhile (`A1-backtests-in-chat` AC-9).
 - 3.7 Clearing old tool results from the model's view (context editing) — compaction (D-3) already keeps a chat inside the window.
+- 3.8 Showing a chat's summary to the trader — it is written for the model; the marker of AC-15 says which turns reach the model as a summary (founder, 2026-12-27).
+- 3.9 Telling the trader the budget is used up before they send — the refusal on send says it (AC-9), and Send stays on so a raised budget works at once (AC-13) (founder, 2026-12-27).
 
 ## 4. User stories
 
@@ -50,12 +52,13 @@
 - **AC-5** WHERE a trader has no budget of their own, the service shall use `TRADER_MONTHLY_BUDGET_USD` from the target file; each `deploy/targets/*.env.example` shall list it, with `200` **[P]** in the server example.
 - **AC-6** IF the trader ID is unknown, or the amount is neither `default` nor a number from 0 with at most two decimals, THEN `asst trader set-budget` shall exit 1 with a message that names the problem, and store nothing.
 - **AC-7** IF `TRADER_MONTHLY_BUDGET_USD` is missing or not a number from 0, THEN the service shall not start, and its log shall name the setting.
-- **AC-8** The service shall count a trader's spend in a month as the sum of the costs of that trader's ledger entries whose time falls in that calendar month in UTC, of every purpose, an incomplete entry (`A0-runtime` AC-43) counting the cost it holds. (covers `BIZ-10.6`)
-- **AC-9** WHILE a trader's spend in the current month is at or above their budget, WHEN the trader sends a message or a retry, the service shall start no model call and store nothing, and the chat app shall keep the message in the composer and say that the monthly budget is used up, with the spend, the budget and the day it resets (the first day of the next month, UTC).
-- **AC-10** WHILE a reply is being written, IF a model call of that reply ends with the trader's spend at or above the budget, THEN the service shall start no further model call in that reply and end it with a notice that the monthly budget is used up, with the spend, the budget and the day it resets.
-- **AC-11** WHEN a model call ends and moves a trader's spend in the current month from below 80 % **[P]** of their budget to at or above it, the service shall add a notice to that call's chat saying that 80 % of the monthly budget is used, with the spend, the budget and the day it resets, at most once per trader per month.
+- **AC-8** The service shall count a trader's spend in a month as the sum of the costs of that trader's ledger entries of every purpose whose call started in that calendar month in UTC, an incomplete entry (`A0-runtime` AC-43) counting the cost it holds; the start time is the one `asst usage` (`A0-runtime` AC-30) uses to place a call on a day, so the month's spend equals the total of `asst usage --from <first day> --to <last day>` for that month. (covers `BIZ-10.6`)
+- **AC-9** WHILE a trader's spend in the current month is at or above their budget, WHEN the trader sends a message or a retry, the service shall start no model call and store nothing, and the chat app shall keep the message in the composer and say that the monthly budget is used up, with the spend, the budget and the moment it resets (00:00 UTC on the first day of the next month, shown in the trader's time zone as `A1-settings` AC-14 says).
+- **AC-10** WHILE a reply is being written, IF a model call of that reply ends with the trader's spend at or above the budget, THEN the service shall start no further model call in that reply and end it with a notice that the monthly budget is used up, with the spend, the budget and the moment it resets (AC-9).
+- **AC-11** WHEN a model call of purpose `chat` ends with the trader's spend in the current month at or above 80 % **[P]** of their budget and below the budget, and the trader has had no such notice this month, the service shall add a notice to that call's chat saying that 80 % of the monthly budget is used, with the spend, the budget and the moment it resets (AC-9).
 - **AC-12** The service shall start model calls whose purpose is not `chat` whatever the trader's spend, and count their cost in the spend. (covers `BIZ-10.6`, `A0-runtime` D-7)
 - **AC-13** WHEN the admin raises a trader's budget above their spend, the service shall answer the trader's next message with a reply, with no restart of the service.
+- **AC-22** WHEN the budget has ended a reply (AC-10), the chat app shall show no Retry on that reply.
 
 ### Long chats
 
@@ -64,7 +67,7 @@
 - **AC-16** WHEN a message is sent in a chat that has a summary, the service's model request shall hold that summary and the turns after it, not the summarised turns, also after a restart or redeploy of the service.
 - **AC-17** WHEN a model call summarises turns, the service shall record in its ledger entry the tokens and the cost of writing the summary.
 - **AC-18** IF a chat still does not fit the model's context window after its older turns are summarised, THEN the chat app shall tell the trader to start a new chat, and the service shall not shorten what the model sees in any other way.
-- **AC-21** IF the provider returns an empty summary, THEN the service shall keep the chat's turns as they were, log the failure with the chat ID, and try again at the chat's next model request; a chat that then no longer fits is handled as AC-18 says.
+- **AC-21** IF the provider returns no usable summary (an empty one, one cut off at the output limit, or a refusal in its place), THEN the service shall keep the chat's turns as they were, log the failure with the chat ID, and try again at the chat's next model request; a chat that then no longer fits is handled as AC-18 says.
 - **AC-19** WHERE `MODEL_PROVIDER` is `openrouter`, IF a chat no longer fits the model's context window, THEN the service shall handle it as `A0-runtime` AC-23 says.
 
 ### Server
@@ -75,14 +78,17 @@
 
 - 6.1 A budget set below the trader's current spend → the next message is refused (AC-9); a reply already running ends after its current call (AC-10).
 - 6.2 A budget of 0 → every chat message is refused; alerts, briefs and warnings still go (AC-12).
-- 6.3 A new month starts during a reply → calls recorded after midnight UTC count in the new month (AC-8).
+- 6.3 A new month starts during a reply → calls that start after midnight UTC count in the new month; a call that started before midnight counts in the old one, even if it ends after (AC-8).
 - 6.4 Two chats of one trader reply at once near the budget → each ends after its current call (AC-10); the spend may pass the budget by those calls' cost.
 - 6.5 A ledger write fails (`A0-runtime` 6.6) → that call's cost is missing from the spend; the error is logged.
 - 6.6 On `local` with OpenRouter, an entry with no reported cost (`A0-runtime` 6.9) adds nothing to the spend.
 - 6.7 A reply of many rounds on an expensive model → the budget, not the ceiling, ends it (AC-10).
 - 6.8 Report-backs and other notices in the summarised part → they reach the model inside the summary (AC-16).
 - 6.9 The trader opens a chat whose summary was made in another tab → the notice of AC-15 shows after a reload.
-- 6.10 Anthropic's compaction may return an empty summary when the request defines tools, as every chat request does (Anthropic docs "Compaction at a token threshold", read 2026-12-26) → AC-21.
+- 6.10 Anthropic's compaction may return an empty summary when the request defines tools, as every chat request does, and a summary can be cut off at the request's output limit (Anthropic docs "Compaction at a token threshold", read 2026-12-26, rechecked 2026-12-27) → AC-21.
+- 6.11 The 80 % mark is crossed by a call with no chat (an eval now, alerts and briefs later) → the trader's next chat call gets the notice (AC-11).
+- 6.12 One call takes the spend from below 80 % to the budget or past it → no 80 % notice that month; the trader reads the budget notice of AC-10 or the refusal of AC-9.
+- 6.13 The admin raises the budget after it ended a reply → the ended reply has no Retry (AC-22); the trader sends a new message (AC-13).
 
 ## 7. Non-functional requirements
 

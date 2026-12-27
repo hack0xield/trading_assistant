@@ -107,7 +107,13 @@ def reply(tmp_path: Path, server: Server) -> tuple[Store, str]:
 
     async def send() -> str:
         chats = ChatService(
-            store, server.model(), "Be brief.", {}, lambda: NOW, lambda: f"id{next(ids)}"
+            store,
+            server.model(),
+            "Be brief.",
+            {},
+            lambda: NOW,
+            lambda: f"id{next(ids)}",
+            budget_default=Decimal(200),
         )
         sent = chats.send("ann", None, "hi", NOW)
         chats.start(sent.reply.id)

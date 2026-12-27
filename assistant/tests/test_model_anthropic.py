@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import httpx2
@@ -26,6 +27,7 @@ from assistant.app.ports import (
     Usage,
 )
 from assistant.domain.usage import Purpose, parse_models
+from assistant.entrypoints.api import create_app
 
 PROJECT = Path(__file__).resolve().parent.parent
 DATA = Path(__file__).resolve().parent / "data" / "anthropic"
@@ -89,13 +91,20 @@ def run(
     return asyncio.run(call()), sent
 
 
-def test_the_request_streams_with_adaptive_thinking_and_the_cache_marker() -> None:
+def test_rl_ac14_the_request_streams_with_compaction_adaptive_thinking_and_the_cache_marker() -> (
+    None
+):
     _, [sent] = run(recorded("text"))
 
     assert str(sent.url) == "https://api.anthropic.com/v1/messages"
     assert sent.headers["authorization"] == "Bearer test-key"  # as SDK 2.x sends a key
-    assert "anthropic-beta" not in sent.headers
+    assert sent.headers["anthropic-beta"] == "compact-2026-01-12"
     assert json.loads(sent.content) == {
+        "context_management": {
+            "edits": [
+                {"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 150000}}
+            ]
+        },
         "model": "claude-sonnet-5-6",
         "max_tokens": 64000,
         "stream": True,
@@ -282,6 +291,7 @@ def test_a_chats_second_message_reads_the_prompt_cache(tmp_path: Path) -> None:
             models,
             lambda: datetime.now(UTC),
             lambda: f"id{next(ids)}",
+            budget_default=Decimal(200),
         )
         chat_id = None
         for text in ["Say hello.", "Say goodbye."]:
@@ -304,3 +314,183 @@ def test_st_ac10_the_traders_part_is_a_second_system_block_after_the_shared_one(
     shared, own = json.loads(sent.content)["system"]
     assert (shared["text"], shared["cache_control"]) == ("Be brief.", {"type": "ephemeral"})
     assert own == {"type": "text", "text": "Language: ru"}
+
+
+# Long chats (`A1-runtime-limits` AC-14, AC-17, AC-18, AC-21)
+
+SUMMARY = "<summary>The trader backtests run r_1 at 1.25 profit factor.</summary>"
+
+
+def sse(*events: dict) -> httpx2.Response:
+    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": "req_011"},
+        content=body.encode(),
+    )
+
+
+def summarised(content: str | None, stop: str = "end_turn", text: str | None = "Go on.") -> list:
+    """A streamed turn that opens with a `compaction` block, as the API streams one: a start,
+    one delta with the whole summary, a stop (Anthropic docs, "Streaming")."""
+    events: list[dict] = [
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_02",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-5-6",
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": 900,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1,
+                },
+            },
+        },
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "compaction", "content": None},
+        },
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "compaction_delta", "content": content},
+        },
+        {"type": "content_block_stop", "index": 0},
+    ]
+    if text is not None:
+        events += [
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "text", "text": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "text_delta", "text": text},
+            },
+            {"type": "content_block_stop", "index": 1},
+        ]
+    iterations = [
+        {
+            "type": "compaction",
+            "input_tokens": 180000,
+            "output_tokens": 3500,
+            "cache_read_input_tokens": 100,
+            "cache_creation_input_tokens": 0,
+        },
+        {
+            "type": "message",
+            "input_tokens": 900,
+            "output_tokens": 20,
+            "cache_read_input_tokens": 2048,
+            "cache_creation_input_tokens": 300,
+        },
+    ]
+    events += [
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop, "stop_sequence": None},
+            "usage": {
+                "input_tokens": 900,
+                "output_tokens": 20,
+                "cache_read_input_tokens": 2048,
+                "cache_creation_input_tokens": 300,
+                "iterations": iterations,
+            },
+        },
+        {"type": "message_stop"},
+    ]
+    return events
+
+
+def test_rl_ac14_the_summary_goes_with_our_own_prompt() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        sent.append(req)
+        return recorded("text")
+
+    async def call() -> None:
+        model = AnthropicModel(
+            "test-key",
+            "claude-sonnet-5-6",
+            httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+            summary_prompt="Summarise; call no tools.",
+        )
+        async for _ in model.stream(request()):
+            pass
+
+    asyncio.run(call())
+
+    assert json.loads(sent[0].content)["context_management"] == {
+        "edits": [
+            {
+                "type": "compact_20260112",
+                "trigger": {"type": "input_tokens", "value": 150000},
+                "instructions": "Summarise; call no tools.",
+            }
+        ]
+    }
+
+
+def test_rl_ac14_the_service_summarises_with_the_prompt_of_its_instructions_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in {
+        "MODEL_PROVIDER": "anthropic",
+        "MODEL": "claude-sonnet-5-6",
+        "ANTHROPIC_API_KEY": "dummy-key",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    app = create_app(db_path=tmp_path / "db.sqlite3")
+
+    prompt = (PROJECT / "instructions" / "compaction.md").read_text(encoding="utf-8")
+    assert app.state.chats.model.summary_prompt == prompt
+    assert "Do not call any tools" in prompt  # spec 6.10
+
+
+def test_rl_ac17_a_summarys_tokens_are_counted_and_its_block_stays_in_the_turn() -> None:
+    events, _ = run(sse(*summarised(SUMMARY)))
+
+    usage = [e for e in events if isinstance(e, Usage)]
+    assert usage[-1] == Usage(180900, 3520, 2148, 300, None, True, 180000, 3500)
+    assert events[-1] == TurnEnd(
+        "end_turn",
+        "req_011",
+        [
+            {"type": "compaction", "content": SUMMARY, "encrypted_content": None},
+            {"type": "text", "text": "Go on."},
+        ],
+    )
+
+
+def test_rl_ac17_a_call_with_no_summary_reports_no_summary_tokens() -> None:
+    events, _ = run(recorded("text"))
+
+    assert [e for e in events if isinstance(e, Usage)][-1].summary_input is None
+
+
+def test_rl_ac21_a_compaction_block_with_no_summary_stays_in_the_turn_as_sent() -> None:
+    events, _ = run(sse(*summarised(None)))
+
+    assert isinstance(events[-1], TurnEnd)
+    assert events[-1].raw_content[0] == {
+        "type": "compaction",
+        "content": None,
+        "encrypted_content": None,
+    }
+
+
+def test_rl_ac18_a_chat_that_still_does_not_fit_after_its_summary_fails_as_too_long() -> None:
+    events, _ = run(sse(*summarised(None, stop="model_context_window_exceeded", text=None)))
+
+    assert events[-1] == ModelFailed("too_long", "req_011")

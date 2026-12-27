@@ -15,6 +15,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Backtests in chat: `backtester` tools, result cards, report-backs | [A1-backtests-in-chat](../docs/specs/assistant/A1-backtests-in-chat/spec.md) |
 | Settings: the trader's profile, own instructions, model and effort picker | [A1-settings](../docs/specs/assistant/A1-settings/spec.md) |
 | Chat restyle: block 1's screens to the approved chat design | [A1-chat-restyle](../docs/specs/assistant/A1-chat-restyle/spec.md) |
+| Runtime limits: monthly budget per trader, 500-round ceiling, compaction of long chats | [A1-runtime-limits](../docs/specs/assistant/A1-runtime-limits/spec.md) |
 
 ## API
 
@@ -35,7 +36,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
 - Chat app, in `web/`: `npm run dev` (proxies `/api` with the `Origin` of `CHAT_BASE_URL` from the shell, default `http://localhost:8100`) · `npm run check` · `npm run build` · `npm run e2e` (browser tests on the built app; screenshots in `web/e2e/screenshots/`)
 - Admin (run on a target with `./asst.sh <target> …`):
   - `asst version` prints the deployed version
-  - `asst trader add <id>`, `asst trader set-password <id>` (asks for the password twice; ends the trader's sessions), `asst trader set-user-profile <id> <profile-id>`
+  - `asst trader add <id>`, `asst trader set-password <id>` (asks for the password twice; ends the trader's sessions), `asst trader set-user-profile <id> <profile-id>`, `asst trader set-budget <id> <usd|default>` (the trader's monthly budget; prints this month's spend)
   - `asst usage --from YYYY-MM-DD --to YYYY-MM-DD` sums the usage ledger per trader and purpose
   - `asst notify <trader-id> <text>` adds a notice to the trader's latest chat
   - `asst account list` lists the MT5 accounts on our Myfxbook login; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only ([guide](../docs/guides/account-source.md))
@@ -48,7 +49,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
 
 | Script | What it does |
 |---|---|
-| `./deploy.sh <target>` | Builds the image on the target's daemon, starts the services, waits until they are healthy, runs `asst isolation-check`, prunes old images and prints the status. A failed isolation check exits non-zero and leaves the new version up. A target other than `local` needs a clean git tree. It refuses, before any change, a target file without `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL` or the provider's key, and `MODEL_PROVIDER=openrouter` on any target but `local`. |
+| `./deploy.sh <target>` | Builds the image on the target's daemon, starts the services, waits until they are healthy, runs `asst isolation-check`, prunes old images and prints the status. A failed isolation check exits non-zero and leaves the new version up. A target other than `local` needs a clean git tree. It refuses, before any change, a target file without `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL`, `TRADER_MONTHLY_BUDGET_USD` or the provider's key, and `MODEL_PROVIDER=openrouter` on any target but `local`. |
 | `./status.sh <target>` | Image tag, service state and health, `/api/health`, start times, disk use, last backup, last calendar fetch. Exits 1 unless every service is healthy. |
 | `./logs.sh <target> [service] [--since 1h]` | The last 200 log lines, then follows. |
 | `./stop.sh <target>` | Stops every container of the project. Data stays. |
@@ -69,7 +70,8 @@ Copy `deploy/targets/<target>.env.example` to `<target>.env` and `chmod 600` it.
 | `CHAT_BASE_URL` | The chat's public address. Every `POST` must come from its origin, and the session cookie is `Secure` when it is HTTPS. |
 | `MODEL_PROVIDER` | `anthropic`, or `openrouter` on `local` only. |
 | `MODEL` | The default model ID, e.g. `claude-sonnet-5-6`; a trader's own choice overrides it. An Anthropic model needs a row in `config/prices.json`: `"<model ID>": {"name", "efforts", "input", "output", "cache_read", "cache_write"}`, prices in USD per million tokens; its rows are the chat's model menu, `efforts` its effort menu. |
-| `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The chosen provider's key. Compose reads these and the three above only from the target file, never from the deploying shell. |
+| `TRADER_MONTHLY_BUDGET_USD` | The default monthly budget per trader in USD, e.g. `200`; `asst trader set-budget` overrides it per trader. Required: the service and `deploy.sh` refuse to start without it. |
+| `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The chosen provider's key. Compose reads these, `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL` and `TRADER_MONTHLY_BUDGET_USD` only from the target file, never from the deploying shell. |
 | `BACKUP_DIR` | Folder on the target host for the backup repository, outside the Docker volumes; empty turns backups off. Give each project its own folder and password: each job's retention prunes every snapshot in its repository. |
 | `MYFXBOOK_EMAIL`, `MYFXBOOK_PASSWORD` | Our Myfxbook login for `asst account`; empty, only those commands fail. Single-quote the password: compose reads a `$` in an unquoted value as a variable. |
 | `RESTIC_PASSWORD` | The repository's password; required with `BACKUP_DIR`. Keep a copy off the server: without it the backups cannot be read. |

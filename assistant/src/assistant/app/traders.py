@@ -1,4 +1,5 @@
-"""Traders, their logins and sessions, and what they used (`A0-runtime` AC-1–AC-8, AC-30, AC-36).
+"""Traders, their logins and sessions, and what they used (`A0-runtime` AC-1–AC-8, AC-30, AC-36),
+and their budgets (`A1-runtime-limits`).
 
 The caller passes the time, the session token and the password salt in.
 """
@@ -13,6 +14,7 @@ from hashlib import sha256
 from typing import Literal
 
 from assistant.app.ports import Store
+from assistant.domain.budget import Budget, month_start, parse_usd, resets_at
 from assistant.domain.passwords import Scrypt
 from assistant.domain.traders import MIN_PASSWORD, TRADER_ID
 from assistant.domain.usage import UsageEntry
@@ -70,6 +72,28 @@ def set_user_profile(store: Store, trader_id: str, user_profile_id: str) -> None
         raise TraderError("a user profile ID starts with uprof_")
     check_trader(store, trader_id)
     store.set_user_profile(trader_id, user_profile_id)
+
+
+def read_budget(store: Store, trader_id: str, default: Decimal, now: datetime) -> Budget:
+    """The trader's spend in `now`'s month against their own budget, else `default`."""
+    own = store.budget(trader_id)
+    reset = resets_at(now)
+    spend = store.spend(trader_id, month_start(now), reset)
+    return Budget(spend, default if own is None else own, reset)
+
+
+def set_budget(
+    store: Store, trader_id: str, amount: str, default: Decimal, now: datetime
+) -> tuple[Budget, bool]:
+    """`amount` is USD, or `default` to remove the trader's own budget (AC-3, AC-4). Returns the
+    budget that now applies and whether it is the trader's own."""
+    check_trader(store, trader_id)
+    try:
+        own = None if amount == "default" else parse_usd(amount)
+    except ValueError as e:
+        raise TraderError(f"the budget must be `default` or an amount: {e}") from e
+    store.set_budget(trader_id, own, now)
+    return read_budget(store, trader_id, default, now), own is not None
 
 
 def _locked(failures: list[datetime], now: datetime) -> bool:

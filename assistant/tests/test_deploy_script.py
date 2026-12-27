@@ -386,3 +386,23 @@ def test_ac13_a_line_left_out_counts_as_missing(project: Path) -> None:
     assert result.returncode == 1
     assert "MODEL is missing or empty" in result.stderr
     assert calls == []
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
+@pytest.mark.parametrize("value", ["", '""', None], ids=["empty", "quotes", "no-line"])
+def test_rl_ac7_a_missing_default_budget_stops_before_anything_changes(
+    project: Path, target: str, value: str | None
+) -> None:
+    if value is None:
+        path = project / f"deploy/targets/{target}.env"
+        lines = path.read_text().splitlines()
+        kept = [x for x in lines if not x.startswith("TRADER_MONTHLY_BUDGET_USD=")]
+        path.write_text("\n".join(kept) + "\n")
+    else:
+        set_target(project, target, TRADER_MONTHLY_BUDGET_USD=value)
+
+    result, calls = deploy(project, target, TRADER_MONTHLY_BUDGET_USD="200")
+
+    assert result.returncode == 1
+    assert "TRADER_MONTHLY_BUDGET_USD is missing or empty" in result.stderr
+    assert calls == []

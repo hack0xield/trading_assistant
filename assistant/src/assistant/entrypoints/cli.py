@@ -19,17 +19,19 @@ from assistant.app.traders import (
     add_trader,
     check_new_trader,
     check_trader,
+    set_budget,
     set_password,
     set_user_profile,
     usage_report,
 )
+from assistant.domain.budget import month_start, usd
 from assistant.domain.calendar import Impact
 from assistant.domain.passwords import SALT_BYTES, Scrypt
 from assistant.entrypoints import account_cli
 from assistant.entrypoints import calendar as calendar_cli
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.isolation import IsolationError, check_isolation
-from assistant.entrypoints.settings import Settings
+from assistant.entrypoints.settings import Settings, SettingsError
 
 USAGE_COLUMNS = (
     "trader purpose calls incomplete input output cache_read cache_write cost_usd".split()
@@ -47,11 +49,14 @@ def _parser() -> argparse.ArgumentParser:
         ("add", "create a trader; asks for the password"),
         ("set-password", "replace the password and end the trader's sessions"),
         ("set-user-profile", "store the trader's Anthropic user profile ID"),
+        ("set-budget", "set the trader's monthly budget, or go back to the default"),
     ]:
         action = actions.add_parser(name, help=help_text)
         action.add_argument("trader_id")
         if name == "set-user-profile":
             action.add_argument("user_profile_id")
+        if name == "set-budget":
+            action.add_argument("amount", metavar="usd|default")
 
     usage = commands.add_parser("usage", help="model calls and cost per trader and purpose")
     for flag, dest in [("--from", "first_day"), ("--to", "last_day")]:
@@ -96,6 +101,15 @@ def _new_password() -> str:
     if getpass.getpass("Repeat password: ") != password:
         raise TraderError("the two passwords differ")
     return password
+
+
+def _set_budget(args: argparse.Namespace, settings: Settings, store: Store) -> None:
+    now = datetime.now(UTC)
+    state, own = set_budget(store, args.trader_id, args.amount, settings.budget_default(), now)
+    print(
+        f"{args.trader_id}: spent {usd(state.spend)} of {usd(state.budget)} USD in "
+        f"{month_start(now):%Y-%m} (UTC), {'own' if own else 'default'} budget"
+    )
 
 
 def _trader(args: argparse.Namespace, store: Store, passwords: Scrypt) -> None:
@@ -191,12 +205,14 @@ def main(
             _notify(args, store)
         elif args.command == "isolation-check":
             _isolation_check(args.url, settings, store, passwords or Scrypt())
+        elif args.command == "trader" and args.action == "set-budget":
+            _set_budget(args, settings, store)
         else:
             _trader(args, store, passwords or Scrypt())
     except IsolationError as e:
         print(f"asst: isolation check failed: {e}", file=sys.stderr)
         return 1
-    except (TraderError, StoreError) as e:
+    except (TraderError, StoreError, SettingsError) as e:
         print(f"asst: {e}", file=sys.stderr)
         return 1
     except (EOFError, KeyboardInterrupt):

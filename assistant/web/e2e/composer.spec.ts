@@ -150,3 +150,36 @@ test("cr_ac31_ while a reply is written: the box locked, Stop for Send", async (
   await expect(stop).toHaveCSS("border-top-color", c["border-strong"]);
   await shot(page, "composer-writing");
 });
+
+test("rl_ac9_ rl_ac13_ a send over the budget: the text stays, Send stays on", async ({
+  page,
+}, testInfo) => {
+  const c = theme(isDark(testInfo));
+  await mockApi(page, signedIn([message("q", "user", "complete")]));
+  await page.route(
+    (url) => url.pathname === "/api/chats/c1/messages",
+    (route) =>
+      route.fulfill({
+        status: 402,
+        json: {
+          code: "budget_used_up",
+          spend_usd: "200.31",
+          budget_usd: "200.00",
+          resets_at: "2027-01-01T00:00:00.000Z",
+        },
+      }),
+  );
+  await page.goto("/chats/c1");
+  await input(page).fill("Now try fast 25 and slow 60 on the same period.");
+
+  await send(page).click();
+
+  const line = page.getByRole("alert");
+  await expect(line).toHaveText(
+    "⚠ Your monthly budget is used up: 200.31 of 200.00 USD. It resets on 2027-01-01 at 02:00 (UTC+02:00). Your message stays here.",
+  );
+  await expect(line).toHaveCSS("color", c.warning);
+  await expect(input(page)).toHaveValue("Now try fast 25 and slow 60 on the same period.");
+  await expect(send(page)).toBeEnabled();
+  await shot(page, "composer-budget");
+});

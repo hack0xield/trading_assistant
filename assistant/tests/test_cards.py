@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,15 @@ def summary(run_id: str = RUN, mode: str = "backtest") -> dict[str, Any]:
 def service(store: Store, model: ScriptedModel, fake: FakeBacktester) -> ChatService:
     tools = (*TOOLS, *backtester_tools(DEFINITIONS, fake))
     return ChatService(
-        store, model, "Instructions", MODELS, lambda: NOW, new_id, tools, backtester=fake
+        store,
+        model,
+        "Instructions",
+        MODELS,
+        lambda: NOW,
+        new_id,
+        tools,
+        backtester=fake,
+        budget_default=Decimal(200),
     )
 
 

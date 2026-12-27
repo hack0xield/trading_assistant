@@ -180,7 +180,7 @@ test("cr_ac34_ cr_ac35_ each way a reply ends", async ({ page }) => {
     /^■ Stopped\./,
     /^■ The model ended/,
     /^⚠Cut off/,
-    /^⚠Stopped at the limit of 500/,
+    /^⚠Stopped at the safety limit of 500/,
     /^⚠Interrupted/,
     /^⚠This chat is too long/,
     /^✕The assistant is unavailable\.Retry$/,

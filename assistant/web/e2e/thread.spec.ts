@@ -284,3 +284,47 @@ for (const [name, text, last, lines] of CARET_ENDS) {
     expect(caret).toEqual(["7px", "16px", c.foreground, lines]);
   });
 }
+
+test("rl_ac11_ rl_ac15_ the 80 % notice and the compaction marker, also after a reload", async ({
+  page,
+}, testInfo) => {
+  const c = theme(isDark(testInfo));
+  const messages = [
+    message("q", "user", "Before that, how many trades did fast 15 make in-sample?"),
+    message("r", "assistant", [
+      { type: "compaction", at: "2026-12-27T14:40:00.000Z" },
+      { type: "text", text: "Fast 20 with slow 50 holds up out of sample." },
+    ]),
+    message("w", "notice", [
+      {
+        type: "budget",
+        spend_usd: "161.20",
+        budget_usd: "200.00",
+        resets_at: "2027-01-01T00:00:00.000Z",
+      },
+    ]),
+  ];
+  await mockApi(page, signedIn(messages));
+  await page.goto("/chats/c1");
+
+  const marker = page.getByText("The assistant sees the messages above as a summary · 16:40");
+  const notice = page.locator("[data-role=notice] [data-tone]");
+  for (const load of ["first", "reload"]) {
+    if (load === "reload") await page.reload();
+    await expect(marker).toBeVisible();
+    await expect(marker).toHaveCSS("color", c["muted-foreground"]);
+    await expect(marker).toHaveCSS("font-size", "12px");
+    await expect(notice).toContainText(
+      "80% of your monthly budget is used: 161.20 of 200.00 USD. It resets on 2027-01-01 at 02:00 (UTC+02:00).",
+    );
+    await expect(notice).toContainText("12:00");
+    await expect(notice).toHaveCSS("background-color", c["warning-bg"]);
+  }
+  // The marker sits under the trader's message and above the reply.
+  const above = await box(page.locator("[data-role=user]"));
+  const at = await box(marker);
+  const below = await box(page.getByText("Fast 20 with slow 50 holds up out of sample."));
+  expect(above.y + above.height).toBeLessThan(at.y);
+  expect(at.y + at.height).toBeLessThan(below.y);
+  await shot(page, "thread-budget-notice");
+});

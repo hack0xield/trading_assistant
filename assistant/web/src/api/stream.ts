@@ -14,6 +14,8 @@ type ReplyFrame =
   | { type: "thinking"; text: string }
   | Extract<Part, { type: "tool" }>
   | { type: "cards"; cards: CardPart[] }
+  // where the turn after a summary starts (`A1-runtime-limits` AC-15)
+  | { type: "compaction"; index: number; at: string }
   // `rounds` only on a `limit` end (`A1-chat-restyle` AC-19)
   | { type: "end"; status: MessageStatus; rounds?: number };
 
@@ -30,6 +32,8 @@ function applyFrame(reply: Message, frame: Exclude<ReplyFrame, { type: "snapshot
     else parts.push({ type: "text", text: frame.delta });
   } else if (frame.type === "thinking") {
     parts.push({ type: "thinking", text: frame.text });
+  } else if (frame.type === "compaction") {
+    parts.splice(frame.index, 0, { type: "compaction", at: frame.at });
   } else if (frame.type === "tool") {
     const at = parts.findIndex((part) => part.type === "tool" && part.id === frame.id);
     if (at < 0) parts.push(frame);

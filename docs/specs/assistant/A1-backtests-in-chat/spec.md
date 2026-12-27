@@ -4,7 +4,7 @@
 - Stage: `A1.1`, `A1.2`, `A1.3` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its first part (a backtest asked for in chat, with its run link); the search is `A1-autonomous-analysis`, the budget `A1-runtime-limits`, the evals `A1-evals`.
 - Sources: `roadmap-assistant.md` A1.1–A1.3; BIZ-1.6, BIZ-1.7, BIZ-3.5, BIZ-6.1, BIZ-7.1, BIZ-8.2, BIZ-9.1, BIZ-10.2, BIZ-10.4; BTS-1.1, BTS-1.4, BTS-1.11, BTS-1.13, BTS-1.22, BTS-1.24; ARCH-5.1–5.4, ARCH-5.6, ARCH-7.1, ARCH-7.3; `assistant/main-spec` block 5, 2.2, 2.4, 4.2.2–4.2.4, 4.4.2, 4.5.1, D-2, D-4, D-6, gaps 6.1, 6.2, 6.5; `A0-runtime`; `A1-runtime-limits` AC-1; `B4-mcp` (AC-20, AC-22), `B4-api`, `B4-jobs`; `B4-launcher` AC-38; `assistant/web/DESIGN.md` (Backtest result card; artboards ResultCard, ResultCardStates); founder interview 2026-12-26
 - Supersedes: `assistant/main-spec` D-6 for report-backs on `job.finished` only (D-2); `A0-skeleton` AC-45 for the webhook path and AC-5 for the health body (D-8)
-- Changed later: `A1-settings` (2026-12-26, after this spec was done): AC-1, AC-18, AC-23, AC-27
+- Changed later: `A1-settings` (2026-12-26, after this spec was done): AC-1, AC-18, AC-23, AC-27; `A1-runtime-limits` (2026-12-27): AC-27
 
 ## 1. Problem and motivation
 
@@ -87,7 +87,7 @@
 - **AC-39** WHEN a trader retries a reply whose `run_backtest` calls returned jobs (`A0-runtime` AC-46), the service shall still add the report-backs of those jobs to that chat (AC-23).
 - **AC-25** The service shall handle each event ID at most once, across restarts and redeploys, and add at most one report-back per job to each chat. (covers `ARCH-5.6`)
 - **AC-26** WHILE a reply is being written in a chat, WHEN a job of that chat finishes, the service shall add its report-back after that reply ends.
-- **AC-27** WHEN the model gets a later request in a chat with a report-back, the history it sees shall hold that report-back as a notice with the job's strategy, status, run ID, link, error and the figures its card shows. *Changed after this spec was done, by A1-settings AC-15, 2026-12-26: the notice's link carries `lang=` with the trader's profile language.*
+- **AC-27** WHEN the model gets a later request in a chat with a report-back, the history it sees shall hold that report-back as a notice with the job's strategy, status, run ID, link, error and the figures its card shows. *Changed after this spec was done, by A1-settings AC-15, 2026-12-26: the notice's link carries `lang=` with the trader's profile language.* *Changed after this spec was done, by `A1-runtime-limits` AC-16 (D-3), 2026-12-27: on Anthropic, a report-back before the chat's last summary reaches the model only inside that summary.*
 - **AC-28** IF the event feed can't be read, THEN the service shall keep its cursor, log the failure, and handle the events after the cursor once the feed answers again, skipping none that `backtester` still keeps.
 - **AC-29** IF a webhook body holds an event that `backtester`'s event feed does not hold, THEN the service shall add no message for it. (D-7)
 - **AC-30** WHEN a request for the webhook path reaches the chat's public HTTPS address, the proxy shall not pass it to the service; the webhook is reachable only on the `trading` network.

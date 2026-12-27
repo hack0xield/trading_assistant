@@ -190,6 +190,23 @@ class Store(Protocol):
 
     def add_usage(self, entry: UsageEntry) -> None: ...
 
+    def budget(self, trader_id: str) -> Decimal | None:
+        """The trader's own monthly budget, None where the default applies."""
+        ...
+
+    def set_budget(self, trader_id: str, usd: Decimal | None, now: datetime) -> None:
+        """None removes the trader's own budget."""
+        ...
+
+    def spend(self, trader_id: str, since: datetime, until: datetime) -> Decimal:
+        """The cost of the trader's calls of every purpose that started in `[since, until)`; a
+        call with no cost adds nothing (`A1-runtime-limits` AC-8)."""
+        ...
+
+    def add_budget_notice(self, trader_id: str, month: str) -> bool:
+        """False when the trader's notice of `month` (`YYYY-MM`) exists."""
+        ...
+
     def usage(self, since: datetime, until: datetime) -> list[UsageEntry]:
         """Every trader's calls that started at or after `since` and before `until`."""
         ...
@@ -309,7 +326,11 @@ class Usage:
     """What the provider has reported so far; a later one replaces an earlier one (AC-43).
 
     `cost_usd` only when the provider reports the cost itself (OpenRouter, AC-29); otherwise
-    the loop prices the counts (AC-28). `complete` when nothing more will be reported."""
+    the loop prices the counts (AC-28). `complete` when nothing more will be reported.
+
+    The counts include the tokens of a summary the call wrote of the chat's older turns;
+    `summary_input` and `summary_output` give those alone, None when it wrote none
+    (`A1-runtime-limits` AC-17)."""
 
     input: int | None
     output: int | None
@@ -317,6 +338,8 @@ class Usage:
     cache_write: int | None
     cost_usd: Decimal | None
     complete: bool
+    summary_input: int | None = None
+    summary_output: int | None = None
 
 
 Stop = Literal["end_turn", "tool_use", "max_tokens", "refusal"]
@@ -325,8 +348,9 @@ Stop = Literal["end_turn", "tool_use", "max_tokens", "refusal"]
 @dataclass(frozen=True)
 class TurnEnd:
     """The call ended. `raw_content` is the assistant turn as the provider sent it, in the
-    Messages API's block shape (`text`, `thinking`, `redacted_thinking`, `tool_use`), kept to
-    replay it unchanged (plan 1.3)."""
+    Messages API's block shape (`text`, `thinking`, `redacted_thinking`, `tool_use`, and
+    `compaction`, a summary of the chat's older turns that stands in for them), kept to replay
+    it unchanged (plan 1.3)."""
 
     stop: Stop
     request_id: str | None

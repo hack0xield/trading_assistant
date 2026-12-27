@@ -328,7 +328,11 @@ test.each<[string, MessageStatus, string]>([
   ["marks a stopped reply", "stopped", "Stopped."],
   ["marks a cut-off reply", "cut_off", "output limit"],
   ["marks a refused reply", "refused", "The model ended this reply."],
-  ["rt_ac22_ cr_ac19_ marks a reply ended at the tool limit", "limit", "limit of 20 tool rounds"],
+  [
+    "rt_ac22_ cr_ac19_ marks a reply ended at the tool limit",
+    "limit",
+    "safety limit of 20 tool rounds",
+  ],
   ["rt_ac23_ says to start a new chat", "too_long", "Start a new chat"],
 ])("%s", async (_name, status, words) => {
   const ended = message("r", "assistant", [], status);
@@ -536,4 +540,60 @@ test("st_ac22_ starts a new chat and retries a reply with the composer's choice"
       ["/api/chats", '{"text":"Hi","model":"claude-sonnet-5-6","effort":"medium"}'],
     ]),
   );
+});
+
+test("rl_ac11_ shows the 80 % notice with its time, as it arrives", async () => {
+  open([question]);
+  await screen.findByText("What time is it?");
+
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: message("w", "notice", [
+      {
+        type: "budget",
+        spend_usd: "161.20",
+        budget_usd: "200.00",
+        resets_at: "2027-01-01T00:00:00.000Z",
+      },
+    ]),
+  });
+
+  const notice = await screen.findByText(/^80% of your monthly budget is used/);
+  await vi.waitFor(() =>
+    expect(notice).toHaveTextContent(
+      "80% of your monthly budget is used: 161.20 of 200.00 USD. It resets on 2027-01-01 at 02:00 (UTC+02:00).",
+    ),
+  );
+  const root = notice.closest<HTMLElement>("[data-role]") as HTMLElement;
+  expect(root).toHaveAttribute("data-role", "notice");
+  expect(root).toHaveTextContent("12:00");
+  expect(root).not.toHaveTextContent("Sent by the assistant");
+});
+
+const summarised: Part = { type: "compaction", at: "2026-12-24T14:40:00.000Z" };
+const MARKER = /^The assistant sees the messages above as a summary/;
+
+test("rl_ac15_ marks where the summary came, with the history above it", async () => {
+  open([question, message("r", "assistant", [summarised, { type: "text", text: "Next." }])]);
+
+  const marker = await screen.findByText(MARKER);
+  await vi.waitFor(() => expect(marker).toHaveTextContent("· 16:40"));
+  expect(screen.getByText("What time is it?")).toBeInTheDocument();
+  const root = marker.closest("[data-role]");
+  expect(root).toHaveTextContent(/summary · 16:40Next\.$/);
+});
+
+test("rl_ac15_ the live stream puts the marker at its index", async () => {
+  const writing = message("r", "assistant", [], "writing");
+  open([question, writing]);
+  const source = await opened("/replies/r/stream");
+
+  emit(source, { type: "snapshot", message: writing });
+  emit(source, { type: "tool", id: "1", name: "run_backtest", status: "done", args: {} });
+  emit(source, { type: "text", delta: "Next." });
+  emit(source, { type: "compaction", index: 1, at: "2026-12-24T14:40:00.000Z" });
+
+  const marker = await screen.findByText(MARKER);
+  expect(marker.closest("[data-role]")).toHaveTextContent(/run_backtest.*summary.*Next\./);
 });

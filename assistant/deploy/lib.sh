@@ -17,7 +17,7 @@ filled() {
 
 # load_target <target>: checks and reads deploy/targets/<target>.env, then sets TARGET, ENV_FILE,
 # DOCKER_CONTEXT, SSH_TARGET, WAIT_TIMEOUT, ASSISTANT_PORT, MODEL_PROVIDER, MODEL, CHAT_BASE_URL,
-# BACKUP_DIR, and BACKUP_PASSWORD_SET, ANTHROPIC_KEY_SET and OPENROUTER_KEY_SET (1 when the file
+# TRADER_MONTHLY_BUDGET_USD, BACKUP_DIR, and BACKUP_PASSWORD_SET, ANTHROPIC_KEY_SET and OPENROUTER_KEY_SET (1 when the file
 # gives RESTIC_PASSWORD or the key a value; the value itself is never kept). With BACKUP_DIR set
 # it also exports COMPOSE_PROFILES=backup (D-4). Runs no docker command.
 load_target() {
@@ -40,7 +40,7 @@ load_target() {
         value=${BASH_REMATCH[2]}
         [[ $value == *[[:cntrl:]]* ]] && die "$rel: $key has a control character"
         case $key in
-        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | ASSISTANT_PORT | BACKUP_DIR | MODEL_PROVIDER | MODEL | CHAT_BASE_URL) settings[$key]=$value ;;
+        DOCKER_CONTEXT | SSH_TARGET | WAIT_TIMEOUT | ASSISTANT_PORT | BACKUP_DIR | MODEL_PROVIDER | MODEL | CHAT_BASE_URL | TRADER_MONTHLY_BUDGET_USD) settings[$key]=$value ;;
         RESTIC_PASSWORD) [[ -n $value ]] && settings[$key]=1 ;;
         ANTHROPIC_API_KEY | OPENROUTER_API_KEY) [[ -n $(filled "$value") ]] && settings[$key]=1 ;;
         esac
@@ -57,10 +57,11 @@ load_target() {
     # Compose takes a variable the caller exported over the target file's, so the service's
     # settings are never exported from here: compose reads them from the file alone.
     unset MODEL_PROVIDER MODEL CHAT_BASE_URL ANTHROPIC_API_KEY OPENROUTER_API_KEY
-    unset MYFXBOOK_EMAIL MYFXBOOK_PASSWORD
+    unset MYFXBOOK_EMAIL MYFXBOOK_PASSWORD TRADER_MONTHLY_BUDGET_USD
     MODEL_PROVIDER=${settings[MODEL_PROVIDER]:-}
     MODEL=${settings[MODEL]:-}
     CHAT_BASE_URL=${settings[CHAT_BASE_URL]:-}
+    TRADER_MONTHLY_BUDGET_USD=${settings[TRADER_MONTHLY_BUDGET_USD]:-}
     ANTHROPIC_KEY_SET=${settings[ANTHROPIC_API_KEY]:-0}
     OPENROUTER_KEY_SET=${settings[OPENROUTER_API_KEY]:-0}
     BACKUP_PASSWORD_SET=${settings[RESTIC_PASSWORD]:-0}

@@ -42,6 +42,8 @@ services:
       # The Myfxbook login, read by `asst account` only.
       MYFXBOOK_EMAIL: ${MYFXBOOK_EMAIL:-}
       MYFXBOOK_PASSWORD: ${MYFXBOOK_PASSWORD:-}
+      # The monthly budget in USD of a trader with none of their own; required to start.
+      TRADER_MONTHLY_BUDGET_USD: ${TRADER_MONTHLY_BUDGET_USD:-}
     ports:
       - "127.0.0.1:${ASSISTANT_PORT:-8100}:8000" # the public way in is the proxy, over `trading`
     volumes:

@@ -7,15 +7,18 @@ import { ArrowUpIcon } from "lucide-react";
 import { type FormEvent, useId } from "react";
 import { Button } from "#components/ui/button";
 import { cn } from "#lib/utils";
+import { useProfile } from "../../api/client";
+import type { BudgetFields } from "../../api/types";
 import { ModelMenus } from "./ModelMenus";
+import { resetWords, spentOf } from "./parts";
 import { characters, IN_PROGRESS, MAX_TEXT } from "./useChatRuntime";
 
 const count = (n: number) => n.toLocaleString("en-US");
 
 type ComposerProps = {
   writing: boolean;
-  /** Why the last send, stop or retry did not go through. */
-  notice: string | null;
+  /** Why the last send, stop or retry did not go through; the budget when it was used up. */
+  notice: string | BudgetFields | null;
   /** Stops the reply being written; absent until the service has taken the message. */
   onStop?: () => void;
 };
@@ -26,6 +29,13 @@ export function Composer({ writing, notice, onStop }: ComposerProps) {
   const over = length - MAX_TEXT;
   const unsendable = !text.trim() || over > 0;
   const overId = useId();
+  const zone = useProfile().data?.time_zone;
+  // A refusal that passes by itself is a warning, anything else an error (`DESIGN.md` States).
+  const warns = notice === IN_PROGRESS || typeof notice === "object";
+  const refusal =
+    notice === null || typeof notice === "string"
+      ? notice
+      : `Your monthly budget is used up: ${spentOf(notice)}. ${resetWords(notice, zone)} Your message stays here.`;
 
   // Enter submits the form even while Send is disabled. This runs before the primitive's own
   // handler, which a prevented event skips.
@@ -93,12 +103,9 @@ export function Composer({ writing, notice, onStop }: ComposerProps) {
             </span>
           </div>
         )}
-        {notice && (
-          <p
-            role="alert"
-            className={cn("text-xs", notice === IN_PROGRESS ? "text-warning" : "text-error")}
-          >
-            <span aria-hidden="true">{notice === IN_PROGRESS ? "⚠" : "✕"}</span> {notice}
+        {refusal && (
+          <p role="alert" className={cn("text-xs", warns ? "text-warning" : "text-error")}>
+            <span aria-hidden="true">{warns ? "⚠" : "✕"}</span> {refusal}
           </p>
         )}
       </div>

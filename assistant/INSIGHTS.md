@@ -22,6 +22,8 @@ _None yet._
 - **2026-12-25**: Anthropic requests send no server-side `fallbacks`, although the `claude-api` skill adds them by default for `claude-sonnet-5-6` (founder): a refusal ends the reply and the ledger keeps one model per call. Why: rare in trading chat, and a fallback model breaks one-model ledger entries and the price table. Ref: `A0-runtime` 6.4, AC-45, AC-26
 - **2026-12-25**: `.dockerignore` is a whitelist (`*`, then `!` lines), so every new `COPY` source in the `Dockerfile` needs its own `!` line. Why: `./check.sh` builds no image, so only a deploy shows the missing file. Ref: `assistant/.dockerignore`
 - **2026-12-26**: `ChatService.recover()` is synchronous and runs in `create_app` before the event loop, and a Stop cancels the reply task; so a `backtester` read that a report-back needs must finish and be stored where the event cursor protects it (`job_finished`), not in a reply or at recovery. Ref: `assistant/src/assistant/app/report_backs.py` `read_finished`, `keep_job`
+- **2026-12-27**: A new required compose variable also goes into `tests/scripts.py` `COMMON` (and its prefix into `run_script`'s stripped caller variables) and into the exact `environment` dict of `tests/test_target_file.py`. Why: that test is `slow`, so `./check.sh` misses it. Ref: `assistant/tests/test_target_file.py`
+- **2026-12-27**: An env autouse fixture in `tests/conftest.py` must be session-scoped (`pytest.MonkeyPatch.context()`): `test_facts.py` builds the app in a module-scoped fixture, which runs before any function-scoped one. Ref: `assistant/tests/conftest.py`
 
 ## Tool & Library Notes
 
@@ -47,6 +49,7 @@ _None yet._
 - **2026-12-27**: A `document.scrollingElement.scrollWidth` check misses sideways scroll inside the chat app's thread viewport (`overflow-y-auto` makes x scrollable too); scan the scroll boxes as well. Ref: `assistant/web/e2e/whole-app.spec.ts` `expectNoSideways`
 - **2026-12-27**: Nothing type-checks `assistant/web/e2e/*.ts` or `playwright.config.ts`: `tsconfig.app.json` includes only `src` and `vite.config.ts`, and Playwright strips types unchecked, so a type error there shows only when a test runs. Ref: `assistant/web/tsconfig.app.json`
 - **2026-12-27**: In assistant-ui's markdown a code block's text ends in a line break, so a `pre > code::after` streaming caret lands on its own line; `Markdown.tsx` passes a `SyntaxHighlighter` (`CodeBlock`) that drops it. Ref: `assistant/web/src/features/thread/Markdown.tsx`
+- **2026-12-27**: With `compact-2026-01-12`, send only the last summary: start the history at the assistant turn whose first block is the stored `compaction` block, unchanged (one block per request; an edited one is refused). Top-level `usage` leaves out the summary's tokens; sum `usage.iterations`. From the docs, not yet tried live. Ref: `assistant/src/assistant/adapters/model_anthropic.py`, `domain/chats.py` `from_summary`
 - **2026-12-27**: Playwright's headless Chromium draws no scrollbars but still reserves 15 px a side for `scrollbar-gutter: stable both-edges`, so a gutter on phone layouts breaks their measured widths; the thread sets it from `md:` up only. Ref: `assistant/web/src/features/thread/Thread.tsx`
 - **2026-12-27**: The chat app's Playwright config starts `vite preview` on a fixed port with `reuseExistingServer: false`, so two browser runs at once (e.g. both reviewers) collide and the second stops with "port already used"; run them one at a time. Ref: `assistant/web/playwright.config.ts`
 
@@ -56,4 +59,4 @@ _None yet._
 
 ## Open Questions
 
-_None yet._
+- **2026-12-27**: With one connection per call and `NO_CKPT_ON_CLOSE`, the `-wal` file never resets (measured: ~8 KB per write, 10 MB after 1,200 writes) and each open costs more as it grows (2 → 15 ms; a 200-round reply 16 s, vs 1 s with one idle connection held). `PRAGMA wal_checkpoint(TRUNCATE)` brings it back to 0. Not yet fixed; the server's WAL size is unchecked. Ref: `assistant/src/assistant/adapters/store.py` `_connect`

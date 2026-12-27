@@ -13,6 +13,7 @@ import json
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ from fakes import Gate, ScriptedModel
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
-from assistant.app.ports import ModelFailed, TextDelta, ToolUse, TurnEnd
+from assistant.app.ports import ModelFailed, TextDelta, ToolUse, TurnEnd, Usage
 from assistant.app.traders import add_trader, set_password
 from assistant.domain.passwords import Scrypt
 from assistant.entrypoints.api import create_app
@@ -477,6 +478,37 @@ def test_retry_writes_a_new_reply_in_place_of_a_failed_one(db: Path) -> None:
         assert [(m["id"], m["status"]) for m in messages[1:]] == [(new, "complete")]
 
     running(db, ScriptedModel([ModelFailed("unavailable", None)], answer("ok")), scenario)
+
+
+def test_rl_ac9_a_send_or_retry_over_the_budget_is_answered_402_with_the_figures(db: Path) -> None:
+    spent = [Usage(1, 1, 0, 0, Decimal("2.5"), True), ModelFailed("unavailable", None)]
+
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        sent = (await anna.post("/api/chats", {"text": "hi"})).json()
+        chat, reply = sent["chat"]["id"], sent["reply_id"]
+        await service.app.state.chats.wait(reply)
+        figures = {
+            "code": "budget_used_up",
+            "spend_usd": "2.50",
+            "budget_usd": "2.00",
+            "resets_at": "2026-02-01T00:00:00.000Z",
+        }
+
+        for path, body in [
+            ("/api/chats", {"text": "more"}),
+            (f"/api/chats/{chat}/messages", {"text": "more"}),
+        ]:
+            response = await anna.post(path, body)
+            assert (response.status_code, response.json()) == (402, figures)
+
+        messages = (await anna.get(f"/api/chats/{chat}")).json()["messages"]
+        assert [m["role"] for m in messages] == ["user", "assistant"]
+        assert messages[1]["status"] == "budget"
+        part = {k: v for k, v in figures.items() if k != "code"}
+        assert messages[1]["parts"] == [{"type": "budget", **part}]
+
+    running(db, ScriptedModel(spent), scenario, budget_default=Decimal(2))
 
 
 def test_cr_ac19_a_reply_at_the_round_ceiling_reads_with_its_rounds(

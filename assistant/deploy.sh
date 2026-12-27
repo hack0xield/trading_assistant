@@ -17,9 +17,9 @@ fi
 if [[ $TARGET != local && $MODEL_PROVIDER == *openrouter* ]]; then
     die "MODEL_PROVIDER=openrouter is for the local target only (deploy/targets/$TARGET.env)"
 fi
-# What the service refuses to start without (A0-runtime AC-33), checked before anything changes
+# What the service refuses to start without (A0-runtime AC-33, A1-runtime-limits AC-7), checked before anything changes
 # (A0-skeleton AC-13). The service itself judges a value that is there.
-for name in CHAT_BASE_URL MODEL_PROVIDER MODEL; do
+for name in CHAT_BASE_URL MODEL_PROVIDER MODEL TRADER_MONTHLY_BUDGET_USD; do
     [[ -n $(filled "${!name}") ]] || die "deploy/targets/$TARGET.env: $name is missing or empty"
 done
 if [[ $MODEL_PROVIDER == *openrouter* && $OPENROUTER_KEY_SET != 1 ]]; then

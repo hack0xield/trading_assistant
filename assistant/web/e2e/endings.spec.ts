@@ -10,9 +10,12 @@ const ENDINGS: [MessageStatus, string][] = [
   ["stopped", "■ Stopped."],
   ["refused", "■ The model ended this reply."],
   ["cut_off", "⚠Cut off: the model reached its output limit."],
-  ["limit", "⚠Stopped at the limit of 20 tool rounds."],
+  ["limit", "⚠Stopped at the safety limit of 20 tool rounds."],
   ["interrupted", "⚠Interrupted by a restart of the service."],
-  ["too_long", "⚠This chat is too long for the model. Start a new chat"],
+  [
+    "too_long",
+    "⚠This chat is too long for the model, even with its older messages summarised.Start a new chat",
+  ],
   ["failed", "✕The assistant is unavailable."],
   // The last reply, so its strip holds Retry.
   ["failed", "✕The assistant is unavailable.Retry"],
@@ -114,6 +117,36 @@ test("cr_ac19_ a reply that reaches the limit live names its rounds", async ({ p
   await page.goto("/chats/c1");
 
   const mark = page.locator("[data-role=assistant]").last().locator(":scope > :last-child");
-  await expect(mark).toHaveText("⚠Stopped at the limit of 20 tool rounds.");
+  await expect(mark).toHaveText("⚠Stopped at the safety limit of 20 tool rounds.");
   expect(reads).toBe(2);
+});
+
+test("rl_ac10_ rl_ac22_ a reply the budget ended: its strip, and no Retry", async ({
+  page,
+}, testInfo) => {
+  const c = theme(isDark(testInfo));
+  const ended: Message = {
+    ...(MESSAGES[0] as Message),
+    status: "budget",
+    parts: [
+      { type: "text", text: "Four of the six configs are in, and I was about to check its" },
+      {
+        type: "budget",
+        spend_usd: "201.12",
+        budget_usd: "200.00",
+        resets_at: "2027-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  await mockApi(page, { openChats: [{ id: "c1", title: "Gold", messages: [ended] }] });
+  await page.goto("/chats/c1");
+
+  const mark = page.locator("[data-role=assistant] > :last-child");
+  await expect(mark).toHaveText(
+    "⚠Ended: your monthly budget is used up, 201.12 of 200.00 USD. It resets on 2027-01-01 at 02:00 (UTC+02:00).",
+  );
+  await expect(mark).toHaveCSS("color", c.warning);
+  await expect(mark).toHaveCSS("background-color", c["warning-bg"]);
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await shot(page, "endings-budget");
 });
