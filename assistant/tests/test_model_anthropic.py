@@ -555,6 +555,42 @@ def test_aa_ac1_code_and_its_calls_map_to_events_and_are_kept_as_sent() -> None:
     assert end.raw_content == [run_block, use]
 
 
+def test_aa_ac3_codes_next_call_sent_whole_in_message_start_maps_to_a_tool_use() -> None:
+    # Seen live: the turn that only carries code's next call has 0 tokens, its block already
+    # in `message_start`, and neither block events nor `message_delta`
+    use = {"type": "tool_use", "id": "toolu_02", "name": "list_jobs", "input": {}, "caller": CALLER}
+    message = {
+        "id": "msg_02",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-6",
+        "content": [use],
+        "stop_reason": "tool_use",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 0, "output_tokens": 0},
+    }
+
+    events, _ = run(sse({"type": "message_start", "message": message}, {"type": "message_stop"}))
+
+    assert ToolUse("toolu_02", "list_jobs", {}, "srvtoolu_01") in events
+    usage = [e for e in events if isinstance(e, Usage)]
+    assert usage[-1].complete
+    end = events[-1]
+    assert isinstance(end, TurnEnd)
+    assert (end.stop, end.raw_content) == ("tool_use", [use])
+
+
+def test_aa_ac3_a_streamed_call_is_not_given_twice() -> None:
+    use = {"type": "tool_use", "id": "toolu_01", "name": "list_jobs", "input": {}, "caller": CALLER}
+
+    events, _ = run(code_stream([use], "tool_use"))
+
+    assert [e for e in events if isinstance(e, ToolUse)] == [
+        ToolUse("toolu_01", "list_jobs", {}, "srvtoolu_01")
+    ]
+    assert [e.complete for e in events if isinstance(e, Usage)] == [False, True]
+
+
 def ran(kind: str, **fields: object) -> dict:
     return {"type": kind, **fields}
 

@@ -102,26 +102,34 @@ class AnthropicModel:
                 request_id = stream.request_id
                 if request_id:
                     yield CallStarted(request_id)
+                streamed: set[int] = set()  # the blocks the stream started
+                delta_seen = False
                 async for event in stream:
                     match event.type:
                         case "message_start":
                             yield _usage(stream.current_message_snapshot.usage, False)
+                        case "content_block_start":
+                            streamed.add(event.index)
                         case "content_block_delta" if event.delta.type == "text_delta":
                             yield TextDelta(event.delta.text)
                         case "content_block_stop":
-                            block = event.content_block
-                            if block.type == "thinking" and block.thinking:
-                                yield ThinkingDone(block.thinking)
-                            elif block.type == "tool_use":
-                                caller = getattr(block.caller, "tool_id", None)
-                                yield ToolUse(block.id, block.name, block.input, caller)
-                            elif block.type == "server_tool_use" and block.name in CODE_RUNS:
-                                yield CodeRun(block.id, block.name, block.input)
-                            elif block.type in CODE_RESULTS:
-                                yield _code_result(block.tool_use_id, block.content)
+                            for done in _block_events(event.content_block):
+                                yield done
                         case "message_delta":
+                            delta_seen = True
                             yield _usage(stream.current_message_snapshot.usage, True)
                 message = await stream.get_final_message()
+                # A turn that only carries code's next call to our tools comes whole in
+                # `message_start`, with no block events and no `message_delta` (seen live,
+                # 2026-12-27: 0 tokens), so its blocks and usage are read from the message
+                for i, block in enumerate(message.content):
+                    if i not in streamed:
+                        if block.type == "text" and block.text:
+                            yield TextDelta(block.text)
+                        for done in _block_events(block):
+                            yield done
+                if not delta_seen:
+                    yield _usage(message.usage, True)
         except (anthropic.AnthropicError, httpx2.HTTPError, ValueError) as e:
             request_id = getattr(e, "request_id", None) or request_id
             kind = "too_long" if _too_long(e) else "unavailable"
@@ -150,6 +158,21 @@ class AnthropicModel:
                 content,
                 message.container.id if message.container else None,
             )
+
+
+def _block_events(block: Any) -> list[ModelEvent]:
+    """The events a finished block gives: thinking, a call to our tools, or a code run or
+    its result."""
+    if block.type == "thinking" and block.thinking:
+        return [ThinkingDone(block.thinking)]
+    if block.type == "tool_use":
+        caller = getattr(block.caller, "tool_id", None)
+        return [ToolUse(block.id, block.name, block.input, caller)]
+    if block.type == "server_tool_use" and block.name in CODE_RUNS:
+        return [CodeRun(block.id, block.name, block.input)]
+    if block.type in CODE_RESULTS:
+        return [_code_result(block.tool_use_id, block.content)]
+    return []
 
 
 def _usage(usage: Any, complete: bool) -> Usage:
