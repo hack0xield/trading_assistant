@@ -4,7 +4,7 @@
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
 - Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; `backtester/web/DESIGN.md` (colours and type); Anthropic docs "Create user profiles and attribute requests" and prompt caching (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
-- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): 8.9, D-9
+- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): AC-21, 8.9, D-9
 
 ## 1. Problem and motivation
 
@@ -75,7 +75,7 @@
 - **AC-19** WHEN the trader stops a reply, the service shall end the model call, keep the partial reply marked as stopped, and record the call in the ledger (AC-26, AC-43).
 - **AC-20** WHEN the browser closes or loses its connection during a reply, the service shall finish the reply and store it, so the chat shows it complete when it is opened after the reply has ended.
 - **AC-48** WHEN a trader opens a chat in which a reply is being written, the chat app shall show the reply so far and keep showing it as it is written, to its end.
-- **AC-21** IF a message is empty or longer than 20,000 characters **[P]**, THEN the chat app shall not send it and shall say why, and the service shall refuse it with no model call.
+- **AC-21** IF a message is empty or longer than 20,000 characters **[P]**, THEN the chat app shall not send it and shall say why, and the service shall refuse it with no model call. *Changed after this spec was done, by `A1-chat-restyle` AC-28, 2026-12-27: for an empty or whitespace-only message the chat app disables Send and shows no reason.*
 - **AC-22** IF one reply reaches 20 tool rounds **[P]**, THEN the service shall end it with a notice in the reply that it stopped at the limit, and record the calls in the ledger. *Changed after this spec was done, by `A1-runtime-limits` AC-1, AC-2 (D-1), 2026-12-26: the ceiling is 500 tool rounds, and the trader's budget is the cost guard.*
 - **AC-23** IF a chat is too long for the model's context window, THEN the chat shall tell the trader to start a new chat, and the service shall not shorten what the model sees of the chat to make it fit. *Changed after this spec was done, by `A1-runtime-limits` AC-14–AC-19 (D-3), 2026-12-26: on Anthropic the older turns are summarised first; this applies only when the chat still does not fit, and on OpenRouter.*
 - **AC-24** IF the model provider fails (unreachable, rate-limited, overloaded or a server error) after its client's retries, THEN the chat shall show that the assistant is unavailable with a retry control, keep any partial reply, and record any usage the provider reported (AC-26, AC-43).
