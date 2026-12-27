@@ -7,6 +7,7 @@ import asyncio
 import itertools
 import re
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,16 @@ def test_bc_ac8_a_change_of_the_facts_changes_the_fingerprint(tmp_path: Path) ->
     store = Store.open(tmp_path / "assistant.sqlite3")
 
     def chats(facts: list[str]) -> ChatService:
-        return ChatService(store, ScriptedModel(), INSTRUCTIONS, {}, lambda: NOW, str, facts=facts)
+        return ChatService(
+            store,
+            ScriptedModel(),
+            INSTRUCTIONS,
+            {},
+            lambda: NOW,
+            str,
+            facts=facts,
+            budget_default=Decimal(200),
+        )
 
     def of(facts: list[str]) -> str:
         service = chats(facts)

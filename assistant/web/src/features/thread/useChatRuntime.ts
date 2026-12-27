@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, keys, request } from "../../api/client";
 import { useReplyStream } from "../../api/stream";
-import type { Chat, Message, Models, OpenChat, Part } from "../../api/types";
+import type { BudgetFields, Chat, Message, Models, OpenChat, Part } from "../../api/types";
 
 export const MAX_TEXT = 20_000; // characters of one message (AC-21)
 /** The one notice that is a warning: the send or retry was refused (AC-47). */
@@ -33,11 +33,11 @@ function explain(error: unknown, otherwise: string): string {
 }
 
 /** The parts in the order a reply shows them: its cards after the activity rows and before the
- * text that follows them (`DESIGN.md` Thread). */
-function ordered(parts: Part[]): Part[] {
+ * text that follows them (`DESIGN.md` Thread). A summary's marker does not move them. */
+function ordered<T extends Part>(parts: T[]): T[] {
   const cards = parts.filter((part) => part.type === "card");
   const others = parts.filter((part) => part.type !== "card");
-  const at = others.findLastIndex((part) => part.type !== "text") + 1;
+  const at = others.findLastIndex((part) => part.type !== "text" && part.type !== "compaction") + 1;
   return [...others.slice(0, at), ...cards, ...others.slice(at)];
 }
 
@@ -46,7 +46,8 @@ function convert(message: Message): ThreadMessageLike {
     id: message.id,
     role: message.role === "user" ? "user" : "assistant",
     createdAt: new Date(message.created_at),
-    content: ordered(message.parts).map((part) => {
+    content: ordered(message.parts.filter((part) => part.type !== "budget")).map((part) => {
+      if (part.type === "compaction") return { type: "data-compaction", data: part };
       if (part.type === "card") return { type: "data-card", data: part };
       if (part.type === "text") return { type: "text", text: part.text };
       if (part.type === "thinking") return { type: "reasoning", text: part.text };
@@ -63,7 +64,14 @@ function convert(message: Message): ThreadMessageLike {
       status:
         message.status === "writing" ? { type: "running" } : { type: "complete", reason: "stop" },
     }),
-    metadata: { custom: { status: message.status, notice: message.role === "notice" } },
+    metadata: {
+      custom: {
+        status: message.status,
+        notice: message.role === "notice",
+        // Shown under the reply, or as the notice itself, not among its parts.
+        budget: message.parts.find((part) => part.type === "budget") ?? null,
+      },
+    },
   };
 }
 
@@ -95,7 +103,7 @@ type Sent = { message: Message; reply_id: string };
 export function useChatRuntime(chatId: string | undefined, chat: OpenChat | undefined) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | BudgetFields | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -128,7 +136,11 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
   const fail = (error: unknown, otherwise: string) => {
     if (error instanceof ApiError && error.code === "not_offered")
       void client.invalidateQueries({ queryKey: keys.models });
-    setNotice(explain(error, otherwise));
+    setNotice(
+      error instanceof ApiError && error.code === "budget_used_up"
+        ? (error.body as BudgetFields)
+        : explain(error, otherwise),
+    );
     // The chat here may be behind: another tab, or a reply that has ended.
     if (chatId !== undefined) void client.invalidateQueries({ queryKey: keys.chat(chatId) });
   };

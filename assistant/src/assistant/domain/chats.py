@@ -21,6 +21,7 @@ Status = Literal[
     "refused",
     "limit",
     "too_long",
+    "budget",  # the monthly budget ended it (`A1-runtime-limits` AC-10)
 ]
 
 
@@ -59,7 +60,25 @@ class CardPart(TypedDict):
     read_at: str | None  # UTC ISO time the job answer was read
 
 
-Part = TextPart | ThinkingPart | ToolPart | CardPart
+class BudgetPart(TypedDict):
+    """The budget at the moment it ended a reply or came near (`A1-runtime-limits` AC-10,
+    AC-11)."""
+
+    type: Literal["budget"]
+    spend_usd: str  # two decimals, as `budget_usd`
+    budget_usd: str
+    resets_at: str  # UTC ISO time
+
+
+class CompactionPart(TypedDict):
+    """Where a summary took the chat's older turns: the parts before it reach the model only
+    inside that summary (`A1-runtime-limits` AC-15)."""
+
+    type: Literal["compaction"]
+    at: str  # UTC ISO time the summary came
+
+
+Part = TextPart | ThinkingPart | ToolPart | CardPart | BudgetPart | CompactionPart
 
 
 @dataclass(frozen=True)
@@ -94,3 +113,41 @@ class ModelTurn:
 
 def chat_title(text: str) -> str:
     return text[:TITLE_LIMIT]
+
+
+# Summaries of a chat's older turns (`A1-runtime-limits` AC-14–AC-21)
+
+Summary = Literal["none", "made", "empty", "cut_off", "refused"]
+
+
+def _summary_at(raw_content: list[dict[str, Any]]) -> int | None:
+    found = [i for i, b in enumerate(raw_content) if b.get("type") == "compaction"]
+    return found[-1] if found else None
+
+
+def judge_summary(
+    raw_content: list[dict[str, Any]], stop: str
+) -> tuple[list[dict[str, Any]], Summary]:
+    """The turn to keep and what became of the summary in it (AC-21, spec 6.10). A usable one
+    stays as sent (`made`). One with no text (`empty`), one cut off at the output limit with
+    nothing after it (`cut_off`), or a turn refused in its place (`refused`) is taken out, so
+    the chat's turns stay as they were. `none` when the turn holds no summary."""
+    at = _summary_at(raw_content)
+    if at is None:
+        return raw_content, "none"
+    rest = [b for b in raw_content if b.get("type") != "compaction"]
+    text = raw_content[at].get("content")
+    if stop == "refusal":
+        return rest, "refused"
+    if not isinstance(text, str) or not text.strip():
+        return rest, "empty"
+    if stop == "max_tokens" and at == len(raw_content) - 1:
+        return rest, "cut_off"
+    return raw_content, "made"
+
+
+def from_summary(raw_content: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The turn from its last summary on, which stands in for everything before it (AC-16);
+    None when it holds none."""
+    at = _summary_at(raw_content)
+    return None if at is None else raw_content[at:]

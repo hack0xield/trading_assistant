@@ -2,12 +2,14 @@
 
 import getpass
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from assistant.adapters.store import Store
 from assistant.domain.passwords import Scrypt
+from assistant.domain.usage import Purpose, Tokens, UsageEntry
 from assistant.entrypoints.cli import main
 
 PASSWORDS = Scrypt(n=16, p=1)
@@ -159,3 +161,78 @@ def test_rt_ac36_set_user_profile_refuses_with_exit_1(
 
     assert problem in capsys.readouterr().err
     assert Store.open(db).trader("anna").user_profile_id is None
+
+
+@pytest.fixture
+def anna(db: Path, typed, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A trader who has spent 1.50 this month, on a target whose default budget is 200."""
+    monkeypatch.setenv("TRADER_MONTHLY_BUDGET_USD", "200")
+    typed(PASSWORD, PASSWORD)
+    asst("trader", "add", "anna")
+    now = datetime.now(UTC)
+    Store.open(db).add_usage(
+        UsageEntry(
+            "anna", Purpose.CHAT, "anthropic", "m", Tokens(), Decimal("1.5"), None, now, now, True
+        )
+    )
+    return db
+
+
+def budget_line(spend: str, budget: str, whose: str) -> str:
+    return f"anna: spent {spend} of {budget} USD in {datetime.now(UTC):%Y-%m} (UTC), {whose}\n"
+
+
+def test_rl_ac3_set_budget_stores_it_and_prints_spend_and_budget(
+    anna: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert asst("trader", "set-budget", "anna", "12.5") == 0
+
+    assert capsys.readouterr().out == budget_line("1.50", "12.50", "own budget")
+    assert Store.open(anna).budget("anna") == Decimal("12.5")
+
+
+def test_rl_ac4_set_budget_default_removes_the_own_budget(
+    anna: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asst("trader", "set-budget", "anna", "12.5")
+    capsys.readouterr()
+
+    assert asst("trader", "set-budget", "anna", "default") == 0
+
+    assert capsys.readouterr().out == budget_line("1.50", "200.00", "default budget")
+    assert Store.open(anna).budget("anna") is None
+
+
+@pytest.mark.parametrize(
+    ("trader_id", "amount", "problem"),
+    [
+        ("boris", "5", "no trader"),
+        ("anna", "-1", "two decimals"),
+        ("anna", "1.234", "two decimals"),
+        ("anna", "lots", "two decimals"),
+    ],
+)
+def test_rl_ac6_set_budget_refuses_with_exit_1_and_stores_nothing(
+    anna: Path, capsys: pytest.CaptureFixture[str], trader_id, amount, problem
+) -> None:
+    asst("trader", "set-budget", "anna", "12.5")
+    capsys.readouterr()
+
+    assert asst("trader", "set-budget", trader_id, amount) == 1
+
+    out = capsys.readouterr()
+    assert problem in out.err
+    assert out.out == ""
+    assert Store.open(anna).budget("anna") == Decimal("12.5")
+    assert Store.open(anna).budget("boris") is None
+
+
+def test_rl_ac7_set_budget_names_a_missing_default_and_stores_nothing(
+    anna: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("TRADER_MONTHLY_BUDGET_USD")
+
+    assert asst("trader", "set-budget", "anna", "5") == 1
+
+    assert "TRADER_MONTHLY_BUDGET_USD" in capsys.readouterr().err
+    assert Store.open(anna).budget("anna") is None

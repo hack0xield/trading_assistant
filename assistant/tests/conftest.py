@@ -2,12 +2,21 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 PROJECT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True, scope="session")
+def budget_default_env() -> Iterator[None]:
+    """The service does not start without a default budget (`A1-runtime-limits` AC-7). Session
+    scope, so it is set before a module's fixtures build the app."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TRADER_MONTHLY_BUDGET_USD", "200")
+        yield
 
 
 @pytest.fixture

@@ -43,7 +43,9 @@ def store(tmp_path: Path) -> Store:
 
 
 def service(store: Store, model: ScriptedModel) -> ChatService:
-    return ChatService(store, model, "Instructions", MODELS, lambda: NOW, new_id)
+    return ChatService(
+        store, model, "Instructions", MODELS, lambda: NOW, new_id, budget_default=Decimal(200)
+    )
 
 
 async def reply(

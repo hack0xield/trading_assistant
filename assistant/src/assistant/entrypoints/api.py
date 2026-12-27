@@ -12,6 +12,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -67,11 +68,14 @@ if not (FILES / "instructions").is_dir():
     FILES = Path(__file__).resolve().parents[3]
 
 
-def build_model(settings: Settings, models: dict[str, ModelInfo]) -> Model:
-    """The provider the settings name (AC-32); `SettingsError` for settings it cannot use."""
+def build_model(
+    settings: Settings, models: dict[str, ModelInfo], summary_prompt: str = ""
+) -> Model:
+    """The provider the settings name (AC-32); `SettingsError` for settings it cannot use.
+    Anthropic summarises long chats with `summary_prompt` (`A1-runtime-limits` AC-14)."""
     settings.check_model(models)
     if settings.model_provider == "anthropic":
-        return AnthropicModel(settings.api_key, settings.model)
+        return AnthropicModel(settings.api_key, settings.model, summary_prompt=summary_prompt)
     return OpenRouterModel(settings.api_key, settings.model)
 
 
@@ -225,10 +229,12 @@ def create_app(
     calendar_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     backtester: Backtester | None = None,
     feed_every: float = 30.0,
+    budget_default: Decimal | None = None,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
-    with no `model`, when the model settings are refused (AC-33)."""
+    with no `model`, when the model settings are refused (AC-33), or with no default budget
+    (`A1-runtime-limits` AC-7)."""
     env = Settings.from_env()
     version = version or env.version
     backtester_url = backtester_url or env.backtester_url
@@ -237,6 +243,8 @@ def create_app(
     origin = origin_of(chat_base_url or env.chat_base_url)
     json_logs()
     try:
+        if budget_default is None:
+            budget_default = env.budget_default()
         store = Store.open(Path(db_path) if db_path else env.db_path)
         if models is None:
             models = parse_models(json.loads((FILES / "config" / "prices.json").read_text()))
@@ -246,7 +254,12 @@ def create_app(
         offered = backtester_tools(mcp["tools"], client)
         chats = ChatService(
             store,
-            model or build_model(env, models),
+            model
+            or build_model(
+                env,
+                models,
+                (FILES / "instructions" / "compaction.md").read_text(encoding="utf-8"),
+            ),
             instructions
             if instructions is not None
             else (FILES / "instructions" / "assistant.md").read_text(encoding="utf-8"),
@@ -256,6 +269,7 @@ def create_app(
             tools=(*TOOLS, *offered),
             facts=read_facts(FILES / "instructions" / "facts"),
             backtester=client,
+            budget_default=budget_default,
         )
         chats.recover()  # before any request, so before any new reply (spec 6.2)
         report_backs = ReportBacks(chats.store, client, chats.relay_notices, now, new_id)

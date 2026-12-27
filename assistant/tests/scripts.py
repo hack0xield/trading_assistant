@@ -31,6 +31,7 @@ COMMON = (
     "WAIT_TIMEOUT=300\nASSISTANT_PORT=8100\nCHAT_BASE_URL=http://localhost:8100\n"
     f"MODEL_PROVIDER=anthropic\nMODEL=claude-sonnet-5-6\nANTHROPIC_API_KEY={API_KEY}\n"
     f"OPENROUTER_API_KEY=\nBACKUP_DIR=\nRESTIC_PASSWORD={PASSWORD}\n"
+    "TRADER_MONTHLY_BUDGET_USD=200\n"
 )
 TARGETS = {
     "local": "DOCKER_CONTEXT=default\n" + COMMON,
@@ -107,6 +108,7 @@ def run_script(
         "WAIT_",
         "MODEL",
         "CHAT_",
+        "TRADER_",
     )
     child = {k: v for k, v in os.environ.items() if not k.startswith(ours)}
     child |= {

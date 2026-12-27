@@ -14,11 +14,14 @@ export class ApiError extends Error {
   readonly status: number;
   /** The service's `{"code": …}`, empty when the answer has none. */
   readonly code: string;
+  /** The answer's whole body, `{}` when it has no JSON. */
+  readonly body: unknown;
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, body: unknown = {}) {
     super(`HTTP ${status} ${code}`.trim());
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -40,7 +43,11 @@ export async function request(path: string, init?: { method: "POST" | "PUT"; bod
     : await fetch(path);
   if (!response.ok) {
     const answer: { code?: unknown } = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, typeof answer?.code === "string" ? answer.code : "");
+    throw new ApiError(
+      response.status,
+      typeof answer?.code === "string" ? answer.code : "",
+      answer,
+    );
   }
   return response;
 }

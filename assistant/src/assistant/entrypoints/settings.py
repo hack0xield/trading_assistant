@@ -5,7 +5,10 @@ from __future__ import annotations
 import os
 from collections.abc import Collection
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
+
+from assistant.domain.budget import parse_usd
 
 PROVIDER_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
 
@@ -28,6 +31,7 @@ class Settings:
     myfxbook_email: str = field(default="", repr=False)
     myfxbook_password: str = field(default="", repr=False)
     display_zone: str = ""  # the caller's zone, which `asst.sh` passes in (AC-12)
+    trader_monthly_budget_usd: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -45,6 +49,7 @@ class Settings:
             myfxbook_email=env.get("MYFXBOOK_EMAIL") or "",
             myfxbook_password=env.get("MYFXBOOK_PASSWORD") or "",
             display_zone=env.get("ASST_TIMEZONE") or "",
+            trader_monthly_budget_usd=env.get("TRADER_MONTHLY_BUDGET_USD") or "",
         )
 
     @property
@@ -66,6 +71,14 @@ class Settings:
             raise SettingsError(f"{PROVIDER_KEYS[self.model_provider]} is missing")
         if self.model_provider == "anthropic" and self.model not in priced:
             raise SettingsError(f"MODEL {self.model} has no row in config/prices.json")
+
+    def budget_default(self) -> Decimal:
+        """The monthly budget of a trader with none of their own. Raises `SettingsError` naming
+        the variable when it is missing or no amount (`A1-runtime-limits` AC-7)."""
+        try:
+            return parse_usd(self.trader_monthly_budget_usd)
+        except ValueError as e:
+            raise SettingsError(f"TRADER_MONTHLY_BUDGET_USD: {e}") from e
 
     def check_myfxbook(self) -> None:
         """Raises `SettingsError` naming the first empty or absent Myfxbook login variable

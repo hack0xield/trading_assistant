@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -327,3 +328,32 @@ def test_rt_ac33_the_service_does_not_start_and_its_log_names_the_setting(
     line = json.loads(capsys.readouterr().err)
     assert line["level"] == "ERROR"
     assert "ANTHROPIC_API_KEY" in line["message"]
+
+
+@pytest.mark.parametrize("value", [None, "", "-1", "abc", "1.005"])
+def test_rl_ac7_the_service_does_not_start_without_a_default_budget(
+    client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str | None,
+) -> None:
+    if value is None:
+        monkeypatch.delenv("TRADER_MONTHLY_BUDGET_USD")
+    else:
+        monkeypatch.setenv("TRADER_MONTHLY_BUDGET_USD", value)
+
+    with pytest.raises(SystemExit) as stop:
+        client()
+
+    assert stop.value.code == 1
+    line = json.loads(capsys.readouterr().err)
+    assert line["level"] == "ERROR"
+    assert "TRADER_MONTHLY_BUDGET_USD" in line["message"]
+
+
+def test_rl_ac7_a_given_default_budget_wins_over_the_env(
+    client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRADER_MONTHLY_BUDGET_USD", "abc")
+
+    assert client(budget_default=Decimal("5")).get("/api/version").status_code == 200

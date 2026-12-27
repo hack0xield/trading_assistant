@@ -1,11 +1,14 @@
 """Chats and the agent loop that writes each reply (`A0-runtime` AC-17–AC-27, AC-31, AC-43–AC-47,
-spec 6.2–6.6).
+spec 6.2–6.6;
+`A1-runtime-limits` AC-1, AC-2, AC-9–AC-13).
 
 A reply is one or more model calls (rounds): each call streams into the reply, a call that asks
-for tools gets their results in the next one, up to `MAX_ROUNDS` tool rounds (AC-22). Each call
+for tools gets their results in the next one, up to `MAX_ROUNDS` tool rounds. A chat reply also
+ends at the trader's monthly budget, which is read again after each of its calls. Each call
 gets one ledger entry (AC-26, AC-43). The request is the instructions and the model facts
 (`A1-backtests-in-chat` AC-8), then the chat as stored (AC-31, AC-44–AC-46, plan 1.3), never
-shortened (AC-23).
+shortened by us (AC-23). On Anthropic, the API summarises a chat that grew long; the chat's
+requests then start at that summary (`A1-runtime-limits` AC-14–AC-21).
 
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
@@ -19,6 +22,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from typing import Any, Literal
 
@@ -40,8 +44,11 @@ from assistant.app.profiles import read_model_choice, read_profile
 from assistant.app.replies import Feed, ReplyHub, Subscription, ToolEvent, TraderEvent
 from assistant.app.report_backs import deliver, iso_utc, keep_job, read_summary, reopened
 from assistant.app.tools import TOOLS, Tool, ToolContext, Waits, definitions, run_tool
+from assistant.app.traders import read_budget
+from assistant.domain.budget import Budget, month_start, usd
 from assistant.domain.cards import JOB_TOOLS, cards, done_runs, notice_fields, with_lang_links
 from assistant.domain.chats import (
+    BudgetPart,
     Chat,
     Message,
     ModelTurn,
@@ -50,17 +57,21 @@ from assistant.domain.chats import (
     SummaryError,
     ToolPart,
     chat_title,
+    from_summary,
+    judge_summary,
 )
 from assistant.domain.traders import ModelChoice, Profile
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, Tokens, UsageEntry, cost
 
 log = logging.getLogger("assistant.chat")
 
-MAX_ROUNDS = 20  # tool rounds in one reply (AC-22)
+MAX_ROUNDS = 500  # tool rounds in one reply (`A1-runtime-limits` AC-1, AC-2)
 MAX_TEXT = 20_000  # characters of one message (AC-21)
 FLUSH_EVERY = timedelta(seconds=1)  # a streamed reply is stored at least this often (spec 6.2)
 RAW_REPLAY = frozenset({"anthropic"})  # providers whose turns are replayed unchanged (plan 1.3)
 THINKING = frozenset({"thinking", "redacted_thinking"})
+# What a text-only replay keeps of a raw turn: the summary goes on standing in (AC-16)
+TEXT_ONLY = frozenset({"text", "compaction"})
 RETRYABLE = frozenset({"failed", "interrupted"})  # AC-46
 END_STATUS: dict[str, Status] = {
     "end_turn": "complete",
@@ -71,17 +82,25 @@ NOT_RUN = {"error": "the reply ended before the tool ran"}
 NOT_READ = SummaryError(reason="the reply ended before they were read", status=None)
 
 ErrorCode = Literal[
-    "not_found", "unknown_trader", "reply_in_progress", "not_retryable", "empty", "too_long"
+    "not_found",
+    "unknown_trader",
+    "reply_in_progress",
+    "not_retryable",
+    "empty",
+    "too_long",
+    "budget_used_up",
 ]
 Clock = Callable[[], datetime]
 
 
 class ChatError(Exception):
-    """A request about a chat is refused; `code` says why."""
+    """A request about a chat is refused; `code` says why. `budget` is set for
+    `budget_used_up`."""
 
-    def __init__(self, code: ErrorCode) -> None:
+    def __init__(self, code: ErrorCode, budget: Budget | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.budget = budget
 
 
 @dataclass(frozen=True)
@@ -129,6 +148,19 @@ def check_text(text: str) -> None:
         raise ChatError("empty")
     if len(text) > MAX_TEXT:
         raise ChatError("too_long")
+
+
+def budget_fields(budget: Budget) -> dict[str, str]:
+    """A budget as the chat app gets it: money with two decimals, the reset time in UTC."""
+    return {
+        "spend_usd": usd(budget.spend),
+        "budget_usd": usd(budget.budget),
+        "resets_at": iso_utc(budget.resets_at),
+    }
+
+
+def _budget_part(budget: Budget) -> BudgetPart:
+    return {"type": "budget", **budget_fields(budget)}
 
 
 def add_notice(
@@ -225,6 +257,7 @@ class _Reply:
     flushed_at: datetime | None = None
     call: _Call | None = None
     request_id: str | None = None  # the provider's, of the last call that reported one
+    usage: Usage | None = None  # what the current or last call reported
     read_at: dict[str, str] = field(default_factory=dict)  # by the ID of a job tool call
     summaries: dict[str, dict[str, Any]] = field(default_factory=dict)  # by run ID
     summary_errors: dict[str, SummaryError] = field(default_factory=dict)  # by run ID
@@ -248,7 +281,10 @@ class ChatService:
         tools: Sequence[Tool] = TOOLS,
         facts: Sequence[str] = (),
         backtester: Backtester | None = None,
+        *,
+        budget_default: Decimal,
     ) -> None:
+        self.budget_default = budget_default  # of a trader with no budget of their own
         self.backtester = backtester  # reads the figures of the result cards
         self.store = store
         self.model = model
@@ -274,19 +310,23 @@ class ChatService:
         text: str,
         now: datetime,
         choice: ModelChoice | None = None,
+        purpose: str = Purpose.CHAT,
     ) -> Sent:
         """Adds the trader's message and a `writing` reply, to a new chat when `chat_id` is None
         (AC-9). Refused while the chat has a reply being written (AC-47). `start` writes it.
 
         The reply uses `choice`, the composer's, or else the trader's saved one (`A1-settings`
-        AC-22); a `choice` not offered raises `NotOffered` with nothing stored (AC-26)."""
+        AC-22); a `choice` not offered raises `NotOffered` with nothing stored (AC-26). A message
+        of purpose `chat` is refused while the budget is used up, with nothing stored
+        (`A1-runtime-limits` AC-9)."""
         check_text(text)
         choice = self._choice(trader_id, choice)
+        if chat_id is not None:
+            self._open_chat(trader_id, chat_id)
+        self._check_budget(trader_id, chat_id, now, purpose)
         if chat_id is None:
             chat_id = self.new_id()
             self.store.add_chat(trader_id, chat_id, chat_title(text), now)
-        else:
-            self._open_chat(trader_id, chat_id)
         message = Message(
             self.new_id(), chat_id, "user", [{"type": "text", "text": text}], "complete", now
         )
@@ -305,10 +345,11 @@ class ChatService:
         reply_id: str,
         now: datetime,
         choice: ModelChoice | None = None,
+        purpose: str = Purpose.CHAT,
     ) -> Message:
         """Replaces the chat's last reply, when it failed or was interrupted, with a new
         `writing` one (AC-46). The ledger keeps the old reply's calls. `start` writes it.
-        `choice` as in `send`."""
+        `choice` and the budget's refusal as in `send`."""
         old = self.store.message(trader_id, chat_id, reply_id)
         if old is None or old.role != "assistant":
             raise ChatError("not_found")
@@ -317,6 +358,7 @@ class ChatService:
         if replies[-1].id != reply_id or old.status not in RETRYABLE:
             raise ChatError("not_retryable")
         choice = self._choice(trader_id, choice)
+        self._check_budget(trader_id, chat_id, now, purpose)
         # One write, so the report-backs the old reply's cards closed are not lost (AC-39)
         reopen = reopened(self.store, trader_id, chat_id, old)
         self.store.delete_message(trader_id, chat_id, reply_id, reopen)
@@ -425,8 +467,16 @@ class ChatService:
             status = await self._write(reply, purpose)
         except asyncio.CancelledError:
             stopped = reply_id in self._stopping
+            cut = reply.call is not None
             self._close_call(reply, "cancelled")
             self._finish(reply, "stopped" if stopped else "interrupted")
+            if cut and purpose == Purpose.CHAT:
+                try:
+                    self._warn_near_budget(reply)  # the cancelled call ended too (AC-11)
+                except StoreError:  # skipped, so the reply still ends as stopped or interrupted
+                    log.exception(
+                        "budget not read trader=%s chat=%s", reply.trader_id, reply.chat_id
+                    )
             if not stopped:
                 raise
             return
@@ -471,6 +521,13 @@ class ChatService:
             )
             first = len(reply.parts)
             outcome = await self._call(reply, request)
+            summarised = False
+            if isinstance(outcome, TurnEnd):
+                outcome, summarised = self._judge_summary(reply, outcome, first)
+            # Only chat stops at the budget (`A1-runtime-limits` AC-12, D-2)
+            spent = self._warn_near_budget(reply) if purpose == Purpose.CHAT else None
+            if spent is not None:
+                return self._end_on_budget(reply, outcome, spent)
             if isinstance(outcome, ModelFailed):
                 return "too_long" if outcome.kind == "too_long" else "failed"
             self._store_turn(reply, outcome)
@@ -483,14 +540,124 @@ class ChatService:
             await self._read_summaries(reply)
             self._set_cards(reply)
             self._flush(reply, force=True)
-            _append(rounds, "assistant", outcome.raw_content)
+            turn = outcome.raw_content
+            if summarised:  # the next round starts at the summary, as a later request does
+                history, rounds = [], []
+                turn = from_summary(turn) or turn
+            _append(rounds, "assistant", turn)
             _append(rounds, "user", results)
         return "limit"
+
+    # The budget (`A1-runtime-limits` AC-9–AC-13)
+
+    def _budget(self, trader_id: str, now: datetime) -> Budget:
+        """Read from the store each time, so a raised budget works at once (AC-13)."""
+        return read_budget(self.store, trader_id, self.budget_default, now)
+
+    def _check_budget(
+        self, trader_id: str, chat_id: str | None, now: datetime, purpose: str
+    ) -> None:
+        if purpose != Purpose.CHAT:
+            return
+        budget = self._budget(trader_id, now)
+        if budget.used_up:
+            log.info("refused, budget used up trader=%s chat=%s", trader_id, chat_id or "-")
+            raise ChatError("budget_used_up", budget)
+
+    def _warn_near_budget(self, reply: _Reply) -> Budget | None:
+        """After a chat call: adds the month's one 80 % notice to its chat when the spend is
+        near the budget (AC-11). Returns the budget when it is used up; that takes the month's
+        80 % notice too, so a raised budget brings none that month (6.12). A budget the store
+        cannot read raises, so the reply fails before any tool runs (AC-10)."""
+        now = self.clock()
+        budget = self._budget(reply.trader_id, now)
+        month = month_start(now).strftime("%Y-%m")
+        if budget.used_up:
+            try:
+                self.store.add_budget_notice(reply.trader_id, month)
+            except StoreError:
+                log.exception("budget month not marked trader=%s", reply.trader_id)
+            return budget
+        if not budget.near:
+            return None
+        try:
+            if not self.store.add_budget_notice(reply.trader_id, month):
+                return None
+            notice = Message(
+                self.new_id(),
+                reply.chat_id,
+                "notice",
+                [_budget_part(budget)],
+                "complete",
+                now,
+            )
+            self.store.set_unread(reply.trader_id, reply.chat_id, True)
+            self.store.add_message(reply.trader_id, notice)
+            log.info("budget notice added trader=%s chat=%s", reply.trader_id, reply.chat_id)
+            self.relay_notices()
+        except (StoreError, ChatError):
+            log.exception(
+                "budget notice not added trader=%s chat=%s", reply.trader_id, reply.chat_id
+            )
+        return None
+
+    def _end_on_budget(
+        self, reply: _Reply, outcome: TurnEnd | ModelFailed, budget: Budget
+    ) -> Status:
+        """No further call and no tool of this one is run (AC-10). A refused reply stays
+        `refused`, so later requests still leave it out (`A0-runtime` AC-45)."""
+        status: Status = "budget"
+        if isinstance(outcome, TurnEnd):
+            self._store_turn(reply, outcome)
+            if outcome.stop == "refusal":
+                status = "refused"
+        reply.parts.append(_budget_part(budget))
+        log.info("budget ended the reply trader=%s chat=%s", reply.trader_id, reply.chat_id)
+        return status
+
+    # Summaries of long chats (`A1-runtime-limits` AC-14–AC-21)
+
+    def _judge_summary(
+        self, reply: _Reply, end: TurnEnd, first: int
+    ) -> tuple[TurnEnd | ModelFailed, bool]:
+        """A usable summary stays in the turn, and the reply marks where it came, at the start
+        of the call's parts (AC-15); True then. A summary with no use is taken out and logged
+        (AC-21); a refusal in its place fails the call, so the trader's message stays in the
+        chat for Retry (plan 1.6)."""
+        content, summary = judge_summary(end.raw_content, end.stop)
+        if summary == "none":
+            return end, False
+        usage = reply.usage
+        if summary == "made":
+            at = iso_utc(self.clock())
+            reply.parts.insert(first, {"type": "compaction", "at": at})
+            self.replies.publish(reply.message.id, {"type": "compaction", "index": first, "at": at})
+            self._flush(reply, force=True)
+            log.info(
+                "chat summarised trader=%s chat=%s summary_input=%s summary_output=%s request=%s",
+                reply.trader_id,
+                reply.chat_id,
+                usage.summary_input if usage is not None else None,
+                usage.summary_output if usage is not None else None,
+                end.request_id,
+            )
+            return end, True
+        log.warning(
+            "no usable summary trader=%s chat=%s reason=%s request=%s",
+            reply.trader_id,
+            reply.chat_id,
+            summary,
+            end.request_id,
+        )
+        if summary == "refused":
+            return ModelFailed("unavailable", end.request_id), False
+        return replace(end, raw_content=content), False
 
     async def _call(self, reply: _Reply, request: ModelRequest) -> TurnEnd | ModelFailed:
         """One model call streamed into the reply."""
         call = _Call(self.new_id(), request.purpose, request.model, self.clock())
         reply.call = call
+        reply.usage = None
         self._save_call(reply)
         stream = self.model.stream(request)
         try:
@@ -524,7 +691,7 @@ class ChatService:
                         self.replies.publish(reply.message.id, ToolEvent(**part))
                         self._flush(reply)
                     case Usage():
-                        call.usage = event
+                        call.usage = reply.usage = event
                         self._save_call(reply)
                     case TurnEnd() | ModelFailed():
                         call.request_id = event.request_id or call.request_id
@@ -619,6 +786,8 @@ class ChatService:
         for part in reply.parts:
             if part["type"] == "tool" and part["status"] == "running":
                 part["status"], part["result"] = "failed", NOT_RUN
+        if status == "refused":  # left out of later requests, its summary too (AC-45)
+            reply.parts[:] = [p for p in reply.parts if p["type"] != "compaction"]
         self._set_cards(reply)  # a reply stopped in a round still shows its jobs
         final = reply.snapshot(status)
         self._writing.pop(reply.message.id, None)
@@ -742,13 +911,10 @@ class ChatService:
     def _history(self, reply: _Reply) -> list[dict[str, Any]]:
         """The chat before the reply: refused messages and their replies left out (AC-45), the
         partial replies' text kept (AC-44), earlier model turns replayed unchanged unless the
-        instructions, tools or profile changed since (plan 1.3)."""
+        instructions, tools or profile changed since (plan 1.3). It starts at the chat's last
+        summary, which stands in for everything before it (`A1-runtime-limits` AC-16)."""
         messages = self.store.messages(reply.trader_id, reply.chat_id)
-        turns: dict[str, list[ModelTurn]] = {}
-        stale = False
-        for turn in self.store.turns(reply.trader_id, reply.chat_id):
-            turns.setdefault(turn.message_id, []).append(turn)
-            stale = stale or turn.fingerprint != reply.fingerprint
+        stored = self.store.turns(reply.trader_id, reply.chat_id)
         left_out: set[str] = set()
         for i, message in enumerate(messages):
             if message.role == "assistant" and message.status == "refused":
@@ -756,6 +922,12 @@ class ChatService:
                 asked = next((m for m in reversed(messages[:i]) if m.role == "user"), None)
                 if asked is not None:
                     left_out.add(asked.id)
+        messages, stored = self._from_last_summary(messages, stored, left_out, reply.message.id)
+        turns: dict[str, list[ModelTurn]] = {}
+        stale = False
+        for turn in stored:
+            turns.setdefault(turn.message_id, []).append(turn)
+            stale = stale or turn.fingerprint != reply.fingerprint
         history: list[dict[str, Any]] = []
         for message in messages:
             if message.id == reply.message.id:
@@ -770,6 +942,36 @@ class ChatService:
                 for role, content in self._replay(message, turns.get(message.id, []), stale):
                     _append(history, role, content)
         return history
+
+    def _from_last_summary(
+        self,
+        messages: list[Message],
+        stored: list[ModelTurn],
+        left_out: set[str],
+        reply_id: str,
+    ) -> tuple[list[Message], list[ModelTurn]]:
+        """The messages and turns from the chat's last summary on: the turn that holds it, cut
+        to start at it, and the turns after it unchanged (AC-16, plan 1.8). Turns of left-out
+        replies do not count. A provider that cannot read a summary gets the chat whole
+        (AC-19)."""
+        if self.model.provider not in RAW_REPLAY:
+            return messages, stored
+        position = {m.id: i for i, m in enumerate(messages)}
+        end = position.get(reply_id, len(messages))
+        for n in range(len(stored) - 1, -1, -1):
+            turn = stored[n]
+            i = position.get(turn.message_id)
+            if (
+                i is None
+                or i >= end
+                or turn.message_id in left_out
+                or turn.provider != self.model.provider
+            ):
+                continue
+            blocks = from_summary(turn.raw_content)
+            if blocks is not None:
+                return messages[i:], [replace(turn, raw_content=blocks), *stored[n + 1 :]]
+        return messages, stored
 
     def _replay(
         self, message: Message, turns: list[ModelTurn], stale: bool
@@ -800,6 +1002,8 @@ class ChatService:
             raw = turn.provider in RAW_REPLAY and turn.provider == self.model.provider
             if raw and not text_only:
                 blocks = [b for b in turn.raw_content if not (stale and b.get("type") in THINKING)]
+            elif raw:
+                blocks = [b for b in turn.raw_content if b.get("type") in TEXT_ONLY]
             else:
                 blocks = [b for b in turn.raw_content if b.get("type") == "text"]
             out.append(("assistant", blocks))

@@ -7,6 +7,8 @@ import asyncio
 import itertools
 import json
 import logging
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -73,7 +75,9 @@ def store(tmp_path: Path) -> Store:
 
 
 def service(store: Store, model: ScriptedModel, instructions: str = INSTRUCTIONS) -> ChatService:
-    return ChatService(store, model, instructions, MODELS, lambda: NOW, new_id)
+    return ChatService(
+        store, model, instructions, MODELS, lambda: NOW, new_id, budget_default=Decimal(200)
+    )
 
 
 async def reply(chats: ChatService, text: str, chat_id: str | None = None) -> Sent:
@@ -137,21 +141,41 @@ def test_rt_ac17_current_time_returns_the_utc_date_time_and_weekday(store: Store
     assert text == {"type": "text", "text": "It is Friday."}
 
 
-def test_rt_ac22_a_reply_ends_at_20_tool_rounds_with_every_call_recorded(store: Store) -> None:
-    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(21)))
+def test_rl_ac1_a_reply_goes_on_past_20_tool_rounds(store: Store) -> None:
+    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(21)), answer("Done"))
     chats = service(store, model)
 
-    sent = asyncio.run(reply(chats, "Loop"))
+    sent = asyncio.run(reply(chats, "Long task"))
+
+    message = store.message("ann", sent.chat.id, sent.reply.id)
+    assert message.status == "complete"
+    assert len(model.requests) == 22
+
+
+@pytest.mark.slow
+def test_rl_ac2_a_reply_ends_at_500_tool_rounds_with_every_call_recorded(
+    store: Store, tmp_path: Path
+) -> None:
+    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(501)))
+    chats = service(store, model)
+
+    # An open connection: without one, each of the store's reads the whole write-ahead log again
+    with closing(sqlite3.connect(tmp_path / "assistant.sqlite3")) as held:
+        held.execute("SELECT count(*) FROM ledger").fetchall()
+        sent = asyncio.run(reply(chats, "Loop"))
 
     message = store.message("ann", sent.chat.id, sent.reply.id)
     assert message.status == "limit"
-    assert len(model.requests) == 20
-    assert len(ledger(store)) == 20
-    assert [p["status"] for p in message.parts] == ["done"] * 20
+    assert len(model.requests) == 500
+    assert len(ledger(store)) == 500
+    assert [p["status"] for p in message.parts] == ["done"] * 500
 
 
-def test_cr_ac19_a_reply_at_the_round_ceiling_is_announced_with_its_rounds(store: Store) -> None:
-    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(20)), answer("Hi"))
+def test_cr_ac19_a_reply_at_the_round_ceiling_is_announced_with_its_rounds(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("assistant.app.chat.MAX_ROUNDS", 2)
+    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(2)), answer("Hi"))
     chats = service(store, model)
     events = chats.trader_events("ann")
 
@@ -168,7 +192,7 @@ def test_cr_ac19_a_reply_at_the_round_ceiling_is_announced_with_its_rounds(store
 
     limited, complete = asyncio.run(run())
 
-    assert (limited.status, limited.rounds) == ("limit", 20)
+    assert (limited.status, limited.rounds) == ("limit", 2)
     assert (complete.status, complete.rounds) == ("complete", None)
     assert store.message("ann", limited.chat_id, limited.id) == limited
 

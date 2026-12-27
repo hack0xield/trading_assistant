@@ -95,8 +95,23 @@ export type CardPart = {
   read_at: string | null;
 };
 
+/** The trader's monthly budget at one moment (`A1-runtime-limits` AC-9): money with two decimals,
+ * the reset time in UTC. */
+export type BudgetFields = { spend_usd: string; budget_usd: string; resets_at: string };
+
+/** The 402 body of a refused send or retry. */
+export type BudgetRefusal = { code: "budget_used_up" } & BudgetFields;
+
+/** On a reply the budget ended, and alone on the 80 % notice. */
+export type BudgetPart = { type: "budget" } & BudgetFields;
+
+/** Where the turns a summary stands for end (`A1-runtime-limits` AC-15). */
+export type CompactionPart = { type: "compaction"; at: string };
+
 export type Part =
+  | BudgetPart
   | CardPart
+  | CompactionPart
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | {
@@ -117,7 +132,8 @@ export type MessageStatus =
   | "interrupted"
   | "refused"
   | "limit"
-  | "too_long";
+  | "too_long"
+  | "budget";
 
 export type Message = {
   id: string;

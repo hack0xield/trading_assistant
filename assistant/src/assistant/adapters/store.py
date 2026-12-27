@@ -46,6 +46,12 @@ TABLES = (
     """CREATE TABLE IF NOT EXISTS model_choices (
         trader_id TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT,
         updated_at TEXT NOT NULL)""",
+    # A trader's own monthly budget; without a row the target's default applies, and a
+    # month's 80 % notice is added once (`A1-runtime-limits` AC-3, AC-11)
+    """CREATE TABLE IF NOT EXISTS budgets (
+        trader_id TEXT PRIMARY KEY, usd TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS budget_notices (
+        trader_id TEXT NOT NULL, month TEXT NOT NULL, PRIMARY KEY (trader_id, month))""",
     """CREATE TABLE IF NOT EXISTS chats (
         id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, title TEXT NOT NULL,
         updated_at TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0)""",
@@ -570,6 +576,35 @@ class Store:
             (_text(since), _text(until)),
         )
         return [_usage(row) for row in rows]
+
+    # Budgets (`A1-runtime-limits`)
+
+    def budget(self, trader_id: str) -> Decimal | None:
+        rows = self._read("SELECT usd FROM budgets WHERE trader_id = ?", (trader_id,))
+        return Decimal(rows[0]["usd"]) if rows else None
+
+    def set_budget(self, trader_id: str, usd: Decimal | None, now: datetime) -> None:
+        if usd is None:
+            self._write("DELETE FROM budgets WHERE trader_id = ?", (trader_id,))
+            return
+        self._write(
+            "INSERT OR REPLACE INTO budgets (trader_id, usd, updated_at) VALUES (?, ?, ?)",
+            (trader_id, str(usd), _text(now)),
+        )
+
+    def spend(self, trader_id: str, since: datetime, until: datetime) -> Decimal:
+        rows = self._read(
+            "SELECT cost_usd FROM ledger WHERE trader_id = ? AND started_at >= ? "
+            "AND started_at < ? AND cost_usd IS NOT NULL",
+            (trader_id, _text(since), _text(until)),
+        )
+        return sum((Decimal(row["cost_usd"]) for row in rows), Decimal(0))
+
+    def add_budget_notice(self, trader_id: str, month: str) -> bool:
+        return self._write(
+            "INSERT OR IGNORE INTO budget_notices (trader_id, month) VALUES (?, ?)",
+            (trader_id, month),
+        )
 
     # The economic calendar
 

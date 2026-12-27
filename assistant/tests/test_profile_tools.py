@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,9 @@ def store(tmp_path: Path) -> Store:
 
 
 def service(store: Store, model: ScriptedModel, now: datetime = NOW) -> ChatService:
-    return ChatService(store, model, "Instructions", MODELS, lambda: now, new_id)
+    return ChatService(
+        store, model, "Instructions", MODELS, lambda: now, new_id, budget_default=Decimal(200)
+    )
 
 
 async def reply(

@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.responses import Response
 
-from assistant.app.chat import ChatError, ChatService
+from assistant.app.chat import ChatError, ChatService, budget_fields
 from assistant.app.ports import StoreError
 from assistant.app.replies import Subscription
 from assistant.domain.chats import Chat, Message
@@ -41,12 +41,16 @@ ERROR_STATUS = {
     "not_retryable": 409,
     "empty": 422,
     "too_long": 422,
+    "budget_used_up": 402,
 }
 
 
 async def chat_error(request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, ChatError)
-    return JSONResponse({"code": error.code}, status_code=ERROR_STATUS[error.code])
+    body = {"code": error.code}
+    if error.budget is not None:
+        body |= budget_fields(error.budget)
+    return JSONResponse(body, status_code=ERROR_STATUS[error.code])
 
 
 def uvicorn_exiting() -> bool:

@@ -9,10 +9,16 @@ import {
 import { createContext, useContext } from "react";
 import { clockIn } from "#lib/time";
 import { useProfile } from "../../api/client";
-import type { CardPart, MessageStatus, OpenChat } from "../../api/types";
+import type {
+  BudgetPart,
+  CardPart,
+  CompactionPart,
+  MessageStatus,
+  OpenChat,
+} from "../../api/types";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
-import { StatusMark, Thinking, ToolCall } from "./parts";
+import { BudgetNotice, CompactionMarker, StatusMark, Thinking, ToolCall } from "./parts";
 import { ResultCard } from "./ResultCard";
 import { useChatRuntime } from "./useChatRuntime";
 
@@ -44,8 +50,15 @@ function AssistantMessage() {
   const status = useAuiState((s) => s.message.metadata.custom.status) as MessageStatus | undefined;
   const notice = useAuiState((s) => s.message.metadata.custom.notice) === true;
   const createdAt = useAuiState((s) => s.message.createdAt);
+  const budget = useAuiState((s) => s.message.metadata.custom.budget) as BudgetPart | null;
   const zone = useProfile().data?.time_zone;
   const { retryId, retry, rounds } = useContext(RepliesContext);
+  if (notice && budget)
+    return (
+      <MessagePrimitive.Root data-role="notice" className="min-w-0">
+        <BudgetNotice budget={budget} at={createdAt.toISOString()} zone={zone} />
+      </MessagePrimitive.Root>
+    );
   return (
     <MessagePrimitive.Root
       data-role={notice ? "notice" : "assistant"}
@@ -69,6 +82,8 @@ function AssistantMessage() {
           if (part.type === "tool-call") return <ToolCall {...part} />;
           if (part.type === "data" && part.name === "card")
             return <ResultCard card={part.data as CardPart} />;
+          if (part.type === "data" && part.name === "compaction")
+            return <CompactionMarker at={(part.data as CompactionPart).at} zone={zone} />;
           return null;
         }}
       </MessagePrimitive.Parts>
@@ -77,6 +92,8 @@ function AssistantMessage() {
           status={status}
           rounds={rounds(id)}
           onRetry={id === retryId ? () => retry(id) : undefined}
+          budget={budget}
+          zone={zone}
         />
       )}
     </MessagePrimitive.Root>

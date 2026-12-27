@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Strip } from "#components/Strip";
 import { Button } from "#components/ui/button";
-import type { MessageStatus } from "../../api/types";
+import { clockIn, offsetIn } from "#lib/time";
+import type { BudgetFields, MessageStatus } from "../../api/types";
 import { Markdown } from "./Markdown";
 
 /** One line with no box, collapsed until asked for; the chevron turns when it is open. */
@@ -95,6 +96,59 @@ export function ToolCall({ toolName, argsText, result, isError }: ToolCallProps)
   );
 }
 
+/** `161.20 of 200.00 USD`. */
+export const spentOf = (budget: BudgetFields) =>
+  `${budget.spend_usd} of ${budget.budget_usd}\u00a0USD`;
+
+/** `It resets on 2027-01-01 at 02:00 (UTC+02:00).`, in the trader's zone; UTC until it is read. */
+export function resetWords(budget: BudgetFields, zone = "UTC"): string {
+  const at = new Date(budget.resets_at);
+  const offset = offsetIn(zone, at);
+  const minutes = Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6));
+  const shift = (offset.startsWith("−") ? -minutes : minutes) * 60_000;
+  const local = new Date(at.getTime() + shift).toISOString();
+  return `It resets on ${local.slice(0, 10)} at ${local.slice(11, 16)} (UTC${offset}).`;
+}
+
+/** The 80 % notice the service adds on its own, with its time (`A1-runtime-limits` AC-11). */
+export function BudgetNotice({
+  budget,
+  at,
+  zone,
+}: {
+  budget: BudgetFields;
+  at: string;
+  zone?: string;
+}) {
+  return (
+    // The glyph stays on the first line when the words wrap.
+    <div className="[&>[data-tone]]:items-start">
+      <Strip tone="warning" glyph="⚠">
+        <div className="flex items-start gap-3">
+          <p className="min-w-0 flex-1">
+            80% of your monthly budget is used: {spentOf(budget)}. {resetWords(budget, zone)}
+          </p>
+          {zone && <span className="shrink-0 text-[11px]">{clockIn(at, zone)}</span>}
+        </div>
+      </Strip>
+    </div>
+  );
+}
+
+/** Where the turns above reach the model only as a summary (`A1-runtime-limits` AC-15). */
+export function CompactionMarker({ at, zone }: { at: string; zone?: string }) {
+  const line = <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-border-strong" />;
+  return (
+    <div className="my-4 flex items-center gap-3 first:mt-0 last:mb-0">
+      {line}
+      <p className="text-center text-xs text-balance text-muted-foreground">
+        The assistant sees the messages above as a summary{zone && ` ·\u00a0${clockIn(at, zone)}`}
+      </p>
+      {line}
+    </div>
+  );
+}
+
 /** A reply that stopped as asked, not something gone wrong: a muted line. */
 const LINES: Partial<Record<MessageStatus, string>> = {
   stopped: "Stopped.",
@@ -105,18 +159,11 @@ function warning(status: MessageStatus, rounds: number | null | undefined) {
   if (status === "cut_off") return "Cut off: the model reached its output limit.";
   if (status === "interrupted") return "Interrupted by a restart of the service.";
   if (status === "too_long")
-    return (
-      <>
-        This chat is too long for the model.{" "}
-        <Link to="/chats" className="underline underline-offset-2">
-          Start a new chat
-        </Link>
-      </>
-    );
+    return "This chat is too long for the model, even with its older messages summarised.";
   if (status === "limit")
     return rounds
-      ? `Stopped at the limit of ${rounds} tool rounds.`
-      : "Stopped at the tool-round limit.";
+      ? `Stopped at the safety limit of ${rounds} tool rounds.`
+      : "Stopped at the tool-round safety limit.";
   return null;
 }
 
@@ -126,10 +173,28 @@ type StatusMarkProps = {
   rounds?: number | null;
   /** Set on the reply that can be retried. */
   onRetry?: () => void;
+  /** Set on a reply that ended past the monthly budget. */
+  budget?: BudgetFields | null;
+  /** The trader's time zone. */
+  zone?: string;
 };
 
-/** How a reply ended, under it: each state with its glyph. */
-export function StatusMark({ status, rounds, onRetry }: StatusMarkProps) {
+/** How a reply ended, under it: each state with its glyph. The budget's strip never holds Retry
+ * (`A1-runtime-limits` AC-22), and follows the line of a reply the model had ended. */
+export function StatusMark({ budget, zone, ...ending }: StatusMarkProps) {
+  if (!budget && ending.status !== "budget") return <Ending {...ending} />;
+  return (
+    <>
+      <Ending {...ending} />
+      <Strip tone="warning" glyph="⚠">
+        Ended: your monthly budget is used up
+        {budget ? `, ${spentOf(budget)}. ${resetWords(budget, zone)}` : "."}
+      </Strip>
+    </>
+  );
+}
+
+function Ending({ status, rounds, onRetry }: Omit<StatusMarkProps, "budget" | "zone">) {
   if (status === "writing") {
     return <p className="text-muted-foreground max-md:text-sm">◌ Writing…</p>;
   }
@@ -149,10 +214,16 @@ export function StatusMark({ status, rounds, onRetry }: StatusMarkProps) {
       tone={failed ? "error" : "warning"}
       glyph={failed ? "✕" : "⚠"}
       action={
-        onRetry && (
-          <Button variant="outline" size="sm" className="text-[13px]" onClick={onRetry}>
-            Retry
-          </Button>
+        status === "too_long" ? (
+          <Link to="/chats" className="pr-1.5 underline underline-offset-2">
+            Start a new chat
+          </Link>
+        ) : (
+          onRetry && (
+            <Button variant="outline" size="sm" className="text-[13px]" onClick={onRetry}>
+              Retry
+            </Button>
+          )
         )
       }
     >

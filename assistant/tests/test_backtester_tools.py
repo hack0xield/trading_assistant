@@ -7,6 +7,7 @@ import asyncio
 import itertools
 import json
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +85,16 @@ def service(
     store: Store, model: ScriptedModel, fake: FakeBacktester, clock: Clock | None = None
 ) -> ChatService:
     tools = (*TOOLS, *backtester_tools(DEFINITIONS, fake))
-    return ChatService(store, model, "Instructions", MODELS, clock or Clock(), new_id, tools)
+    return ChatService(
+        store,
+        model,
+        "Instructions",
+        MODELS,
+        clock or Clock(),
+        new_id,
+        tools,
+        budget_default=Decimal(200),
+    )
 
 
 async def reply(chats: ChatService, text: str, trader: str = "ann") -> Sent:

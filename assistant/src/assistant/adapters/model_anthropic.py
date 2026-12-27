@@ -29,6 +29,10 @@ from assistant.app.ports import (
 log = logging.getLogger("assistant.model")
 
 MAX_TOKENS = 64_000
+# A request this long first has the API summarise the chat's older turns into a `compaction`
+# block that stands in for them (`A1-runtime-limits` AC-14, D-3).
+COMPACT_AT = 150_000  # input tokens
+COMPACTION_BETA = "compact-2026-01-12"
 # Any other stop reason ends the turn as `end_turn`.
 STOPS: dict[str, Stop] = {
     "tool_use": "tool_use",
@@ -43,16 +47,32 @@ class AnthropicModel:
     provider = "anthropic"
 
     def __init__(
-        self, api_key: str, model: str, http_client: httpx2.AsyncClient | None = None
+        self,
+        api_key: str,
+        model: str,
+        http_client: httpx2.AsyncClient | None = None,
+        summary_prompt: str = "",
     ) -> None:
         self.model = model
         self.client = anthropic.AsyncAnthropic(api_key=api_key, http_client=http_client)
+        # Ours replaces the API's default, which can make the model call a tool in place of the
+        # summary (spec 6.10); with none, the API's default applies.
+        self.summary_prompt = summary_prompt
+        compact: dict[str, Any] = {
+            "type": "compact_20260112",
+            "trigger": {"type": "input_tokens", "value": COMPACT_AT},
+        }
+        if summary_prompt:
+            compact["instructions"] = summary_prompt
+        self.context_management = {"edits": [compact]}
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         profile = request.trader_user_profile_id
         request_id = None
         try:
-            async with self.client.messages.stream(
+            async with self.client.beta.messages.stream(
+                betas=[COMPACTION_BETA],
+                context_management=self.context_management,
                 model=request.model,
                 max_tokens=MAX_TOKENS,
                 # The shared part ends in its own breakpoint, so traders share its cache
@@ -107,20 +127,38 @@ class AnthropicModel:
         if message.stop_reason is None:
             log.error("anthropic stream ended early request=%s", request_id)
             yield ModelFailed("unavailable", request_id)
-        elif message.stop_reason == "model_context_window_exceeded" and not content:
+        elif message.stop_reason == "model_context_window_exceeded" and not [
+            b for b in content if b["type"] != "compaction"
+        ]:  # a summary alone did not make the chat fit (`A1-runtime-limits` AC-18)
             yield ModelFailed("too_long", request_id)
         else:
             yield TurnEnd(STOPS.get(message.stop_reason, "end_turn"), request_id, content)
 
 
 def _usage(usage: Any, complete: bool) -> Usage:
+    """The top-level counts leave out the summary's iteration, so the counts sum every
+    iteration when the API reports them (`A1-runtime-limits` AC-17; Anthropic docs "Compaction
+    at a token threshold", Understanding usage)."""
+    iterations = usage.iterations or []
+    if not iterations:
+        return Usage(
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.cache_read_input_tokens,
+            usage.cache_creation_input_tokens,
+            None,
+            complete,
+        )
+    summaries = [i for i in iterations if i.type == "compaction"]
     return Usage(
-        usage.input_tokens,
-        usage.output_tokens,
-        usage.cache_read_input_tokens,
-        usage.cache_creation_input_tokens,
+        sum(i.input_tokens or 0 for i in iterations),
+        sum(i.output_tokens or 0 for i in iterations),
+        sum(i.cache_read_input_tokens or 0 for i in iterations),
+        sum(i.cache_creation_input_tokens or 0 for i in iterations),
         None,
         complete,
+        sum(i.input_tokens or 0 for i in summaries) if summaries else None,
+        sum(i.output_tokens or 0 for i in summaries) if summaries else None,
     )
 
 
@@ -133,7 +171,8 @@ def _too_long(e: Exception) -> bool:
 
 def _raw_content(blocks: list[Any]) -> list[dict[str, Any]]:
     """The turn's blocks as the API sent them, to replay unchanged (plan 1.3). A block the API
-    would refuse back is left out: thinking cut off before its signature, and empty text."""
+    would refuse back is left out: thinking cut off before its signature, and empty text. A
+    `compaction` block stays as sent, also with no summary; the loop judges it."""
     content = []
     for block in blocks:
         raw = block.to_dict(mode="json")

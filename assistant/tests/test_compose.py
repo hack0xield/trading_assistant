@@ -29,6 +29,7 @@ VARIABLES = {
     "OPENROUTER_API_KEY",
     "MYFXBOOK_EMAIL",
     "MYFXBOOK_PASSWORD",
+    "TRADER_MONTHLY_BUDGET_USD",
 }
 
 needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
@@ -69,6 +70,7 @@ def test_assistant_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "OPENROUTER_API_KEY": "",
         "MYFXBOOK_EMAIL": "",
         "MYFXBOOK_PASSWORD": "",
+        "TRADER_MONTHLY_BUDGET_USD": "",
     }
     assert service["networks"]["trading"]["aliases"] == ["assistant"]
     assert "default" in service["networks"]
@@ -141,3 +143,15 @@ def test_example_names_every_variable_and_no_secret(name: str) -> None:
 
 def test_server_example_holds_the_chat_address_placeholder() -> None:
     assert example("server")["CHAT_BASE_URL"] == "https://chat.<server-ip>.sslip.io"
+
+
+@pytest.mark.slow
+@needs_compose
+def test_rl_ac5_the_default_budget_comes_from_the_target_file(tmp_path: Path) -> None:
+    service = config(tmp_path, TRADER_MONTHLY_BUDGET_USD="12.50")["services"]["assistant"]
+
+    assert service["environment"]["TRADER_MONTHLY_BUDGET_USD"] == "12.50"
+
+
+def test_rl_ac5_server_example_gives_200_usd() -> None:
+    assert example("server")["TRADER_MONTHLY_BUDGET_USD"] == "200"

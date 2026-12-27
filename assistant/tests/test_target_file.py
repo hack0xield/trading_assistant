@@ -165,6 +165,7 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
         "MYFXBOOK_EMAIL": "shell@example.invalid",
         "MYFXBOOK_PASSWORD": "shell-myfxbook-password",
         "DOCKER_HOST": "unix:///nonexistent-docker.sock",
+        "TRADER_MONTHLY_BUDGET_USD": "999",
     }
     script = 'load_target local; docker compose --env-file "$ENV_FILE" config --format json'
 
@@ -178,6 +179,7 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
         "CHAT_BASE_URL": "http://localhost:8100",
         "ANTHROPIC_API_KEY": API_KEY,
         "OPENROUTER_API_KEY": "",
+        "TRADER_MONTHLY_BUDGET_USD": "200",
         **account,
     }
 
