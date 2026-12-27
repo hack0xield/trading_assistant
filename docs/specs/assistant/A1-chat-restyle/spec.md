@@ -1,6 +1,6 @@
 # A1: chat restyle: block 1's screens to the approved chat design
 
-- Status: draft
+- Status: approved
 - Stage: — (block 14 of `assistant/main-spec`; owns no stage item) — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec adds no part of it.
 - Sources: founder interview (2026-12-27; answer 2 changed, the rest **[P]** accepted); `assistant/main-spec` block 14, 8.2.1, D-11; `A1-backtests-in-chat` 3.2, D-1; `A0-runtime` AC-6, AC-7, AC-11, AC-15, AC-16, AC-18, AC-21, AC-22, AC-23, AC-24, AC-25, AC-39, AC-40, AC-46, AC-47, 6.2–6.4, D-9, 8.9; `A1-settings` AC-14; `A1-runtime-limits` AC-1, AC-2, AC-18 (draft); `assistant/web/DESIGN.md` (Layout, Message parts, States, Components, Do's and Don'ts; artboards Main, Login, LoginPhoneDark, Chat, ChatDark, ChatPhone, ChatPhoneDark, ChatPhoneList, ChatStates); skill `ui-design`; `assistant/INSIGHTS.md` 2026-12-26
 - Supersedes: — (changes `A0-runtime` D-9 and 8.9, D-1)

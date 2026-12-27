@@ -168,7 +168,7 @@ One card per backtest the assistant runs or reads, inside its reply; at most 560
 - **Strips**: warning and error, radius 4, glyph first; an action button at the right inside the strip.
 - **Sheet**: the chat list and the model and effort picker on phones; `background`, the only shadow besides dialogs and menus.
 - **Menus**: `surface`, 1 px `border-strong`, radius 4, the menu shadow; a 12/500 muted head, 32 px radio items, the chosen one with ✓ and `surface-2`, a muted 11 px foot line (model and effort).
-- **Focus**: 2 px `primary` outline, 2 px offset.
+- **Focus**: 2 px `primary` outline, 2 px offset. In the composer the outline goes round its bordered box while the textarea has focus, since the textarea has no border of its own (founder, 2026-12-27; `A1-chat-restyle` AC-33).
 - **Building blocks**: shadcn's chat primitives where they fit (`MessageScroller` for the thread and its scroll, `Message` and `Bubble` for the trader's message, `Trace` and `TraceCollapsible` for the activity rows; shadcn skill `rules/chat.md`), restyled to this file.
 
 ## Do's and Don'ts
