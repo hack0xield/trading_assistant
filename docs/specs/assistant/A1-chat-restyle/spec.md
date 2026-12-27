@@ -83,7 +83,7 @@ Sizes, tokens and type names below are those of `assistant/web/DESIGN.md`; "phon
 ### Whole app
 
 - **AC-32** The chat app's buttons shall be 32 px high (44 px on a phone) with radius 4: primary (ink fill) for at most one action per view, outline (`surface` with a `border-strong` border) and ghost as `DESIGN.md` Components assigns them.
-- **AC-33** WHEN a control (button, link, input, select, textarea or expandable row) gets keyboard focus, the chat app shall draw a 2 px `primary` outline 2 px outside it.
+- **AC-33** WHEN a control (button, link, input, select, textarea or expandable row) gets keyboard focus, the chat app shall draw a 2 px `primary` outline 2 px outside it; for the composer's textarea the outline shall be drawn 2 px outside the composer's bordered box, not round the textarea **[P]** (the box is the visible control, `DESIGN.md` Layout › Composer).
 - **AC-34** The chat app shall pair every state it shows in a row, line or strip with its glyph (`✓` done, `◌` queued, running or writing, `■` stopped, `⚠` warning, `✕` failed), never with colour alone.
 - **AC-35** WHILE the viewport is 360 px wide or more, no screen of this spec shall scroll the page sideways; a table, code block or tool data wider than the column shall scroll in its own box.
 - **AC-36** The chat app shall take the theme from the device and draw every element of this spec from `DESIGN.md`'s tokens for light or dark.
