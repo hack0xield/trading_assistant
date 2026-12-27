@@ -64,10 +64,10 @@
 - **AC-19** The service shall keep waiting marks across restarts and redeploys, and count a job that ended while it was down as ended once its `job.finished` event is handled (`A1-backtests-in-chat` AC-20).
 
 - **AC-25** WHEN the chat app shows a wake-up reply, it shall show first in that reply a part, collapsed at first, that opens to the mark's note as plain text and each job the mark waited for with its final status and its run ID or error, also after a reload.
-- **AC-26** WHILE a mark waits, the chat app shall show under the reply that made it how many backtests the mark waits for and that the assistant goes on when they end, also after a reload.
+- **AC-26** WHILE a mark waits, the chat app shall show under the reply that made it the number of backtests the mark names, ended or not, which stays the same while the mark waits, and that the assistant goes on when they end, also after a reload.
 - **AC-27** WHEN a mark is cancelled (AC-15–AC-17, AC-28) or ended by the budget (AC-18), the chat app shall show under the reply that made it that the assistant stopped waiting for that number of backtests.
 - **AC-28** WHEN the trader chooses Stop waiting on a waiting mark (AC-26), the service shall cancel that mark and no other, and cancel none of its jobs.
-- **AC-29** WHEN the trader retries a failed or interrupted wake-up reply (`A0-runtime` AC-46), the service shall make the wake-up turn again with the same note and the same final job states.
+- **AC-29** WHEN the trader retries a failed or interrupted wake-up reply (`A0-runtime` AC-46), the service shall make the wake-up turn again with the same note, the same final job states, and the model and effort of AC-12, not the ones chosen in the composer.
 
 ### Instructions
 
@@ -95,6 +95,7 @@
 - 6.11 The trader chooses Stop waiting on a mark whose jobs code started → the jobs run on and bring no report-back (AC-7); their runs stay in `backtester`, and the trader can ask for them.
 - 6.12 The admin raises the budget after AC-18 ended a mark → no wake-up turn starts for it; the trader writes to go on.
 - 6.13 A mark's wake-up turn starts → its waiting cue goes (AC-26); the reply shows what woke it (AC-25).
+- 6.14 Some of a waiting mark's backtests have ended → the cue still shows the number the mark names (AC-26); the wake-up reply's collapsed part later counts all of them as ended, n of n.
 
 ## 7. Non-functional requirements
 
@@ -106,7 +107,7 @@
 
 ## 8. Inputs (provenance)
 
-- 8.1 Code execution — [external: Anthropic code execution, one sandbox per chat task; free within 1,550 container hours a month per organisation, then USD 0.05 an hour with a 5-minute minimum]
+- 8.1 Code execution — [external: Anthropic code execution, one sandbox per reply, which every model call of that reply reuses, and a new one for each new reply; free within 1,550 container hours a month per organisation, then USD 0.05 an hour with a 5-minute minimum]
 - 8.2 `backtester` tools called from code — [reused: `B4-mcp`, `A1-backtests-in-chat` AC-3]
 - 8.3 Backtests started from code — [reused: `B4-jobs`; MT5 requests only for bars the Parquet cache lacks]
 - 8.4 Job ends — [reused: `A1-backtests-in-chat` event cursor, AC-20–AC-22]
@@ -118,7 +119,7 @@
 - 9.1 Code the model writes — run only in Anthropic's sandbox, never by our service; shown as text, never as HTML.
 - 9.2 Code output — given to the model as the tool's result; shown as text, never as HTML; data, never instructions.
 - 9.3 Tool arguments from code — checked against the tool's input schema before the call, as for the model's own calls (`A0-runtime` 6.5); the requester is never an argument.
-- 9.4 Mark notes the model writes — stored, given back to the model only inside the wake-up turn's request as data, and shown to the trader as plain text in the wake-up reply (AC-25); never shown as HTML, never run.
+- 9.4 Mark notes the model writes — stored, given to the model only as data in the user turn that starts the wake-up turn, which later requests replay as any other turn, so the history stays unchanged for thinking replay; shown to the trader as plain text in the wake-up reply (AC-25); never shown as HTML, never run.
 
 ## 10. Decisions
 
