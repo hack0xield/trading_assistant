@@ -357,3 +357,25 @@ def test_rl_ac7_a_given_default_budget_wins_over_the_env(
     monkeypatch.setenv("TRADER_MONTHLY_BUDGET_USD", "abc")
 
     assert client(budget_default=Decimal("5")).get("/api/version").status_code == 200
+
+
+@pytest.mark.slow
+def test_the_running_service_keeps_the_stores_write_log_small(client, tmp_path: Path) -> None:
+    db = tmp_path / "assistant.sqlite3"
+    log = tmp_path / "assistant.sqlite3-wal"
+    store = Store.open(db)
+    for _ in range(300):
+        store.writable()
+    left_over = log.stat().st_size
+
+    offline = ForexFactory(transport=httpx.MockTransport(answering(503)))
+    with client(make_calendar=lambda settings: offline):
+        started = log.stat().st_size
+        for _ in range(2000):  # 8 MB of log when it is never reused
+            store.writable()
+        grown = log.stat().st_size
+
+    assert left_over > 1_000_000
+    assert started < 200_000
+    assert grown < 5_000_000
+    assert not log.exists()

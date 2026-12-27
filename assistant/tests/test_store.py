@@ -59,6 +59,21 @@ def test_a_removed_store_is_not_writable_and_is_not_recreated(path: Path) -> Non
     assert not path.exists()
 
 
+def test_a_store_in_use_is_held_open_with_its_write_log_kept(
+    path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("assistant.adapters.store.BUSY_TIMEOUT", 0.01)
+    store = Store.open(path)
+    with closing(sqlite3.connect(path)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM health_probe").fetchall()
+
+        with store.held_open():
+            assert store.writable()
+
+    assert "the write log was not emptied" in caplog.text
+
+
 @pytest.mark.parametrize("content", [None, b"not a database " * 100])
 def test_open_fails_on_a_store_that_cannot_be_opened(tmp_path: Path, content: bytes | None) -> None:
     path = tmp_path / "missing" / "assistant.sqlite3"
