@@ -19,8 +19,10 @@ from test_events import FlakyBacktester, event
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
-from assistant.app.ports import BacktesterError
+from assistant.app.ports import BacktesterError, TextDelta, TurnEnd
 from assistant.domain.calendar import SourceWeek
+from assistant.domain.marks import Mark, MarkJob
+from assistant.domain.traders import ModelChoice
 from assistant.entrypoints.api import create_app
 
 NOW = datetime(2026, 1, 10, 12, 30, 5, 250_000, tzinfo=UTC)
@@ -379,3 +381,48 @@ def test_the_running_service_keeps_the_stores_write_log_small(client, tmp_path: 
     assert started < 200_000
     assert grown < 5_000_000
     assert not log.exists()
+
+
+@pytest.mark.parametrize("ended", ["at the stop", "while it was down"])
+def test_aa_ac19_a_restarted_service_wakes_for_a_waiting_mark(tmp_path: Path, ended: str) -> None:
+    """A mark whose jobs had all ended wakes at start; one whose job ended while the service was
+    down, once its `job.finished` event is handled."""
+    path = tmp_path / "db.sqlite3"
+    store = Store.open(path)
+    store.add_trader("ann", "hash", NOW)
+    store.add_chat("ann", "c1", "Search", NOW)
+    job_id = "20260110T120000-abcd"
+    status = "failed" if ended == "at the stop" else None
+    job = MarkJob(job_id, status, None, None, None)
+    choice = ModelChoice("claude-sonnet-5-6", "high")
+    store.add_mark(Mark("m1", "ann", "c1", "r0", "note", choice, (job,), "waiting", NOW, None))
+    store.set_event_cursor(0)
+    finished = {
+        **event(1),
+        "job_id": job_id,
+        "run_id": None,
+        "data": {"status": "failed", "link": None, "error": "boom"},
+    }
+    answered = [TextDelta("Ended."), TurnEnd("end_turn", "r", [{"type": "text", "text": "Ended."}])]
+    app = create_app(
+        db_path=path,
+        web_dist=tmp_path / "dist",
+        model=ScriptedModel(answered),
+        backtester=FlakyBacktester(feed=[] if status else [finished]),
+        make_calendar=lambda _: ForexFactory(
+            transport=httpx.MockTransport(lambda _: httpx.Response(503))
+        ),
+        feed_every=0.01,
+    )
+
+    def replied() -> list[str]:
+        return [m.status for m in store.messages("ann", "c1") if m.role == "assistant"]
+
+    async def main() -> None:
+        async with app.router.lifespan_context(app), asyncio.timeout(5):
+            while replied() != ["complete"]:
+                await asyncio.sleep(0.01)
+
+    asyncio.run(main())
+
+    assert store.mark("ann", "c1", "m1").state == "woke"

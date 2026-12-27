@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol
 
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
+from assistant.domain.marks import Mark, MarkState
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
 
@@ -150,6 +151,10 @@ class Store(Protocol):
         """The job in every trader's chats: an event names no chat."""
         ...
 
+    def chat_job(self, trader_id: str, chat_id: str, job_id: str) -> ChatJob | None:
+        """The job in that trader's chat, when a call there returned it."""
+        ...
+
     def held_jobs(self, trader_id: str | None = None, chat_id: str | None = None) -> list[ChatJob]:
         """Those whose report-back waits, of one chat or, with no arguments, of all; in the
         order the chats got the jobs."""
@@ -180,6 +185,39 @@ class Store(Protocol):
 
     def finished_job(self, job_id: str, since: datetime) -> dict[str, Any] | None:
         """What the job's `job.finished` event brought, kept at or after `since`."""
+        ...
+
+    # Marks (`A1-autonomous-analysis` AC-8–AC-19)
+
+    def add_mark(self, mark: Mark) -> bool:
+        """With its jobs, in one write. False, and nothing changes, when the chat is not the
+        mark's trader's."""
+        ...
+
+    def mark(self, trader_id: str, chat_id: str, mark_id: str) -> Mark | None: ...
+
+    def marks(self, trader_id: str, chat_id: str) -> list[Mark]:
+        """In the order they were made."""
+        ...
+
+    def waiting_marks(self, trader_id: str | None = None) -> list[Mark]:
+        """Those still `waiting`, of one trader or, with no argument, of all; oldest first."""
+        ...
+
+    def end_mark_job(
+        self,
+        job_id: str,
+        status: str,
+        run_id: str | None,
+        link: str | None,
+        error: str | None,
+    ) -> list[Mark]:
+        """Records the job's end in every trader's waiting marks that had none, and returns
+        those marks; a later call changes nothing."""
+        ...
+
+    def end_mark(self, trader_id: str, mark_id: str, state: MarkState, now: datetime) -> bool:
+        """From `waiting` only; False when the mark is not the trader's or waits no more."""
         ...
 
     def add_turn(self, trader_id: str, chat_id: str, turn: ModelTurn) -> bool: ...
@@ -319,6 +357,28 @@ class ToolUse:
     id: str
     name: str
     args: Any  # as the model sent them: the loop validates them (spec 6.5)
+    caller: str | None = None  # the `server_tool_use` ID of a call from code
+
+
+@dataclass(frozen=True)
+class CodeRun:
+    """The model started code in the provider's sandbox (`A1-autonomous-analysis` D-1). `name`
+    is the server tool's: `code_execution`, `bash_code_execution` or
+    `text_editor_code_execution`."""
+
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class CodeResult:
+    """The end of the `CodeRun` of the same ID. `error` is set when the run failed: its error
+    code, or the `stderr` of a non-zero exit."""
+
+    id: str
+    output: str
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -342,19 +402,22 @@ class Usage:
     summary_output: int | None = None
 
 
-Stop = Literal["end_turn", "tool_use", "max_tokens", "refusal"]
+Stop = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause_turn"]
 
 
 @dataclass(frozen=True)
 class TurnEnd:
     """The call ended. `raw_content` is the assistant turn as the provider sent it, in the
-    Messages API's block shape (`text`, `thinking`, `redacted_thinking`, `tool_use`, and
-    `compaction`, a summary of the chat's older turns that stands in for them), kept to replay
-    it unchanged (plan 1.3)."""
+    Messages API's block shape (`text`, `thinking`, `redacted_thinking`, `tool_use`,
+    `server_tool_use` with its code execution result, and `compaction`, a summary of the chat's
+    older turns that stands in for them), kept to replay it unchanged (plan 1.3). `container`
+    is the sandbox the call used, for the reply's next call. After `pause_turn` the provider
+    goes on when the turn is sent back as it is."""
 
     stop: Stop
     request_id: str | None
     raw_content: list[dict[str, Any]]
+    container: str | None = None
 
 
 @dataclass(frozen=True)
@@ -365,7 +428,17 @@ class ModelFailed:
     request_id: str | None
 
 
-ModelEvent = CallStarted | TextDelta | ThinkingDone | ToolUse | Usage | TurnEnd | ModelFailed
+ModelEvent = (
+    CallStarted
+    | TextDelta
+    | ThinkingDone
+    | ToolUse
+    | CodeRun
+    | CodeResult
+    | Usage
+    | TurnEnd
+    | ModelFailed
+)
 
 
 @dataclass(frozen=True)
@@ -374,8 +447,8 @@ class ModelRequest:
     `trader_context`, the trader's profile and own instructions, follows it, before the messages
     (`A1-settings` AC-10). `tools` are `{name, description,
     input_schema}`; `messages` are `{role: "user" | "assistant", content: [block]}` in the
-    Messages API's shape, roles alternating, starting and ending with `user`. A provider of
-    another shape translates them."""
+    Messages API's shape, roles alternating, starting with `user` and ending with it too, or with
+    a paused turn to go on. A provider of another shape translates them."""
 
     system: str
     tools: list[dict[str, Any]]
@@ -385,6 +458,7 @@ class ModelRequest:
     model: str  # of this call: the ledger's model and the key of its price (`A0-runtime` AC-28)
     effort: str | None  # None where the provider has no effort levels (`A1-settings` AC-27)
     trader_context: str  # one text for all of a reply's calls (`A1-settings` AC-12)
+    container: str | None = None  # the sandbox of the reply's earlier calls
 
 
 class Model(Protocol):

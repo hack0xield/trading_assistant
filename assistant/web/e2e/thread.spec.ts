@@ -58,7 +58,12 @@ const HISTORY: Message[] = [
   message("n", "notice", "The backtest of sample/one was cancelled."),
 ];
 
-const chat = (messages: Message[]): OpenChat => ({ id: "c1", title: "Gold", messages });
+const chat = (messages: Message[]): OpenChat => ({
+  id: "c1",
+  title: "Gold",
+  messages,
+  marks: [],
+});
 
 const signedIn = (messages: Message[]) => ({
   chats: [{ id: "c1", title: "Gold", updated_at: "", unread: false, writing: false }],
@@ -327,4 +332,175 @@ test("rl_ac11_ rl_ac15_ the 80 % notice and the compaction marker, also after a 
   expect(above.y + above.height).toBeLessThan(at.y);
   expect(at.y + at.height).toBeLessThan(below.y);
   await shot(page, "thread-budget-notice");
+});
+
+const CODE = [
+  "import json",
+  "",
+  `found = json.loads(await find_runs(strategy="margin_zone_e50/eurusd_c", limit=8))  # ${WORD}`,
+  ...Array.from({ length: 20 }, (_, i) => `row_${i} = found["runs"][${i}]`),
+].join("\n");
+
+const codeCall = (id: string, status: "done" | "failed") => ({
+  id,
+  name: "get_run_summary",
+  args: { run_id: `20261224-101544-${id}`, note: WORD },
+  status,
+  result: status === "failed" ? { error: "no run 20261224-101544-b" } : "{}",
+});
+
+const WOKEN: Message[] = [
+  message("q", "user", "Rank my last runs."),
+  {
+    ...message("w", "assistant", [
+      {
+        type: "wake",
+        mark_id: "m1",
+        note: "Rank the in-sample runs, check neighbours, pick one.",
+        jobs: [
+          {
+            job_id: "j_8c10",
+            status: "done",
+            run_id: "20261226-135109-e81c",
+            link: null,
+            error: null,
+          },
+        ],
+      },
+      {
+        type: "code",
+        id: "srv1",
+        name: "code_execution",
+        code: CODE,
+        status: "done",
+        calls: [codeCall("a", "done"), codeCall("b", "failed")],
+        output: "20261224-101544-a  PF 1.71  score 0.42",
+        error: null,
+      },
+      { type: "text", text: "Fast 20 with slow 50 ranks first." },
+    ]),
+    created_at: "2026-12-27T13:47:00Z",
+  },
+];
+
+test("aa_ac6_ aa_ac25_ the code row and the woke-up row are as they were after a reload", async ({
+  page,
+}, testInfo) => {
+  const phone = isPhone(testInfo);
+  const c = theme(isDark(testInfo));
+  await mockApi(page, signedIn(WOKEN));
+  await page.goto("/chats/c1");
+
+  const reply = page.locator("[data-role=assistant]");
+  const rows = reply.locator("details[data-row]");
+  for (const load of ["first", "reload"]) {
+    if (load === "reload") await page.reload();
+    await expect(page.getByText("The assistant went on by itself · 15:47")).toHaveCSS(
+      "font-size",
+      "12px",
+    );
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator("summary")).toContainText("1 of 1 backtest ended");
+    await expect(rows.nth(1).locator("summary")).toContainText(
+      "code_execution finished · 2 calls to our tools, 1 failed",
+    );
+    for (const row of await rows.all()) {
+      await expect(row).not.toHaveAttribute("open");
+      expect((await box(row.locator("summary"))).height).toBe(phone ? 44 : 28);
+      await row.locator("summary").click();
+    }
+    await expect(rows.nth(0)).toContainText("run 20261226-135109-e81c");
+    const [code, output] = await rows.nth(1).locator("pre").all();
+    if (!code || !output) throw new Error("no code or output");
+    await expect(code).toContainText("import json");
+    await expect(code).toHaveCSS("background-color", c["surface-2"]);
+    expect((await box(code)).height).toBeLessThanOrEqual(240);
+    await expect(output).toContainText("score 0.42");
+    await expect(rows.nth(1).getByText("no run 20261224-101544-b")).toHaveCSS("color", c.error);
+  }
+  // The count of failed calls shows whole, also on a phone.
+  const counts = rows.nth(1).getByText("· 2 calls to our tools, 1 failed");
+  expect(await counts.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  // Long code and arguments stay inside their blocks.
+  const sideways = await reply.evaluate((e) => {
+    const view = e.closest(".overflow-y-auto") as HTMLElement;
+    return view.scrollWidth - view.clientWidth;
+  });
+  expect(sideways).toBe(0);
+  // The arguments go under the tool's name on phones.
+  const call = rows.nth(1).locator("li").first();
+  const name = await box(call.getByText("get_run_summary"));
+  const args = await box(call.locator("[title]"));
+  if (phone) expect(args.y).toBeGreaterThanOrEqual(name.y + name.height);
+  else expect(args.x).toBeGreaterThan(name.x);
+  await shot(page, "thread-wake-up");
+  await rows.nth(1).locator("pre").last().scrollIntoViewIfNeeded();
+  await shot(page, "thread-code-run");
+});
+
+const noticePart = (reason: "paused" | "budget"): Part => ({
+  type: "mark_notice",
+  reason,
+  job_ids: ["j1", "j2", "j3", "j4", "j5", "j6"],
+  in_a_row: reason === "paused" ? 50 : null,
+  spend_usd: reason === "budget" ? "200.31" : null,
+  budget_usd: reason === "budget" ? "200.00" : null,
+  resets_at: reason === "budget" ? "2027-01-01T00:00:00.000Z" : null,
+});
+
+test("aa_ac15_ aa_ac18_ aa_ac26_ aa_ac27_ aa_ac28_ the waiting cue, Stop waiting and the notices", async ({
+  page,
+}, testInfo) => {
+  const phone = isPhone(testInfo);
+  const c = theme(isDark(testInfo));
+  const messages = [
+    message("q", "user", "Find the best parameters."),
+    message("r", "assistant", [{ type: "text", text: "Started six." }]),
+    message("p", "notice", [noticePart("paused")]),
+    message("b", "notice", [noticePart("budget")]),
+    message("r2", "assistant", [{ type: "text", text: "I’ve started the chosen config." }]),
+  ];
+  await mockApi(page, {
+    ...signedIn(messages),
+    openChats: [
+      {
+        ...chat(messages),
+        marks: [
+          { id: "m0", reply_id: "r", jobs: 6, state: "budget" },
+          { id: "m1", reply_id: "r2", jobs: 1, state: "waiting" },
+        ],
+      },
+    ],
+  });
+  await page.goto("/chats/c1");
+
+  const cue = page.getByText("◌ Waiting for 1 backtest · the assistant goes on when it ends");
+  await expect(cue).toHaveCSS("color", c["muted-foreground"]);
+  await expect(page.getByText("Stopped waiting for 6 backtests.")).toHaveCSS(
+    "color",
+    c["muted-foreground"],
+  );
+  const stop = page.getByRole("button", { name: "Stop waiting" });
+  await expect(stop).toHaveCSS("background-color", NONE);
+  const button = await box(stop);
+  expect(button.height).toBe(phone ? 44 : 28);
+  // At the right of the cue, at the thread's edge.
+  const column = await box(page.locator("[data-role=assistant]").last());
+  const line = await box(cue);
+  expect(button.x).toBeGreaterThanOrEqual(line.x + line.width);
+  expect(Math.abs(button.x + button.width - column.x - column.width)).toBeLessThanOrEqual(1);
+  const notices = page.locator("[data-role=notice] [data-tone]");
+  await expect(notices).toHaveCount(2);
+  await expect(notices.first()).toContainText("Paused after 50 replies in a row on its own.");
+  await expect(notices.last()).toContainText("200.31 of 200.00 USD");
+  for (const notice of await notices.all()) {
+    await expect(notice).toHaveCSS("background-color", c["warning-bg"]);
+    await expect(notice).toContainText("12:00");
+  }
+  await shot(page, "thread-waiting");
+
+  await stop.click();
+  await expect(page.getByText("Stopped waiting for 1 backtest.")).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await shot(page, "thread-stopped-waiting");
 });

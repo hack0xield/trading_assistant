@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fakes import Gate, ScriptedModel
+from fakes import FakeBacktester, Gate, ScriptedModel
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
@@ -626,3 +626,72 @@ def test_a_reply_left_writing_by_a_restart_is_interrupted_at_start(db: Path) -> 
         await restarted.clients[0].aclose()
 
     running(db, ScriptedModel(answer("Hel", "lo", gate=gate)), scenario)
+
+
+JOBS = ("20261227T120000-abcd", "20261227T120000-ef01")
+
+
+def marking(tool_id: str, *job_ids: str) -> list:
+    args = {"job_ids": list(job_ids), "note": "compare them"}
+    block = {"type": "tool_use", "id": tool_id, "name": "wait_for_jobs", "input": args}
+    return [ToolUse(tool_id, "wait_for_jobs", args), TurnEnd("tool_use", "req_m", [block])]
+
+
+def waiting_jobs() -> FakeBacktester:
+    return FakeBacktester(
+        jobs={j: {"job_id": j, "status": "queued", "requester": "anna"} for j in JOBS}
+    )
+
+
+def test_aa_ac26_the_chat_gives_each_mark_with_its_job_count_and_events_announce_it(
+    db: Path,
+) -> None:
+    gate = Gate()
+    model = ScriptedModel([gate, *marking("tu_1", *JOBS)], answer("I wait."))
+
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        events = await anna.stream("/api/events")
+        sent = (await anna.post("/api/chats", {"text": "Search"})).json()
+        chat_id, reply_id = sent["chat"]["id"], sent["reply_id"]
+        gate.opened.set()
+        await service.app.state.chats.wait(reply_id)
+        while (event := await events.next_data())["type"] != "mark":
+            pass
+
+        chat = (await anna.get(f"/api/chats/{chat_id}")).json()
+        [mark] = chat["marks"]
+        assert mark == {"id": mark["id"], "reply_id": reply_id, "jobs": 2, "state": "waiting"}
+        assert event == {"type": "mark", "chat_id": chat_id, "mark": mark}
+
+    running(db, model, scenario, backtester=waiting_jobs())
+
+
+def test_aa_ac27_aa_ac28_stop_waiting_cancels_that_mark_and_no_other_and_no_job(
+    db: Path,
+) -> None:
+    fake = waiting_jobs()
+    model = ScriptedModel(marking("tu_1", JOBS[0]), marking("tu_2", JOBS[1]), answer("I wait."))
+
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        boris = await service.log_in("boris")
+        chat_id = await anna.new_chat("Search")
+        first, second = (await anna.get(f"/api/chats/{chat_id}")).json()["marks"]
+        path = f"/api/chats/{chat_id}/marks/{first['id']}/stop"
+
+        refused = await boris.post(path)
+        missing = await anna.post(f"/api/chats/{chat_id}/marks/none/stop")
+        assert (refused.status_code, missing.status_code) == (404, 404)
+        assert refused.json() == {"code": "not_found"}
+
+        events = await anna.stream("/api/events")
+        assert (await anna.post(path)).status_code == 202
+        cancelled = {**first, "state": "cancelled"}
+        assert await events.next_data() == {"type": "mark", "chat_id": chat_id, "mark": cancelled}
+        assert (await anna.post(path)).status_code == 202  # no longer waits: nothing changes
+        marks = (await anna.get(f"/api/chats/{chat_id}")).json()["marks"]
+        assert marks == [cancelled, second]
+        assert [name for name, _, _ in fake.calls if name not in ("job", "events")] == []
+
+    running(db, model, scenario, backtester=fake)

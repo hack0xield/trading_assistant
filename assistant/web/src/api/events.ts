@@ -32,6 +32,10 @@ export function applyEvent(client: QueryClient, event: TraderEvent) {
     client.setQueryData<OpenChat>(keys.chat(event.chat_id), (chat) =>
       chat ? { ...chat, messages: upsert(chat.messages, event.message) } : chat,
     );
+  } else if (event.type === "mark") {
+    client.setQueryData<OpenChat>(keys.chat(event.chat_id), (chat) =>
+      chat ? { ...chat, marks: upsert(chat.marks ?? [], event.mark) } : chat,
+    );
   }
 }
 

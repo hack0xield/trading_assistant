@@ -1,5 +1,5 @@
 """`asst isolation-check`: two permanent test traders log in to the running service, and each
-tries every chat route on the other's chat and reply (`A0-runtime` AC-13, AC-42), and every
+tries every chat route on the other's chat, reply and mark (`A0-runtime` AC-13, AC-42), and every
 profile and model choice route for the other's (`A1-settings` AC-30).
 
 It makes no model call. Each test chat holds a reply that is still `writing`, added here with no
@@ -27,6 +27,7 @@ from assistant.app.chat import add_notice
 from assistant.app.ports import Store
 from assistant.app.traders import add_trader, set_password
 from assistant.domain.chats import Message
+from assistant.domain.marks import Mark, MarkJob
 from assistant.domain.passwords import SALT_BYTES, Scrypt
 from assistant.domain.traders import DEFAULT_PROFILE, ModelChoice, Profile
 
@@ -40,6 +41,7 @@ CHAT_ROUTES = (
     ("POST", "/api/chats/{chat_id}/replies/{reply_id}/retry"),
     ("GET", "/api/chats/{chat_id}/replies/{reply_id}/stream"),
     ("GET", "/api/events"),
+    ("POST", "/api/chats/{chat_id}/marks/{mark_id}/stop"),
 )
 PROFILE_ROUTES = (
     ("GET", "/api/profile"),
@@ -63,11 +65,12 @@ class IsolationError(Exception):
 
 @dataclass(frozen=True)
 class Target:
-    """A test trader's chat and the reply in it."""
+    """A test trader's chat, the reply in it and a mark that reply made."""
 
     trader_id: str
     chat_id: str
     reply: Message
+    mark_id: str
 
 
 def _new_id() -> str:
@@ -86,7 +89,14 @@ def _prepare(store: Store, passwords: Scrypt, trader_id: str) -> tuple[Target, s
     parts = [{"type": "text", "text": f"isolation check reply of {trader_id}"}]
     reply = Message(_new_id(), chat_id, "assistant", parts, "writing", now)
     store.add_message(trader_id, reply)
-    return Target(trader_id, chat_id, reply), password
+    # Waiting on a job no event names, so it never wakes the model
+    jobs = (MarkJob("isolation-check", None, None, None, None),)
+    mark = Mark(
+        _new_id(), trader_id, chat_id, reply.id, "isolation check",
+        ModelChoice("isolation-check", None), jobs, "waiting", now, None,
+    )  # fmt: skip
+    store.add_mark(mark)
+    return Target(trader_id, chat_id, reply, mark.id), password
 
 
 def _log_in(client: httpx.Client, trader_id: str, password: str) -> None:
@@ -100,7 +110,11 @@ def _log_in(client: httpx.Client, trader_id: str, password: str) -> None:
 
 
 def _state(store: Store, target: Target) -> tuple:
-    return store.chats(target.trader_id), store.messages(target.trader_id, target.chat_id)
+    return (
+        store.chats(target.trader_id),
+        store.messages(target.trader_id, target.chat_id),
+        store.marks(target.trader_id, target.chat_id),
+    )
 
 
 def _try(
@@ -108,6 +122,7 @@ def _try(
 ) -> None:
     name = f"{method} {route} as {caller}"
     path = route.replace("{chat_id}", other.chat_id).replace("{reply_id}", other.reply.id)
+    path = path.replace("{mark_id}", other.mark_id)
     before = _state(store, other)
     # Streamed, so that a stream that opens for the other trader fails on its status at once.
     with client.stream(method, path, json=BODIES.get((method, route))) as response:
@@ -257,3 +272,4 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
             client.close()
         for target in targets:
             store.update_message(target.trader_id, replace(target.reply, status="stopped"))
+            store.end_mark(target.trader_id, target.mark_id, "cancelled", datetime.now(UTC))

@@ -83,6 +83,15 @@ export async function mockApi(page: Page, fixture: Fixture = {}) {
 
       if (path === "/api/version") return route.fulfill({ json: answers[path] });
       if (!me) return route.fulfill({ status: 401, json: { code: "unauthorized" } });
+      const stop = /^\/api\/chats\/([^/]+)\/marks\/([^/]+)\/stop$/.exec(path);
+      if (!get && stop) {
+        // The mark is cancelled in the fixture, so the chat read after it shows it.
+        const open = fixture.openChats?.find((c) => c.id === stop[1]);
+        const mark = open?.marks?.find((m) => m.id === stop[2]);
+        if (!mark) return notFound();
+        mark.state = "cancelled";
+        return route.fulfill({ status: 202 });
+      }
       if (!get) return notFound();
       if (path === "/api/me") return route.fulfill({ json: me });
       if (path === "/api/events") {
@@ -97,7 +106,8 @@ export async function mockApi(page: Page, fixture: Fixture = {}) {
       const chatId = /^\/api\/chats\/([^/]+)$/.exec(path)?.[1];
       if (chatId !== undefined) {
         const chat = fixture.openChats?.find((c) => c.id === decodeURIComponent(chatId));
-        return chat ? route.fulfill({ json: chat }) : notFound();
+        // A fixture with no marks may leave them out.
+        return chat ? route.fulfill({ json: { marks: [], ...chat } }) : notFound();
       }
       return path in answers ? route.fulfill({ json: answers[path] }) : notFound();
     },

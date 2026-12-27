@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.responses import Response
 
-from assistant.app.chat import ChatError, ChatService, budget_fields
+from assistant.app.chat import ChatError, ChatService, budget_fields, mark_info
 from assistant.app.ports import StoreError
 from assistant.app.replies import Subscription
 from assistant.domain.chats import Chat, Message
@@ -202,7 +202,13 @@ def chat_router(
     @router.get("/api/chats/{chat_id}")
     async def open_chat(chat_id: str, trader_id: Trader) -> dict[str, Any]:
         chat, messages = chats.read(trader_id, chat_id)
-        return {"id": chat.id, "title": chat.title, "messages": list(map(message_json, messages))}
+        marks = chats.store.marks(trader_id, chat_id)
+        return {
+            "id": chat.id,
+            "title": chat.title,
+            "messages": list(map(message_json, messages)),
+            "marks": list(map(mark_info, marks)),
+        }
 
     @router.post("/api/chats/{chat_id}/messages", status_code=202)
     async def send_message(chat_id: str, body: TextBody, trader_id: Trader) -> dict[str, Any]:
@@ -213,6 +219,11 @@ def chat_router(
     @router.post("/api/chats/{chat_id}/replies/{reply_id}/stop", status_code=202)
     async def stop_reply(chat_id: str, reply_id: str, trader_id: Trader) -> Response:
         chats.stop(trader_id, chat_id, reply_id)
+        return Response(status_code=202)
+
+    @router.post("/api/chats/{chat_id}/marks/{mark_id}/stop", status_code=202)
+    async def stop_waiting(chat_id: str, mark_id: str, trader_id: Trader) -> Response:
+        chats.stop_waiting(trader_id, chat_id, mark_id)
         return Response(status_code=202)
 
     @router.post("/api/chats/{chat_id}/replies/{reply_id}/retry", status_code=202)

@@ -44,6 +44,29 @@ class ToolPart(TypedDict):
     result: Any  # None while the tool runs
 
 
+class CodeCall(TypedDict):
+    """A call of one of our tools that code made (`A1-autonomous-analysis` AC-4)."""
+
+    id: str
+    name: str
+    args: Any
+    status: Literal["running", "done", "failed"]
+    result: Any  # None while the tool runs
+
+
+class CodePart(TypedDict):
+    """One run of code in the provider's sandbox (`A1-autonomous-analysis` AC-4–AC-6)."""
+
+    type: Literal["code"]
+    id: str
+    name: str  # of the server tool
+    code: str
+    status: Literal["running", "done", "failed"]
+    calls: list[CodeCall]
+    output: str | None  # None while the code runs
+    error: str | None
+
+
 class SummaryError(TypedDict):
     reason: str
     status: int | None  # the HTTP status, when `backtester` answered one
@@ -78,7 +101,48 @@ class CompactionPart(TypedDict):
     at: str  # UTC ISO time the summary came
 
 
-Part = TextPart | ThinkingPart | ToolPart | CardPart | BudgetPart | CompactionPart
+class WakeJob(TypedDict):
+    job_id: str
+    status: str | None  # its final one
+    run_id: str | None
+    link: str | None
+    error: str | None
+
+
+class WakePart(TypedDict):
+    """What woke the model, the first part of a wake-up reply (`A1-autonomous-analysis` AC-10,
+    AC-25)."""
+
+    type: Literal["wake"]
+    mark_id: str
+    note: str
+    jobs: list[WakeJob]
+
+
+class MarkNoticePart(TypedDict):
+    """Why the assistant no longer waits for backtests (`A1-autonomous-analysis` AC-15,
+    AC-18). The budget fields are None for `paused`, `in_a_row` for `budget`."""
+
+    type: Literal["mark_notice"]
+    reason: Literal["paused", "budget"]
+    job_ids: list[str]
+    in_a_row: int | None
+    spend_usd: str | None
+    budget_usd: str | None
+    resets_at: str | None
+
+
+Part = (
+    TextPart
+    | ThinkingPart
+    | ToolPart
+    | CodePart
+    | CardPart
+    | BudgetPart
+    | CompactionPart
+    | WakePart
+    | MarkNoticePart
+)
 
 
 @dataclass(frozen=True)

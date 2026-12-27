@@ -16,13 +16,41 @@ from zoneinfo import ZoneInfo
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
 from assistant.domain.cards import with_lang_links
-from assistant.domain.traders import DETAILS, LANGUAGES, TONES, Profile
+from assistant.domain.traders import DETAILS, LANGUAGES, TONES, ModelChoice, Profile
 
 log = logging.getLogger("assistant.tools")
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 CALL_TIMEOUT = 30  # seconds for a `backtester` tool call, beyond its wait (AC-5)
 WAIT_BUDGET = 600  # seconds of `get_job` waiting in one reply (AC-6)
+# Of one `get_job` wait in a round that answers a call from code: the sandbox gives up on a call
+# after about 4 minutes (`A1-autonomous-analysis` spec 6.5)
+CODE_WAIT = 180
+CODE_TOOL: dict[str, Any] = {"type": "code_execution_20260521", "name": "code_execution"}
+CODE_CALLERS = ["direct", "code_execution_20260521"]  # of a tool that code may call
+# What code may call (`A1-autonomous-analysis` AC-1): `current_time` and the `backtester` tools
+# of `A1-backtests-in-chat` AC-1
+CODE_CALLABLE = frozenset(
+    {
+        "current_time",
+        "list_strategy_types",
+        "get_strategy_schema",
+        "list_strategies",
+        "get_strategy_config",
+        "list_datasets",
+        "get_dataset_versions",
+        "run_backtest",
+        "get_job",
+        "list_jobs",
+        "find_runs",
+        "get_run_summary",
+        "get_trades",
+        "get_run_breakdown",
+        "compare_runs",
+        "list_live_runs",
+        "cancel_job",
+    }
+)
 JSON_TYPES: dict[str, tuple[type, ...]] = {
     "object": (dict,),
     "array": (list,),
@@ -61,6 +89,13 @@ class ToolContext:
     now: datetime
     waits: Waits
     store: Store  # the trader's profile (`A1-settings` AC-13, AC-15, AC-17, AC-18)
+    wait_cap: int | None = None  # of one `get_job` wait, beyond what is left of `waits`
+    # What a mark keeps of its reply (`A1-autonomous-analysis` AC-8, AC-12), and the jobs the
+    # chat's tool calls returned (AC-9)
+    chat_id: str = ""
+    reply_id: str = ""
+    choice: ModelChoice | None = None
+    returned_jobs: Callable[[], set[str]] = set
 
 
 @dataclass(frozen=True)
@@ -182,7 +217,8 @@ def _backtester_tool(definition: dict[str, Any], port: Backtester) -> Tool:
         if name != "get_job":
             return _answer(await port.call_tool(name, args, context.trader_id, CALL_TIMEOUT))
         asked = args.get("wait_seconds", 0)
-        granted = context.waits.grant(asked)
+        cap = context.wait_cap
+        granted = context.waits.grant(asked if cap is None else min(asked, cap))
         if granted != asked:
             args = {**args, "wait_seconds": granted}
         started = context.waits.clock()
@@ -213,11 +249,20 @@ def _answer(answer: ToolAnswer) -> Any:
     return answer.result
 
 
-def definitions(tools: Sequence[Tool]) -> list[dict[str, Any]]:
-    return [
-        {"name": t.name, "description": t.description, "input_schema": t.input_schema}
-        for t in tools
-    ]
+def code_callable(name: str) -> bool:
+    return name in CODE_CALLABLE
+
+
+def definitions(tools: Sequence[Tool], code_execution: bool = False) -> list[dict[str, Any]]:
+    """The tools as a model request offers them; with `code_execution`, the code execution tool
+    too, and on each tool code may call, who may call it."""
+    offered = []
+    for t in tools:
+        entry = {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+        if code_execution and code_callable(t.name):
+            entry["allowed_callers"] = list(CODE_CALLERS)
+        offered.append(entry)
+    return [*offered, dict(CODE_TOOL)] if code_execution else offered
 
 
 def schema_error(value: Any, schema: dict[str, Any], at: str = "arguments") -> str | None:

@@ -6,13 +6,15 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { keys } from "./client";
 import { RETRY_MS, SILENCE_MS } from "./events";
-import type { CardPart, Message, MessageStatus, OpenChat, Part } from "./types";
+import type { CardPart, CodePart, Message, MessageStatus, OpenChat, Part } from "./types";
 
 type ReplyFrame =
   | { type: "snapshot"; message: Message }
   | { type: "text"; delta: string }
   | { type: "thinking"; text: string }
   | Extract<Part, { type: "tool" }>
+  // a code run as it is now
+  | CodePart
   | { type: "cards"; cards: CardPart[] }
   // where the turn after a summary starts (`A1-runtime-limits` AC-15)
   | { type: "compaction"; index: number; at: string }
@@ -34,8 +36,8 @@ function applyFrame(reply: Message, frame: Exclude<ReplyFrame, { type: "snapshot
     parts.push({ type: "thinking", text: frame.text });
   } else if (frame.type === "compaction") {
     parts.splice(frame.index, 0, { type: "compaction", at: frame.at });
-  } else if (frame.type === "tool") {
-    const at = parts.findIndex((part) => part.type === "tool" && part.id === frame.id);
+  } else if (frame.type === "tool" || frame.type === "code") {
+    const at = parts.findIndex((part) => part.type === frame.type && part.id === frame.id);
     if (at < 0) parts.push(frame);
     else parts[at] = frame;
   } else {

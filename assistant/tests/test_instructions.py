@@ -1,0 +1,60 @@
+"""The assistant instructions on the parameter search, computed figures and long tasks
+(`A1-autonomous-analysis` AC-20–AC-23). The model's behaviour under them is checked on the
+server (AC-24)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parent.parent
+INSTRUCTIONS = (PROJECT / "instructions" / "assistant.md").read_text(encoding="utf-8")
+
+
+def stated(*terms: str) -> bool:
+    """Whether one line states all of `terms`."""
+    return any(
+        all(term.lower() in line.lower() for term in terms) for line in INSTRUCTIONS.splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        ("data the search did not use",),
+        ("defaults", "change one when the strategy or the period calls for it"),
+        ("candidates only on the in-sample", "only the chosen config on the out-of-sample"),
+        ("default the last 25 %",),
+        ("few trades", "at least 30 trades in-sample", "at least 10 out of sample"),
+        ("neighbouring parameter values", "lone peak"),
+        ("does not hold up out of sample", "no robust config"),
+    ],
+)
+def test_aa_ac20_the_search_method_is_stated_with_its_defaults(terms: tuple[str, ...]) -> None:
+    assert stated(*terms), terms
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "in the form the task calls for",
+        "configs tried with their in-sample figures",
+        "where run, out-of-sample figures",
+        "the chosen config",
+        "checks above that it passed",
+        "every default you changed, with its reason",
+        "`get_run_summary` yourself for the chosen config's in-sample and out-of-sample runs",
+    ],
+)
+def test_aa_ac21_the_final_report_of_a_search_is_stated(term: str) -> None:
+    assert stated("End with a report", term), term
+
+
+def test_aa_ac22_derived_figures_are_computed_with_code_and_others_quoted() -> None:
+    assert stated("every figure you derive from several tool results", "with code")
+    assert stated("quote every other figure from a tool result")
+
+
+def test_aa_ac23_jobs_that_outlast_the_reply_are_marked_and_the_trader_told() -> None:
+    assert stated("outlast your reply", "`wait_for_jobs`", "tell the trader", "go on when they end")

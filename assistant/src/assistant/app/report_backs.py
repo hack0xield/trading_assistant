@@ -67,7 +67,8 @@ def deliver(store: Store, held: list[ChatJob], now: datetime, new_id: Callable[[
 
 
 class ReportBacks:
-    """`announce` tells the traders' open event streams of the notices added."""
+    """`announce` tells the traders' open event streams of the notices added; `marks_ended`
+    takes each finished job's event after its report-backs (`A1-autonomous-analysis` AC-14)."""
 
     def __init__(
         self,
@@ -76,12 +77,14 @@ class ReportBacks:
         announce: Callable[[], None],
         clock: Callable[[], datetime],
         new_id: Callable[[], str],
+        marks_ended: Callable[[dict[str, Any]], None] = lambda _: None,
     ) -> None:
         self.store = store
         self.backtester = backtester
         self.announce = announce
         self.clock = clock
         self.new_id = new_id
+        self.marks_ended = marks_ended
 
     async def job_finished(self, event: dict[str, Any]) -> None:
         """Takes a `job.finished` event in the v1 envelope; `StoreError` when nothing of it could
@@ -98,6 +101,11 @@ class ReportBacks:
         now = self.clock()
         # Kept for a `run_backtest` call still returning this job (AC-23)
         self.store.add_finished_job(job_id, kept, now, now - FINISHED_KEPT)
+        self._report(job_id, kept)
+        self.marks_ended(event)
+
+    def _report(self, job_id: str, kept: dict[str, Any]) -> None:
+        """Holds the job's report-back in each chat that started it, and adds what can be."""
         owed = False
         for job in self.store.chat_jobs(job_id):  # none for a job no chat started (AC-24)
             if job.sent:

@@ -108,10 +108,68 @@ export type BudgetPart = { type: "budget" } & BudgetFields;
 /** Where the turns a summary stands for end (`A1-runtime-limits` AC-15). */
 export type CompactionPart = { type: "compaction"; at: string };
 
+/** A call of one of our tools that code made (`A1-autonomous-analysis` AC-4). */
+export type CodeCall = {
+  id: string;
+  name: string;
+  args: unknown;
+  status: "running" | "done" | "failed";
+  result: unknown;
+};
+
+/** One run of code in the model's sandbox (`A1-autonomous-analysis` AC-4–AC-6). */
+export type CodePart = {
+  type: "code";
+  id: string;
+  /** Of the provider's tool. */
+  name: string;
+  code: string;
+  status: "running" | "done" | "failed";
+  calls: CodeCall[];
+  /** `null` while the code runs. */
+  output: string | null;
+  error: string | null;
+};
+
+export type WakeJob = {
+  job_id: string;
+  status: string | null;
+  run_id: string | null;
+  link: string | null;
+  error: string | null;
+};
+
+/** What woke the model, the first part of a wake-up reply (`A1-autonomous-analysis` AC-25). */
+export type WakePart = { type: "wake"; mark_id: string; note: string; jobs: WakeJob[] };
+
+/** Why the assistant no longer waits for backtests (`A1-autonomous-analysis` AC-15, AC-18): the
+ * budget fields are `null` for `paused`, `in_a_row` for `budget`. */
+export type MarkNoticePart = {
+  type: "mark_notice";
+  reason: "paused" | "budget";
+  job_ids: string[];
+  in_a_row: number | null;
+  spend_usd: string | null;
+  budget_usd: string | null;
+  resets_at: string | null;
+};
+
+/** A mark on backtests whose ends wake the model; `jobs` is their number. */
+export type Mark = {
+  id: string;
+  /** The reply that made it. */
+  reply_id: string;
+  jobs: number;
+  state: "waiting" | "woke" | "cancelled" | "budget";
+};
+
 export type Part =
   | BudgetPart
   | CardPart
   | CompactionPart
+  | CodePart
+  | WakePart
+  | MarkNoticePart
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }
   | {
@@ -147,9 +205,10 @@ export type Message = {
 };
 
 /** `GET /api/chats/{chat_id}`. */
-export type OpenChat = { id: string; title: string; messages: Message[] };
+export type OpenChat = { id: string; title: string; messages: Message[]; marks: Mark[] };
 
 /** A frame of `/api/events`. */
 export type TraderEvent =
   | { type: "chat"; chat: Chat }
-  | { type: "message"; chat_id: string; message: Message };
+  | { type: "message"; chat_id: string; message: Message }
+  | { type: "mark"; chat_id: string; mark: Mark };

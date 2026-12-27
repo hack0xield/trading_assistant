@@ -11,7 +11,8 @@ import asyncio
 from collections.abc import Callable, Hashable
 from typing import Any, Literal, NotRequired, TypedDict
 
-from assistant.domain.chats import CardPart, Chat, Message, Status
+from assistant.domain.chats import CardPart, Chat, CodePart, Message, Status
+from assistant.domain.marks import MarkState
 
 
 class TextEvent(TypedDict):
@@ -53,7 +54,8 @@ def end_event(status: Status, rounds: int | None) -> EndEvent:
     return event
 
 
-ReplyEvent = TextEvent | ThinkingEvent | ToolEvent | CardsEvent | EndEvent
+# A `CodePart` is its own event: the run as it is now, which replaces the one of the same ID
+ReplyEvent = TextEvent | ThinkingEvent | ToolEvent | CodePart | CardsEvent | EndEvent
 
 
 class ChatEvent(TypedDict):
@@ -71,7 +73,24 @@ class MessageEvent(TypedDict):
     message: Message
 
 
-TraderEvent = ChatEvent | MessageEvent
+class MarkInfo(TypedDict):
+    """A mark as the chat app gets it (`A1-autonomous-analysis` AC-26, AC-27)."""
+
+    id: str
+    reply_id: str  # that made it
+    jobs: int  # how many it names, ended or not
+    state: MarkState
+
+
+class MarkEvent(TypedDict):
+    """A mark was made, woke the model or ended."""
+
+    type: Literal["mark"]
+    chat_id: str
+    mark: MarkInfo
+
+
+TraderEvent = ChatEvent | MessageEvent | MarkEvent
 
 
 class Subscription:

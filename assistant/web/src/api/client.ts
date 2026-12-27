@@ -196,3 +196,18 @@ export function useSaveModelChoice() {
     onError: () => client.invalidateQueries({ queryKey: keys.models }),
   });
 }
+
+/** Stops waiting on one mark, not on its jobs (`A1-autonomous-analysis` AC-28). The chat is read
+ * again whatever the answer: the mark may have ended already. */
+export function useStopMark(chatId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (markId: string) => {
+      await request(
+        `/api/chats/${encodeURIComponent(chatId)}/marks/${encodeURIComponent(markId)}/stop`,
+        { method: "POST" },
+      );
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.chat(chatId) }),
+  });
+}
