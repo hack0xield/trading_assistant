@@ -98,6 +98,21 @@ def test_a_chat_reads_back_as_written_and_lists_the_latest_activity_first(path: 
     assert store.turns("anna", "c1") == []
 
 
+def test_cr_ac19_only_a_reply_at_the_round_ceiling_reads_with_its_turns_counted(
+    path: Path,
+) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    for message_id, status in [("m1", "limit"), ("m2", "complete"), ("m3", "limit")]:
+        store.add_message("anna", replace(reply(message_id), status=status))
+    for message_id in ["m1", "m1", "m1", "m2", "m3"]:
+        store.add_turn("anna", "c1", ModelTurn(message_id, "anthropic", "f1", []))
+
+    assert [m.rounds for m in store.messages("anna", "c1")] == [3, None, 1]
+    assert store.message("anna", "c1", "m1").rounds == 3
+    assert store.message("anna", "c1", "m2").rounds is None
+
+
 def test_rt_ac12_another_traders_chat_reads_as_missing_and_takes_no_write(path: Path) -> None:
     store = Store.open(path)
     store.add_chat("anna", "c1", "hers", NOW)

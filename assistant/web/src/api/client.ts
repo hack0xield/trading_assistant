@@ -22,6 +22,14 @@ export class ApiError extends Error {
   }
 }
 
+/** What a failed load says (`A1-chat-restyle` AC-26): the reason with the HTTP status, or that
+ * the service is not answering when no HTTP answer came. */
+export function loadFailure(error: Error, reason: string): string {
+  return error instanceof ApiError
+    ? `${reason} · HTTP ${error.status}`
+    : "The service is not answering";
+}
+
 export async function request(path: string, init?: { method: "POST" | "PUT"; body?: unknown }) {
   const response = init
     ? await fetch(path, {

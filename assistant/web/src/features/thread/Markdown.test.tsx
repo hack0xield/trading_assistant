@@ -86,3 +86,26 @@ test("rt_ac40_ shows HTML in a table cell as text", () => {
   expect(screen.getByRole("cell")).toHaveTextContent(html);
   expect(container.querySelector("img")).toBeNull();
 });
+
+test("cr_ac22_ sets headings, inline code, code blocks and links apart", () => {
+  const { container } = render(
+    <Part text={"# One\n\n#### Four\n\n`stop` [run](https://example.com)\n\n```\na\n```"} />,
+  );
+
+  expect(screen.getByRole("heading", { name: "Four" })).toBeInTheDocument();
+  expect(screen.getByText("stop").tagName).toBe("CODE");
+  expect(screen.getByRole("link", { name: "run" })).toHaveClass("underline", "text-foreground");
+  expect(container.querySelector("pre code")).toHaveTextContent("a");
+});
+
+test("cr_ac23_ right-aligns a cell that holds only a number", () => {
+  const cells = ["1900", "+$1,284.50", "−4.8%", "0.35R", "46", "2025-01-02", "10:30", "5 trades"];
+  render(<Part text={`| v |\n| --- |\n${cells.map((v) => `| ${v} |`).join("\n")}`} />);
+
+  const aligned = screen
+    .getAllByRole("cell")
+    .filter((cell) => cell.classList.contains("text-right"))
+    .map((cell) => cell.textContent);
+  expect(aligned).toEqual(cells.slice(0, 5));
+  expect(screen.getByRole("table").parentElement).toHaveClass("border", "overflow-x-auto");
+});

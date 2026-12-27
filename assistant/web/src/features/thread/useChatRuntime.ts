@@ -14,17 +14,13 @@ import { ApiError, keys, request } from "../../api/client";
 import { useReplyStream } from "../../api/stream";
 import type { Chat, Message, Models, OpenChat, Part } from "../../api/types";
 
-const MAX_TEXT = 20_000; // characters of one message (AC-21)
-const IN_PROGRESS = "A reply is still being written.";
+export const MAX_TEXT = 20_000; // characters of one message (AC-21)
+/** The one notice that is a warning: the send or retry was refused (AC-47). */
+export const IN_PROGRESS =
+  "A reply is still being written in this chat, maybe in another tab. Send again when it ends.";
 
-/** Why the message can't be sent, or `null` (AC-21). Characters are code points, as the service
- * counts them. */
-export function refusal(text: string): string | null {
-  if (!text.trim()) return "Write a message first.";
-  if ([...text].length > MAX_TEXT)
-    return "The message is too long: the limit is 20,000 characters.";
-  return null;
-}
+/** Characters are code points, as the service counts them. */
+export const characters = (text: string) => [...text].length;
 
 function explain(error: unknown, otherwise: string): string {
   const code = error instanceof ApiError ? error.code : "";
@@ -213,7 +209,6 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
   return {
     runtime,
     notice,
-    setNotice,
     isRunning,
     replyId: writing?.id,
     stopping: stop.isPending,

@@ -92,6 +92,7 @@ def message_json(message: Message) -> dict[str, Any]:
         "parts": message.parts,
         "status": message.status,
         "created_at": _time(message.created_at),
+        "rounds": message.rounds,
     }
 
 

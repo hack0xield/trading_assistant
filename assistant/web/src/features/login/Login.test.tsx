@@ -61,17 +61,46 @@ test("rt_ac6_ shows one message for a wrong trader ID and for a wrong password",
   await logIn("anna", "wrong");
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled());
 
-  expect(unknownId).toBe("Wrong trader ID or password.");
+  expect(unknownId).toBe("✕Wrong trader ID or password.");
   expect(screen.getByRole("alert")).toHaveTextContent(String(unknownId));
 });
 
-test("rt_ac7_ says to try again later when logins are locked", async () => {
+test("cr_ac1_ names the app, says how to log in and shows the version", async () => {
+  stubService();
+  render(<App />);
+
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Trading Assistant" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Log in with the trader ID and password your admin gave you."),
+  ).toBeInTheDocument();
+  expect(await screen.findByText("Version abc1234")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("cr_ac2_ shows an error strip led by ✕ for wrong credentials", async () => {
+  stubService();
+  render(<App />);
+
+  await logIn("anna", "wrong");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("✕Wrong trader ID or password.");
+  expect(alert.firstElementChild).toHaveAttribute("data-tone", "error");
+});
+
+test("rt_ac7_ cr_ac3_ shows a warning strip that says to try again in 15 minutes", async () => {
   stubService({ status: 429, code: "locked" });
   render(<App />);
 
   await logIn("anna", "wrong");
 
-  expect(await screen.findByRole("alert")).toHaveTextContent(/try again later/i);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "⚠Too many failed logins for this trader ID. Try again in 15 minutes.",
+  );
+  expect(alert.firstElementChild).toHaveAttribute("data-tone", "warning");
 });
 
 test("rt_ac4_ opens the chats on a login and only the login page after logout", async () => {
@@ -80,7 +109,7 @@ test("rt_ac4_ opens the chats on a login and only the login page after logout", 
 
   await logIn("anna", "secret");
   expect(await screen.findByRole("navigation", { name: "Chats" })).toBeInTheDocument();
-  expect(await screen.findByText("No chats yet.")).toBeInTheDocument();
+  expect(await screen.findByText("No chats yet. Start one with New chat.")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 

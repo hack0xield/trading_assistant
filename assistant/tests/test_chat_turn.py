@@ -150,6 +150,29 @@ def test_rt_ac22_a_reply_ends_at_20_tool_rounds_with_every_call_recorded(store: 
     assert [p["status"] for p in message.parts] == ["done"] * 20
 
 
+def test_cr_ac19_a_reply_at_the_round_ceiling_is_announced_with_its_rounds(store: Store) -> None:
+    model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(20)), answer("Hi"))
+    chats = service(store, model)
+    events = chats.trader_events("ann")
+
+    async def run() -> list[Message]:
+        first = await reply(chats, "Loop")
+        await reply(chats, "Again", first.chat.id)
+        ended = []
+        while len(ended) < 2:
+            event = await anext(events)
+            if event["type"] == "message" and event["message"].role == "assistant":
+                if event["message"].status != "writing":
+                    ended.append(event["message"])
+        return ended
+
+    limited, complete = asyncio.run(run())
+
+    assert (limited.status, limited.rounds) == ("limit", 20)
+    assert (complete.status, complete.rounds) == ("complete", None)
+    assert store.message("ann", limited.chat_id, limited.id) == limited
+
+
 def test_rt_ac19_rt_ac43_a_stopped_reply_keeps_its_text_and_what_was_reported(
     store: Store,
 ) -> None:

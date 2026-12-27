@@ -22,7 +22,7 @@ from fakes import Gate, ScriptedModel
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
-from assistant.app.ports import ModelFailed, TextDelta, TurnEnd
+from assistant.app.ports import ModelFailed, TextDelta, ToolUse, TurnEnd
 from assistant.app.traders import add_trader, set_password
 from assistant.domain.passwords import Scrypt
 from assistant.entrypoints.api import create_app
@@ -477,6 +477,53 @@ def test_retry_writes_a_new_reply_in_place_of_a_failed_one(db: Path) -> None:
         assert [(m["id"], m["status"]) for m in messages[1:]] == [(new, "complete")]
 
     running(db, ScriptedModel([ModelFailed("unavailable", None)], answer("ok")), scenario)
+
+
+def test_cr_ac19_a_reply_at_the_round_ceiling_reads_with_its_rounds(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("assistant.app.chat.MAX_ROUNDS", 2)
+    use = {"type": "tool_use", "id": "tu", "name": "current_time", "input": {}}
+    calls = [[ToolUse("tu", "current_time", {}), TurnEnd("tool_use", "req", [use])]] * 2
+
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        chat = await anna.new_chat("loop")
+
+        messages = (await anna.get(f"/api/chats/{chat}")).json()["messages"]
+
+        assert [(m["status"], m["rounds"]) for m in messages] == [
+            ("complete", None),
+            ("limit", 2),
+        ]
+
+    running(db, ScriptedModel(*calls), scenario)
+
+
+def test_cr_ac19_the_reply_stream_ends_a_limit_reply_with_its_rounds(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("assistant.app.chat.MAX_ROUNDS", 2)
+    gate = Gate()
+    use = {"type": "tool_use", "id": "tu", "name": "current_time", "input": {}}
+    call = [ToolUse("tu", "current_time", {}), TurnEnd("tool_use", "req", [use])]
+
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        sent = (await anna.post("/api/chats", {"text": "loop"})).json()
+        chat, reply = sent["chat"]["id"], sent["reply_id"]
+        await gate.reached.wait()
+
+        live = await anna.stream(f"/api/chats/{chat}/replies/{reply}/stream")
+        assert (await live.next_data())["message"]["rounds"] is None
+        gate.opened.set()
+        assert (await live.rest())[-1] == {"type": "end", "status": "limit", "rounds": 2}
+
+        ended = await anna.stream(f"/api/chats/{chat}/replies/{reply}/stream")
+        assert (await ended.next_data())["message"]["rounds"] == 2
+        assert await ended.rest() == [{"type": "end", "status": "limit", "rounds": 2}]
+
+    running(db, ScriptedModel([gate, *call], call), scenario)
 
 
 def test_a_reply_fails_when_the_model_is_unavailable(db: Path) -> None:

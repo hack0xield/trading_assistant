@@ -120,6 +120,13 @@ def _chat(row: sqlite3.Row) -> Chat:
     )
 
 
+# Every message read: `rounds` is counted for a reply stopped at the round ceiling only
+_MESSAGES = """SELECT messages.rowid AS seq, messages.*,
+    CASE WHEN status = 'limit' THEN (SELECT count(*) FROM model_turns AS t
+        WHERE t.chat_id = messages.chat_id AND t.message_id = messages.id) END AS rounds
+    FROM messages"""
+
+
 def _message(row: sqlite3.Row) -> Message:
     return Message(
         id=row["id"],
@@ -128,6 +135,7 @@ def _message(row: sqlite3.Row) -> Message:
         parts=json.loads(row["parts"]),
         status=row["status"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        rounds=row["rounds"],
     )
 
 
@@ -375,14 +383,14 @@ class Store:
 
     def messages(self, trader_id: str, chat_id: str) -> list[Message]:
         rows = self._read(
-            "SELECT * FROM messages WHERE trader_id = ? AND chat_id = ? ORDER BY rowid",
+            f"{_MESSAGES} WHERE trader_id = ? AND chat_id = ? ORDER BY rowid",
             (trader_id, chat_id),
         )
         return [_message(row) for row in rows]
 
     def message(self, trader_id: str, chat_id: str, message_id: str) -> Message | None:
         rows = self._read(
-            "SELECT * FROM messages WHERE trader_id = ? AND chat_id = ? AND id = ?",
+            f"{_MESSAGES} WHERE trader_id = ? AND chat_id = ? AND id = ?",
             (trader_id, chat_id, message_id),
         )
         return _message(rows[0]) if rows else None
@@ -409,7 +417,7 @@ class Store:
         return deleted > 0
 
     def writing_replies(self) -> list[tuple[str, Message]]:
-        rows = self._read("SELECT * FROM messages WHERE status = 'writing' ORDER BY rowid", ())
+        rows = self._read(f"{_MESSAGES} WHERE status = 'writing' ORDER BY rowid", ())
         return [(row["trader_id"], _message(row)) for row in rows]
 
     # A notice's rowid is its place: notices are never deleted, so a later one gets a higher one.
@@ -420,8 +428,7 @@ class Store:
 
     def notices_after(self, seq: int) -> list[tuple[int, str, Message]]:
         rows = self._read(
-            "SELECT rowid AS seq, * FROM messages WHERE rowid > ? AND role = 'notice' "
-            "ORDER BY rowid",
+            f"{_MESSAGES} WHERE messages.rowid > ? AND role = 'notice' ORDER BY messages.rowid",
             (seq,),
         )
         return [(row["seq"], row["trader_id"], _message(row)) for row in rows]

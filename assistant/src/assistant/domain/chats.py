@@ -70,6 +70,7 @@ class Message:
     parts: list[Part]
     status: Status
     created_at: datetime
+    rounds: int | None = None  # of a `limit` reply: its stored model turns
 
 
 @dataclass(frozen=True)

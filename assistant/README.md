@@ -14,6 +14,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Economic calendar: Forex Factory's weekly feed, fetched daily | [A0-calendar](../docs/specs/assistant/A0-calendar/spec.md) |
 | Backtests in chat: `backtester` tools, result cards, report-backs | [A1-backtests-in-chat](../docs/specs/assistant/A1-backtests-in-chat/spec.md) |
 | Settings: the trader's profile, own instructions, model and effort picker | [A1-settings](../docs/specs/assistant/A1-settings/spec.md) |
+| Chat restyle: block 1's screens to the approved chat design | [A1-chat-restyle](../docs/specs/assistant/A1-chat-restyle/spec.md) |
 
 ## API
 
@@ -30,8 +31,8 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
 - Install: `uv sync` · `npm ci` in `web/`
 - Test: `uv run pytest` · on a real Docker daemon: `uv run pytest -m docker` (deploys a separate `assistant-test` stack and removes it) · against Anthropic, which costs money: `ANTHROPIC_API_KEY=… uv run pytest -m paid`
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
-- Checks: `./check.sh` (fast) or `./check.sh --full`
-- Chat app, in `web/`: `npm run dev` (proxies `/api` with the `Origin` of `CHAT_BASE_URL` from the shell, default `http://localhost:8100`) · `npm run check` · `npm run build`
+- Checks: `./check.sh` (fast) or `./check.sh --full` (adds the browser tests; needs Chromium once: `cd web && npx playwright install chromium`)
+- Chat app, in `web/`: `npm run dev` (proxies `/api` with the `Origin` of `CHAT_BASE_URL` from the shell, default `http://localhost:8100`) · `npm run check` · `npm run build` · `npm run e2e` (browser tests on the built app; screenshots in `web/e2e/screenshots/`)
 - Admin (run on a target with `./asst.sh <target> …`):
   - `asst version` prints the deployed version
   - `asst trader add <id>`, `asst trader set-password <id>` (asks for the password twice; ends the trader's sessions), `asst trader set-user-profile <id> <profile-id>`

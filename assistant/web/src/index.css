@@ -202,9 +202,31 @@
     font-weight: 400;
 }
 
-/* Focus: 2 px primary outline, 2 px offset, on actions. Fields keep their ring. */
-:is(button, a[href], [role="button"]):focus-visible {
-    outline: 2px solid var(--ring);
+/* Focus (`A1-chat-restyle` AC-33): a 2 px primary outline, 2 px outside, on every control and
+   expandable row, in place of the fields' ring. */
+:where(
+    button,
+    a[href],
+    input,
+    select,
+    textarea,
+    summary,
+    [role="button"],
+    [role="radio"],
+    [role="menuitemradio"]
+):focus-visible {
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
     --tw-ring-shadow: 0 0 #0000;
+}
+
+/* The composer's textarea has no border of its own, so the outline goes round the box: the form
+   that holds it as a direct child. */
+form > textarea:focus-visible {
+    outline: none;
+}
+
+form:has(> textarea:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }

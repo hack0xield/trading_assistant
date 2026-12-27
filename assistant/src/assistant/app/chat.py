@@ -622,13 +622,18 @@ class ChatService:
         self._set_cards(reply)  # a reply stopped in a round still shows its jobs
         final = reply.snapshot(status)
         self._writing.pop(reply.message.id, None)
-        self.replies.end(reply.message.id, status)
+        chat = None
         try:
             self.store.update_message(reply.trader_id, final)
+            if status == "limit":  # the store counts its rounds (`A1-chat-restyle` AC-19)
+                final = self.store.message(reply.trader_id, reply.chat_id, final.id) or final
             chat = self._chat(reply.trader_id, reply.chat_id)
         except (StoreError, ChatError):
             log.exception("reply not stored trader=%s chat=%s", reply.trader_id, reply.chat_id)
-        else:
+        finally:
+            # Its stream's end names the rounds, so the app needs no read for them.
+            self.replies.end(reply.message.id, status, final.rounds)
+        if chat is not None:
             self._emit(reply.trader_id, {"type": "chat", "chat": chat})
         self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
         self._report_back(reply)  # those that waited for this reply (AC-26)

@@ -33,10 +33,19 @@ def failing(mark: str) -> tuple[str, str]:
 
 
 def stub_web(project: Path, check: str = "echo stub web check") -> None:
-    """A `web/` whose `check` only echoes: every real check.sh run already runs the real one."""
+    """A `web/` whose scripts only echo: every real check.sh run already runs the real ones."""
     (project / "web" / "node_modules").mkdir(parents=True, exist_ok=True)
     (project / "web" / "package.json").write_text(
-        json.dumps({"private": True, "scripts": {"check": check}})
+        json.dumps(
+            {
+                "private": True,
+                "scripts": {
+                    "check": check,
+                    "build": "echo stub web build",
+                    "e2e": "echo stub web e2e",
+                },
+            }
+        )
     )
 
 
@@ -105,7 +114,8 @@ def test_full_tier_adds_the_slow_tests_and_still_no_docker_test(project: Path, r
 
     lines = result.stdout.splitlines()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert_ok_lines(lines[:-1], [*CHECKS, "pytest-slow"])
+    assert_ok_lines(lines[:-1], [*CHECKS, "pytest-slow", "e2e"])
+    assert len(lines) == len(CHECKS) + 3
     assert re.fullmatch(LAST_LINE.format("full", 300), lines[-1]), lines[-1]
 
 
