@@ -1,6 +1,6 @@
 # A1: autonomous analysis: code execution, wake-ups and the parameter-search method
 
-- Status: draft
+- Status: approved
 - Stage: `A1.5` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its analysis part (AC-24).
 - Sources: founder's direction and interview (2026-12-26: end-to-end analysis, and finding the best strategy config on its own; 2026-12-27: the round-2 design gaps, every **[P]** answer taken); `roadmap-assistant.md` A1.5; BIZ-3.5, BIZ-6.2, BIZ-9.1; BTS-1.13, BTS-1.24, BTS-1.40; ARCH-5.2, ARCH-5.3, ARCH-7.3; `assistant/main-spec` 2.2, 2.4, 2.5, 4.5.1, 4.5.4, 4.6.4, D-6, D-13; `A0-runtime` AC-16, AC-19, AC-25, AC-31, AC-46, 7.2, 9.2; `A1-settings` AC-14, AC-28; `A1-chat-restyle` 3.2; `A1-backtests-in-chat` AC-1, AC-3, AC-6, AC-9, AC-12, AC-13, AC-19, AC-20, AC-23, AC-26, AC-36, AC-38, D-2, D-6; `A1-runtime-limits` AC-1, AC-8, AC-9, AC-10, AC-14, AC-22, D-1; `assistant/web/DESIGN.md` (Code execution, A wake-up reply, Waiting cue, Notices in the thread; artboards CodeRunStates, WakeUp, WakeUpPhone, NoticeStates, SearchReportStates; chat design round 2, approved 2026-12-26); Anthropic docs "Code execution tool", "Programmatic tool calling" and "Pricing" (read 2026-12-26, rechecked 2026-12-27)
 - Supersedes: —
