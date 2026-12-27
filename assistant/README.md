@@ -16,6 +16,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Settings: the trader's profile, own instructions, model and effort picker | [A1-settings](../docs/specs/assistant/A1-settings/spec.md) |
 | Chat restyle: block 1's screens to the approved chat design | [A1-chat-restyle](../docs/specs/assistant/A1-chat-restyle/spec.md) |
 | Runtime limits: monthly budget per trader, 500-round ceiling, compaction of long chats | [A1-runtime-limits](../docs/specs/assistant/A1-runtime-limits/spec.md) |
+| Autonomous analysis: code execution, wake-ups on marked jobs, the parameter-search method | [A1-autonomous-analysis](../docs/specs/assistant/A1-autonomous-analysis/spec.md) |
 
 ## API
 

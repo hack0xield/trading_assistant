@@ -72,7 +72,7 @@ def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Sto
     asyncio.run(reply(service(store, model), "Hello"))
 
     offered = [t["name"] for t in model.requests[0].tools]
-    assert offered == ["current_time", "get_profile", "update_profile"]
+    assert offered == ["current_time", "get_profile", "update_profile", "code_execution"]
 
 
 def test_st_ac17_get_profile_gives_the_traders_four_fields_and_no_instructions(
@@ -146,7 +146,7 @@ def test_st_ac19_no_tool_takes_or_changes_the_instructions(store: Store) -> None
     assert error and "instructions" in result["error"]
     assert read_profile(store, "ann") == KYIV
     for tool in model.requests[0].tools:
-        assert "instructions" not in tool["input_schema"]["properties"]
+        assert "instructions" not in tool.get("input_schema", {}).get("properties", {})
 
 
 def test_st_ac13_current_time_gives_utc_and_the_traders_zone_with_its_offset(

@@ -49,6 +49,9 @@ function convert(message: Message): ThreadMessageLike {
     content: ordered(message.parts.filter((part) => part.type !== "budget")).map((part) => {
       if (part.type === "compaction") return { type: "data-compaction", data: part };
       if (part.type === "card") return { type: "data-card", data: part };
+      if (part.type === "code") return { type: "data-code", data: part };
+      if (part.type === "wake") return { type: "data-wake", data: part };
+      if (part.type === "mark_notice") return { type: "data-mark_notice", data: part };
       if (part.type === "text") return { type: "text", text: part.text };
       if (part.type === "thinking") return { type: "reasoning", text: part.text };
       return {
@@ -68,6 +71,7 @@ function convert(message: Message): ThreadMessageLike {
       custom: {
         status: message.status,
         notice: message.role === "notice",
+        wokeUp: message.parts[0]?.type === "wake",
         // Shown under the reply, or as the notice itself, not among its parts.
         budget: message.parts.find((part) => part.type === "budget") ?? null,
       },
@@ -169,6 +173,7 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
         id,
         title,
         messages: [sent.message, writingReply(id, sent.reply_id)],
+        marks: [],
       });
       if (mounted.current) await navigate(`/chats/${encodeURIComponent(id)}`);
     },

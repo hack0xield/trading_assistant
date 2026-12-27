@@ -17,7 +17,15 @@ from fakes import FakeBacktester, ScriptedModel
 from assistant.adapters.store import Store
 from assistant.app.chat import ChatService, Sent
 from assistant.app.ports import BacktesterError, TextDelta, ToolAnswer, ToolUse, TurnEnd, Usage
-from assistant.app.tools import TOOLS, ToolContext, Waits, backtester_tools, run_tool
+from assistant.app.tools import (
+    CODE_TOOL,
+    TOOLS,
+    ToolContext,
+    Waits,
+    backtester_tools,
+    definitions,
+    run_tool,
+)
 from assistant.domain.usage import parse_models
 from assistant.entrypoints.api import create_app
 
@@ -131,12 +139,14 @@ def test_bc_ac1_bc_ac2_a_request_offers_current_time_and_the_contracts_backteste
 
     asyncio.run(reply(chats, "Hello"))
 
-    offered = model.requests[0].tools
+    *offered, code = model.requests[0].tools
+    assert code == CODE_TOOL
     assert offered[0]["name"] == "current_time"
     assert [t["name"] for t in offered[1:3]] == ["get_profile", "update_profile"]
-    assert sorted(t["name"] for t in offered[3:]) == sorted(AC1_TOOLS)
+    assert offered[-1]["name"] == "wait_for_jobs"  # `A1-autonomous-analysis` AC-8
+    assert sorted(t["name"] for t in offered[3:-1]) == sorted(AC1_TOOLS)
     contract = {t["name"]: t for t in CONTRACT["tools"]}
-    for tool in offered[3:]:
+    for tool in offered[3:-1]:
         frozen = contract[tool["name"]]
         assert (tool["description"], tool["input_schema"]) == (
             frozen["description"],
@@ -146,6 +156,27 @@ def test_bc_ac1_bc_ac2_a_request_offers_current_time_and_the_contracts_backteste
     destructive = [n for n, t in contract.items() if t["annotations"]["destructiveHint"]]
     assert [n for n in destructive if n in {t["name"] for t in offered}] == ["cancel_job"]
     assert not [t for t in offered if t["name"].startswith(("start_", "stop_", "delete_"))]
+
+
+def test_aa_ac1_code_may_call_current_time_and_the_backtester_tools_and_no_other() -> None:
+    tools = (*TOOLS, *backtester_tools(DEFINITIONS, FakeBacktester()))
+
+    *offered, code = definitions(tools, code_execution=True)
+
+    assert code == CODE_TOOL == {"type": "code_execution_20260521", "name": "code_execution"}
+    callable_from_code = {t["name"] for t in offered if "allowed_callers" in t}
+    assert callable_from_code == {"current_time", *AC1_TOOLS}
+    assert all(
+        t["allowed_callers"] == ["direct", "code_execution_20260521"]
+        for t in offered
+        if "allowed_callers" in t
+    )
+
+
+def test_aa_ac2_without_code_execution_no_tool_names_a_caller() -> None:
+    offered = definitions((*TOOLS, *backtester_tools(DEFINITIONS, FakeBacktester())))
+
+    assert not [t for t in offered if "allowed_callers" in t or "type" in t]
 
 
 @pytest.mark.parametrize("trader", ["ann", "bob"])

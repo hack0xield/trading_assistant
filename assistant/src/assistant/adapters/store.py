@@ -19,6 +19,7 @@ from typing import Any
 from assistant.app.ports import CalendarState, ChatJob, StoreError
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
+from assistant.domain.marks import Mark, MarkJob, MarkState
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
@@ -75,6 +76,18 @@ TABLES = (
     # Recent `job.finished` events, for a `run_backtest` call that returns after its job's event
     """CREATE TABLE IF NOT EXISTS finished_jobs (
         job_id TEXT PRIMARY KEY, event TEXT NOT NULL, at TEXT NOT NULL)""",
+    # The jobs a reply waits for, to wake the model when they end (`A1-autonomous-analysis`
+    # AC-8, AC-19); a job's `status` is NULL until it ended
+    """CREATE TABLE IF NOT EXISTS marks (
+        id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+        reply_id TEXT NOT NULL, note TEXT NOT NULL, model TEXT NOT NULL, effort TEXT,
+        state TEXT NOT NULL, made_at TEXT NOT NULL, ended_at TEXT)""",
+    "CREATE INDEX IF NOT EXISTS marks_by_chat ON marks (chat_id)",
+    "CREATE INDEX IF NOT EXISTS marks_by_state ON marks (state)",
+    """CREATE TABLE IF NOT EXISTS mark_jobs (
+        mark_id TEXT NOT NULL, trader_id TEXT NOT NULL, job_id TEXT NOT NULL, status TEXT,
+        run_id TEXT, link TEXT, error TEXT, PRIMARY KEY (mark_id, job_id))""",
+    "CREATE INDEX IF NOT EXISTS mark_jobs_by_job ON mark_jobs (job_id)",
     """CREATE TABLE IF NOT EXISTS ledger (
         trader_id TEXT NOT NULL, purpose TEXT NOT NULL, provider TEXT NOT NULL,
         model TEXT NOT NULL, input INTEGER, output INTEGER, cache_read INTEGER,
@@ -157,6 +170,34 @@ def _chat_job(row: sqlite3.Row) -> ChatJob:
         sent=bool(row["sent"]),
         held=None if row["held"] is None else json.loads(row["held"]),
     )
+
+
+def _marks(db: sqlite3.Connection, where: str, params: tuple) -> list[Mark]:
+    """The marks that fit `where`, in the order they were made, each with its jobs."""
+    found = []
+    for row in db.execute(f"SELECT * FROM marks WHERE {where} ORDER BY rowid", params).fetchall():
+        jobs = db.execute(
+            "SELECT job_id, status, run_id, link, error FROM mark_jobs "
+            "WHERE trader_id = ? AND mark_id = ? ORDER BY rowid",
+            (row["trader_id"], row["id"]),
+        ).fetchall()
+        found.append(
+            Mark(
+                id=row["id"],
+                trader_id=row["trader_id"],
+                chat_id=row["chat_id"],
+                reply_id=row["reply_id"],
+                note=row["note"],
+                choice=ModelChoice(row["model"], row["effort"]),
+                jobs=tuple(MarkJob(**job) for job in jobs),
+                state=row["state"],
+                made_at=datetime.fromisoformat(row["made_at"]),
+                ended_at=None
+                if row["ended_at"] is None
+                else datetime.fromisoformat(row["ended_at"]),
+            )
+        )
+    return found
 
 
 def _add_message(db: sqlite3.Connection, trader_id: str, message: Message) -> bool:
@@ -482,6 +523,13 @@ class Store:
         rows = self._read("SELECT * FROM chat_jobs WHERE job_id = ? ORDER BY rowid", (job_id,))
         return [_chat_job(row) for row in rows]
 
+    def chat_job(self, trader_id: str, chat_id: str, job_id: str) -> ChatJob | None:
+        rows = self._read(
+            "SELECT * FROM chat_jobs WHERE trader_id = ? AND chat_id = ? AND job_id = ?",
+            (trader_id, chat_id, job_id),
+        )
+        return _chat_job(rows[0]) if rows else None
+
     def held_jobs(self, trader_id: str | None = None, chat_id: str | None = None) -> list[ChatJob]:
         sql = "SELECT * FROM chat_jobs WHERE sent = 0 AND held IS NOT NULL"
         params: tuple = ()
@@ -539,6 +587,92 @@ class Store:
             "SELECT event FROM finished_jobs WHERE job_id = ? AND at >= ?", (job_id, _text(since))
         )
         return json.loads(rows[0]["event"]) if rows else None
+
+    # Marks (`A1-autonomous-analysis`): each filters by the trader, but for a job's end, since
+    # an event names no chat
+
+    def add_mark(self, mark: Mark) -> bool:
+        with self._transaction() as db:
+            added = db.execute(
+                "INSERT INTO marks (id, trader_id, chat_id, reply_id, note, model, effort, "
+                "state, made_at, ended_at) "
+                "SELECT ?, trader_id, id, ?, ?, ?, ?, ?, ?, ? FROM chats "
+                "WHERE trader_id = ? AND id = ?",
+                (
+                    mark.id,
+                    mark.reply_id,
+                    mark.note,
+                    mark.choice.model,
+                    mark.choice.effort,
+                    mark.state,
+                    _text(mark.made_at),
+                    None if mark.ended_at is None else _text(mark.ended_at),
+                    mark.trader_id,
+                    mark.chat_id,
+                ),
+            ).rowcount
+            if not added:
+                return False
+            db.executemany(
+                "INSERT INTO mark_jobs (mark_id, trader_id, job_id, status, run_id, link, "
+                "error) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (mark.id, mark.trader_id, j.job_id, j.status, j.run_id, j.link, j.error)
+                    for j in mark.jobs
+                ],
+            )
+        return True
+
+    def mark(self, trader_id: str, chat_id: str, mark_id: str) -> Mark | None:
+        with self._transaction() as db:
+            found = _marks(
+                db, "trader_id = ? AND chat_id = ? AND id = ?", (trader_id, chat_id, mark_id)
+            )
+        return found[0] if found else None
+
+    def marks(self, trader_id: str, chat_id: str) -> list[Mark]:
+        with self._transaction() as db:
+            return _marks(db, "trader_id = ? AND chat_id = ?", (trader_id, chat_id))
+
+    def waiting_marks(self, trader_id: str | None = None) -> list[Mark]:
+        where, params = "state = 'waiting'", ()
+        if trader_id is not None:
+            where, params = f"{where} AND trader_id = ?", (trader_id,)
+        with self._transaction() as db:
+            return _marks(db, where, params)
+
+    def end_mark_job(
+        self,
+        job_id: str,
+        status: str,
+        run_id: str | None,
+        link: str | None,
+        error: str | None,
+    ) -> list[Mark]:
+        open_jobs = (
+            "job_id = ? AND status IS NULL "
+            "AND mark_id IN (SELECT id FROM marks WHERE state = 'waiting')"
+        )
+        with self._transaction() as db:
+            ids = [
+                row["mark_id"]
+                for row in db.execute(f"SELECT mark_id FROM mark_jobs WHERE {open_jobs}", (job_id,))
+            ]
+            if not ids:
+                return []
+            db.execute(
+                f"UPDATE mark_jobs SET status = ?, run_id = ?, link = ?, error = ? "
+                f"WHERE {open_jobs}",
+                (status, run_id, link, error, job_id),
+            )
+            return _marks(db, f"id IN ({', '.join('?' * len(ids))})", tuple(ids))
+
+    def end_mark(self, trader_id: str, mark_id: str, state: MarkState, now: datetime) -> bool:
+        return self._write(
+            "UPDATE marks SET state = ?, ended_at = ? "
+            "WHERE trader_id = ? AND id = ? AND state = 'waiting'",
+            (state, _text(now), trader_id, mark_id),
+        )
 
     def add_turn(self, trader_id: str, chat_id: str, turn: ModelTurn) -> bool:
         return self._write(

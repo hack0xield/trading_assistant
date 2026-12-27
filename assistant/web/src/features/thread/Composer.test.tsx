@@ -25,7 +25,7 @@ const message = (id: string, role: Message["role"], status: MessageStatus): Mess
 
 /** The thread of chat `b` holding `messages`; every POST answers `post`. */
 function open(messages: Message[] = [], post = () => new Response(null, { status: 500 })) {
-  const chat: OpenChat = { id: "b", title: "Gold", messages };
+  const chat: OpenChat = { id: "b", title: "Gold", messages, marks: [] };
   const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "POST" ? post() : Response.json({ code: "not_found" }, { status: 404 }),
   );

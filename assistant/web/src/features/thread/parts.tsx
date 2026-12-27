@@ -6,11 +6,11 @@ import { Link } from "react-router";
 import { Strip } from "#components/Strip";
 import { Button } from "#components/ui/button";
 import { clockIn, offsetIn } from "#lib/time";
-import type { BudgetFields, MessageStatus } from "../../api/types";
+import type { BudgetFields, MarkNoticePart, MessageStatus } from "../../api/types";
 import { Markdown } from "./Markdown";
 
 /** One line with no box, collapsed until asked for; the chevron turns when it is open. */
-function Row({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+export function Row({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   return (
     <details data-row="" className="group min-w-0">
       <summary className="flex h-7 cursor-pointer list-none items-center gap-2 rounded-md text-muted-foreground hover:bg-surface-2 max-md:h-11 max-md:text-sm [&::-webkit-details-marker]:hidden">
@@ -110,7 +110,22 @@ export function resetWords(budget: BudgetFields, zone = "UTC"): string {
   return `It resets on ${local.slice(0, 10)} at ${local.slice(11, 16)} (UTC${offset}).`;
 }
 
-/** The 80 % notice the service adds on its own, with its time (`A1-runtime-limits` AC-11). */
+/** A notice the service adds on its own: a warning strip with its time at the right. */
+function NoticeStrip({ at, zone, children }: { at: string; zone?: string; children: ReactNode }) {
+  return (
+    // The glyph stays on the first line when the words wrap.
+    <div className="[&>[data-tone]]:items-start">
+      <Strip tone="warning" glyph="⚠">
+        <div className="flex items-start gap-3">
+          <p className="min-w-0 flex-1">{children}</p>
+          {zone && <span className="shrink-0 text-[11px]">{clockIn(at, zone)}</span>}
+        </div>
+      </Strip>
+    </div>
+  );
+}
+
+/** The 80 % notice (`A1-runtime-limits` AC-11). */
 export function BudgetNotice({
   budget,
   at,
@@ -121,17 +136,38 @@ export function BudgetNotice({
   zone?: string;
 }) {
   return (
-    // The glyph stays on the first line when the words wrap.
-    <div className="[&>[data-tone]]:items-start">
-      <Strip tone="warning" glyph="⚠">
-        <div className="flex items-start gap-3">
-          <p className="min-w-0 flex-1">
-            80% of your monthly budget is used: {spentOf(budget)}. {resetWords(budget, zone)}
-          </p>
-          {zone && <span className="shrink-0 text-[11px]">{clockIn(at, zone)}</span>}
-        </div>
-      </Strip>
-    </div>
+    <NoticeStrip at={at} zone={zone}>
+      80% of your monthly budget is used: {spentOf(budget)}. {resetWords(budget, zone)}
+    </NoticeStrip>
+  );
+}
+
+/** Why the assistant no longer waits for backtests (`A1-autonomous-analysis` AC-15, AC-18). */
+export function MarkNotice({
+  notice,
+  at,
+  zone,
+}: {
+  notice: MarkNoticePart;
+  at: string;
+  zone?: string;
+}) {
+  if (notice.reason === "paused")
+    return (
+      <NoticeStrip at={at} zone={zone}>
+        Paused after {notice.in_a_row} replies in a row on its own. It no longer waits for its
+        backtests; write to it to go on.
+      </NoticeStrip>
+    );
+  // A budget notice has all three budget fields.
+  const budget = notice as BudgetFields;
+  const jobs = notice.job_ids.length;
+  return (
+    <NoticeStrip at={at} zone={zone}>
+      {jobs === 1 ? "The backtest" : `The ${jobs} backtests`} it was waiting for ended, but your
+      monthly budget is used up, {spentOf(budget)}, so the assistant did not go on.{" "}
+      {resetWords(budget, zone)} The assistant goes on when you write.
+    </NoticeStrip>
   );
 }
 

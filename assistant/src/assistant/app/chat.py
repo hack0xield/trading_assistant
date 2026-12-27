@@ -3,12 +3,17 @@ spec 6.2–6.6;
 `A1-runtime-limits` AC-1, AC-2, AC-9–AC-13).
 
 A reply is one or more model calls (rounds): each call streams into the reply, a call that asks
-for tools gets their results in the next one, up to `MAX_ROUNDS` tool rounds. A chat reply also
+for tools, itself or from code it runs in the provider's sandbox (`A1-autonomous-analysis`
+AC-1–AC-7), gets their results in the next one, up to `MAX_ROUNDS` tool rounds. A chat reply also
 ends at the trader's monthly budget, which is read again after each of its calls. Each call
 gets one ledger entry (AC-26, AC-43). The request is the instructions and the model facts
 (`A1-backtests-in-chat` AC-8), then the chat as stored (AC-31, AC-44–AC-46, plan 1.3), never
 shortened by us (AC-23). On Anthropic, the API summarises a chat that grew long; the chat's
 requests then start at that summary (`A1-runtime-limits` AC-14–AC-21).
+
+When all the jobs the model marked have ended, the service starts a reply of its own, a
+wake-up: its first part says what woke it, which each request gives the model as a user turn
+before that reply (`A1-autonomous-analysis` AC-10–AC-19, AC-29).
 
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
@@ -19,16 +24,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from typing import Any, Literal
 
+from assistant.app.marks import awaits_report_back, job_ended, marks_tool
 from assistant.app.ports import (
     Backtester,
     CallStarted,
+    CodeResult,
+    CodeRun,
     Model,
     ModelFailed,
     ModelRequest,
@@ -41,31 +49,54 @@ from assistant.app.ports import (
     Usage,
 )
 from assistant.app.profiles import read_model_choice, read_profile
-from assistant.app.replies import Feed, ReplyHub, Subscription, ToolEvent, TraderEvent
+from assistant.app.replies import (
+    Feed,
+    MarkInfo,
+    ReplyHub,
+    Subscription,
+    ToolEvent,
+    TraderEvent,
+)
 from assistant.app.report_backs import deliver, iso_utc, keep_job, read_summary, reopened
-from assistant.app.tools import TOOLS, Tool, ToolContext, Waits, definitions, run_tool
+from assistant.app.tools import (
+    CODE_WAIT,
+    TOOLS,
+    Tool,
+    ToolContext,
+    Waits,
+    code_callable,
+    definitions,
+    run_tool,
+)
 from assistant.app.traders import read_budget
 from assistant.domain.budget import Budget, month_start, usd
 from assistant.domain.cards import JOB_TOOLS, cards, done_runs, notice_fields, with_lang_links
 from assistant.domain.chats import (
     BudgetPart,
     Chat,
+    CodeCall,
+    CodePart,
+    MarkNoticePart,
     Message,
     ModelTurn,
     Part,
     Status,
     SummaryError,
     ToolPart,
+    WakeJob,
+    WakePart,
     chat_title,
     from_summary,
     judge_summary,
 )
+from assistant.domain.marks import Mark, MarkState, returned_jobs
 from assistant.domain.traders import ModelChoice, Profile
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, Tokens, UsageEntry, cost
 
 log = logging.getLogger("assistant.chat")
 
 MAX_ROUNDS = 500  # tool rounds in one reply (`A1-runtime-limits` AC-1, AC-2)
+WAKE_LIMIT = 50  # wake-up replies in a chat with no trader message between them
 MAX_TEXT = 20_000  # characters of one message (AC-21)
 FLUSH_EVERY = timedelta(seconds=1)  # a streamed reply is stored at least this often (spec 6.2)
 RAW_REPLAY = frozenset({"anthropic"})  # providers whose turns are replayed unchanged (plan 1.3)
@@ -79,6 +110,7 @@ END_STATUS: dict[str, Status] = {
     "refusal": "refused",  # spec 6.4
 }
 NOT_RUN = {"error": "the reply ended before the tool ran"}
+CODE_CUT = "the reply ended before the code finished"
 NOT_READ = SummaryError(reason="the reply ended before they were read", status=None)
 
 ErrorCode = Literal[
@@ -192,7 +224,7 @@ def _dumps(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
-def _tool_result(tool_id: str, part: ToolPart | None) -> dict[str, Any]:
+def _tool_result(tool_id: str, part: ToolPart | CodeCall | None) -> dict[str, Any]:
     done = part is not None and part["status"] == "done"
     result = part["result"] if part is not None and part["status"] != "running" else NOT_RUN
     block: dict[str, Any] = {
@@ -215,21 +247,118 @@ def _append(messages: list[dict[str, Any]], role: str, content: list[dict[str, A
         messages.append({"role": role, "content": list(content)})
 
 
+def _code_text(name: str, args: dict[str, Any]) -> str:
+    """What a code run shows as its code: the code, the shell command or the file operation."""
+    if name != "text_editor_code_execution":
+        return str(args.get("code") or args.get("command") or "")
+    lines = [f"{args.get('command', '')} {args.get('path', '')}".strip()]
+    lines += [str(args[k]) for k in ("file_text", "old_str", "new_str") if args.get(k) is not None]
+    return "\n".join(lines)
+
+
+def _copy(part: Part) -> Part:
+    """A part as it is now: the loop goes on changing the live one, a code run's calls too."""
+    if part["type"] == "code":
+        return {**part, "calls": [{**c} for c in part["calls"]]}
+    return {**part}
+
+
+def _ended(part: Part) -> Part:
+    """`part` as a reply that ends keeps it: what still runs has failed
+    (`A1-autonomous-analysis` AC-6). The same object when nothing did."""
+    if part["type"] == "tool" and part["status"] == "running":
+        return {**part, "status": "failed", "result": NOT_RUN}
+    if part["type"] != "code":
+        return part
+    if part["status"] != "running" and all(c["status"] != "running" for c in part["calls"]):
+        return part
+    calls: list[CodeCall] = [
+        {**c, "status": "failed", "result": NOT_RUN} if c["status"] == "running" else c
+        for c in part["calls"]
+    ]
+    if part["status"] != "running":
+        return {**part, "calls": calls}
+    return {**part, "calls": calls, "status": "failed", "error": CODE_CUT}
+
+
+def _open_code(turns: Sequence[ModelTurn]) -> bool:
+    """Whether a reply's turns hold a code run without its result, a result without its run,
+    or a call from code whose run has no result there: cut while code waited, after
+    `pause_turn`, or by a summary."""
+    blocks = [b for t in turns for b in t.raw_content]
+    runs = {b["id"] for b in blocks if b.get("type") == "server_tool_use"}
+    results = {
+        b["tool_use_id"]
+        for b in blocks
+        if str(b.get("type")).endswith("code_execution_tool_result")
+    }
+    callers = {
+        b["caller"]["tool_id"]
+        for b in blocks
+        if b.get("type") == "tool_use"
+        and isinstance(b.get("caller"), dict)
+        and b["caller"].get("tool_id")
+    }
+    return runs != results or not callers <= results
+
+
 def _texts(parts: Sequence[Part]) -> list[dict[str, Any]]:
     return [{"type": "text", "text": p["text"]} for p in parts if p["type"] == "text"]
 
 
+def _unclosing(text: str) -> str:
+    """With `<` escaped, so nothing in it ends the tag around it."""
+    return text.replace("<", "\\u003c")
+
+
+def _mark_line(part: MarkNoticePart) -> str:
+    """Why the model no longer waits for jobs, never the mark's note (spec 9.4)."""
+    ids = _unclosing(", ".join(part["job_ids"]))
+    if part["reason"] == "paused":
+        return (
+            f"Paused after {part['in_a_row']} wake-ups in a row with no message from the "
+            f"trader: you no longer wait for these backtest jobs: {ids}."
+        )
+    return (
+        "These backtest jobs ended while the monthly budget was used up, so you were not "
+        f"called again and no longer wait for them: {ids}."
+    )
+
+
 def _notice(parts: Sequence[Part]) -> list[dict[str, Any]]:
     """A report-back goes as its card's fields, quoted as JSON data (AC-27, spec 9.3), with `<`
-    escaped so no text in them ends the notice; any other notice as its text."""
+    escaped so no text in them ends the notice; a mark's notice as one line; any other notice as
+    its text."""
     found = [p for p in parts if p["type"] == "card"]
     if found:
-        texts = [
-            json.dumps(notice_fields(c), ensure_ascii=False).replace("<", "\\u003c") for c in found
-        ]
+        texts = [_unclosing(json.dumps(notice_fields(c), ensure_ascii=False)) for c in found]
     else:
-        texts = [b["text"] for b in _texts(parts)]
+        texts = [_mark_line(p) for p in parts if p["type"] == "mark_notice"]
+        texts += [b["text"] for b in _texts(parts)]
     return [{"type": "text", "text": f"<notice>{t}</notice>"} for t in texts]
+
+
+def _wake_of(message: Message) -> WakePart | None:
+    """Of a wake-up reply, what woke it."""
+    first = message.parts[0] if message.parts else None
+    return first if first is not None and first["type"] == "wake" else None
+
+
+def _wake_turn(part: WakePart) -> list[dict[str, Any]]:
+    """The user turn that starts a wake-up, the same bytes in every later request (spec
+    9.4)."""
+    data = _unclosing(_dumps({"note": part["note"], "jobs": part["jobs"]}))
+    return [{"type": "text", "text": f"<wake-up>{data}</wake-up>"}]
+
+
+def mark_info(mark: Mark, state: MarkState | None = None) -> MarkInfo:
+    """The mark as the chat app gets it, in `state` when it has just changed to it."""
+    return {
+        "id": mark.id,
+        "reply_id": mark.reply_id,
+        "jobs": len(mark.jobs),
+        "state": state or mark.state,
+    }
 
 
 @dataclass
@@ -259,11 +388,16 @@ class _Reply:
     request_id: str | None = None  # the provider's, of the last call that reported one
     usage: Usage | None = None  # what the current or last call reported
     read_at: dict[str, str] = field(default_factory=dict)  # by the ID of a job tool call
+    # The calls the current or last model call asked for, in its order, each with the code run
+    # that made it, None for the model's own
+    asked: list[tuple[ToolPart | CodeCall, CodePart | None]] = field(default_factory=list)
+    container: str | None = None  # the sandbox of its earlier calls (spec 8.1)
+    code_started: dict[str, datetime] = field(default_factory=dict)  # by code run ID
     summaries: dict[str, dict[str, Any]] = field(default_factory=dict)  # by run ID
     summary_errors: dict[str, SummaryError] = field(default_factory=dict)  # by run ID
 
     def snapshot(self, status: Status = "writing") -> Message:
-        return replace(self.message, parts=[dict(p) for p in self.parts], status=status)
+        return replace(self.message, parts=[_copy(p) for p in self.parts], status=status)
 
 
 class ChatService:
@@ -293,12 +427,16 @@ class ChatService:
         self.clock = clock
         self.new_id = new_id
         self.tools = tuple(tools)
-        self.tool_definitions = definitions(self.tools)
+        if backtester is not None:  # `A1-autonomous-analysis` AC-8
+            self.tools += (marks_tool(backtester, new_id),)
+        # Code execution is Anthropic's (`A1-autonomous-analysis` AC-1, AC-2)
+        self.tool_definitions = definitions(self.tools, model.provider == "anthropic")
         self.replies = ReplyHub()
         self._traders = Feed()
         self._writing: dict[str, _Reply] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._stopping: set[str] = set()
+        self._closing = False  # the service is stopping: no reply starts on its own
         self._announced = store.last_notice_seq()
 
     # What the trader does
@@ -349,7 +487,11 @@ class ChatService:
     ) -> Message:
         """Replaces the chat's last reply, when it failed or was interrupted, with a new
         `writing` one (AC-46). The ledger keeps the old reply's calls. `start` writes it.
-        `choice` and the budget's refusal as in `send`."""
+        `choice` and the budget's refusal as in `send`.
+
+        The marks the old reply made are cancelled. A wake-up is made again with what woke it
+        and its mark's model and effort, not `choice` (`A1-autonomous-analysis` AC-17,
+        AC-29)."""
         old = self.store.message(trader_id, chat_id, reply_id)
         if old is None or old.role != "assistant":
             raise ChatError("not_found")
@@ -357,12 +499,20 @@ class ChatService:
         replies = [m for m in self.store.messages(trader_id, chat_id) if m.role == "assistant"]
         if replies[-1].id != reply_id or old.status not in RETRYABLE:
             raise ChatError("not_retryable")
-        choice = self._choice(trader_id, choice)
+        wake = _wake_of(old)
+        mark = self.store.mark(trader_id, chat_id, wake["mark_id"]) if wake is not None else None
+        if mark is not None:
+            choice = self.catalogue.resolve(mark.choice)
+        else:
+            choice = self._choice(trader_id, choice)
         self._check_budget(trader_id, chat_id, now, purpose)
         # One write, so the report-backs the old reply's cards closed are not lost (AC-39)
         reopen = reopened(self.store, trader_id, chat_id, old)
         self.store.delete_message(trader_id, chat_id, reply_id, reopen)
-        reply = self._add_reply(trader_id, chat_id, now, choice)
+        made = [m for m in self._waiting(trader_id, chat_id) if m.reply_id == reply_id]
+        self._cancel_marks(made, "retry")
+        kept: list[Part] = [wake] if wake is not None else []
+        reply = self._add_reply(trader_id, chat_id, now, choice, kept)
         self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
         return reply
@@ -374,14 +524,16 @@ class ChatService:
         task.add_done_callback(lambda _: self._cancelled_before_start(reply_id))
 
     def stop(self, trader_id: str, chat_id: str, reply_id: str) -> None:
-        """Ends the reply's model call and keeps the reply as stopped (AC-19). A reply no longer
-        being written stays as it is."""
+        """Ends the reply's model call and keeps the reply as stopped (AC-19), and cancels the
+        chat's waiting marks (`A1-autonomous-analysis` AC-16). A reply no longer being written
+        stays as it is."""
         if self.store.message(trader_id, chat_id, reply_id) is None:
             raise ChatError("not_found")
         task = self._tasks.get(reply_id)
         if task is not None and not task.done():
             self._stopping.add(reply_id)
             task.cancel()
+            self._cancel_marks(self._waiting(trader_id, chat_id), "stop")
 
     def read(self, trader_id: str, chat_id: str) -> tuple[Chat, list[Message]]:
         """The chat and its messages (AC-11), marked as read (AC-25)."""
@@ -418,18 +570,152 @@ class ChatService:
             self._emit(trader_id, {"type": "chat", "chat": chat})
             self._emit(trader_id, {"type": "message", "chat_id": notice.chat_id, "message": notice})
 
+    # Marks and wake-ups (`A1-autonomous-analysis` AC-10–AC-19, AC-28)
+
+    def stop_waiting(self, trader_id: str, chat_id: str, mark_id: str) -> None:
+        """Cancels that mark, when it waits, and none of its jobs (AC-28)."""
+        mark = self.store.mark(trader_id, chat_id, mark_id)
+        if mark is None:
+            raise ChatError("not_found")
+        self._cancel_marks([mark], "trader")
+
+    def job_ended(self, event: dict[str, Any]) -> None:
+        """Takes a checked `job.finished` event, after its report-backs (AC-14, AC-19)."""
+        job_ended(self.store, event)
+        self.wake_due()
+
+    def wake_due(self) -> None:
+        """Starts the wake-up of each mark whose jobs have all ended, oldest first, one in a
+        chat at a time: a chat with a reply being written is left for that reply's end, and a
+        mark whose job's report-back is not built yet for its `job.finished` event (AC-14)."""
+        if self._closing:
+            return
+        for mark in self.store.waiting_marks():
+            if mark.due:
+                self._wake(mark)
+
+    def _wake(self, mark: Mark) -> None:
+        chat = self.store.chat(mark.trader_id, mark.chat_id)
+        # Left for the reply's end, or for the event that builds a job's report-back (AC-14)
+        if chat is None or chat.writing or awaits_report_back(self.store, mark):
+            return
+        trader_id, chat_id, now = mark.trader_id, mark.chat_id, self.clock()
+        budget = self._budget(trader_id, now)
+        if budget.used_up:  # AC-18
+            if self._end_mark(mark, "budget"):
+                log.info(
+                    "mark ended by the budget trader=%s chat=%s mark=%s jobs=%s",
+                    trader_id,
+                    chat_id,
+                    mark.id,
+                    ",".join(j.job_id for j in mark.jobs),
+                )
+                part = MarkNoticePart(
+                    type="mark_notice",
+                    reason="budget",
+                    job_ids=[j.job_id for j in mark.jobs],
+                    in_a_row=None,
+                    **budget_fields(budget),
+                )
+                self._add_mark_notice(trader_id, chat_id, part, now)
+            return
+        if self._wakes_in_a_row(trader_id, chat_id) >= WAKE_LIMIT:  # AC-15
+            waiting = self._waiting(trader_id, chat_id)
+            cancelled = self._cancel_marks(waiting, "wake limit")
+            if cancelled:
+                part = MarkNoticePart(
+                    type="mark_notice",
+                    reason="paused",
+                    job_ids=list(dict.fromkeys(j.job_id for m in cancelled for j in m.jobs)),
+                    in_a_row=WAKE_LIMIT,
+                    spend_usd=None,
+                    budget_usd=None,
+                    resets_at=None,
+                )
+                self._add_mark_notice(trader_id, chat_id, part, now)
+            return
+        if not self._end_mark(mark, "woke"):
+            return
+        lang = read_profile(self.store, trader_id).language
+        jobs = [
+            WakeJob(job_id=j.job_id, status=j.status, run_id=j.run_id, link=j.link, error=j.error)
+            for j in mark.jobs
+        ]
+        wake = WakePart(
+            type="wake", mark_id=mark.id, note=mark.note, jobs=with_lang_links(jobs, lang)
+        )
+        # A model no longer offered gives way to the default, as a saved choice does
+        choice = self.catalogue.resolve(mark.choice)
+        reply = self._add_reply(trader_id, chat_id, now, choice, [wake])
+        log.info(
+            "wake-up trader=%s chat=%s mark=%s jobs=%s reply=%s",
+            trader_id,
+            chat_id,
+            mark.id,
+            ",".join(j.job_id for j in mark.jobs),
+            reply.id,
+        )
+        self.start(reply.id)
+        self.store.set_unread(trader_id, chat_id, True)  # AC-13
+        self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
+        self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": reply})
+
+    def _wakes_in_a_row(self, trader_id: str, chat_id: str) -> int:
+        """The wake-up replies since the chat's last trader message."""
+        count = 0
+        for message in reversed(self.store.messages(trader_id, chat_id)):
+            if message.role == "user":
+                break
+            count += _wake_of(message) is not None
+        return count
+
+    def _add_mark_notice(
+        self, trader_id: str, chat_id: str, part: MarkNoticePart, now: datetime
+    ) -> None:
+        notice = Message(self.new_id(), chat_id, "notice", [part], "complete", now)
+        self.store.set_unread(trader_id, chat_id, True)
+        self.store.add_message(trader_id, notice)
+        self.relay_notices()
+
+    def _waiting(self, trader_id: str, chat_id: str) -> list[Mark]:
+        return [m for m in self.store.waiting_marks(trader_id) if m.chat_id == chat_id]
+
+    def _cancel_marks(self, marks: Iterable[Mark], by: str) -> list[Mark]:
+        """Those of `marks` that still waited, now cancelled."""
+        cancelled = [m for m in marks if self._end_mark(m, "cancelled")]
+        for mark in cancelled:
+            log.info(
+                "mark cancelled trader=%s chat=%s mark=%s jobs=%s by=%s",
+                mark.trader_id,
+                mark.chat_id,
+                mark.id,
+                ",".join(j.job_id for j in mark.jobs),
+                by,
+            )
+        return cancelled
+
+    def _end_mark(self, mark: Mark, state: MarkState) -> bool:
+        ended = self.store.end_mark(mark.trader_id, mark.id, state, self.clock())
+        if ended:
+            self._publish_mark(mark, state)
+        return ended
+
+    def _publish_mark(self, mark: Mark, state: MarkState | None = None) -> None:
+        self._emit(
+            mark.trader_id,
+            {"type": "mark", "chat_id": mark.chat_id, "mark": mark_info(mark, state)},
+        )
+
     # The service's life
 
     def recover(self) -> None:
         """At start, before any reply: replies left `writing` by a restart become interrupted
         and their calls go to the ledger as incomplete (spec 6.2, AC-43)."""
         for trader_id, message in self.store.writing_replies():
-            parts = [
-                {**p, "status": "failed", "result": NOT_RUN}
-                if p["type"] == "tool" and p["status"] == "running"
-                else p
-                for p in message.parts
-            ]
+            parts = [_ended(p) for p in message.parts]
+            for before, after in zip(message.parts, parts, strict=True):
+                if after is not before and after["type"] == "code":
+                    self._log_run(trader_id, message.chat_id, after, None)
             self.store.update_message(
                 trader_id,
                 replace(message, parts=parts, status="interrupted"),
@@ -447,6 +733,7 @@ class ChatService:
 
     async def shutdown(self) -> None:
         """Ends every reply being written; each is kept as interrupted."""
+        self._closing = True
         tasks = [t for t in self._tasks.values() if not t.done()]
         for task in tasks:
             task.cancel()
@@ -518,6 +805,7 @@ class ChatService:
                 model=choice.model,
                 effort=choice.effort,
                 trader_context=reply.trader_context,
+                container=reply.container,
             )
             first = len(reply.parts)
             outcome = await self._call(reply, request)
@@ -531,17 +819,22 @@ class ChatService:
             if isinstance(outcome, ModelFailed):
                 return "too_long" if outcome.kind == "too_long" else "failed"
             self._store_turn(reply, outcome)
-            asked = [
-                p for p in reply.parts[first:] if p["type"] == "tool" and p["status"] == "running"
-            ]
-            if outcome.stop != "tool_use" or not asked:
+            reply.container = outcome.container or reply.container
+            # A paused turn goes back as it is, with no user turn of ours
+            if outcome.stop != "pause_turn" and (outcome.stop != "tool_use" or not reply.asked):
                 return END_STATUS.get(outcome.stop, "complete")
-            results = await asyncio.gather(*(self._run(reply, p, waits) for p in asked))  # AC-38
+            cap = CODE_WAIT if any(run is not None for _, run in reply.asked) else None
+            results = await asyncio.gather(
+                *(self._run(reply, call, run, waits, cap) for call, run in reply.asked)
+            )  # at once (AC-38)
             await self._read_summaries(reply)
             self._set_cards(reply)
             self._flush(reply, force=True)
             turn = outcome.raw_content
-            if summarised:  # the next round starts at the summary, as a later request does
+            # The next round starts at the summary, as a later request does; while a code run
+            # waits or is paused it keeps what came before, which the API then ignores, as its
+            # calls still need the run's opening block (AC-3, AC-5)
+            if summarised and outcome.stop != "pause_turn" and cap is None:
                 history, rounds = [], []
                 turn = from_summary(turn) or turn
             _append(rounds, "assistant", turn)
@@ -658,6 +951,7 @@ class ChatService:
         call = _Call(self.new_id(), request.purpose, request.model, self.clock())
         reply.call = call
         reply.usage = None
+        reply.asked = []
         self._save_call(reply)
         stream = self.model.stream(request)
         try:
@@ -678,6 +972,27 @@ class ChatService:
                         reply.parts.append({"type": "thinking", "text": text})
                         self.replies.publish(reply.message.id, {"type": "thinking", "text": text})
                         self._flush(reply)
+                    case CodeRun(id=run_id, name=name, input=args):
+                        self._code_run(reply, run_id, name, _code_text(name, args))
+                        self._flush(reply)
+                    case CodeResult():
+                        self._code_result(reply, event)
+                        self._flush(reply)
+                    case ToolUse(id=tool_id, name=name, args=args, caller=str() as run_id):
+                        # A call from code: no tool part, so no card and no report-back
+                        # (`A1-autonomous-analysis` AC-7)
+                        run = self._code_run(reply, run_id)
+                        called: CodeCall = {
+                            "id": tool_id,
+                            "name": name,
+                            "args": args,
+                            "status": "running",
+                            "result": None,
+                        }
+                        run["calls"].append(called)
+                        reply.asked.append((called, run))
+                        self.replies.publish(reply.message.id, _copy(run))
+                        self._flush(reply)
                     case ToolUse(id=tool_id, name=name, args=args):
                         part: ToolPart = {
                             "type": "tool",
@@ -688,6 +1003,7 @@ class ChatService:
                             "result": None,
                         }
                         reply.parts.append(part)
+                        reply.asked.append((part, None))
                         self.replies.publish(reply.message.id, ToolEvent(**part))
                         self._flush(reply)
                     case Usage():
@@ -707,17 +1023,103 @@ class ChatService:
         self._close_call(reply, "failed")
         return ModelFailed("unavailable", None)
 
-    async def _run(self, reply: _Reply, part: ToolPart, waits: Waits) -> dict[str, Any]:
-        context = ToolContext(reply.trader_id, self.clock(), waits, self.store)
-        status, result = await run_tool(self.tools, part["name"], part["args"], context)
-        part["status"], part["result"] = status, result
-        if status == "done" and part["name"] in JOB_TOOLS:
-            reply.read_at[part["id"]] = iso_utc(self.clock())
-        if status == "done" and part["name"] == "run_backtest":
-            self._keep_job(reply, result)
-        self.replies.publish(reply.message.id, ToolEvent(**part))
+    def _code_run(
+        self, reply: _Reply, run_id: str, name: str = "code_execution", code: str = ""
+    ) -> CodePart:
+        """The reply's run of that ID, added as running when it has none. A call from code
+        finds the run an earlier model call started."""
+        for part in reply.parts:
+            if part["type"] == "code" and part["id"] == run_id:
+                return part
+        run: CodePart = {
+            "type": "code",
+            "id": run_id,
+            "name": name,
+            "code": code,
+            "status": "running",
+            "calls": [],
+            "output": None,
+            "error": None,
+        }
+        reply.parts.append(run)
+        reply.code_started[run_id] = self.clock()
+        self.replies.publish(reply.message.id, _copy(run))
+        return run
+
+    def _code_result(self, reply: _Reply, result: CodeResult) -> None:
+        run = self._code_run(reply, result.id)
+        run["status"] = "done" if result.error is None else "failed"
+        run["output"], run["error"] = result.output, result.error
+        self.replies.publish(reply.message.id, _copy(run))
+        self._log_run(reply.trader_id, reply.chat_id, run, reply.code_started.get(run["id"]))
+
+    def _log_run(
+        self, trader_id: str, chat_id: str, run: CodePart, started: datetime | None
+    ) -> None:
+        """Never the code or its output (spec 7.4)."""
+        took = "-" if started is None else f"{(self.clock() - started).total_seconds():.1f}"
+        log.info(
+            "code run ended trader=%s chat=%s status=%s seconds=%s",
+            trader_id,
+            chat_id,
+            run["status"],
+            took,
+        )
+
+    async def _run(
+        self,
+        reply: _Reply,
+        call: ToolPart | CodeCall,
+        run: CodePart | None,
+        waits: Waits,
+        wait_cap: int | None,
+    ) -> dict[str, Any]:
+        """Runs one call, the model's own or one of code's `run`, and gives its result
+        block."""
+        context = ToolContext(
+            reply.trader_id,
+            self.clock(),
+            waits,
+            self.store,
+            wait_cap,
+            chat_id=reply.chat_id,
+            reply_id=reply.message.id,
+            choice=reply.choice,
+            returned_jobs=lambda: self._returned_jobs(reply),
+        )
+        name = call["name"]
+        if run is not None and not code_callable(name):  # spec 7.2
+            status, result = "failed", {"error": f"code cannot call {name}"}
+        else:
+            status, result = await run_tool(self.tools, name, call["args"], context)
+        call["status"], call["result"] = status, result
+        if run is None:
+            if status == "done" and name in JOB_TOOLS:
+                reply.read_at[call["id"]] = iso_utc(self.clock())
+            if status == "done" and name == "run_backtest":
+                self._keep_job(reply, result)
+            if status == "done" and name == "wait_for_jobs":
+                self._publish_made(reply, result["mark_id"])
+            self.replies.publish(reply.message.id, ToolEvent(**call))
+        else:
+            self.replies.publish(reply.message.id, _copy(run))
         self._flush(reply)
-        return _tool_result(part["id"], part)
+        return _tool_result(call["id"], call)
+
+    def _returned_jobs(self, reply: _Reply) -> set[str]:
+        """The jobs the chat's tool calls returned, the reply's so far too (AC-9)."""
+        messages = self.store.messages(reply.trader_id, reply.chat_id)
+        stored = [m.parts for m in messages if m.id != reply.message.id]
+        return returned_jobs([*stored, reply.parts])
+
+    def _publish_made(self, reply: _Reply, mark_id: str) -> None:
+        try:
+            mark = self.store.mark(reply.trader_id, reply.chat_id, mark_id)
+        except StoreError:
+            log.exception("mark not read trader=%s chat=%s", reply.trader_id, reply.chat_id)
+            return
+        if mark is not None:
+            self._publish_mark(mark)
 
     def _keep_job(self, reply: _Reply, job: Any) -> None:
         """So the job's end is reported back to this chat (AC-23, AC-39), also when its event
@@ -783,9 +1185,12 @@ class ChatService:
             log.exception("reply not stored trader=%s chat=%s", reply.trader_id, reply.chat_id)
 
     def _finish(self, reply: _Reply, status: Status) -> None:
-        for part in reply.parts:
-            if part["type"] == "tool" and part["status"] == "running":
-                part["status"], part["result"] = "failed", NOT_RUN
+        for i, part in enumerate(reply.parts):
+            ended = reply.parts[i] = _ended(part)
+            if ended is not part and ended["type"] == "code":
+                self.replies.publish(reply.message.id, _copy(ended))
+                started = reply.code_started.get(ended["id"])
+                self._log_run(reply.trader_id, reply.chat_id, ended, started)
         if status == "refused":  # left out of later requests, its summary too (AC-45)
             reply.parts[:] = [p for p in reply.parts if p["type"] != "compaction"]
         self._set_cards(reply)  # a reply stopped in a round still shows its jobs
@@ -806,6 +1211,10 @@ class ChatService:
             self._emit(reply.trader_id, {"type": "chat", "chat": chat})
         self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
         self._report_back(reply)  # those that waited for this reply (AC-26)
+        try:
+            self.wake_due()  # after the report-backs (`A1-autonomous-analysis` AC-14)
+        except (StoreError, ChatError):
+            log.exception("wake-up not started trader=%s chat=%s", reply.trader_id, reply.chat_id)
         log.info(
             "reply ended trader=%s chat=%s reply=%s status=%s request=%s",
             reply.trader_id,
@@ -912,13 +1321,16 @@ class ChatService:
         """The chat before the reply: refused messages and their replies left out (AC-45), the
         partial replies' text kept (AC-44), earlier model turns replayed unchanged unless the
         instructions, tools or profile changed since (plan 1.3). It starts at the chat's last
-        summary, which stands in for everything before it (`A1-runtime-limits` AC-16)."""
+        summary, which stands in for everything before it (`A1-runtime-limits` AC-16). Each
+        wake-up reply, the one being written too, has its user turn before it."""
         messages = self.store.messages(reply.trader_id, reply.chat_id)
         stored = self.store.turns(reply.trader_id, reply.chat_id)
         left_out: set[str] = set()
         for i, message in enumerate(messages):
             if message.role == "assistant" and message.status == "refused":
                 left_out.add(message.id)
+                if _wake_of(message) is not None:
+                    continue  # no trader message asked for it
                 asked = next((m for m in reversed(messages[:i]) if m.role == "user"), None)
                 if asked is not None:
                     left_out.add(asked.id)
@@ -928,12 +1340,23 @@ class ChatService:
         for turn in stored:
             turns.setdefault(turn.message_id, []).append(turn)
             stale = stale or turn.fingerprint != reply.fingerprint
+        # A summary that came in the first message kept holds that message's wake-up turn too
+        summarised = (
+            bool(stored)
+            and self.model.provider in RAW_REPLAY
+            and stored[0].provider == self.model.provider
+            and stored[0].message_id == messages[0].id
+            and [b.get("type") for b in stored[0].raw_content[:1]] == ["compaction"]
+        )
         history: list[dict[str, Any]] = []
-        for message in messages:
-            if message.id == reply.message.id:
-                break
+        for n, message in enumerate(messages):
             if message.id in left_out:
                 continue
+            wake = _wake_of(message)
+            if wake is not None and not (n == 0 and summarised):
+                _append(history, "user", _wake_turn(wake))
+            if message.id == reply.message.id:
+                break
             if message.role == "user":
                 _append(history, "user", _texts(message.parts))
             elif message.role == "notice":
@@ -976,6 +1399,9 @@ class ChatService:
     def _replay(
         self, message: Message, turns: list[ModelTurn], stale: bool
     ) -> list[tuple[str, list[dict[str, Any]]]]:
+        # An open code run's blocks would answer calls the provider no longer waits for
+        if _open_code(turns):
+            return self._turns(message, turns, stale, text_only=True)
         replay = self._turns(message, turns, stale, text_only=False)
         # A reply whose replay ends with tool results would leave its tool turn open, and with
         # the next message joined to them a stale request continues that turn without the
@@ -988,7 +1414,12 @@ class ChatService:
     def _turns(
         self, message: Message, turns: list[ModelTurn], stale: bool, text_only: bool
     ) -> list[tuple[str, list[dict[str, Any]]]]:
-        tools = {p["id"]: p for p in message.parts if p["type"] == "tool"}
+        tools: dict[str, ToolPart | CodeCall] = {}
+        for p in message.parts:
+            if p["type"] == "tool":
+                tools[p["id"]] = p
+            elif p["type"] == "code":
+                tools.update({c["id"]: c for c in p["calls"]})
         asked = {b["id"] for t in turns for b in t.raw_content if b.get("type") == "tool_use"}
         # The reply ended inside a call: the text streamed after its last whole turn
         cut = not turns or any(b.get("type") == "tool_use" for b in turns[-1].raw_content)
@@ -997,6 +1428,8 @@ class ChatService:
             default=-1,
         )
         after = _joined(message.parts[last + 1 :]) if cut else []
+        if any(p["type"] == "code" for p in message.parts):
+            after = _unstored_text(message.parts, turns)
         out: list[tuple[str, list[dict[str, Any]]]] = []
         for turn in turns:
             raw = turn.provider in RAW_REPLAY and turn.provider == self.model.provider
@@ -1035,11 +1468,16 @@ class ChatService:
         return choice
 
     def _add_reply(
-        self, trader_id: str, chat_id: str, now: datetime, choice: ModelChoice
+        self,
+        trader_id: str,
+        chat_id: str,
+        now: datetime,
+        choice: ModelChoice,
+        parts: Sequence[Part] = (),
     ) -> Message:
-        message = Message(self.new_id(), chat_id, "assistant", [], "writing", now)
+        message = Message(self.new_id(), chat_id, "assistant", list(parts), "writing", now)
         self.store.add_message(trader_id, message)
-        reply = _Reply(trader_id, chat_id, message, choice)
+        reply = _Reply(trader_id, chat_id, message, choice, list(parts))
         self._writing[message.id] = reply
         self.replies.start(message.id, reply.snapshot)
         return message
@@ -1054,6 +1492,20 @@ class ChatService:
 
     def _emit(self, trader_id: str, event: TraderEvent) -> None:
         self._traders.publish(trader_id, event)
+
+
+def _unstored_text(parts: Sequence[Part], turns: Sequence[ModelTurn]) -> list[dict[str, Any]]:
+    """The text of a reply that ran code, beyond what its stored turns hold. A code run adds
+    no tool part and a paused turn's text runs on into the next call's, so the parts' places do
+    not tell where the turns end. Turns that start at a summary hold only the text after it."""
+    if turns and turns[0].raw_content and turns[0].raw_content[0].get("type") == "compaction":
+        at = [i for i, p in enumerate(parts) if p["type"] == "compaction"]
+        parts = parts[at[-1] + 1 :] if at else parts
+    stored = sum(
+        len(b.get("text", "")) for t in turns for b in t.raw_content if b.get("type") == "text"
+    )
+    text = "".join(p["text"] for p in parts if p["type"] == "text")[stored:]
+    return [{"type": "text", "text": text}] if text else []
 
 
 def _joined(parts: Sequence[Part]) -> list[dict[str, Any]]:

@@ -12,15 +12,29 @@ import { useProfile } from "../../api/client";
 import type {
   BudgetPart,
   CardPart,
+  CodePart,
   CompactionPart,
+  Mark,
+  MarkNoticePart,
   MessageStatus,
   OpenChat,
+  WakePart,
 } from "../../api/types";
+import { CodeRun } from "./CodeRun";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
-import { BudgetNotice, CompactionMarker, StatusMark, Thinking, ToolCall } from "./parts";
+import {
+  BudgetNotice,
+  CompactionMarker,
+  MarkNotice,
+  StatusMark,
+  Thinking,
+  ToolCall,
+} from "./parts";
 import { ResultCard } from "./ResultCard";
 import { useChatRuntime } from "./useChatRuntime";
+import { WaitingCue } from "./WaitingCue";
+import { WakeUp } from "./WakeUp";
 
 type Replies = {
   /** The one reply that can be retried, and how. */
@@ -28,9 +42,17 @@ type Replies = {
   retry: (id: string) => void;
   /** The tool rounds of the reply `id`, if it ended at their limit. */
   rounds: (id: string) => number | null | undefined;
+  /** The open chat, and the marks the reply `id` made. */
+  chatId: string;
+  marks: (id: string) => Mark[];
 };
 
-const RepliesContext = createContext<Replies>({ retry: () => {}, rounds: () => null });
+const RepliesContext = createContext<Replies>({
+  retry: () => {},
+  rounds: () => null,
+  chatId: "",
+  marks: () => [],
+});
 
 function UserMessage() {
   return (
@@ -50,13 +72,24 @@ function AssistantMessage() {
   const status = useAuiState((s) => s.message.metadata.custom.status) as MessageStatus | undefined;
   const notice = useAuiState((s) => s.message.metadata.custom.notice) === true;
   const createdAt = useAuiState((s) => s.message.createdAt);
+  const wokeUp = useAuiState((s) => s.message.metadata.custom.wokeUp) === true;
   const budget = useAuiState((s) => s.message.metadata.custom.budget) as BudgetPart | null;
+  const markNotice = useAuiState((s) => {
+    const part = s.message.parts.find((p) => p.type === "data" && p.name === "mark_notice");
+    return part?.type === "data" ? (part.data as MarkNoticePart) : undefined;
+  });
   const zone = useProfile().data?.time_zone;
-  const { retryId, retry, rounds } = useContext(RepliesContext);
+  const { retryId, retry, rounds, chatId, marks } = useContext(RepliesContext);
   if (notice && budget)
     return (
       <MessagePrimitive.Root data-role="notice" className="min-w-0">
         <BudgetNotice budget={budget} at={createdAt.toISOString()} zone={zone} />
+      </MessagePrimitive.Root>
+    );
+  if (notice && markNotice)
+    return (
+      <MessagePrimitive.Root data-role="notice" className="min-w-0">
+        <MarkNotice notice={markNotice} at={createdAt.toISOString()} zone={zone} />
       </MessagePrimitive.Root>
     );
   return (
@@ -65,9 +98,10 @@ function AssistantMessage() {
       // Activity rows stack with no gap between them.
       className="flex min-w-0 flex-col gap-2 [&>[data-row]+[data-row]]:-mt-2"
     >
-      {notice && (
+      {(notice || wokeUp) && (
         <p className="text-xs text-muted-foreground">
-          Sent by the assistant{zone && ` · ${clockIn(createdAt.toISOString(), zone)}`}
+          {wokeUp ? "The assistant went on by itself" : "Sent by the assistant"}
+          {zone && ` · ${clockIn(createdAt.toISOString(), zone)}`}
         </p>
       )}
       <MessagePrimitive.Parts>
@@ -82,6 +116,10 @@ function AssistantMessage() {
           if (part.type === "tool-call") return <ToolCall {...part} />;
           if (part.type === "data" && part.name === "card")
             return <ResultCard card={part.data as CardPart} />;
+          if (part.type === "data" && part.name === "code")
+            return <CodeRun run={part.data as CodePart} />;
+          if (part.type === "data" && part.name === "wake")
+            return <WakeUp wake={part.data as WakePart} />;
           if (part.type === "data" && part.name === "compaction")
             return <CompactionMarker at={(part.data as CompactionPart).at} zone={zone} />;
           return null;
@@ -96,6 +134,9 @@ function AssistantMessage() {
           zone={zone}
         />
       )}
+      {marks(id).map((mark) => (
+        <WaitingCue key={mark.id} chatId={chatId} mark={mark} />
+      ))}
     </MessagePrimitive.Root>
   );
 }
@@ -113,6 +154,8 @@ export function Thread({ chatId, chat }: Props) {
     retryId: thread.retryId,
     retry: thread.retry,
     rounds: (id) => chat?.messages.find((message) => message.id === id)?.rounds,
+    chatId: chatId ?? "",
+    marks: (id) => chat?.marks?.filter((mark) => mark.reply_id === id) ?? [],
   };
   return (
     <AssistantRuntimeProvider runtime={thread.runtime}>

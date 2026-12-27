@@ -11,7 +11,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../api/client";
-import type { Message, MessageStatus, Part } from "../../api/types";
+import type { CodeCall, CodePart, Message, MessageStatus, Part, WakePart } from "../../api/types";
 import { StatusMark, Thinking, ToolCall } from "./parts";
 import { Thread } from "./Thread";
 
@@ -45,7 +45,7 @@ function thread(...messages: Message[]) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
-        <Thread chatId="c" chat={{ id: "c", title: "Gold", messages }} />
+        <Thread chatId="c" chat={{ id: "c", title: "Gold", messages, marks: [] }} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -266,4 +266,140 @@ test("rl_ac22_ the thread shows no Retry on a reply the budget ended", () => {
 
   expect(screen.getByText(/monthly budget is used up, 201.12 of 200.00 USD/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+const call = (id: string, name: string, status: CodeCall["status"], result: unknown): CodeCall => ({
+  id,
+  name,
+  args: { run_id: id },
+  status,
+  result,
+});
+
+const code = (over: Partial<CodePart> = {}): CodePart => ({
+  type: "code",
+  id: "srv1",
+  name: "code_execution",
+  code: 'print("<b>hi</b>")',
+  status: "done",
+  calls: [call("a", "get_run_summary", "done", "{}")],
+  output: "<i>0.42</i>",
+  error: null,
+  ...over,
+});
+
+/** The row whose summary names `text`. */
+const rowOf = (text: string) => screen.getByText(text).closest("details") as HTMLDetailsElement;
+
+test("aa_ac4_ a code run is one row with its count of calls, and opens to code, calls and output", async () => {
+  thread(
+    reply([
+      code({
+        calls: [
+          call("a", "find_runs", "done", "[]"),
+          call("b", "get_run_summary", "running", null),
+        ],
+      }),
+      { type: "text", text: "Done." },
+    ]),
+  );
+
+  await screen.findByText("Done.");
+  const row = rowOf("code_execution");
+  expect(row).not.toHaveAttribute("open");
+  expect(row).toHaveAttribute("data-row");
+  expect(row.querySelector("summary")).toHaveTextContent(
+    "✓ code_execution finished · 2 calls to our tools",
+  );
+  expect(row).toHaveTextContent("Code · Python");
+  expect(row).toHaveTextContent('print("<b>hi</b>")');
+  expect(row).toHaveTextContent("Calls to our tools · 2");
+  const calls = [...row.querySelectorAll("li")];
+  expect(calls[0]).toHaveTextContent(/✓.*find_runs.*\{ "run_id": "a" \}.*finished/);
+  expect(calls[1]).toHaveTextContent(/◌.*get_run_summary.*\{ "run_id": "b" \}.*running/);
+  expect(row).toHaveTextContent("Output<i>0.42</i>");
+  // Code and output are text, never HTML.
+  expect(row.querySelector("pre b, pre i")).toBeNull();
+});
+
+test("aa_ac4_ a running code run has no output yet, and one call counts in the singular", async () => {
+  thread(reply([code({ status: "running", output: null })], "writing"));
+
+  await screen.findByText("code_execution");
+  const row = rowOf("code_execution");
+  expect(row.querySelector("summary")).toHaveTextContent(
+    "◌ code_execution running · 1 call to our tools",
+  );
+  expect(row).not.toHaveTextContent("Output");
+});
+
+test("aa_ac5_ failed code shows the row as failed, with the error", async () => {
+  thread(reply([code({ status: "failed", output: null, error: "ZeroDivisionError" })]));
+
+  await screen.findByText("code_execution");
+  const row = rowOf("code_execution");
+  expect(row.querySelector("summary")).toHaveTextContent("✕ code_execution failed");
+  expect(row).toHaveTextContent("✕ ErrorZeroDivisionError");
+  expect(screen.getByText("ZeroDivisionError")).toHaveClass("text-error", "bg-error-bg");
+});
+
+test("aa_ac5_ a failed call is counted and shows its error, in a run that went on", async () => {
+  thread(
+    reply([
+      code({
+        calls: [
+          call("a", "find_runs", "done", "[]"),
+          call("b", "get_run_summary", "failed", { error: "no run b" }),
+        ],
+      }),
+    ]),
+  );
+
+  await screen.findByText("code_execution");
+  const row = rowOf("code_execution");
+  expect(row.querySelector("summary")).toHaveTextContent(
+    "✓ code_execution finished · 2 calls to our tools, 1 failed",
+  );
+  const calls = [...row.querySelectorAll("li")];
+  expect(calls[1]).toHaveTextContent(/✕.*failed.*\{ "error": "no run b" \}/);
+  expect(screen.getByText('{ "error": "no run b" }')).toHaveClass("text-error");
+  expect(calls[0]).not.toHaveTextContent("[]");
+});
+
+const wake: WakePart = {
+  type: "wake",
+  mark_id: "m1",
+  note: "Rank the <b>runs</b>,\npick one",
+  jobs: [
+    { job_id: "j1", status: "done", run_id: "R1", link: "https://x/runs/R1", error: null },
+    { job_id: "j2", status: "failed", run_id: null, link: null, error: "timeout" },
+  ],
+};
+
+test("aa_ac25_ a wake-up reply starts with a collapsed row of its note and jobs", async () => {
+  thread(reply([wake, { type: "thinking", text: "All done." }, { type: "text", text: "Picked." }]));
+
+  await screen.findByText("Picked.");
+  const root = screen.getByText("Picked.").closest("[data-role]") as HTMLElement;
+  const row = root.querySelector("details") as HTMLDetailsElement;
+  expect(row).not.toHaveAttribute("open");
+  expect(row.querySelector("summary")).toHaveTextContent(
+    "Woke up 2 of 2 backtests ended · Rank the <b>runs</b>, pick one",
+  );
+  expect(row).toHaveTextContent("Its note to itself");
+  const note = [...row.querySelectorAll("p")].find((p) => p.textContent === wake.note);
+  expect(note).toHaveClass("whitespace-pre-wrap");
+  expect(row.querySelector("b")).toBeNull();
+  expect(row).toHaveTextContent("Backtests it waited for");
+  const jobs = [...row.querySelectorAll("li")];
+  expect(jobs).toHaveLength(2);
+  expect(jobs[0]).toHaveTextContent(/✓.*job j1.*done.*run R1/);
+  expect(jobs[1]).toHaveTextContent(/✕.*job j2.*failed.*timeout/);
+});
+
+test("aa_ac25_ one job counts in the singular", async () => {
+  thread(reply([{ ...wake, jobs: wake.jobs.slice(0, 1) }]));
+
+  await screen.findByText("Woke up");
+  expect(rowOf("Woke up").querySelector("summary")).toHaveTextContent("1 of 1 backtest ended");
 });

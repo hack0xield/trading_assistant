@@ -5,6 +5,7 @@ import itertools
 import json
 import logging
 import os
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -17,6 +18,8 @@ from assistant.adapters.store import Store
 from assistant.app.chat import ChatService
 from assistant.app.ports import (
     CallStarted,
+    CodeResult,
+    CodeRun,
     ModelEvent,
     ModelFailed,
     ModelRequest,
@@ -494,3 +497,128 @@ def test_rl_ac18_a_chat_that_still_does_not_fit_after_its_summary_fails_as_too_l
     events, _ = run(sse(*summarised(None, stop="model_context_window_exceeded", text=None)))
 
     assert events[-1] == ModelFailed("too_long", "req_011")
+
+
+# Code execution (`A1-autonomous-analysis` D-1, plan 1.6)
+
+CALLER = {"type": "code_execution_20260120", "tool_id": "srvtoolu_01"}
+
+
+def code_stream(blocks: list[dict], stop: str) -> httpx2.Response:
+    """A stream of whole blocks, as the API sends them at each block's start."""
+    message = {
+        "id": "msg_01",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-6",
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 12, "output_tokens": 1},
+    }
+    events: list[dict] = [{"type": "message_start", "message": message}]
+    for i, block in enumerate(blocks):
+        start = {**block, "input": {}} if "input" in block else block
+        events.append({"type": "content_block_start", "index": i, "content_block": start})
+        if "input" in block:
+            delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
+            events.append({"type": "content_block_delta", "index": i, "delta": delta})
+        events.append({"type": "content_block_stop", "index": i})
+    container = {"id": "container_01", "expires_at": "2026-12-27T12:00:00Z"}
+    delta = {"stop_reason": stop, "stop_sequence": None, "container": container}
+    events.append({"type": "message_delta", "delta": delta, "usage": {"output_tokens": 40}})
+    events.append({"type": "message_stop"})
+    text = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": "req_011"},
+        content=text.encode(),
+    )
+
+
+def test_aa_ac1_code_and_its_calls_map_to_events_and_are_kept_as_sent() -> None:
+    run_block = {
+        "type": "server_tool_use",
+        "id": "srvtoolu_01",
+        "name": "code_execution",
+        "input": {"code": "print(1)"},
+    }
+    use = {"type": "tool_use", "id": "toolu_01", "name": "list_jobs", "input": {}, "caller": CALLER}
+
+    events, _ = run(code_stream([run_block, use], "tool_use"))
+
+    assert CodeRun("srvtoolu_01", "code_execution", {"code": "print(1)"}) in events
+    assert ToolUse("toolu_01", "list_jobs", {}, "srvtoolu_01") in events
+    end = events[-1]
+    assert isinstance(end, TurnEnd)
+    assert (end.stop, end.container) == ("tool_use", "container_01")
+    assert end.raw_content == [run_block, use]
+
+
+def ran(kind: str, **fields: object) -> dict:
+    return {"type": kind, **fields}
+
+
+@pytest.mark.parametrize(
+    ("tool", "content", "output", "error_text"),
+    [
+        (
+            "code_execution",
+            ran("code_execution_result", stdout="2\n", stderr="", return_code=0, content=[]),
+            "2\n",
+            None,
+        ),
+        (
+            "bash_code_execution",
+            ran("bash_code_execution_result", stdout="a", stderr="boom", return_code=1, content=[]),
+            "a",
+            "boom",
+        ),
+        (
+            "code_execution",
+            ran("code_execution_tool_result_error", error_code="execution_time_exceeded"),
+            "",
+            "execution_time_exceeded",
+        ),
+        (
+            "text_editor_code_execution",
+            ran("text_editor_code_execution_view_result", content="x = 1", file_type="text"),
+            "x = 1",
+            None,
+        ),
+    ],
+)
+def test_aa_ac5_a_runs_result_block_gives_its_output_or_error(
+    tool: str, content: dict, output: str, error_text: str | None
+) -> None:
+    block = {"type": f"{tool}_tool_result", "tool_use_id": "srvtoolu_01", "content": content}
+
+    events, _ = run(code_stream([block], "pause_turn"))
+
+    assert CodeResult("srvtoolu_01", output, error_text) in events
+    end = events[-1]
+    assert isinstance(end, TurnEnd)
+    assert end.stop == "pause_turn"
+    assert end.raw_content[0]["type"] == block["type"]
+    assert end.raw_content[0]["content"]["type"] == content["type"]
+
+
+def test_aa_ac3_the_request_names_the_sandbox_of_the_replys_earlier_calls() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        sent.append(req)
+        return recorded("text")
+
+    async def call() -> None:
+        model = AnthropicModel(
+            "test-key",
+            "claude-sonnet-5-6",
+            httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        )
+        async for _ in model.stream(replace(request(), container="container_01")):
+            pass
+
+    asyncio.run(call())
+
+    assert json.loads(sent[0].content)["container"] == "container_01"

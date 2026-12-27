@@ -9,6 +9,8 @@ import type {
   CardJob,
   CardPart,
   Chat,
+  Mark,
+  MarkNoticePart,
   Message,
   MessageStatus,
   Models,
@@ -81,7 +83,7 @@ function open(
   path = "/chats/b",
   models?: Models,
 ) {
-  const stored = { messages: history };
+  const stored: { messages: Message[]; marks: Mark[] } = { messages: history, marks: [] };
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return posts[url]?.() ?? new Response(null, { status: 500 });
     if (url === "/api/me") return Response.json({ trader_id: "anna" });
@@ -89,7 +91,7 @@ function open(
     if (url === "/api/profile") return Response.json({ time_zone: "Europe/Kyiv" });
     if (url === "/api/models" && models) return Response.json(models);
     if (init?.method === "PUT") return Response.json(JSON.parse(String(init.body)));
-    if (url === "/api/chats/b") return Response.json({ ...gold, messages: stored.messages });
+    if (url === "/api/chats/b") return Response.json({ ...gold, ...stored });
     return Response.json({ code: "not_found" }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -596,4 +598,219 @@ test("rl_ac15_ the live stream puts the marker at its index", async () => {
 
   const marker = await screen.findByText(MARKER);
   expect(marker.closest("[data-role]")).toHaveTextContent(/run_backtest.*summary.*Next\./);
+});
+
+const woken = (parts: Part[], status: MessageStatus = "complete"): Message => ({
+  ...message("w", "assistant", parts, status),
+  created_at: "2026-12-24T13:47:00Z",
+});
+
+const wakePart: Part = {
+  type: "wake",
+  mark_id: "m1",
+  note: "Rank them",
+  jobs: [{ job_id: "j1", status: "done", run_id: "R1", link: null, error: null }],
+};
+
+test("aa_ac13_ a wake-up reply says the assistant went on by itself, with no message before it", async () => {
+  open([
+    question,
+    message("r", "assistant", "Started."),
+    woken([wakePart, { type: "text", text: "Picked." }]),
+  ]);
+
+  const line = await screen.findByText("The assistant went on by itself · 15:47");
+  const root = line.closest("[data-role]") as HTMLElement;
+  expect(root).toHaveAttribute("data-role", "assistant");
+  expect(root).toHaveTextContent(/by itself · 15:47.*Woke up.*Picked\./);
+  expect(root.previousElementSibling).toHaveTextContent("Started.");
+  expect(screen.getAllByText(/went on by itself/)).toHaveLength(1);
+});
+
+test("aa_ac13_ aa_ac4_ a wake-up reply arrives live, its code row replaced as it changes", async () => {
+  open([question]);
+  await screen.findByText("What time is it?");
+
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: woken([wakePart], "writing"),
+  });
+  const source = await opened("/replies/w/stream");
+  emit(source, { type: "snapshot", message: woken([wakePart], "writing") });
+  expect(await screen.findByText("The assistant went on by itself · 15:47")).toBeInTheDocument();
+
+  const code = {
+    type: "code",
+    id: "srv1",
+    name: "code_execution",
+    code: "print(1)",
+    status: "running",
+    calls: [],
+    output: null,
+    error: null,
+  };
+  emit(source, code);
+  expect(await screen.findByText("code_execution")).toBeInTheDocument();
+  emit(source, { ...code, status: "done", output: "1" });
+
+  const summary = screen.getByText("code_execution").closest("summary");
+  await vi.waitFor(() => expect(summary).toHaveTextContent("✓ code_execution finished"));
+  expect(screen.getAllByText("code_execution")).toHaveLength(1);
+});
+
+const marked = [question, message("r", "assistant", "Started.")];
+const mark = (state: Mark["state"], jobs = 6, id = "m1"): Mark => ({
+  id,
+  reply_id: "r",
+  jobs,
+  state,
+});
+const WAITING = "◌ Waiting for 6 backtests · the assistant goes on when they end";
+
+async function reply() {
+  const text = await screen.findByText("Started.");
+  return text.closest<HTMLElement>("[data-role=assistant]") as HTMLElement;
+}
+
+/** Sends a mark event, as the service does when a mark is made or changes. */
+async function markEvent(next: Mark) {
+  emit(await opened("/api/events"), { type: "mark", chat_id: "b", mark: next });
+}
+
+test("aa_ac26_ shows the waiting cue under the reply that made the mark, also after a load", async () => {
+  const { stored } = open(marked);
+  stored.marks = [mark("waiting")];
+
+  const root = await reply();
+
+  await vi.waitFor(() => expect(root).toHaveTextContent(`Started.${WAITING}Stop waiting`));
+  expect(screen.getByText("What time is it?")).not.toHaveTextContent("Waiting");
+});
+
+test("aa_ac26_ shows the cue for a mark that arrives live, one backtest in the singular", async () => {
+  open(marked);
+  const root = await reply();
+  expect(root).not.toHaveTextContent("Waiting");
+
+  await markEvent(mark("waiting", 1));
+
+  await vi.waitFor(() =>
+    expect(root).toHaveTextContent("◌ Waiting for 1 backtest · the assistant goes on when it ends"),
+  );
+});
+
+test("aa_ac26_ drops the cue once the mark wakes the assistant", async () => {
+  const { stored } = open(marked);
+  stored.marks = [mark("waiting")];
+  const root = await reply();
+  await vi.waitFor(() => expect(root).toHaveTextContent("Waiting"));
+
+  await markEvent(mark("woke"));
+
+  await vi.waitFor(() => expect(root).toHaveTextContent(/^Started\.$/));
+  expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+});
+
+test.each<Mark["state"]>(["cancelled", "budget"])(
+  "aa_ac27_ says it stopped waiting for a %s mark, live and after a load",
+  async (state) => {
+    const { stored } = open(marked);
+    stored.marks = [mark("waiting"), mark(state, 1, "m0")];
+    const root = await reply();
+    await vi.waitFor(() => expect(root).toHaveTextContent("■ Stopped waiting for 1 backtest."));
+
+    await markEvent(mark(state));
+
+    await vi.waitFor(() => expect(root).toHaveTextContent("■ Stopped waiting for 6 backtests."));
+    expect(root).not.toHaveTextContent("◌");
+    expect(screen.queryByRole("button", { name: "Stop waiting" })).not.toBeInTheDocument();
+  },
+);
+
+test("aa_ac28_ Stop waiting posts the stop of that mark only and shows it stopped", async () => {
+  const url = "/api/chats/b/marks/m2/stop";
+  const { stored, posted } = open(marked, {
+    [url]: () => {
+      stored.marks = [mark("waiting"), mark("cancelled", 2, "m2")];
+      return new Response(null, { status: 202 });
+    },
+  });
+  stored.marks = [mark("waiting"), mark("waiting", 2, "m2")];
+  await reply();
+  const buttons = await screen.findAllByRole("button", { name: "Stop waiting" });
+
+  fireEvent.click(buttons[1] as HTMLElement);
+
+  expect(await screen.findByText("Stopped waiting for 2 backtests.", { exact: false }));
+  expect(posted()).toEqual([[url, undefined]]);
+  expect(screen.getAllByRole("button", { name: "Stop waiting" })).toHaveLength(1);
+});
+
+test("aa_ac28_ says when the stop failed, and keeps the button", async () => {
+  const { stored } = open(marked);
+  stored.marks = [mark("waiting")];
+
+  fireEvent.click(await screen.findByRole("button", { name: "Stop waiting" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not stop waiting. Try again.");
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Stop waiting" })).toBeEnabled(),
+  );
+});
+
+const markNotice = (more: Partial<MarkNoticePart>): MarkNoticePart => ({
+  type: "mark_notice",
+  reason: "paused",
+  job_ids: ["j1"],
+  in_a_row: null,
+  spend_usd: null,
+  budget_usd: null,
+  resets_at: null,
+  ...more,
+});
+
+async function noticed(part: MarkNoticePart) {
+  open(marked);
+  await reply();
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: message("p", "notice", [part]),
+  });
+  await vi.waitFor(() => expect(document.querySelector("[data-role=notice]")).not.toBeNull());
+  return document.querySelector<HTMLElement>("[data-role=notice]") as HTMLElement;
+}
+
+test("aa_ac15_ shows the paused notice as a warning strip with its time", async () => {
+  const root = await noticed(markNotice({ in_a_row: 50 }));
+
+  await vi.waitFor(() =>
+    expect(root).toHaveTextContent(
+      /^⚠Paused after 50 replies in a row on its own\. It no longer waits for its backtests; write to it to go on\.12:00$/,
+    ),
+  );
+  expect(root.querySelector("[data-tone=warning]")).not.toBeNull();
+});
+
+test.each([
+  [["j1", "j2", "j3", "j4", "j5", "j6"], "The 6 backtests it was waiting for ended"],
+  [["j1"], "The backtest it was waiting for ended"],
+])("aa_ac18_ shows the budget notice of %s with the spend and the reset", async (jobs, start) => {
+  const root = await noticed(
+    markNotice({
+      reason: "budget",
+      job_ids: jobs,
+      spend_usd: "200.31",
+      budget_usd: "200.00",
+      resets_at: "2027-01-01T00:00:00.000Z",
+    }),
+  );
+
+  await vi.waitFor(() =>
+    expect(root).toHaveTextContent(
+      `⚠${start}, but your monthly budget is used up, 200.31 of 200.00 USD, so the assistant did not go on. It resets on 2027-01-01 at 02:00 (UTC+02:00). The assistant goes on when you write.12:00`,
+    ),
+  );
+  expect(root).not.toHaveTextContent("Sent by the assistant");
 });

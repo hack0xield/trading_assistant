@@ -15,6 +15,8 @@ import httpx2
 
 from assistant.app.ports import (
     CallStarted,
+    CodeResult,
+    CodeRun,
     ModelEvent,
     ModelFailed,
     ModelRequest,
@@ -39,7 +41,11 @@ STOPS: dict[str, Stop] = {
     "max_tokens": "max_tokens",
     "model_context_window_exceeded": "max_tokens",
     "refusal": "refusal",
+    "pause_turn": "pause_turn",
 }
+# The server tools code execution brings; each one's result block is `<name>_tool_result`
+CODE_RUNS = frozenset({"code_execution", "bash_code_execution", "text_editor_code_execution"})
+CODE_RESULTS = frozenset(f"{name}_tool_result" for name in CODE_RUNS)
 TOO_LONG = ("prompt is too long", "exceed context limit")  # in the API's error text
 
 
@@ -90,6 +96,7 @@ class AnthropicModel:
                 thinking={"type": "adaptive", "display": "summarized"},
                 output_config={"effort": request.effort} if request.effort else anthropic.omit,
                 cache_control={"type": "ephemeral"},
+                container=request.container if request.container else anthropic.omit,
                 user_profile_id=profile if profile else anthropic.omit,
             ) as stream:
                 request_id = stream.request_id
@@ -106,7 +113,12 @@ class AnthropicModel:
                             if block.type == "thinking" and block.thinking:
                                 yield ThinkingDone(block.thinking)
                             elif block.type == "tool_use":
-                                yield ToolUse(block.id, block.name, block.input)
+                                caller = getattr(block.caller, "tool_id", None)
+                                yield ToolUse(block.id, block.name, block.input, caller)
+                            elif block.type == "server_tool_use" and block.name in CODE_RUNS:
+                                yield CodeRun(block.id, block.name, block.input)
+                            elif block.type in CODE_RESULTS:
+                                yield _code_result(block.tool_use_id, block.content)
                         case "message_delta":
                             yield _usage(stream.current_message_snapshot.usage, True)
                 message = await stream.get_final_message()
@@ -132,7 +144,12 @@ class AnthropicModel:
         ]:  # a summary alone did not make the chat fit (`A1-runtime-limits` AC-18)
             yield ModelFailed("too_long", request_id)
         else:
-            yield TurnEnd(STOPS.get(message.stop_reason, "end_turn"), request_id, content)
+            yield TurnEnd(
+                STOPS.get(message.stop_reason, "end_turn"),
+                request_id,
+                content,
+                message.container.id if message.container else None,
+            )
 
 
 def _usage(usage: Any, complete: bool) -> Usage:
@@ -160,6 +177,22 @@ def _usage(usage: Any, complete: bool) -> Usage:
         sum(i.input_tokens or 0 for i in summaries) if summaries else None,
         sum(i.output_tokens or 0 for i in summaries) if summaries else None,
     )
+
+
+def _code_result(run_id: str, content: Any) -> CodeResult:
+    """A run's output, or its error: the result block's error code, or the `stderr` of a
+    non-zero exit."""
+    result = content.to_dict(mode="json")
+    if result["type"].endswith("_tool_result_error"):
+        return CodeResult(run_id, "", result["error_code"])
+    if "return_code" in result:  # code or a shell command
+        out, err, status = result.get("stdout", ""), result["stderr"], result["return_code"]
+        if status:
+            return CodeResult(run_id, out, err or f"exit code {status}")
+        return CodeResult(run_id, out + err, None)
+    # A file operation: the text viewed, or the changed lines
+    text = result.get("content") or "\n".join(result.get("lines") or [])
+    return CodeResult(run_id, text, None)
 
 
 def _too_long(e: Exception) -> bool:

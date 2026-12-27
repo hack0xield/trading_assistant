@@ -13,6 +13,7 @@ from assistant.adapters.store import Store, StoreError
 from assistant.app.ports import CalendarState
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Message, ModelTurn
+from assistant.domain.marks import Mark, MarkJob
 from assistant.domain.traders import ModelChoice, Profile
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
@@ -339,3 +340,47 @@ def test_st_ac29_a_profile_and_a_model_choice_are_each_traders_own(path: Path) -
     assert reopened.model_choice("ann") == ModelChoice("claude-opus-5-6", "high")
     assert reopened.profile("bob") == bob
     assert reopened.model_choice("bob") == ModelChoice("qwen", None)
+
+
+def _mark(mark_id: str, *job_ids: str, trader: str = "anna", chat: str = "c1") -> Mark:
+    jobs = tuple(MarkJob(job_id, None, None, None, None) for job_id in job_ids)
+    choice = ModelChoice("claude-sonnet-5-6", None)
+    return Mark(mark_id, trader, chat, "r1", "note", choice, jobs, "waiting", NOW, None)
+
+
+def test_aa_ac19_a_mark_is_kept_and_reads_as_missing_to_another_trader(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+
+    assert store.add_mark(_mark("m1", "j1", "j2"))
+    assert not store.add_mark(_mark("m2", "j1", trader="bob"))  # not bob's chat
+
+    reopened = Store.open(path)
+    assert reopened.mark("anna", "c1", "m1") == _mark("m1", "j1", "j2")
+    assert reopened.marks("anna", "c1") == [_mark("m1", "j1", "j2")]
+    assert reopened.waiting_marks() == reopened.waiting_marks("anna") == [_mark("m1", "j1", "j2")]
+    assert reopened.mark("bob", "c1", "m1") is None
+    assert reopened.marks("bob", "c1") == []
+    assert reopened.waiting_marks("bob") == []
+    assert not reopened.end_mark("bob", "m1", "cancelled", NOW)
+
+
+def test_aa_ac19_a_jobs_end_and_a_marks_end_are_each_recorded_once(path: Path) -> None:
+    store = Store.open(path)
+    store.add_chat("anna", "c1", "first", NOW)
+    for mark in (_mark("m1", "j1", "j2"), _mark("m2", "j1"), _mark("m3", "j1")):
+        store.add_mark(mark)
+    assert store.end_mark("anna", "m3", "cancelled", NOW)
+
+    changed = store.end_mark_job("j1", "done", "run1", "https://bt.example/r", None)
+
+    assert [(m.id, m.due) for m in changed] == [("m1", False), ("m2", True)]
+    assert changed[1].jobs == (MarkJob("j1", "done", "run1", "https://bt.example/r", None),)
+    assert store.end_mark_job("j1", "failed", None, None, "later") == []
+    assert store.end_mark_job("j9", "done", None, None, None) == []
+    ended = store.mark("anna", "c1", "m3")
+    assert ended is not None
+    assert (ended.state, ended.ended_at, ended.jobs[0].status) == ("cancelled", NOW, None)
+    assert store.end_mark("anna", "m2", "woke", NOW)
+    assert not store.end_mark("anna", "m2", "cancelled", NOW)
+    assert [m.id for m in store.waiting_marks()] == ["m1"]

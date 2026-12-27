@@ -126,6 +126,7 @@ def test_rt_ac13_passes_after_trying_every_route_as_both_traders(db: Path, capsy
         [chat] = store.chats(other)
         for method, route in CHAT_ROUTES:
             path = route.replace("{chat_id}", chat.id).replace("{reply_id}", "[^/]+")
+            path = path.replace("{mark_id}", "[^/]+")
             assert any(
                 t == trader and m == method and re.fullmatch(path, p) for t, m, p in service.seen
             ), f"{method} {route} as {trader}"

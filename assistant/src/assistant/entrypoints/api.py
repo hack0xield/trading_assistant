@@ -272,7 +272,9 @@ def create_app(
             budget_default=budget_default,
         )
         chats.recover()  # before any request, so before any new reply (spec 6.2)
-        report_backs = ReportBacks(chats.store, client, chats.relay_notices, now, new_id)
+        report_backs = ReportBacks(
+            chats.store, client, chats.relay_notices, now, new_id, chats.job_ended
+        )
         feed = EventFeed(store, client, report_backs.job_finished, now, every=feed_every)
     except (StoreError, SettingsError) as e:
         log.error("%s", e)
@@ -281,6 +283,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with store.held_open():
+            try:
+                chats.wake_due()  # marks that were due when it stopped; replies need the loop
+            except (StoreError, ChatError):
+                log.exception("wake-ups not started")
             tasks = [
                 asyncio.create_task(relay_notices(chats, notice_every)),
                 asyncio.create_task(feed.run()),
