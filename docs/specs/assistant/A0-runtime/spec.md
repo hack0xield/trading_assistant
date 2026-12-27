@@ -4,7 +4,7 @@
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
 - Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; `backtester/web/DESIGN.md` (colours and type); Anthropic docs "Create user profiles and attribute requests" and prompt caching (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
-- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): AC-21, 8.9, D-9
+- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): AC-21, 8.9, D-9; `A1-runtime-limits` (2026-12-27): AC-30
 
 ## 1. Problem and motivation
 
@@ -91,7 +91,7 @@
 - **AC-27** IF a model call's purpose is not one of `chat`, `alert`, `brief`, `eval`, THEN the service shall make no call and log the error.
 - **AC-28** WHERE the provider is Anthropic, the ledger cost shall be each token count times that model's price per million tokens of its kind (input, output, cache read, cache write) from the price table in the service's config.
 - **AC-29** WHERE the provider is OpenRouter, the ledger cost shall be the cost OpenRouter reports for the call.
-- **AC-30** WHEN the admin runs `asst usage --from YYYY-MM-DD --to YYYY-MM-DD`, the CLI shall print, for UTC days in that range, one line per trader and purpose with the number of calls, how many of them are incomplete (AC-43), the four token counts and the cost in USD, then a total line with the same columns; the counts and cost sum what was recorded, and a line with incomplete calls shall show that its cost is not exact.
+- **AC-30** WHEN the admin runs `asst usage --from YYYY-MM-DD --to YYYY-MM-DD`, the CLI shall print, for UTC days in that range, one line per trader and purpose with the number of calls, how many of them are incomplete (AC-43), the four token counts and the cost in USD, then a total line with the same columns; the counts and cost sum what was recorded, and a line with incomplete calls shall show that its cost is not exact. *Changed after this spec was done, by `A1-runtime-limits` AC-8, 2026-12-27: states that each call is placed on the UTC day its call started (its ledger entry's start time), as it already was; no behaviour change.*
 
 ### Instructions and model
 
