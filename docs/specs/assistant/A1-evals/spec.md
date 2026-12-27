@@ -94,6 +94,7 @@ The graded text of a turn is every text the assistant wrote in it, its wake-up t
 - 6.10 The tone judge gives a different verdict on a rerun → `--only <name>` reruns the conversation; a fail stays a fail until a run passes (3.4).
 - 6.11 `eval-a`'s monthly budget is used up → eval calls still run and count (`A1-runtime-limits` D-2).
 - 6.12 A conversation's chat grows past the context window → compaction applies as in any chat (`A1-runtime-limits`).
+- 6.13 A made-up number in a form the number check reads as a date or as joined to letters (AC-14) → it is not checked, an accepted limit **[P]**: the check reads numbers out of free text by rule, and where a date and a made-up number look alike it would rather miss the number than fail a correct reply. Known misses: a number with a letter joined (`$12k`, `2.5R`, `3.5x`); a number from 1 to 31 right after a month name (`In December 12 trades`), or after a month name and before a currency (`In December 25 USD`); an amount right before a day and month name (`$25 December`); a number triple that forms a valid date (`EMA 9/21/50`, `SMA 10/20/50`). A triple before `%` or `pips` (`10/20/30 pips`) stays checked. Why: each rule that caught more of these made correct replies fail, and four review rounds found more cases each time (founder, 2026-12-27, while implementing).
 
 ## 7. Non-functional requirements
 
