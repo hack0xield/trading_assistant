@@ -21,6 +21,7 @@ Python 3.12 · uv · ruff · pytest · import-linter · FastAPI · SQLite · Doc
 - The import-linter contract fails on an outward import and on any module beside the four. Move the code, not the contract.
 - **Chat app look**: `web/DESIGN.md` is the approved design, pictures in `web/design/screens/`; skills `ui-design`, `shadcn`, `react-spa`.
 - **Model facts**: `instructions/facts/*.md` hold other systems' limits the model must know (`backtester.md`: `backtester`'s server values), one line per fact naming its source; every request puts them after `instructions/assistant.md`, in name order (`A1-backtests-in-chat` D-4).
+- **Behaviour evals** (`A1-evals` AC-28): the plan of a spec that changes the assistant instructions, the model facts, the tools offered to the model or the default model ends with a step that deploys `local` and runs `./asst.sh local eval` once, which must exit 0; a run that exits 2 counts as not run. The run goes in the step's `Do:`, not its `Check`, which `sdd-verify-plan` runs again each review round.
 - Tests that need a real Docker daemon carry `@pytest.mark.docker`; slow ones `@pytest.mark.slow`, ones that call a paid provider `@pytest.mark.paid`.
 
 ## Gotchas

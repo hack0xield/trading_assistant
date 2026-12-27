@@ -1,5 +1,5 @@
 # The app image needs only the project, the chat app's sources (the image builds it itself), the
-# price table and the instructions.
+# price table, the instructions and the eval conversations.
 *
 !pyproject.toml
 !uv.lock
@@ -7,6 +7,7 @@
 !web/
 !config/
 !instructions/
+!evals/
 web/node_modules
 web/dist
 **/__pycache__

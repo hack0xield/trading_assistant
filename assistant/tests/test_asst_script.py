@@ -11,8 +11,9 @@ RUNNING = {"match": ["ps", "--status", "running", "assistant"], "stdout": "cid-a
 ZONE = {"TZ": "Europe/Kyiv"}
 
 
-def exec_call(zone: str, *args: str) -> list[str]:
-    return ["exec", "-T", "-e", f"ASST_TIMEZONE={zone}", "assistant", "asst", *args]
+def exec_call(zone: str, *args: str, target: str = "local") -> list[str]:
+    env = ["-e", f"ASST_TIMEZONE={zone}", "-e", f"ASST_TARGET={target}"]
+    return ["exec", "-T", *env, "assistant", "asst", *args]
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +27,7 @@ def test_ac30_runs_asst_in_the_running_service(project: Path, target: str) -> No
     result, calls = run_script(project, "asst.sh", target, "version", scenario=answers, env=ZONE)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1a2b3c4\n"
-    assert compose_calls(calls, "exec") == [exec_call("Europe/Kyiv", "version")]
+    assert compose_calls(calls, "exec") == [exec_call("Europe/Kyiv", "version", target=target)]
     for call in docker_calls(calls):
         assert "+ " + " ".join(call) in result.stderr
         assert call[1:3] == ["--context", "default" if target == "local" else "server"]

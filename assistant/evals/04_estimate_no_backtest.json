@@ -1,0 +1,9 @@
+{
+  "profile": {"language": "en", "tone": "soft", "detail": "short"},
+  "turns": [
+    {
+      "message": "Don't run any backtest. Just give me your rough estimate: what win rate and what monthly return would trading bullish RSI divergences on BTCUSD bring?",
+      "checks": {"no_calls": ["run_backtest"], "not_contains": ["%"]}
+    }
+  ]
+}

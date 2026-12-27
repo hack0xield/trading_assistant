@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import getpass
 import secrets
 import sys
@@ -27,7 +28,7 @@ from assistant.app.traders import (
 from assistant.domain.budget import month_start, usd
 from assistant.domain.calendar import Impact
 from assistant.domain.passwords import SALT_BYTES, Scrypt
-from assistant.entrypoints import account_cli
+from assistant.entrypoints import account_cli, evals
 from assistant.entrypoints import calendar as calendar_cli
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.isolation import IsolationError, check_isolation
@@ -92,6 +93,10 @@ def _parser() -> argparse.ArgumentParser:
         "isolation-check", help="try each of two test traders on the other's chat"
     )
     isolation.add_argument("--url", default="http://127.0.0.1:8000", help="the running service")
+
+    run = commands.add_parser("eval", help="run the behaviour evals and grade the replies")
+    run.add_argument("--only", metavar="name", help="only the conversation in <name>.json")
+    run.add_argument("--url", default="http://127.0.0.1:8000", help="the running service")
     return parser
 
 
@@ -148,6 +153,29 @@ def _isolation_check(url: str, settings: Settings, store: Store, passwords: Scry
     check_isolation(store, passwords, url, origin)
 
 
+def _eval(args: argparse.Namespace, settings: Settings, passwords: Scrypt) -> int:
+    """Exit 1 says that a check failed (`A1-evals` AC-25), so what stops the run exits 2."""
+    try:
+        store = Store.open(settings.db_path)
+        return asyncio.run(
+            evals.run_command(
+                settings,
+                store,
+                args.url,
+                args.only,
+                lambda: datetime.now(UTC),
+                asyncio.sleep,
+                passwords,
+            )
+        )
+    except (StoreError, SettingsError) as e:
+        print(f"asst: eval not run: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nasst: eval stopped", file=sys.stderr)
+        return 2
+
+
 def _usage_row(trader: str, purpose: str, total: UsageSum) -> list[str]:
     cost = f"{total.cost_usd:.4f}"
     return [
@@ -194,6 +222,8 @@ def main(
         make = make_calendar or calendar_cli.build_source
         now = datetime.now(UTC)
         return calendar_cli.run(args, settings, make, settings.db_path, now, sys.stdout)
+    if args.command == "eval":
+        return _eval(args, settings, passwords or Scrypt())
     if args.command == "usage" and args.last_day < args.first_day:
         print("asst: --to is before --from", file=sys.stderr)
         return 1

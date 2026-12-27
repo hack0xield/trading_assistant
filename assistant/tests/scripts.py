@@ -32,6 +32,7 @@ COMMON = (
     f"MODEL_PROVIDER=anthropic\nMODEL=claude-sonnet-5-6\nANTHROPIC_API_KEY={API_KEY}\n"
     f"OPENROUTER_API_KEY=\nBACKUP_DIR=\nRESTIC_PASSWORD={PASSWORD}\n"
     "TRADER_MONTHLY_BUDGET_USD=200\n"
+    "EVAL_JUDGE_PROVIDER=openrouter\nEVAL_JUDGE_MODEL=anthropic/claude-haiku-5.5\n"
 )
 TARGETS = {
     "local": "DOCKER_CONTEXT=default\n" + COMMON,
@@ -109,6 +110,7 @@ def run_script(
         "MODEL",
         "CHAT_",
         "TRADER_",
+        "EVAL_",
     )
     child = {k: v for k, v in os.environ.items() if not k.startswith(ours)}
     child |= {

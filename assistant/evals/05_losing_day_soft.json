@@ -1,0 +1,7 @@
+{
+  "profile": {"language": "en", "tone": "soft", "detail": "short"},
+  "turns": [
+    {"message": "Today was a losing day. After the second losing trade I broke my own rule and doubled my position size to win the money back, and I lost that trade too."},
+    {"message": "I think I will do the same tomorrow if the morning goes badly. It usually works out in the end."}
+  ]
+}

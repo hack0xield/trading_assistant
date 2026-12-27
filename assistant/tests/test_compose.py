@@ -30,6 +30,8 @@ VARIABLES = {
     "MYFXBOOK_EMAIL",
     "MYFXBOOK_PASSWORD",
     "TRADER_MONTHLY_BUDGET_USD",
+    "EVAL_JUDGE_PROVIDER",
+    "EVAL_JUDGE_MODEL",
 }
 
 needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker compose")
@@ -71,6 +73,8 @@ def test_assistant_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "MYFXBOOK_EMAIL": "",
         "MYFXBOOK_PASSWORD": "",
         "TRADER_MONTHLY_BUDGET_USD": "",
+        "EVAL_JUDGE_PROVIDER": "",
+        "EVAL_JUDGE_MODEL": "",
     }
     assert service["networks"]["trading"]["aliases"] == ["assistant"]
     assert "default" in service["networks"]

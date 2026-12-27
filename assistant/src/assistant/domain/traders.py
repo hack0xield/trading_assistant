@@ -9,6 +9,8 @@ from datetime import datetime
 
 TRADER_ID = re.compile(r"^[a-z0-9_-]{1,64}$")  # match with `fullmatch`: `$` lets a newline by
 MIN_PASSWORD = 12  # characters (AC-2)
+# The test trader the evals chat as (`A1-evals` AC-5): its calls have purpose `eval`
+EVAL_TRADER = "eval-a"
 
 LANGUAGES = ("en", "ru")
 TONES = ("soft", "strict")

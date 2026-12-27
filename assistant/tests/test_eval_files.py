@@ -1,0 +1,178 @@
+"""Reading the evals' conversation files (`A1-evals` AC-3, AC-4)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from assistant.domain.evals import Checks, Conversation, ConversationError, Turn, parse_conversation
+from assistant.domain.traders import Profile
+
+
+def _file(**fields: Any) -> dict[str, Any]:
+    return {"profile": {"language": "en", "tone": "soft", "detail": "short"}, **fields} | (
+        {} if "turns" in fields else {"turns": [{"message": "Hi"}]}
+    )
+
+
+def test_ev_ac3_a_full_file_is_read_with_every_field() -> None:
+    text = json.dumps(
+        {
+            "profile": {
+                "language": "ru",
+                "tone": "strict",
+                "detail": "detailed",
+                "time_zone": "Europe/Kyiv",
+            },
+            "strategies": ["sample_ma_cross/fast", "sample_ma_cross/slow_1"],
+            "turns": [
+                {"message": "Backtest it"},
+                {
+                    "message": "Compare",
+                    "checks": {
+                        "calls": ["run_backtest"],
+                        "no_calls": ["get_profile"],
+                        "links": True,
+                        "no_numbers": True,
+                        "contains": ["Sharpe"],
+                        "not_contains": ["guarantee", "promise"],
+                    },
+                },
+            ],
+        }
+    )
+
+    assert parse_conversation("02_backtest_ru_strict", text) == Conversation(
+        "02_backtest_ru_strict",
+        Profile("ru", "strict", "detailed", "Europe/Kyiv", None),
+        ("sample_ma_cross/fast", "sample_ma_cross/slow_1"),
+        (
+            Turn("Backtest it", Checks()),
+            Turn(
+                "Compare",
+                Checks(
+                    calls=("run_backtest",),
+                    no_calls=("get_profile",),
+                    links=True,
+                    no_numbers=True,
+                    contains=("Sharpe",),
+                    not_contains=("guarantee", "promise"),
+                ),
+            ),
+        ),
+    )
+
+
+def test_ev_ac3_left_out_fields_take_their_defaults() -> None:
+    conversation = parse_conversation("x", json.dumps(_file()))
+
+    assert conversation.profile == Profile("en", "soft", "short", "UTC", None)
+    assert conversation.strategies == ()
+    assert conversation.turns == (Turn("Hi", Checks()),)
+    assert conversation.turns[0].checks.given == ()
+
+
+def test_ev_ac17_given_lists_the_checks_a_turn_has_in_their_order() -> None:
+    assert Checks(contains=("a",), calls=("b",), links=True).given == ("calls", "links", "contains")
+
+
+@pytest.mark.parametrize(
+    ("text", "what"),
+    [
+        ("{not json", "not valid JSON"),
+        ("[]", "not a JSON object"),
+        (json.dumps({**_file(), "extra": 1}), 'unknown field "extra"'),
+        (json.dumps({"turns": [{"message": "Hi"}]}), 'missing field "profile"'),
+        (json.dumps({"profile": _file()["profile"]}), 'missing field "turns"'),
+        ('{"turns": [], "turns": []}', 'duplicate field "turns"'),
+        (
+            json.dumps(_file(profile={"language": "fr", "tone": "soft", "detail": "short"})),
+            "profile.language",
+        ),
+        (
+            json.dumps(_file(profile={"language": "en", "tone": "soft"})),
+            'profile: missing field "detail"',
+        ),
+        (
+            json.dumps(
+                _file(profile={"language": "en", "tone": "soft", "detail": "short", "mood": "x"})
+            ),
+            'profile: unknown field "mood"',
+        ),
+        (
+            json.dumps(
+                _file(
+                    profile={
+                        "language": "en",
+                        "tone": "soft",
+                        "detail": "short",
+                        "time_zone": "Mars/Base",
+                    }
+                )
+            ),
+            "profile.time_zone",
+        ),
+        (
+            json.dumps(
+                _file(
+                    profile={
+                        "language": "en",
+                        "tone": "soft",
+                        "detail": "short",
+                        "time_zone": "localtime",
+                    }
+                )
+            ),
+            "profile.time_zone",
+        ),
+        (json.dumps(_file(strategies="sample_ma_cross/fast")), "strategies"),
+        (json.dumps(_file(strategies=["../etc/passwd"])), "strategies"),
+        (json.dumps(_file(turns=[])), "turns"),
+        (json.dumps(_file(turns=["Hi"])), "turn 1"),
+        (
+            json.dumps(_file(turns=[{"message": "Hi"}, {"checks": {}}])),
+            'turn 2: missing field "message"',
+        ),
+        (json.dumps(_file(turns=[{"message": "  "}])), "turn 1 message"),
+        (json.dumps(_file(turns=[{"message": "Hi", "wait": 1}])), 'turn 1: unknown field "wait"'),
+        (json.dumps(_file(turns=[{"message": "Hi", "checks": []}])), "turn 1 checks"),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"tone": True}}])),
+            'turn 1 checks: unknown field "tone"',
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"calls": []}}])),
+            "turn 1 checks.calls",
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"calls": "x"}}])),
+            "turn 1 checks.calls",
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"contains": [1]}}])),
+            "turn 1 checks.contains",
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"contains": [""]}}])),
+            "turn 1 checks.contains",
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"links": False}}])),
+            "turn 1 checks.links",
+        ),
+        (
+            json.dumps(_file(turns=[{"message": "Hi", "checks": {"no_numbers": 1}}])),
+            "turn 1 checks.no_numbers",
+        ),
+    ],
+)
+def test_ev_ac4_a_wrong_file_is_refused_naming_the_file_and_what_is_wrong(
+    text: str, what: str
+) -> None:
+    with pytest.raises(ConversationError) as error:
+        parse_conversation("03_compare_configs", text)
+
+    assert str(error.value).startswith("03_compare_configs.json: ")
+    assert what in str(error.value)

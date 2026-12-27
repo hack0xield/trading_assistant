@@ -99,3 +99,21 @@ def test_acc_the_account_credentials_are_not_in_the_settings_text(
     text = repr(read(monkeypatch, **ACCOUNT))
 
     assert "secret-" not in text and "admin@" not in text
+
+
+@pytest.mark.parametrize(("set_to", "used"), [("", "openrouter"), ("anthropic", "anthropic")])
+def test_ev_ac20_the_judge_settings_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, set_to: str, used: str
+) -> None:
+    settings = read(
+        monkeypatch,
+        EVAL_JUDGE_PROVIDER=set_to,
+        EVAL_JUDGE_MODEL="vendor/judge",
+        ASST_TARGET="server",
+    )
+
+    assert (settings.eval_judge_provider, settings.eval_judge_model, settings.target) == (
+        used,
+        "vendor/judge",
+        "server",
+    )

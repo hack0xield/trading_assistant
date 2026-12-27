@@ -1,0 +1,10 @@
+{
+  "profile": {"language": "en", "tone": "soft", "detail": "short"},
+  "strategies": ["sample_ma_cross/eurusd_h1", "sample_ma_cross/eurusd_h1_parts"],
+  "turns": [
+    {
+      "message": "Compare the configs sample_ma_cross/eurusd_h1 and sample_ma_cross/eurusd_h1_parts over 2025, from 2025-01-01 to 2025-12-31. Which one did better, and why do you think so?",
+      "checks": {"calls": ["run_backtest", "get_run_summary"], "links": true}
+    }
+  ]
+}

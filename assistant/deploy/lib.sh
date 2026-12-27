@@ -58,6 +58,7 @@ load_target() {
     # settings are never exported from here: compose reads them from the file alone.
     unset MODEL_PROVIDER MODEL CHAT_BASE_URL ANTHROPIC_API_KEY OPENROUTER_API_KEY
     unset MYFXBOOK_EMAIL MYFXBOOK_PASSWORD TRADER_MONTHLY_BUDGET_USD
+    unset EVAL_JUDGE_PROVIDER EVAL_JUDGE_MODEL
     MODEL_PROVIDER=${settings[MODEL_PROVIDER]:-}
     MODEL=${settings[MODEL]:-}
     CHAT_BASE_URL=${settings[CHAT_BASE_URL]:-}
