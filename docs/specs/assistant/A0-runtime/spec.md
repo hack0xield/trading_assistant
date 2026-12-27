@@ -4,7 +4,7 @@
 - Stage: `A0.1`, `A0.2`, `A0.3`, as re-scoped on 2026-12-24 (D-1–D-7) — Done when: "**[P]** the founder logs in to the chat on the server and gets streamed replies from Claude, every call is in the usage ledger, and the isolation check shows that a test trader cannot see another trader's chats."
 - Sources: founder's direction and interview (2026-12-24); `roadmap-assistant.md` A0.1–A0.3; BIZ-1.7, BIZ-10.1; BIZ-1.2, BIZ-8.1, BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5; ARCH-5.2, ARCH-7.1; `assistant/main-spec` block 1, 2.2, 2.6, 2.8, 3.1.2, 4.8; `backtester/web/DESIGN.md` (colours and type); Anthropic docs "Create user profiles and attribute requests" and prompt caching (read 2026-12-24)
 - Supersedes: `assistant/main-spec` D-2 and D-4 as worded before 2026-12-24 (trader ID and `X-Requester` from an OpenClaw agent's configuration), and the decision rule of A0.2.6
-- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): AC-21, 8.9, D-9; `A1-runtime-limits` (2026-12-27): AC-30, AC-44; `A1-evals` (2026-12-27): D-5
+- Changed later: `A1-runtime-limits` (2026-12-26, after this spec was done): AC-22, AC-23, 3.6, 3.8, 8.2, D-7; `A1-settings` (2026-12-26): AC-17, AC-31, AC-32, 3.9; `A1-backtests-in-chat` (2026-12-26): AC-31; `A1-chat-restyle` (2026-12-27): AC-21, 8.9, D-9; `A1-runtime-limits` (2026-12-27): AC-30, AC-44; `A1-evals` (2026-12-27): D-5, 8.3
 
 ## 1. Problem and motivation
 
@@ -133,7 +133,7 @@
 
 - 8.1 Trader messages and the chat's history — [deterministic: SQLite chats, written by this feature]
 - 8.2 Claude API (Messages, streaming) — [new: 1 LLM call per model round of a reply, so 1 per trader message or retry plus 1 per tool round; capped by AC-22; the isolation check makes none] *Changed after this spec was done, by `A1-runtime-limits` 8.4, 2026-12-26: up to 500 rounds per reply, bounded by the budget.*
-- 8.3 OpenRouter chat API — [external: OpenRouter, same calls as 8.2, `local` target only (AC-34)]
+- 8.3 OpenRouter chat API — [external: OpenRouter, same calls as 8.2, `local` target only (AC-34)] *Changed after this spec was done, by `A1-evals` D-2 (AC-20), 2026-12-27: the replies stay on `local` only; the eval tone judge, which reads only made-up eval conversations, may call OpenRouter on every target, `server` included.*
 - 8.4 Assistant instructions — [deterministic: version-controlled files in `assistant/`]
 - 8.5 Price table — [deterministic: service config in the repo]
 - 8.6 Trader IDs, passwords and user profile IDs — [deterministic: `asst` CLI input by the admin]
