@@ -44,6 +44,9 @@ services:
       MYFXBOOK_PASSWORD: ${MYFXBOOK_PASSWORD:-}
       # The monthly budget in USD of a trader with none of their own; required to start.
       TRADER_MONTHLY_BUDGET_USD: ${TRADER_MONTHLY_BUDGET_USD:-}
+      # The tone judge of `asst eval`; the service starts without it (A1-evals AC-20, AC-21).
+      EVAL_JUDGE_PROVIDER: ${EVAL_JUDGE_PROVIDER:-}
+      EVAL_JUDGE_MODEL: ${EVAL_JUDGE_MODEL:-}
     ports:
       - "127.0.0.1:${ASSISTANT_PORT:-8100}:8000" # the public way in is the proxy, over `trading`
     volumes:

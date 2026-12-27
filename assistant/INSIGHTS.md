@@ -10,19 +10,21 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 
 ## What Works
 
-_None yet._
+- **2026-12-27**: To find why an eval turn failed, read its stored chat read-only in the running service (`docker exec assistant-assistant-1 python -c` with `sqlite3.connect('file:/app/data/db/assistant.sqlite3?mode=ro', uri=True)`, table `messages`, column `parts`); a code part's `output` showed the number check, not the model, was wrong. Ref: `A1-evals` R0.5
 
 ## What Doesn't Work
 
 - **2026-12-25**: Myfxbook's API docs page (`https://www.myfxbook.com/api`) answers 403 to WebFetch and to `curl` with a browser User-Agent; read a copy the founder saves from a browser. The API itself (`/api/*.json`) answers plain requests, errors as HTTP 200 with `{"error": true, "message": "Invalid session."}`. Ref: `A0-account-source` 8.2
 - **2026-12-25**: `forexfactory.com` (`/calendar`) answers 403 to `curl` with a browser User-Agent, so read its pages from the founder's browser copies; the weekly feed `https://nfs.faireconomy.media/ff_calendar_thisweek.json` answers plain requests. Ref: `A0-calendar` spec 8.2
+- **2026-12-27**: An eval conversation meant to draw no figures must ask about a setup no target has stored runs or a strategy type for; otherwise the model quotes stored runs, sourced, and a no-figures check fails. Ref: `assistant/evals/04_estimate_no_backtest.json`
+- **2026-12-27**: The eval number check's date and unit rules trade missed made-up numbers against flagged correct ones; four review rounds of extra regex rules each moved cases from one side to the other. Don't add rules per finding; fix only a correct reply that fails, and leave misses to `A1-evals` 6.13. Ref: `assistant/src/assistant/domain/numbers.py`
 
 ## Codebase Patterns
 
 - **2026-12-25**: Anthropic requests send no server-side `fallbacks`, although the `claude-api` skill adds them by default for `claude-sonnet-5-6` (founder): a refusal ends the reply and the ledger keeps one model per call. Why: rare in trading chat, and a fallback model breaks one-model ledger entries and the price table. Ref: `A0-runtime` 6.4, AC-45, AC-26
 - **2026-12-25**: `.dockerignore` is a whitelist (`*`, then `!` lines), so every new `COPY` source in the `Dockerfile` needs its own `!` line. Why: `./check.sh` builds no image, so only a deploy shows the missing file. Ref: `assistant/.dockerignore`
 - **2026-12-26**: `ChatService.recover()` is synchronous and runs in `create_app` before the event loop, and a Stop cancels the reply task; so a `backtester` read that a report-back needs must finish and be stored where the event cursor protects it (`job_finished`), not in a reply or at recovery. Ref: `assistant/src/assistant/app/report_backs.py` `read_finished`, `keep_job`
-- **2026-12-27**: A new required compose variable also goes into `tests/scripts.py` `COMMON` (and its prefix into `run_script`'s stripped caller variables) and into the exact `environment` dict of `tests/test_target_file.py`. Why: that test is `slow`, so `./check.sh` misses it. Ref: `assistant/tests/test_target_file.py`
+- **2026-12-27**: A new compose variable also goes into `tests/scripts.py` `COMMON` (and its prefix into `run_script`'s stripped caller variables), the exact `environment` dict of `tests/test_target_file.py`, `VARIABLES` and the `environment` dict of `tests/test_compose.py`, and an `unset` in `deploy/lib.sh` `load_target`. Why: `test_target_file.py` is `slow`, so `./check.sh` misses it. Ref: `assistant/tests/test_target_file.py`
 - **2026-12-27**: An env autouse fixture in `tests/conftest.py` must be session-scoped (`pytest.MonkeyPatch.context()`): `test_facts.py` builds the app in a module-scoped fixture, which runs before any function-scoped one. Ref: `assistant/tests/conftest.py`
 - **2026-12-27**: A test that enters the app's lifespan without a fake `make_calendar` downloads the live Forex Factory feed and uses up its rate limit. Ref: `assistant/tests/test_api.py`
 
@@ -54,6 +56,7 @@ _None yet._
 - **2026-12-27**: With `compact-2026-01-12`, send only the last summary: start the history at the assistant turn whose first block is the stored `compaction` block, unchanged (one block per request; an edited one is refused). Top-level `usage` leaves out the summary's tokens; sum `usage.iterations`. Exception: while a code run waits on calls or `pause_turn`, keep the earlier turns (the API ignores blocks before a `compaction` block; the docs call keeping them the only always-safe option while a call runs). From the docs, not yet tried live. Ref: `assistant/src/assistant/adapters/model_anthropic.py`, `domain/chats.py` `from_summary`
 - **2026-12-27**: Playwright's headless Chromium draws no scrollbars but still reserves 15 px a side for `scrollbar-gutter: stable both-edges`, so a gutter on phone layouts breaks their measured widths; the thread sets it from `md:` up only. Ref: `assistant/web/src/features/thread/Thread.tsx`
 - **2026-12-27**: The chat app's Playwright config starts `vite preview` on a fixed port with `reuseExistingServer: false`, so two browser runs at once (e.g. both reviewers) collide and the second stops with "port already used"; run them one at a time. Ref: `assistant/web/playwright.config.ts`
+- **2026-12-27**: Python `re`'s `\b` counts Cyrillic letters as word characters, so a pattern ending in `\b` after digits fails on a joined suffix (`27.12.2026г.`); end with `(?:\b|(?=[гр]\b))`. Ref: `assistant/src/assistant/domain/numbers.py` `_YEAR_END`
 
 ## Recurring Errors & Fixes
 

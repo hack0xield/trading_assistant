@@ -175,7 +175,7 @@ flowchart LR
   - domain: unit tests for discipline rules, guard math and news windows on fixed trades and events;
   - contract tests against `backtester/contract/v1.json` and `mcp-v1.json` (ARCH-5.1);
   - isolation check: two test traders, from block 1 (`A0-runtime` AC-13), run by `./deploy.sh <target>` on every deploy (`A0-runtime` AC-41);
-  - behaviour evals (A1.4) in `assistant/evals/`: fixed conversations run against a target, checking that numbers match tool results, that the tone matches the profile and that no other trader's data appears. They test the default behaviour only, never a trader's own instructions (D-10), and run on the production model (`A0-runtime` D-6). **[P]** They run after `./deploy.sh <target>` and before a stage is marked done.
+  - behaviour evals (A1.4) in `assistant/evals/`: fixed conversations run against a target, checking that numbers match tool results, that the tone matches the profile and that no other trader's data appears. They test the default behaviour only, never a trader's own instructions (D-10), and run on the production model (`A0-runtime` D-6). They run once after implementing a change to the assistant's behaviour and in the stage check, not on every deploy; their tone judge may run on OpenRouter (`A1-evals` D-2, D-3).
 
 ## 5. Decisions
 

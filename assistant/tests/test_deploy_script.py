@@ -50,6 +50,13 @@ def assert_nothing_changed(calls: list[list[str]]) -> None:
 
 
 @pytest.mark.parametrize("target", ["local", "server"])
+def test_ac27_a_deploy_runs_no_eval(project: Path, target: str) -> None:
+    result, calls = deploy(project, target)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [c for c in calls if "eval" in c]
+
+
+@pytest.mark.parametrize("target", ["local", "server"])
 def test_ac12_deploys_and_prints_the_status(project: Path, target: str) -> None:
     result, calls = deploy(project, target)
     assert result.returncode == 0, result.stdout + result.stderr

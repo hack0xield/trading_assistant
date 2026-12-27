@@ -166,6 +166,8 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
         "MYFXBOOK_PASSWORD": "shell-myfxbook-password",
         "DOCKER_HOST": "unix:///nonexistent-docker.sock",
         "TRADER_MONTHLY_BUDGET_USD": "999",
+        "EVAL_JUDGE_PROVIDER": "anthropic",
+        "EVAL_JUDGE_MODEL": "shell-judge-model",
     }
     script = 'load_target local; docker compose --env-file "$ENV_FILE" config --format json'
 
@@ -180,6 +182,8 @@ def test_compose_takes_the_model_settings_from_the_file_over_the_callers_shell(
         "ANTHROPIC_API_KEY": API_KEY,
         "OPENROUTER_API_KEY": "",
         "TRADER_MONTHLY_BUDGET_USD": "200",
+        "EVAL_JUDGE_PROVIDER": "openrouter",
+        "EVAL_JUDGE_MODEL": "anthropic/claude-haiku-5.5",
         **account,
     }
 
@@ -219,3 +223,12 @@ def test_rt_ac32_the_target_examples_list_the_model_settings_with_placeholders(n
     # Secrets are left empty (A0-skeleton AC-29): a copied placeholder would pass as a key
     assert values["ANTHROPIC_API_KEY"] == ""
     assert values["OPENROUTER_API_KEY"] == ""
+
+
+@pytest.mark.parametrize("name", ["local", "server"])
+def test_ac20_the_target_examples_name_the_judge(name: str) -> None:
+    text = (PROJECT / "deploy" / "targets" / f"{name}.env.example").read_text()
+    values = dict(x.split("=", 1) for x in text.splitlines() if x and not x.startswith("#"))
+
+    assert values["EVAL_JUDGE_PROVIDER"] == "openrouter"
+    assert values["EVAL_JUDGE_MODEL"] == "anthropic/claude-haiku-5.5"

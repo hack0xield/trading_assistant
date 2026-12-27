@@ -9,6 +9,7 @@
 - Changed later: `A1-backtests-in-chat` (2026-12-26, after this spec was done): AC-5, AC-45
 - Changed later: `A0-calendar` (2026-12-25, after this spec was done): AC-5, AC-6, AC-23
 - Changed later: server upgrade (founder, 2026-12-26, after this spec was done): 7.1
+- Changed later: `A1-evals` (2026-12-27, after this spec was done): AC-30
 
 ## 1. Problem and motivation
 
@@ -82,7 +83,7 @@
 - **AC-27** The ops scripts shall print each `docker` command to stderr before running it. (covers `A0.6`)
 - **AC-28** IF the target file holds a secret (`RESTIC_PASSWORD`, and the keys later specs add), THEN no output of the ops scripts shall contain its value. (covers `A0.6`)
 - **AC-29** The repo shall hold `assistant/deploy/targets/local.env.example` and `server.env.example`, each naming every variable the scripts and services read, with secrets left empty, and the server one setting `CHAT_BASE_URL=https://chat.<server-ip>.sslip.io` as a placeholder. (covers `A0.6`)
-- **AC-30** WHEN `./asst.sh <target> <arguments>` runs, it shall run `asst <arguments>` against that target's service and store, and exit with `asst`'s exit code. (covers `A0.6`) *Changed after this spec was done, by `A0-account-source` AC-12, 2026-12-25: `asst.sh` also passes the caller's time zone into the service as `ASST_TIMEZONE`, so `asst` shows times in it.*
+- **AC-30** WHEN `./asst.sh <target> <arguments>` runs, it shall run `asst <arguments>` against that target's service and store, and exit with `asst`'s exit code. (covers `A0.6`) *Changed after this spec was done, by `A0-account-source` AC-12, 2026-12-25: `asst.sh` also passes the caller's time zone into the service as `ASST_TIMEZONE`, so `asst` shows times in it.* *Changed after this spec was done, by `A1-evals` AC-22, 2026-12-27: `asst.sh` also passes the target's name into the service as `ASST_TARGET`, so `asst eval` names the target in its report's first line.*
 - **AC-31** WHEN `asst version` runs, it shall print the same version `GET /api/health` reports. (covers `A0.6`)
 - **AC-32** IF the `assistant` service is not running on the target, THEN `./asst.sh` shall exit 1 with a message that names the service and the target. (covers `A0.6`)
 

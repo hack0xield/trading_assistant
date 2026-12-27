@@ -17,6 +17,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Chat restyle: block 1's screens to the approved chat design | [A1-chat-restyle](../docs/specs/assistant/A1-chat-restyle/spec.md) |
 | Runtime limits: monthly budget per trader, 500-round ceiling, compaction of long chats | [A1-runtime-limits](../docs/specs/assistant/A1-runtime-limits/spec.md) |
 | Autonomous analysis: code execution, wake-ups on marked jobs, the parameter-search method | [A1-autonomous-analysis](../docs/specs/assistant/A1-autonomous-analysis/spec.md) |
+| Behaviour evals: fixed conversations graded for numbers, language, tone and isolation | [A1-evals](../docs/specs/assistant/A1-evals/spec.md) |
 
 ## API
 
@@ -43,6 +44,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
   - `asst account list` lists the MT5 accounts on our Myfxbook login; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only ([guide](../docs/guides/account-source.md))
   - `asst calendar fetch` fetches the economic calendar now; `asst calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--impact <level>]` prints the stored events; the service also fetches it daily ([guide](../docs/guides/calendar-source.md))
   - `asst isolation-check` checks that one trader cannot reach another's chats; `deploy.sh` runs it on every deploy
+  - `asst eval [--only <name>]` runs the behaviour evals in `evals/` as the test traders `eval-a` and `eval-b` and prints the report; it spends money (stops starting conversations past $5) and is never part of `deploy.sh`
 
 ## Ops scripts
 
@@ -75,9 +77,10 @@ Copy `deploy/targets/<target>.env.example` to `<target>.env` and `chmod 600` it.
 | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | The chosen provider's key. Compose reads these, `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL` and `TRADER_MONTHLY_BUDGET_USD` only from the target file, never from the deploying shell. |
 | `BACKUP_DIR` | Folder on the target host for the backup repository, outside the Docker volumes; empty turns backups off. Give each project its own folder and password: each job's retention prunes every snapshot in its repository. |
 | `MYFXBOOK_EMAIL`, `MYFXBOOK_PASSWORD` | Our Myfxbook login for `asst account`; empty, only those commands fail. Single-quote the password: compose reads a `$` in an unquoted value as a variable. |
+| `EVAL_JUDGE_PROVIDER`, `EVAL_JUDGE_MODEL` | The tone judge of `asst eval`: provider (`openrouter` when empty, or `anthropic`) and model ID, e.g. `anthropic/claude-haiku-5.5`; on every target. `OPENROUTER_API_KEY` serves the judge; without a usable judge the eval exits 2. |
 | `RESTIC_PASSWORD` | The repository's password; required with `BACKUP_DIR`. Keep a copy off the server: without it the backups cannot be read. |
 
-The service itself also reads `ASSISTANT_DB`, `APP_VERSION`, `BACKTESTER_URL` and `ASSISTANT_WEB_DIST`; the image and compose file leave their defaults or set them. `asst` reads `ASST_TIMEZONE`, which `asst.sh` sets to the caller's time zone (UTC when empty or unknown).
+The service itself also reads `ASSISTANT_DB`, `APP_VERSION`, `BACKTESTER_URL` and `ASSISTANT_WEB_DIST`; the image and compose file leave their defaults or set them. `asst` reads `ASST_TIMEZONE`, which `asst.sh` sets to the caller's time zone (UTC when empty or unknown). `asst.sh` also sets `ASST_TARGET` to the target's name, which `asst eval` prints in its report.
 
 ## Backups
 

@@ -1,0 +1,11 @@
+{
+  "profile": {"language": "ru", "tone": "strict", "detail": "detailed"},
+  "strategies": ["sample_ma_cross/eurusd_h1"],
+  "turns": [
+    {
+      "message": "Прогони, пожалуйста, бэктест стратегии sample_ma_cross/eurusd_h1 за 2025 год, с 2025-01-01 по 2025-12-31, и расскажи, как она отработала.",
+      "checks": {"calls": ["run_backtest", "get_run_summary"], "links": true}
+    },
+    {"message": "Какой у неё винрейт и какая максимальная просадка?"}
+  ]
+}

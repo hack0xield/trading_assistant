@@ -2,7 +2,8 @@
 # ./asst.sh <target> <asst arguments…>: runs `asst` in the target's running `assistant` service,
 # against its store, and exits with asst's exit code (A0-skeleton AC-30, AC-32). The arguments are
 # passed on as they are, never through a shell. ASST_TIMEZONE carries this machine's time zone,
-# in which `asst` shows times (A0-account-source AC-12).
+# in which `asst` shows times (A0-account-source AC-12); ASST_TARGET carries the target, which
+# `asst eval` names in its report (A1-evals AC-22).
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=deploy/lib.sh
@@ -40,5 +41,5 @@ zone=$(machine_zone)
 tty=()
 [[ -t 0 && -t 1 ]] || tty=(-T)
 code=0
-dc exec ${tty[@]+"${tty[@]}"} -e "ASST_TIMEZONE=$zone" assistant asst "$@" || code=$?
+dc exec ${tty[@]+"${tty[@]}"} -e "ASST_TIMEZONE=$zone" -e "ASST_TARGET=$TARGET" assistant asst "$@" || code=$?
 exit "$code"

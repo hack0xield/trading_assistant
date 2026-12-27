@@ -32,6 +32,10 @@ class Settings:
     myfxbook_password: str = field(default="", repr=False)
     display_zone: str = ""  # the caller's zone, which `asst.sh` passes in (AC-12)
     trader_monthly_budget_usd: str = ""
+    # The tone judge of `asst eval` (`A1-evals` AC-20); the service starts without them
+    eval_judge_provider: str = "openrouter"
+    eval_judge_model: str = ""
+    target: str = ""  # `local` or `server`, which `asst.sh` passes in (`A1-evals` AC-22)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -50,6 +54,9 @@ class Settings:
             myfxbook_password=env.get("MYFXBOOK_PASSWORD") or "",
             display_zone=env.get("ASST_TIMEZONE") or "",
             trader_monthly_budget_usd=env.get("TRADER_MONTHLY_BUDGET_USD") or "",
+            eval_judge_provider=env.get("EVAL_JUDGE_PROVIDER") or "openrouter",
+            eval_judge_model=env.get("EVAL_JUDGE_MODEL") or "",
+            target=env.get("ASST_TARGET") or "",
         )
 
     @property

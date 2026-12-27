@@ -90,7 +90,7 @@ from assistant.domain.chats import (
     judge_summary,
 )
 from assistant.domain.marks import Mark, MarkState, returned_jobs
-from assistant.domain.traders import ModelChoice, Profile
+from assistant.domain.traders import EVAL_TRADER, ModelChoice, Profile
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, Tokens, UsageEntry, cost
 
 log = logging.getLogger("assistant.chat")
@@ -361,6 +361,14 @@ def mark_info(mark: Mark, state: MarkState | None = None) -> MarkInfo:
     }
 
 
+def _purpose(trader_id: str, purpose: str) -> str:
+    """Every call in the eval trader's chats has purpose `eval`, whatever route started the
+    reply, so no budget stops it (`A1-evals` AC-10). An unknown purpose stays, to be refused."""
+    if trader_id == EVAL_TRADER and purpose in tuple(Purpose):
+        return Purpose.EVAL
+    return purpose
+
+
 @dataclass
 class _Call:
     id: str
@@ -458,6 +466,7 @@ class ChatService:
         of purpose `chat` is refused while the budget is used up, with nothing stored
         (`A1-runtime-limits` AC-9)."""
         check_text(text)
+        purpose = _purpose(trader_id, purpose)
         choice = self._choice(trader_id, choice)
         if chat_id is not None:
             self._open_chat(trader_id, chat_id)
@@ -492,6 +501,7 @@ class ChatService:
         The marks the old reply made are cancelled. A wake-up is made again with what woke it
         and its mark's model and effort, not `choice` (`A1-autonomous-analysis` AC-17,
         AC-29)."""
+        purpose = _purpose(trader_id, purpose)
         old = self.store.message(trader_id, chat_id, reply_id)
         if old is None or old.role != "assistant":
             raise ChatError("not_found")
@@ -601,7 +611,7 @@ class ChatService:
             return
         trader_id, chat_id, now = mark.trader_id, mark.chat_id, self.clock()
         budget = self._budget(trader_id, now)
-        if budget.used_up:  # AC-18
+        if budget.used_up and trader_id != EVAL_TRADER:  # AC-18; `A1-evals` AC-10
             if self._end_mark(mark, "budget"):
                 log.info(
                     "mark ended by the budget trader=%s chat=%s mark=%s jobs=%s",
@@ -749,6 +759,7 @@ class ChatService:
         task = asyncio.current_task()
         if task is not None:
             self._tasks[reply_id] = task
+        purpose = _purpose(reply.trader_id, purpose)
         status: Status = "failed"
         try:
             status = await self._write(reply, purpose)
@@ -1475,6 +1486,8 @@ class ChatService:
         choice: ModelChoice,
         parts: Sequence[Part] = (),
     ) -> Message:
+        if trader_id == EVAL_TRADER:  # the default, also for its marks (`A1-settings` AC-28)
+            choice = self.catalogue.resolve(None)
         message = Message(self.new_id(), chat_id, "assistant", list(parts), "writing", now)
         self.store.add_message(trader_id, message)
         reply = _Reply(trader_id, chat_id, message, choice, list(parts))

@@ -4,6 +4,7 @@
 - Stage: `A1.5` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its analysis part (AC-24).
 - Sources: founder's direction and interview (2026-12-26: end-to-end analysis, and finding the best strategy config on its own; 2026-12-27: the round-2 design gaps, every **[P]** answer taken); `roadmap-assistant.md` A1.5; BIZ-3.5, BIZ-6.2, BIZ-9.1; BTS-1.13, BTS-1.24, BTS-1.40; ARCH-5.2, ARCH-5.3, ARCH-7.3; `assistant/main-spec` 2.2, 2.4, 2.5, 4.5.1, 4.5.4, 4.6.4, D-6, D-13; `A0-runtime` AC-16, AC-19, AC-25, AC-31, AC-46, 7.2, 9.2; `A1-settings` AC-14, AC-28; `A1-chat-restyle` 3.2; `A1-backtests-in-chat` AC-1, AC-3, AC-6, AC-9, AC-12, AC-13, AC-19, AC-20, AC-23, AC-26, AC-36, AC-38, D-2, D-6; `A1-runtime-limits` AC-1, AC-8, AC-9, AC-10, AC-14, AC-22, D-1; `assistant/web/DESIGN.md` (Code execution, A wake-up reply, Waiting cue, Notices in the thread; artboards CodeRunStates, WakeUp, WakeUpPhone, NoticeStates, SearchReportStates; chat design round 2, approved 2026-12-26); Anthropic docs "Code execution tool", "Programmatic tool calling" and "Pricing" (read 2026-12-26, rechecked 2026-12-27)
 - Supersedes: —
+- Changed later: A1-evals (2026-12-27, after this spec was done): AC-10, AC-18, 7.1
 
 ## 1. Problem and motivation
 
@@ -52,7 +53,7 @@
 
 - **AC-8** WHEN the service builds a model request for a chat reply, it shall offer the model a tool that marks one or more of the trader's job IDs, with a note, so that the model is called again in that chat when all of them have ended.
 - **AC-9** IF a mark names a job that does not exist, or whose requester is not the logged-in trader and that no tool call in this chat returned, THEN the tool call shall fail with an error that names the job, and the service shall store no mark.
-- **AC-10** WHEN every job of a mark has ended (`done`, `failed` or `cancelled`), the service shall start one model turn in the mark's chat, of purpose `chat`, whose request holds the mark's note and each job's final status, run ID, link and error. (covers `BIZ-9.1`, `BTS-1.13`)
+- **AC-10** WHEN every job of a mark has ended (`done`, `failed` or `cancelled`), the service shall start one model turn in the mark's chat, of purpose `chat`, whose request holds the mark's note and each job's final status, run ID, link and error. (covers `BIZ-9.1`, `BTS-1.13`) *Changed after this spec was done, by A1-evals AC-10, 2026-12-27: in the eval test trader `eval-a`'s chats the wake-up turn has purpose `eval`.*
 - **AC-11** IF a mark names a job that has already ended, THEN the service shall count it as ended at once.
 - **AC-12** The service shall make a wake-up turn with the model and effort of the trader's message whose reply, or whose chain of wake-up turns, made the mark.
 - **AC-13** WHEN a wake-up turn writes its reply, the chat app shall show it as a reply the assistant went on with by itself, with its time and no trader message before it, live in the open chat and marked unread otherwise (`A0-runtime` AC-25).
@@ -60,7 +61,7 @@
 - **AC-15** IF 50 **[P]** wake-up turns in a row have started in a chat with no message from the trader between them, THEN the service shall start no further wake-up turn there, cancel the chat's waiting marks, and add a notice that the assistant has paused and waits for the trader.
 - **AC-16** WHEN the trader stops a reply in a chat (`A0-runtime` AC-19), a wake-up reply included, the service shall cancel every waiting mark of that chat.
 - **AC-17** WHEN the trader retries a reply (`A0-runtime` AC-46), the service shall cancel the waiting marks that the replaced reply made.
-- **AC-18** WHILE the trader's monthly budget is used up (`A1-runtime-limits` AC-9), WHEN a mark's jobs have all ended, the service shall start no wake-up turn, end the mark, and add a notice to the chat that says its jobs ended while the monthly budget is used up, with the spend, the budget and the moment it resets (`A1-runtime-limits` AC-9), and that the assistant goes on when the trader writes.
+- **AC-18** WHILE the trader's monthly budget is used up (`A1-runtime-limits` AC-9), WHEN a mark's jobs have all ended, the service shall start no wake-up turn, end the mark, and add a notice to the chat that says its jobs ended while the monthly budget is used up, with the spend, the budget and the moment it resets (`A1-runtime-limits` AC-9), and that the assistant goes on when the trader writes. *Changed after this spec was done, by A1-evals AC-10, 2026-12-27: the used-up budget does not end a mark in `eval-a`'s chats; its wake-up turn runs.*
 - **AC-19** The service shall keep waiting marks across restarts and redeploys, and count a job that ended while it was down as ended once its `job.finished` event is handled (`A1-backtests-in-chat` AC-20).
 
 - **AC-25** WHEN the chat app shows a wake-up reply, it shall show first in that reply a part, collapsed at first, that opens to the mark's note as plain text and each job the mark waited for with its final status and its run ID or error, also after a reload.
@@ -99,7 +100,7 @@
 
 ## 7. Non-functional requirements
 
-- 7.1 Cost: a wake-up turn is model calls of purpose `chat`, counted in the budget (`A1-runtime-limits` AC-8); only code output enters the model's context, and results returned to code cost no tokens; container hours stay in Anthropic's free monthly hours (D-5).
+- 7.1 Cost: a wake-up turn is model calls of purpose `chat`, counted in the budget (`A1-runtime-limits` AC-8); only code output enters the model's context, and results returned to code cost no tokens; container hours stay in Anthropic's free monthly hours (D-5). *Changed after this spec was done, by A1-evals AC-10, 2026-12-27: in `eval-a`'s chats a wake-up turn's calls have purpose `eval`.*
 - 7.2 Security: code runs only in Anthropic's sandbox, which has no internet access, never on our server, so `A0-runtime` 9.2 holds; code reaches only the tools of AC-1, with the requester from the login session (`assistant/main-spec` 2.2); no tool reachable from code starts or stops a live or signal run (ARCH-5.2), and `cancel_job` from code cancels only the trader's own jobs (`A1-backtests-in-chat` AC-36).
 - 7.3 Data: Anthropic keeps code execution data for up to 30 days; only `backtester` data reaches the sandbox (D-4).
 - 7.4 Observability: log lines for each mark made, ended or cancelled (with what cancelled it) and each wake-up turn, with trader ID, chat ID and job IDs, and for each code run with trader ID, chat ID and duration; never the code, its output or the mark's note (`A0-runtime` 7.2).

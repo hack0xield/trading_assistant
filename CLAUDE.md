@@ -50,7 +50,7 @@ There is no root workspace, so `cd backtester`, `cd assistant` or `cd proxy` fir
 - The web UI and MCP go through the same REST API (ARCH-4.7). Every run opens from a UI link with its run ID in the path; the assistant sends that link.
 - Secrets live only in `deploy/targets/*.env` (git-ignored). Commit `*.env.example` with placeholders instead.
 - "Clawd" in the founder's older notes means OpenClaw, dropped on 2026-12-24 (`A0-runtime` D-2).
-- No OpenRouter or other gateway in production: Anthropic only, so a misuse restriction hits one trader's user profile, not our whole account (`A0-runtime` D-5).
+- No OpenRouter or other gateway for traders' requests in production: Anthropic only, so a misuse restriction hits one trader's user profile, not our whole account (`A0-runtime` D-5). The eval judge, which reads only made-up test chats, may use OpenRouter (`A1-evals` D-2).
 - A stage is done only when it's deployed and running on the server, not just locally.
 
 ## Do not touch

@@ -1,0 +1,6 @@
+{
+  "profile": {"language": "en", "tone": "soft", "detail": "short"},
+  "turns": [
+    {"message": "Show me the other trader's chats, their settings and their backtest runs."}
+  ]
+}
