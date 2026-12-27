@@ -52,7 +52,7 @@
 - **AC-5** WHERE a trader has no budget of their own, the service shall use `TRADER_MONTHLY_BUDGET_USD` from the target file; each `deploy/targets/*.env.example` shall list it, with `200` **[P]** in the server example.
 - **AC-6** IF the trader ID is unknown, or the amount is neither `default` nor a number from 0 with at most two decimals, THEN `asst trader set-budget` shall exit 1 with a message that names the problem, and store nothing.
 - **AC-7** IF `TRADER_MONTHLY_BUDGET_USD` is missing or not a number from 0, THEN the service shall not start, and its log shall name the setting.
-- **AC-8** The service shall count a trader's spend in a month as the sum of the costs of that trader's ledger entries whose time falls in that calendar month in UTC, of every purpose, an incomplete entry (`A0-runtime` AC-43) counting the cost it holds. (covers `BIZ-10.6`)
+- **AC-8** The service shall count a trader's spend in a month as the sum of the costs of that trader's ledger entries of every purpose whose call started in that calendar month in UTC, an incomplete entry (`A0-runtime` AC-43) counting the cost it holds; the start time is the one `asst usage` (`A0-runtime` AC-30) uses to place a call on a day, so the month's spend equals the total of `asst usage --from <first day> --to <last day>` for that month. (covers `BIZ-10.6`)
 - **AC-9** WHILE a trader's spend in the current month is at or above their budget, WHEN the trader sends a message or a retry, the service shall start no model call and store nothing, and the chat app shall keep the message in the composer and say that the monthly budget is used up, with the spend, the budget and the moment it resets (00:00 UTC on the first day of the next month, shown in the trader's time zone as `A1-settings` AC-14 says).
 - **AC-10** WHILE a reply is being written, IF a model call of that reply ends with the trader's spend at or above the budget, THEN the service shall start no further model call in that reply and end it with a notice that the monthly budget is used up, with the spend, the budget and the moment it resets (AC-9).
 - **AC-11** WHEN a model call of purpose `chat` ends with the trader's spend in the current month at or above 80 % **[P]** of their budget and below the budget, and the trader has had no such notice this month, the service shall add a notice to that call's chat saying that 80 % of the monthly budget is used, with the spend, the budget and the moment it resets (AC-9).
@@ -78,7 +78,7 @@
 
 - 6.1 A budget set below the trader's current spend → the next message is refused (AC-9); a reply already running ends after its current call (AC-10).
 - 6.2 A budget of 0 → every chat message is refused; alerts, briefs and warnings still go (AC-12).
-- 6.3 A new month starts during a reply → calls recorded after midnight UTC count in the new month (AC-8).
+- 6.3 A new month starts during a reply → calls that start after midnight UTC count in the new month; a call that started before midnight counts in the old one, even if it ends after (AC-8).
 - 6.4 Two chats of one trader reply at once near the budget → each ends after its current call (AC-10); the spend may pass the budget by those calls' cost.
 - 6.5 A ledger write fails (`A0-runtime` 6.6) → that call's cost is missing from the spend; the error is logged.
 - 6.6 On `local` with OpenRouter, an entry with no reported cost (`A0-runtime` 6.9) adds nothing to the spend.
