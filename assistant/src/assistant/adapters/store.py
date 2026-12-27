@@ -7,6 +7,7 @@ text of one width, so they compare as text; costs as decimal text.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
@@ -20,6 +21,8 @@ from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
+
+log = logging.getLogger("assistant.store")
 
 BUSY_TIMEOUT = 2.0  # seconds a write waits for another writer
 
@@ -252,6 +255,26 @@ class Store:
         except (sqlite3.Error, OSError):
             return False
         return True
+
+    @contextmanager
+    def held_open(self) -> Iterator[None]:
+        """Empties the write log, then holds one idle connection, which empties it again at the end.
+        A log that cannot be emptied, as when a backup reads it or the disk is full, is only warned
+        about.
+
+        When no connection is open, the next one re-reads the whole log and SQLite never starts it
+        over, so without this it grows with every write and slows every call. The connection must
+        stay idle: an open transaction on it would keep the log growing too."""
+        with closing(self._connect("rw")) as db:
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, False)
+            db.execute("SELECT count(*) FROM health_probe").fetchall()  # opens the log
+            try:
+                busy = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+                if busy:
+                    log.warning("the write log was not emptied: the database is in use")
+            except sqlite3.OperationalError as e:
+                log.warning("the write log was not emptied: %s", e)
+            yield
 
     # Traders, sessions and failed logins
 
@@ -715,8 +738,8 @@ class Store:
         uri = f"{self.path.resolve().as_uri()}?mode={mode}"
         db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)
         # A write then waits for no fsync and closing checkpoints nothing: 0.6 ms, not 7 to 17 ms
-        # on the event loop for each write of a streamed reply. WAL keeps the file consistent and
-        # checkpoints it as it grows; a power loss may undo the last commits.
+        # on the event loop for each write of a streamed reply. WAL keeps the file consistent; a
+        # power loss may undo the last commits. The service's `held_open` keeps the log small.
         db.execute("PRAGMA synchronous = NORMAL")
         db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
         return db

@@ -7,8 +7,6 @@ import asyncio
 import itertools
 import json
 import logging
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -153,15 +151,11 @@ def test_rl_ac1_a_reply_goes_on_past_20_tool_rounds(store: Store) -> None:
 
 
 @pytest.mark.slow
-def test_rl_ac2_a_reply_ends_at_500_tool_rounds_with_every_call_recorded(
-    store: Store, tmp_path: Path
-) -> None:
+def test_rl_ac2_a_reply_ends_at_500_tool_rounds_with_every_call_recorded(store: Store) -> None:
     model = ScriptedModel(*(time_round(f"tu_{i}") for i in range(501)))
     chats = service(store, model)
 
-    # An open connection: without one, each of the store's reads the whole write-ahead log again
-    with closing(sqlite3.connect(tmp_path / "assistant.sqlite3")) as held:
-        held.execute("SELECT count(*) FROM ledger").fetchall()
+    with store.held_open():  # as the service does
         sent = asyncio.run(reply(chats, "Loop"))
 
     message = store.message("ann", sent.chat.id, sent.reply.id)
