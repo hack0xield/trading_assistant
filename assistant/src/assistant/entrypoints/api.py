@@ -280,20 +280,21 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        tasks = [
-            asyncio.create_task(relay_notices(chats, notice_every)),
-            asyncio.create_task(feed.run()),
-            asyncio.create_task(
-                fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
-            ),
-        ]
-        try:
-            yield
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            await chats.shutdown()
+        with store.held_open():
+            tasks = [
+                asyncio.create_task(relay_notices(chats, notice_every)),
+                asyncio.create_task(feed.run()),
+                asyncio.create_task(
+                    fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
+                ),
+            ]
+            try:
+                yield
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await chats.shutdown()
 
     app = FastAPI(title="assistant", version=version, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)  # fmt: skip
