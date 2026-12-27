@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Check-only: changes no tracked file and needs no Docker, model key or network.
-# ./check.sh runs the fast tier; ./check.sh --full adds the tests marked slow. Tests marked
-# docker or paid run in neither.
+# ./check.sh runs the fast tier; ./check.sh --full adds the tests marked slow and the chat app's
+# browser tests (they build web/dist and need Playwright's Chromium). Tests marked docker or paid
+# run in neither.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export LC_ALL=C  # the host locale prints decimal commas
@@ -106,6 +107,7 @@ echo "ok   web $web_seconds s"
 if [[ $tier == full ]]; then
     check pytest-slow uv run --locked pytest -q -m "slow and not docker and not paid" --durations=0
     collect_durations
+    check e2e bash -c 'cd web && npm run --silent build && npm run --silent e2e -- --reporter=line'
 fi
 
 total=$(elapsed "$script_start")

@@ -12,6 +12,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
+    "e2e": "playwright test",
     "check": "biome ci . && tsc -p tsconfig.app.json --noEmit && vitest run",
     "design:screens": "node design/render.mjs"
   },

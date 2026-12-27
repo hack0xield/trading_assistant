@@ -4,11 +4,22 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
+import { Strip } from "#components/Strip";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#components/ui/sheet";
+import { Skeleton } from "#components/ui/skeleton";
 import { offsetIn } from "#lib/time";
 import { cn } from "#lib/utils";
-import { ApiError, keys, useChat, useChats, useLogout, useMe, useProfile } from "../../api/client";
+import {
+  ApiError,
+  keys,
+  loadFailure,
+  useChat,
+  useChats,
+  useLogout,
+  useMe,
+  useProfile,
+} from "../../api/client";
 import { type StreamState, useTraderEvents } from "../../api/events";
 import { SettingsPage } from "../settings/SettingsPage";
 import { Thread } from "../thread/Thread";
@@ -26,16 +37,20 @@ function Account({ stream, settings, onSelect }: AccountProps) {
   const me = useMe();
   const logout = useLogout();
   return (
-    <div className="flex flex-col gap-2 border-t p-2">
+    <div className="flex shrink-0 flex-col gap-2 border-t p-2">
       {stream === "reconnecting" && (
-        <p role="status" className="rounded-md bg-warning-bg px-2 py-1 text-warning">
-          ⚠ Disconnected, reconnecting…
-        </p>
+        <div role="status">
+          <Strip tone="warning" glyph="⚠">
+            Disconnected, reconnecting…
+          </Strip>
+        </div>
       )}
       {logout.isError && (
-        <p role="alert" className="rounded-md bg-error-bg px-2 py-1 text-error">
-          Could not log out. Try again.
-        </p>
+        <div role="alert">
+          <Strip tone="error" glyph="✕">
+            Could not log out. Try again.
+          </Strip>
+        </div>
       )}
       <div className="flex items-center gap-1">
         <span className="min-w-0 flex-1 truncate px-2 text-muted-foreground">
@@ -47,7 +62,7 @@ function Account({ stream, settings, onSelect }: AccountProps) {
           aria-current={settings ? "page" : undefined}
           className={cn(
             buttonVariants({ variant: "ghost" }),
-            "max-md:h-11",
+            "max-md:px-3",
             settings && "bg-surface-2",
           )}
         >
@@ -55,7 +70,7 @@ function Account({ stream, settings, onSelect }: AccountProps) {
         </Link>
         <Button
           variant="ghost"
-          className="max-md:h-11"
+          className="max-md:px-3"
           disabled={logout.isPending}
           onClick={() => logout.mutate()}
         >
@@ -66,13 +81,52 @@ function Account({ stream, settings, onSelect }: AccountProps) {
   );
 }
 
+/** A trader message and reply lines, in the shape of a chat that is loading. */
+function ChatSkeleton() {
+  return (
+    <div aria-busy="true" className="mx-auto flex w-full max-w-180 flex-col gap-3 py-6 max-md:px-3">
+      <Skeleton className="h-10 w-[55%] self-end" />
+      <Skeleton className="h-3.5 w-[30%]" />
+      <Skeleton className="h-3.5 w-[95%]" />
+      <Skeleton className="h-3.5 w-[88%]" />
+      <Skeleton className="h-3.5 w-[60%]" />
+    </div>
+  );
+}
+
+/** The same page for a chat that does not exist and for another trader's (`A0-runtime` AC-12). */
+function ChatNotFound({ onOpenList }: { onOpenList: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center">
+      <h2 className="type-title text-balance">This chat was not found</h2>
+      <p className="text-muted-foreground">The link may be wrong or cut off.</p>
+      <Link
+        to="/chats"
+        onClick={() => {
+          // Below 768 px the list is in the sheet; above it, the sidebar already shows it.
+          if (window.matchMedia?.("(max-width: 767px)").matches) onOpenList();
+        }}
+        className={cn(buttonVariants({ variant: "outline" }), "mt-1")}
+      >
+        Open your chats
+      </Link>
+    </div>
+  );
+}
+
 /** The open chat's thread; without an ID, the new chat's. */
-function ThreadSlot({ chatId }: { chatId: string | undefined }) {
+function ThreadSlot({
+  chatId,
+  onOpenList,
+}: {
+  chatId: string | undefined;
+  onOpenList: () => void;
+}) {
   const chat = useChat(chatId);
   const missing = chat.error instanceof ApiError && chat.error.status === 404;
   const zone = useProfile().data?.time_zone;
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
       {(chatId === undefined || chat.data) && (
         // On phones the header above holds the title, so this bar keeps only the times line,
         // as a quiet caption under it (AC-14).
@@ -84,7 +138,10 @@ function ThreadSlot({ chatId }: { chatId: string | undefined }) {
           )}
         >
           {chat.data && (
-            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold max-md:sr-only">
+            <h2
+              title={chat.data.title}
+              className="min-w-0 flex-1 truncate text-sm font-semibold max-md:sr-only"
+            >
               {chat.data.title}
             </h2>
           )}
@@ -95,11 +152,26 @@ function ThreadSlot({ chatId }: { chatId: string | undefined }) {
           )}
         </div>
       )}
-      {chat.isError && !chat.data && (
-        <p role="alert" className="m-auto p-4">
-          {missing ? "This chat was not found." : "Could not load the chat."}
-        </p>
-      )}
+      {chatId !== undefined && chat.isPending && <ChatSkeleton />}
+      {chat.isError &&
+        !chat.data &&
+        (missing ? (
+          <ChatNotFound onOpenList={onOpenList} />
+        ) : (
+          <div role="alert" className="mx-auto w-full max-w-180 py-5 max-md:px-3">
+            <Strip
+              tone="error"
+              glyph="✕"
+              action={
+                <Button variant="outline" onClick={() => void chat.refetch()}>
+                  Retry
+                </Button>
+              }
+            >
+              {loadFailure(chat.error, "Could not load the chat")}
+            </Strip>
+          </div>
+        ))}
       {(chatId === undefined || chat.data) && (
         <Thread key={chatId ?? "new"} chatId={chatId} chat={chat.data} />
       )}
@@ -124,22 +196,30 @@ export function ChatLayout({ settings = false }: { settings?: boolean }) {
 
   return (
     <div className="flex h-dvh flex-col md:flex-row">
-      <aside className="hidden w-65 shrink-0 flex-col border-r bg-surface md:flex">
-        <h1 className="px-4 pt-3 pb-1 text-base font-semibold">Trading Assistant</h1>
+      <aside className="hidden w-65 shrink-0 flex-col border-r bg-background md:flex">
+        <h1 className="flex h-12 shrink-0 items-center border-b px-4 text-sm font-semibold">
+          Trading Assistant
+        </h1>
         <ChatList chatId={chatId} />
         <Account stream={stream} settings={settings} />
       </aside>
       {/* The Settings page brings its own top bar. */}
       {!settings && (
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-surface px-2 md:hidden">
+        <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-surface pr-3 pl-1 md:hidden">
           <Sheet open={listOpen} onOpenChange={setListOpen}>
             <SheetTrigger render={<Button variant="ghost" className="size-11" />}>
-              <MenuIcon aria-hidden="true" />
+              <MenuIcon aria-hidden="true" className="size-4.5" />
               <span className="sr-only">Chat list</span>
             </SheetTrigger>
-            <SheetContent side="left" showCloseButton={false} className="gap-0 md:hidden">
-              <div className="flex items-center gap-2 pr-2 pl-4">
-                <SheetTitle className="flex-1">Trading Assistant</SheetTitle>
+            <SheetContent
+              side="left"
+              showCloseButton={false}
+              className="gap-0 bg-background text-[15px] leading-[1.4] data-[side=left]:w-80 data-[side=left]:border-r-0 md:hidden"
+            >
+              <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-1 pl-4">
+                <SheetTitle className="flex-1 text-[15px] font-semibold">
+                  Trading Assistant
+                </SheetTitle>
                 <Button variant="ghost" className="size-11" onClick={() => setListOpen(false)}>
                   <XIcon aria-hidden="true" />
                   <span className="sr-only">Close</span>
@@ -149,18 +229,23 @@ export function ChatLayout({ settings = false }: { settings?: boolean }) {
               <Account stream={stream} settings={settings} onSelect={() => setListOpen(false)} />
             </SheetContent>
           </Sheet>
-          <span className="min-w-0 flex-1 truncate font-semibold">
+          <span title={open?.title} className="min-w-0 flex-1 truncate text-[15px] font-semibold">
             {open?.title ?? "Trading Assistant"}
           </span>
           {stream === "reconnecting" && (
-            <span className="shrink-0 text-warning">⚠ Reconnecting…</span>
+            <span
+              role="status"
+              className="shrink-0 rounded-md bg-warning-bg px-2 py-0.5 text-sm text-warning"
+            >
+              ⚠ Reconnecting
+            </span>
           )}
         </header>
       )}
       {settings ? (
         <SettingsPage reconnecting={stream === "reconnecting"} />
       ) : (
-        <ThreadSlot chatId={chatId} />
+        <ThreadSlot chatId={chatId} onOpenList={() => setListOpen(true)} />
       )}
     </div>
   );

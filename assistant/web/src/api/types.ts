@@ -126,6 +126,8 @@ export type Message = {
   parts: Part[];
   status: MessageStatus;
   created_at: string;
+  /** The tool rounds of a reply that ended at their limit, else `null`. */
+  rounds?: number | null;
 };
 
 /** `GET /api/chats/{chat_id}`. */

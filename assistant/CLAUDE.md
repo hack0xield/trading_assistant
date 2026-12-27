@@ -12,7 +12,7 @@ Python 3.12 · uv · ruff · pytest · import-linter · FastAPI · SQLite · Doc
 - Test: `uv run pytest` · tests that need a Docker daemon: `uv run pytest -m docker` · the paid smoke test (spends money, needs `ANTHROPIC_API_KEY` in the shell): `uv run pytest -m paid`
 - Never pass a bare `-m "not slow"`: it replaces `addopts`' `-m "not docker and not paid"`. Write `-m "not slow and not docker and not paid"`.
 - Lint and format: `uv run ruff check --fix . && uv run ruff format . && uv run lint-imports`
-- All checks, check-only: `./check.sh` (fast tier, 30 s) or `./check.sh --full` (adds `slow`)
+- All checks, check-only: `./check.sh` (fast tier, 30 s) or `./check.sh --full` (adds `slow` and the Playwright browser tests, `npm run build && npm run e2e` in `web/`)
 - Chat app (`web/`): `npm run dev` (proxies `/api` to port 8000) · `npm run check` · `npm run build` · `npm run design:screens` (the design pictures)
 - Deploy and ops: `./deploy.sh`, `./status.sh`, `./logs.sh`, `./stop.sh`, `./backup.sh`, `./restore.sh`, `./asst.sh` with target `local` or `server`
 

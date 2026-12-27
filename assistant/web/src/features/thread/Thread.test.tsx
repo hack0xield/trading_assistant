@@ -148,7 +148,7 @@ test("rt_ac11_ rt_ac15_ rt_ac16_ shows the history as it was written", async () 
 
   expect(await screen.findByText("What time is it?")).toBeInTheDocument();
   const reply = screen.getByText("Friday").closest<HTMLElement>("[data-role=assistant]");
-  expect(reply).toHaveTextContent(/Thinking.*current_time ✓ finished.*It is Friday\./);
+  expect(reply).toHaveTextContent(/Thinking.*✓ current_time finished.*It is Friday\./);
   const [thinking, tool] = (reply as HTMLElement).querySelectorAll("details");
   expect(thinking).not.toHaveAttribute("open");
   expect(thinking).toHaveTextContent("I need the clock.");
@@ -171,9 +171,9 @@ test("rt_ac14_ rt_ac16_ rt_ac48_ rejoins a reply being written and shows it to i
   expect(await screen.findByText("It is")).toBeInTheDocument();
 
   emit(source, { ...toolPart, status: "running", result: null });
-  expect(screen.getByText("… running")).toBeInTheDocument();
+  expect(screen.getByText("running")).toBeInTheDocument();
   emit(source, toolPart);
-  expect(screen.getByText("✓ finished")).toBeInTheDocument();
+  expect(screen.getByText("finished")).toBeInTheDocument();
   emit(source, { type: "text", delta: "Fri" });
   emit(source, { type: "text", delta: "day." });
   expect(screen.getByText("Friday.")).toBeInTheDocument();
@@ -191,7 +191,7 @@ test("rt_ac14_ rt_ac16_ rt_ac48_ rejoins a reply being written and shows it to i
   expect(source.closed).toBe(true);
   expect(await screen.findByRole("button", { name: "Send" })).toBeInTheDocument();
   expect(screen.getByText("Friday.")).toBeInTheDocument();
-  expect(screen.queryByText("Writing…")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Writing…/)).not.toBeInTheDocument();
 });
 
 test("rt_ac48_ opens the reply's stream again when it closes without an end", async () => {
@@ -221,17 +221,17 @@ test("rt_ac18_ locks the composer and offers stop while a reply is written", asy
   await vi.waitFor(() => expect(posted()).toEqual([["/api/chats/b/replies/r/stop", undefined]]));
 });
 
-test("rt_ac21_ refuses an empty or too long message with the reason, and sends nothing", async () => {
+test("rt_ac21_ does not send an empty or too long message, and says how far over it is", async () => {
   const { posted } = open([]);
   await input();
 
-  await type("   ");
-  send();
-  expect(screen.getByRole("alert")).toHaveTextContent("Write a message first.");
+  const empty = await type("   ");
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  fireEvent.keyDown(empty, { key: "Enter" });
 
   const box = await type("x".repeat(20_001));
   fireEvent.keyDown(box, { key: "Enter" });
-  expect(screen.getByRole("alert")).toHaveTextContent("the limit is 20,000 characters");
+  expect(screen.getByRole("alert")).toHaveTextContent("1 character over the limit");
   expect(box.value).toHaveLength(20_001);
   expect(posted()).toEqual([]);
 });
@@ -247,7 +247,7 @@ test("rt_ac47_ says a reply is still being written and keeps the message", async
 
   send();
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("A reply is still being written.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("A reply is still being written");
   await opened("/replies/r/stream"); // the other tab's reply shows here
   expect((await input()).value).toBe("And gold?");
 });
@@ -328,15 +328,50 @@ test.each<[string, MessageStatus, string]>([
   ["marks a stopped reply", "stopped", "Stopped."],
   ["marks a cut-off reply", "cut_off", "output limit"],
   ["marks a refused reply", "refused", "The model ended this reply."],
-  ["rt_ac22_ marks a reply ended at the tool limit", "limit", "limit of 20 tool rounds"],
+  ["rt_ac22_ cr_ac19_ marks a reply ended at the tool limit", "limit", "limit of 20 tool rounds"],
   ["rt_ac23_ says to start a new chat", "too_long", "Start a new chat"],
 ])("%s", async (_name, status, words) => {
-  open([question, message("r", "assistant", [], status)]);
+  const ended = message("r", "assistant", [], status);
+  open([question, status === "limit" ? { ...ended, rounds: 20 } : ended]);
 
   await screen.findByText("What time is it?");
   const reply = document.querySelector("[data-role=assistant]");
   expect(reply).toHaveTextContent(words);
   expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+test("cr_ac18_ only the last reply's strip holds Retry", async () => {
+  open([
+    question,
+    message("r", "assistant", "Lost", "interrupted"),
+    message("q2", "user", "Again?"),
+    message("r2", "assistant", "Half", "interrupted"),
+  ]);
+
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getAllByText("Interrupted by a restart of the service.")).toHaveLength(2);
+  expect(retry.closest("[data-role]")).toHaveTextContent(/^Half/);
+});
+
+test.each([
+  ["a new chat", "/chats"],
+  ["an open chat with no messages", "/chats/b"],
+])("cr_ac25_ shows New chat and a line above the composer in %s", async (_name, path) => {
+  open([], {}, path);
+
+  const line = await screen.findByText(/^Ask about a strategy, a backtest or your trading day\./);
+  const heading = line.previousElementSibling;
+  expect(heading).toHaveTextContent("New chat");
+  expect(heading).toHaveClass("type-title");
+  expect(line).toHaveClass("text-muted-foreground");
+});
+
+test("cr_ac25_ a chat with messages shows none of it", async () => {
+  open([question]);
+
+  await screen.findByText("What time is it?");
+
+  expect(screen.queryByText(/^Ask about a strategy/)).not.toBeInTheDocument();
 });
 
 test("rt_ac25_ shows a notice that arrives in the open chat", async () => {
@@ -350,6 +385,17 @@ test("rt_ac25_ shows a notice that arrives in the open chat", async () => {
   });
 
   expect(await screen.findByText("Gold broke 1900.")).toBeInTheDocument();
+});
+
+test("cr_ac21_ shows the line above a message the service added, with no box", async () => {
+  open([question, message("n", "notice", "Gold broke 1900.")]);
+
+  const text = await screen.findByText("Gold broke 1900.");
+  const notice = text.closest<HTMLElement>("[data-role=notice]");
+  await vi.waitFor(() =>
+    expect(notice).toHaveTextContent(/^Sent by the assistant · 12:00Gold broke 1900\.$/),
+  );
+  expect(notice?.className).not.toMatch(/(^| )(border|bg-)/);
 });
 
 const resultCard = (status: CardJob["status"], more: Partial<CardJob> = {}): CardPart => ({

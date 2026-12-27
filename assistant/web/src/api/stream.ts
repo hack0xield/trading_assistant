@@ -14,7 +14,8 @@ type ReplyFrame =
   | { type: "thinking"; text: string }
   | Extract<Part, { type: "tool" }>
   | { type: "cards"; cards: CardPart[] }
-  | { type: "end"; status: MessageStatus };
+  // `rounds` only on a `limit` end (`A1-chat-restyle` AC-19)
+  | { type: "end"; status: MessageStatus; rounds?: number };
 
 function applyFrame(reply: Message, frame: Exclude<ReplyFrame, { type: "snapshot" }>): Message {
   if (frame.type === "cards") {
@@ -34,7 +35,7 @@ function applyFrame(reply: Message, frame: Exclude<ReplyFrame, { type: "snapshot
     if (at < 0) parts.push(frame);
     else parts[at] = frame;
   } else {
-    return { ...reply, status: frame.status };
+    return { ...reply, status: frame.status, rounds: frame.rounds ?? null };
   }
   return { ...reply, parts };
 }

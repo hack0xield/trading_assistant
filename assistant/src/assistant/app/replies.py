@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Hashable
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from assistant.domain.chats import CardPart, Chat, Message, Status
 
@@ -43,6 +43,14 @@ class CardsEvent(TypedDict):
 class EndEvent(TypedDict):
     type: Literal["end"]
     status: Status
+    rounds: NotRequired[int]  # of a `limit` reply (`A1-chat-restyle` AC-19)
+
+
+def end_event(status: Status, rounds: int | None) -> EndEvent:
+    event = EndEvent(type="end", status=status)
+    if rounds is not None:
+        event["rounds"] = rounds
+    return event
 
 
 ReplyEvent = TextEvent | ThinkingEvent | ToolEvent | CardsEvent | EndEvent
@@ -86,7 +94,7 @@ class Subscription:
     def ended(cls, message: Message) -> Subscription:
         """For a reply no longer being written: its stored message, then its end."""
         queue: asyncio.Queue[Any] = asyncio.Queue()
-        queue.put_nowait({"type": "end", "status": message.status})
+        queue.put_nowait(end_event(message.status, message.rounds))
         return cls(queue, lambda _: None, message)
 
     def __aiter__(self) -> Subscription:
@@ -152,8 +160,8 @@ class ReplyHub:
     def publish(self, reply_id: str, event: ReplyEvent) -> None:
         self._feed.publish(reply_id, event)
 
-    def end(self, reply_id: str, status: Status) -> None:
-        self._feed.publish(reply_id, EndEvent(type="end", status=status))
+    def end(self, reply_id: str, status: Status, rounds: int | None = None) -> None:
+        self._feed.publish(reply_id, end_event(status, rounds))
         self._snapshots.pop(reply_id, None)
 
     def subscribe(self, reply_id: str) -> Subscription | None:

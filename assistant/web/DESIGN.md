@@ -188,6 +188,7 @@ One card per backtest the assistant runs or reads, inside its reply; at most 560
 
 ## Known Gaps
 
+- The canvas places `Times in <zone> (UTC±hh:mm)` only on desktop. On phones it shows as a caption under the top bar (`A1-settings` AC-14, `A1-chat-restyle` D-3); where it belongs there is for the founder to settle on the canvas.
 - Not designed in round 1: a comparison card (`compare_runs`), a card for a live or signal run (`find_runs`, `list_live_runs`), plain-language labels beside tool names, a theme toggle, a Russian interface, the chat list's time of last activity, renaming and deleting chats (`A0-runtime` 3.8).
 - *Settled 2026-12-26: a card stays as its reply ended, and the report-back brings the final card (BIC D-3), as the canvas shows.*
 - What Language changes (replies, messages sent first, run links) is settled by `A1-settings` (BIC 3.1); its description on the canvas is a placeholder.
