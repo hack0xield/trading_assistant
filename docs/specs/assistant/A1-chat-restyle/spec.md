@@ -1,6 +1,6 @@
 # A1: chat restyle: block 1's screens to the approved chat design
 
-- Status: approved
+- Status: in progress
 - Stage: — (block 14 of `assistant/main-spec`; owns no stage item) — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec adds no part of it.
 - Sources: founder interview (2026-12-27; answer 2 changed, the rest **[P]** accepted); `assistant/main-spec` block 14, 8.2.1, D-11; `A1-backtests-in-chat` 3.2, D-1; `A0-runtime` AC-6, AC-7, AC-11, AC-15, AC-16, AC-18, AC-21, AC-22, AC-23, AC-24, AC-25, AC-39, AC-40, AC-46, AC-47, 6.2–6.4, D-9, 8.9; `A1-settings` AC-14; `A1-runtime-limits` AC-1, AC-2, AC-18 (draft); `assistant/web/DESIGN.md` (Layout, Message parts, States, Components, Do's and Don'ts; artboards Main, Login, LoginPhoneDark, Chat, ChatDark, ChatPhone, ChatPhoneDark, ChatPhoneList, ChatStates); skill `ui-design`; `assistant/INSIGHTS.md` 2026-12-26
 - Supersedes: — (changes `A0-runtime` D-9 and 8.9, D-1)
@@ -42,7 +42,7 @@ Sizes, tokens and type names below are those of `assistant/web/DESIGN.md`; "phon
 ### Sidebar, chat list and phone layout
 
 - **AC-4** WHILE the viewport is 768 px wide or more, the chat app shall show a 260 px sidebar on `background` holding, top to bottom, the app name in a 48 px row, a full-width outline New chat button, the chat list, and a foot with the trader ID (muted), a ghost Settings button and a ghost Log out button.
-- **AC-5** The chat list shall show each chat in a 32 px row (44 px on a phone) of 13 px text cut with an ellipsis, the open chat on `surface-2` at weight 500 with `aria-current`, and an unread chat at weight 600 followed by the `●` character, with "unread" for screen readers.
+- **AC-5** The chat list shall show each chat in a 32 px row (44 px on a phone) of 13 px text (15 px on a phone) cut with an ellipsis, the open chat on `surface-2` at weight 500 with `aria-current`, and an unread chat at weight 600 followed by the `●` character, with "unread" for screen readers.
 - **AC-6** WHILE the viewport is a phone, the chat app shall show one column under a 48 px top bar holding a 44 px `☰` button and the chat title, and `☰` shall open the chat list as a 320 px sheet from the left on `background`, with the sidebar's parts at 44 px.
 - **AC-7** WHEN any sheet of the chat app opens (the chat list, the model and effort picker), the chat app shall cover the page behind it with a 40 % black scrim with no blur.
 - **AC-8** WHILE the live connection is lost, the chat app shall show a warning strip `⚠ Disconnected, reconnecting…` in the sidebar foot, and on a phone `⚠ Reconnecting` in the top bar.
@@ -51,7 +51,7 @@ Sizes, tokens and type names below are those of `assistant/web/DESIGN.md`; "phon
 
 - **AC-9** The thread shall be a centred column at most 720 px wide on `surface`, with 24 px between messages (20 px on a phone) and 12 px sides on a phone, and the composer in the same column under it.
 - **AC-10** The chat app shall show the trader's message at the right on `surface-2` with radius 4, at most 80 % of the column wide, in prose type (14/1.55; 15/1.5 on a phone), with words longer than a line broken to fit.
-- **AC-11** The chat app shall show a reply across the column's full width in prose type, with no bubble, border or avatar, its parts in the order activity rows (thinking first, then each tool call in order), result cards, then the text.
+- **AC-11** The chat app shall show a reply across the column's full width in prose type, with no bubble, border or avatar, its activity rows (thinking first, then each tool call) and its text in the order they were written, and its result cards after the last activity row (`A0-runtime` AC-11).
 - **AC-12** WHERE a reply has a thinking summary, the chat app shall show it as one row, 28 px high (44 px on a phone) with no box: a chevron, the word Thinking in `foreground`, and a muted one-line preview of the start of the summary cut with an ellipsis; collapsed by default, and opened it shall show the whole summary (`A0-runtime` AC-15).
 - **AC-13** WHEN a reply calls a tool, the chat app shall show one row per call, 28 px high (44 px on a phone) with no box: a chevron, the state's glyph, the tool name in mono and the state word (`✓ finished`, `◌ running`, `✕ failed` in `error`); opened, it shall show Arguments then Result, each in mono 12 on `surface-2` with radius 4, indented 20 px, at most 240 px high and scrolling beyond that (`A0-runtime` AC-16).
 - **AC-14** WHILE a reply is being written, the chat app shall show its text growing with a block caret, followed by a muted `◌ Writing…` line.
