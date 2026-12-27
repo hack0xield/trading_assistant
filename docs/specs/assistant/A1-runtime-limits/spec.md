@@ -1,6 +1,6 @@
 # A1: runtime limits: a budget per trader, a high round ceiling and long chats
 
-- Status: draft
+- Status: approved
 - Stage: `A1.6` — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec meets its budget part (AC-20).
 - Sources: founder's direction and interview (2026-12-26: the assistant behaves like standard Claude, with as few limits as possible; 2026-12-27: all **[P]** answers accepted); `roadmap-assistant.md` A1.6; BIZ-1.7, BIZ-10.1, BIZ-10.6; ARCH-1.3, ARCH-7.1; `assistant/main-spec` 2.6, 2.8, 3.5.5, D-13; `A0-runtime` AC-18, AC-19, AC-22, AC-23, AC-25–AC-30, AC-43, 3.6, 3.8, D-7; `A1-settings` AC-14; `A1-chat-restyle` AC-19; `assistant/web/DESIGN.md` (How a reply ended, Notices in the thread, Compaction marker, Composer refusals; artboard NoticeStates; chat design round 2, approved 2026-12-26); Anthropic docs "Compaction overview" and "Compaction at a token threshold" (read 2026-12-26, rechecked 2026-12-27)
 - Supersedes: `A0-runtime` AC-22 (20 tool rounds), AC-23 (a chat too long for the context window), non-goals 3.6 (per-trader caps) and 3.8 (compaction), and D-7's "per-trader caps come later" (D-1, D-3)
