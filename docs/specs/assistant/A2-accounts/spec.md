@@ -49,7 +49,7 @@
 - **AC-35** IF the account given to `asst account remove` is not connected, THEN the CLI shall exit 1 with a message that names the account ID, and delete nothing.
 - **AC-6** IF the account is linked to another trader, THEN `asst account add` shall exit 1 with a message that names that trader, and change nothing (D-7).
 - **AC-7** WHEN the admin runs `asst account list`, each line shall also show the trader the account is linked to, or that it is not connected, and for a connected account that Myfxbook no longer holds, that Myfxbook no longer holds it. (covers `A2.1`)
-- **AC-8** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN `asst account add` and `asst account set-zone` shall exit 1 with a message that names the missing variable, while `asst account remove` still works (`A0-account-source` AC-2).
+- **AC-8** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN `asst account add` shall exit 1 with a message that names the missing variable, while `asst account set-zone` and `asst account remove`, which read and write only our store, still work (`A0-account-source` AC-2).
 - **AC-9** The `asst account` output shall show times in the caller's time zone with the UTC offset (`A0-account-source` AC-12), and broker times of an account without a zone as given, marked as not converted.
 
 ### Polling and storage
@@ -67,7 +67,8 @@
 - **AC-16** WHEN the model calls `get_account_state` without an account ID, the tool shall return the AC-15 answer for every account of the session's trader, or say that the trader has no connected account.
 - **AC-17** WHEN the model calls `get_account_trades` with an account ID and an optional day range, the tool shall return from our store one entry per closed trade (symbol, side, volume, open and close time, open and close price, profit, commission, swap) and per deposit or withdrawal (kind, time, amount) whose close time falls on those days, oldest first; without a range, the 30 days ending today. (covers `A2.1`, BIZ-8.2)
 - **AC-18** IF a `get_account_trades` range holds more than 200 entries **[P]**, THEN the tool shall return the oldest 200 and say the list was cut, with the close time of the last entry returned.
-- **AC-19** IF a `get_account_trades` range starts before the oldest entry stored for the account, THEN the tool shall say that entries from before that time may be missing, and name that time.
+- **AC-19** IF a `get_account_trades` range starts before the oldest entry stored for the account, and Myfxbook's first read of the account (at `asst account add`) returned its cap of 50 history entries, THEN the tool shall say that entries from before that time may be missing, and name that time.
+- **AC-38** IF Myfxbook's first read of the account (at `asst account add`) returned fewer than 50 history entries, THEN `get_account_trades` shall give no note that earlier entries may be missing, for any range, since the stored history is then the account's full history.
 - **AC-20** IF the session's trader has more than one account and `get_account_trades` gets no account ID, THEN the tool shall answer with an error that lists the trader's account IDs and names, and return no trades.
 - **AC-21** IF an account ID given to either tool is not an account of the session's trader, THEN the tool shall answer that no such account is connected, the same answer for an account of another trader as for one that doesn't exist. (covers BIZ-10.5)
 - **AC-22** The tools shall give a field Myfxbook did not provide as not provided, never as 0 or an estimate (`A0-account-source` AC-11; `assistant/main-spec` 2.4).
@@ -100,7 +101,7 @@
 
 - 6.1 Weekend or market closed → polls find no new update; nothing is stored (AC-13); the tools give the last state with Myfxbook's update time.
 - 6.2 Myfxbook down or refusing our login for hours → stored data stays and the tools give it with the last poll time (AC-15); health and status show why (AC-26, AC-27); the next successful poll catches up, within the 50-entry cap.
-- 6.3 More than 50 entries closed between two successful polls → the older ones are lost to us; the tool's AC-19 note covers only the start of stored history. Accepted: at 15-min polls this needs 50 trades in one outage.
+- 6.3 More than 50 entries closed between two successful polls → the older ones are lost to us; the tool's AC-19 note covers only the start of stored history, and only when the first read hit the 50-entry cap (AC-38). Accepted: at 15-min polls this needs 50 trades in one outage.
 - 6.4 Broker DST on US dates against an EU zone such as `Europe/Athens` → converted times an hour off for about 3 weeks a year; accepted (founder, 2026-12-28), stated in the facts (AC-29) and the guide (AC-33).
 - 6.5 Two trades equal in every field Myfxbook gives, to the minute (Myfxbook gives no ticket) → stored as one; accepted (founder, 2026-12-28).
 - 6.6 Myfxbook's update time moves back, or a state equal to the stored one comes with a new update time → stored as a new state (AC-11); harmless.
@@ -108,6 +109,8 @@
 - 6.8 A trader removed while accounts are linked → out of scope: no `asst trader remove` exists.
 - 6.9 A trade in the store that Myfxbook later shows changed (another profit or close price) → **[P]** the stored entry stays; the changed one is stored as a new entry. Not seen in the spike.
 - 6.10 Account names, symbols and comments with control characters → cleaned before storing and showing (9.1).
+- 6.11 An account with exactly 50 history entries at its first read → **[P]** the AC-19 note is given, since a full list of 50 can't be told from a capped one; harmless.
+- 6.12 A new account, such as a fresh prop challenge, read with fewer than 50 entries (the founder's MetaQuotes-Demo gave all 13, guide 4.1) → no note on any range (AC-38).
 
 ## 7. Non-functional requirements
 
@@ -121,7 +124,7 @@
 ## 8. Inputs (provenance)
 
 - 8.1 Myfxbook client, `asst account list` and `probe`, the target file variables — [reused: `A0-account-source` AC-1, AC-5–AC-16, D-5]
-- 8.2 Myfxbook API — [external: Myfxbook, per poll 1 accounts read plus 2 reads per connected account, every 15 min (96 polls a day), plus a login when the session expires; one read set per `asst account add`]
+- 8.2 Myfxbook API — [external: Myfxbook, per poll 1 accounts read, plus 2 reads (open positions, history) only for an account whose Myfxbook update time changed since its last stored state or that has no stored state yet, every 15 min (96 polls a day); about 6 update-driven read pairs a day per account at Myfxbook's ~4.5 h updates, about 94 % fewer requests than reading every account every poll; plus a login when the session expires; one read set per `asst account add`]
 - 8.3 Stored account data the tools answer from — [deterministic: `assistant`'s SQLite, filled by the poller]
 - 8.4 Login session and trader ID for the tools — [reused: `A0-runtime` D-3, `assistant/main-spec` 2.2]
 - 8.5 Source limits for the facts file — [deterministic: guide `docs/guides/account-source.md` sections 1 and 4, `A0-account-source` AC-19, AC-23, D-4]

@@ -41,7 +41,7 @@
 ### Source setting
 
 - **AC-1** The `assistant` target files shall take the Myfxbook login as `MYFXBOOK_EMAIL` and `MYFXBOOK_PASSWORD`, and both `.env.example` files shall list these two with empty values and no other account source variable. (covers `A0.4`)
-- **AC-2** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN only the `asst account` commands shall fail, each with exit 1, a message that names the missing variable and no request sent, while the `assistant` service deploys, starts and serves the chat as before. *Changed after this spec was done, by `A2-accounts` AC-8, AC-26, 2026-12-28: `asst account remove` still works without them, and the account poller stays idle, with health saying why.*
+- **AC-2** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN only the `asst account` commands shall fail, each with exit 1, a message that names the missing variable and no request sent, while the `assistant` service deploys, starts and serves the chat as before. *Changed after this spec was done, by `A2-accounts` AC-8, AC-26, 2026-12-28: `asst account set-zone` and `asst account remove` still work without them, and the account poller stays idle, with health saying why.*
 - AC-3 *Dropped 2026-12-25 by D-2: no source setting.*
 - AC-4 *Moved to AC-2.*
 
