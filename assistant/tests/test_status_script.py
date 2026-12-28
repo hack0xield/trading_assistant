@@ -1,5 +1,5 @@
 """`status.sh` against the fake `docker` (A0-skeleton AC-23, AC-24, AC-27, AC-28, AC-42, AC-43;
-`A0-calendar` AC-20, AC-21)."""
+`A0-calendar` AC-20, AC-21; `A2-accounts` AC-27, AC-37)."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,10 +23,10 @@ BACKUP_STARTED = "2026-07-07T10:02:11Z"  # 06:02:11 -04:00
 FETCHED = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 
 
-def health(calendar: str) -> str:
+def health(calendar: str, polled: str = '"2026-12-07T10:00:00.000Z"', error: str = "null") -> str:
     return (
         '{"status":"ok","version":"1a2b3c4","db":"ok","backtester":"unreachable",'
-        f'"calendar_fetched":{calendar}}}'
+        f'"calendar_fetched":{calendar},"accounts_polled":{polled},"accounts_poll_error":{error}}}'
     )
 
 
@@ -122,6 +122,7 @@ def test_ac23_prints_tag_state_health_start_time_and_disk(project: Path) -> None
         "assistant running healthy started 2026-12-07 05:02:11 -05:00",
         f"health: {HEALTH}",
         f"calendar: last fetch {in_new_york(FETCHED)}",
+        "accounts: last poll 2026-12-07 05:00:00 -05:00",
         "disk: volume assistant_db 4.2MB",
         "disk: / size 120G used 31G (27%) avail 84G",
     ]
@@ -235,6 +236,42 @@ def test_ac20_calendar_unknown_without_a_health_field(
         "WARNING calendar last fetch unknown",
     ]
     assert result.returncode == code  # AC-21: as without the calendar
+
+
+POLLED = '"2026-12-07T10:00:00.000Z"'
+LAST_POLL = "accounts: last poll 2026-12-07 05:00:00 -05:00"
+
+
+@pytest.mark.parametrize(
+    ("polled", "error", "lines"),
+    [
+        (
+            POLLED,
+            '"myfxbook_unavailable"',
+            [LAST_POLL, "WARNING accounts myfxbook_unavailable"],
+        ),
+        (
+            "null",
+            '"credentials_missing"',
+            ["accounts: none", "WARNING accounts credentials_missing"],
+        ),
+        ("null", "null", ["accounts: none", "WARNING accounts no poll yet"]),
+    ],
+)
+def test_ac27_ac37_account_poll_lines(
+    project: Path, polled: str, error: str, lines: list[str]
+) -> None:
+    body = health(f'"{FETCHED:%Y-%m-%dT%H:%M:%S}.000Z"', polled, error)
+    result, _ = status(project, scenario(backup=None, body=body))
+    found = result.stdout.splitlines()
+    assert [x for x in found if x.startswith(("accounts:", "WARNING accounts"))] == lines
+    assert result.returncode == 0  # AC-37
+
+
+def test_ac37_account_poll_unknown_without_a_health_field(project: Path) -> None:
+    result, _ = status(project, scenario(backup=None, body='{"status":"ok","db":"ok"}'))
+    assert "accounts: unknown\nWARNING accounts last poll unknown\n" in result.stdout
+    assert result.returncode == 0  # AC-37
 
 
 def test_no_backup_lines_without_backup_dir(project: Path) -> None:

@@ -35,8 +35,12 @@ from assistant.app.ports import Backtester, Model
 from assistant.app.profiles import ProfileError
 from assistant.app.report_backs import ReportBacks
 from assistant.app.tools import TOOLS, backtester_tools
+from assistant.domain.accounts import AccountPoll
 from assistant.domain.passwords import Scrypt
 from assistant.domain.usage import ModelInfo, NotOffered, parse_models
+from assistant.entrypoints.account_poll import MakeSource as MakeAccountSource
+from assistant.entrypoints.account_poll import build_source as build_account_source
+from assistant.entrypoints.account_poll import poll_forever
 from assistant.entrypoints.auth import (
     ApiError,
     OriginCheck,
@@ -111,6 +115,15 @@ def _event_cursor(store: Store) -> int | None:
         return store.event_cursor()
     except StoreError:
         return None
+
+
+def _account_poll(store: Store) -> AccountPoll:
+    """The last account poll (`A2-accounts` AC-26). Nothing when the store cannot be read,
+    which the health status says itself."""
+    try:
+        return store.account_poll()
+    except StoreError:
+        return AccountPoll(None, None)
 
 
 class RequestLog:
@@ -230,6 +243,8 @@ def create_app(
     backtester: Backtester | None = None,
     feed_every: float = 30.0,
     budget_default: Decimal | None = None,
+    make_accounts: MakeAccountSource | None = None,
+    accounts_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
@@ -293,6 +308,11 @@ def create_app(
                 asyncio.create_task(
                     fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
                 ),
+                asyncio.create_task(
+                    poll_forever(
+                        store, make_accounts or build_account_source, env, now, accounts_sleep
+                    )
+                ),
             ]
             try:
                 yield
@@ -330,11 +350,12 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        writable, answers, fetched, cursor = await asyncio.gather(
+        writable, answers, fetched, cursor, poll = await asyncio.gather(
             asyncio.to_thread(store.writable),
             reachable(backtester_url, backtester_transport),
             asyncio.to_thread(_calendar_fetched, store),
             asyncio.to_thread(_event_cursor, store),
+            asyncio.to_thread(_account_poll, store),
         )
         return JSONResponse(
             {
@@ -346,6 +367,8 @@ def create_app(
                 "event_cursor": cursor,
                 "events_read": None if feed.events_read is None else _utc_iso(feed.events_read),
                 "event_feed": "ok" if feed.reachable else "unreachable",
+                "accounts_polled": None if poll.polled is None else _utc_iso(poll.polled),
+                "accounts_poll_error": poll.error,
             },
             status_code=200 if writable else 503,
         )

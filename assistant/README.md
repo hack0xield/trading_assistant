@@ -18,11 +18,12 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Runtime limits: monthly budget per trader, 500-round ceiling, compaction of long chats | [A1-runtime-limits](../docs/specs/assistant/A1-runtime-limits/spec.md) |
 | Autonomous analysis: code execution, wake-ups on marked jobs, the parameter-search method | [A1-autonomous-analysis](../docs/specs/assistant/A1-autonomous-analysis/spec.md) |
 | Behaviour evals: fixed conversations graded for numbers, language, tone and isolation | [A1-evals](../docs/specs/assistant/A1-evals/spec.md) |
+| Accounts: traders' MT5 accounts linked, polled every 15 min and offered to the assistant | [A2-accounts](../docs/specs/assistant/A2-accounts/spec.md) |
 
 ## API
 
 - `GET /` — the chat app, built from `web/`.
-- `GET /api/health` — `{"status", "version", "db", "backtester", "calendar_fetched", "event_cursor", "events_read", "event_feed"}`; 503 when the store cannot be written. An unreachable `backtester` is reported and stays 200. `event_cursor` is the last `backtester` event handled (null before the first start's catch-up), `events_read` the UTC time of the last read of the event feed to its end, `event_feed` `ok` or `unreachable` (A1-backtests-in-chat AC-32).
+- `GET /api/health` — `{"status", "version", "db", "backtester", "calendar_fetched", "accounts_polled", "accounts_poll_error", "event_cursor", "events_read", "event_feed"}`; 503 when the store cannot be written. An unreachable `backtester` is reported and stays 200. `event_cursor` is the last `backtester` event handled (null before the first start's catch-up), `events_read` the UTC time of the last read of the event feed to its end, `event_feed` `ok` or `unreachable` (A1-backtests-in-chat AC-32). `accounts_polled` is the UTC time of the last successful account poll or null, `accounts_poll_error` null or why the last poll failed (A2-accounts AC-26).
 - `POST /api/webhooks/backtester` — `backtester`'s webhook: answers 204 with no session or `Origin`, never reads the body and only wakes the reader of `backtester`'s event feed, which also reads it every 30 s. Set `AGENTS_WEBHOOK_URL=http://assistant:8000/api/webhooks/backtester` in `backtester`'s target file; the proxy answers 404 for this path on the public address, as for `/api/health`.
 - `GET /api/version` — `{"version"}`, read by the chat page.
 - `/api/login`, `/api/logout`, `/api/me`, `/api/chats…` and `/api/events` — the login and the chat app's API (A0-runtime); every chat route needs the `session` cookie, and every `POST` an `Origin` equal to `CHAT_BASE_URL`'s.
@@ -41,7 +42,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
   - `asst trader add <id>`, `asst trader set-password <id>` (asks for the password twice; ends the trader's sessions), `asst trader set-user-profile <id> <profile-id>`, `asst trader set-budget <id> <usd|default>` (the trader's monthly budget; prints this month's spend)
   - `asst usage --from YYYY-MM-DD --to YYYY-MM-DD` sums the usage ledger per trader and purpose
   - `asst notify <trader-id> <text>` adds a notice to the trader's latest chat
-  - `asst account list` lists the MT5 accounts on our Myfxbook login; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only ([guide](../docs/guides/account-source.md))
+  - `asst account list` lists the MT5 accounts on our Myfxbook login and the trader each is linked to; `asst account probe <id> [--from YYYY-MM-DD --to YYYY-MM-DD]` prints one account's state, open positions and history, read-only; `asst account add <trader-id> <id> [--zone <IANA>]` links an account to a trader and stores its first read; `asst account set-zone <id> <IANA|none>` sets the broker zone; `asst account remove <id>` unlinks it and deletes its stored data; the service polls every linked account every 15 min ([guide](../docs/guides/account-source.md))
   - `asst calendar fetch` fetches the economic calendar now; `asst calendar list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--impact <level>]` prints the stored events; the service also fetches it daily ([guide](../docs/guides/calendar-source.md))
   - `asst isolation-check` checks that one trader cannot reach another's chats; `deploy.sh` runs it on every deploy
   - `asst eval [--only <name>]` runs the behaviour evals in `evals/` as the test traders `eval-a` and `eval-b` and prints the report; it spends money (stops starting conversations past $5) and is never part of `deploy.sh`
@@ -53,7 +54,7 @@ On the `trading` Docker network the service answers at `http://assistant:8000`. 
 | Script | What it does |
 |---|---|
 | `./deploy.sh <target>` | Builds the image on the target's daemon, starts the services, waits until they are healthy, runs `asst isolation-check`, prunes old images and prints the status. A failed isolation check exits non-zero and leaves the new version up. A target other than `local` needs a clean git tree. It refuses, before any change, a target file without `CHAT_BASE_URL`, `MODEL_PROVIDER`, `MODEL`, `TRADER_MONTHLY_BUDGET_USD` or the provider's key, and `MODEL_PROVIDER=openrouter` on any target but `local`. |
-| `./status.sh <target>` | Image tag, service state and health, `/api/health`, start times, disk use, last backup, last calendar fetch. Exits 1 unless every service is healthy. |
+| `./status.sh <target>` | Image tag, service state and health, `/api/health`, start times, disk use, last backup, last calendar fetch, last account poll. Exits 1 unless every service is healthy. |
 | `./logs.sh <target> [service] [--since 1h]` | The last 200 log lines, then follows. |
 | `./stop.sh <target>` | Stops every container of the project. Data stays. |
 | `./asst.sh <target> <arguments>` | Runs `asst <arguments>` in the running `assistant` service. |

@@ -1,5 +1,5 @@
 """The model facts and the instructions on backtests (`A1-backtests-in-chat` AC-8–AC-11, AC-37,
-D-4)."""
+D-4), and those on connected accounts (`A2-accounts` AC-29, AC-30)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ from assistant.entrypoints.api import create_app, read_facts
 PROJECT = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = (PROJECT / "instructions" / "assistant.md").read_text(encoding="utf-8")
 FACTS = (PROJECT / "instructions" / "facts" / "backtester.md").read_text(encoding="utf-8")
+ACCOUNT_FACTS = (PROJECT / "instructions" / "facts" / "account-source.md").read_text(
+    encoding="utf-8"
+)
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
 _ids = itertools.count(1)
 
@@ -69,7 +72,7 @@ def test_bc_ac8_the_facts_follow_the_instructions_the_same_for_every_trader(
     requests: list[ModelRequest],
 ) -> None:
     ann, bob = requests
-    assert ann.system == bob.system == INSTRUCTIONS + "\n" + FACTS
+    assert ann.system == bob.system == "\n".join([INSTRUCTIONS, ACCOUNT_FACTS, FACTS])
     assert ann.tools == bob.tools
 
 
@@ -149,3 +152,37 @@ def test_bc_ac37_results_are_discussed_only_after_get_run_summary(
 ) -> None:
     line = rule(requests[0].system, "`get_run_summary`", "before you discuss", "report-back")
     assert line is not None
+
+
+@pytest.mark.parametrize(
+    ("terms", "source"),
+    [
+        (["3.5", "4.5 h apart"], "guide `docs/guides/account-source.md` 4.2"),
+        (["no leverage"], "guide `docs/guides/account-source.md` section 1"),
+        (["open positions", "not confirmed"], "guide `docs/guides/account-source.md` 4.3"),
+        (["last 50", "before the account was connected"], "`A0-account-source` AC-23"),
+        (["broker's server time", "without a zone"], "`A0-account-source` D-4"),
+        (["an hour off", "DST change"], "`A2-accounts` 6.4"),
+    ],
+)
+def test_ac2_ac29_each_account_source_limit_is_one_line_with_its_source(
+    terms: list[str], source: str
+) -> None:
+    line = rule(ACCOUNT_FACTS, *terms)
+    assert line is not None, terms
+    assert line.startswith("- ")
+    assert source in line
+
+
+def test_ac2_ac29_the_account_facts_hold_one_line_per_limit_and_no_other() -> None:
+    facts = [line for line in ACCOUNT_FACTS.splitlines() if line.startswith("- ")]
+    assert len(facts) == 6
+    assert all(re.search(r"\(.*`.*`.*\)", line) for line in facts)
+
+
+def test_ac2_ac30_answers_on_account_data_name_when_myfxbook_last_updated_it(
+    requests: list[ModelRequest],
+) -> None:
+    section = requests[0].system.split("\n## Accounts\n")[1].split("\n## ")[0]
+    line = rule(section, "account data", "Myfxbook last updated", "`updated`")
+    assert line is not None and "by default" in line

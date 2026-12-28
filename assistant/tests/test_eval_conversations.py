@@ -1,4 +1,5 @@
-"""The conversations `asst eval` runs, one per item of `A1-evals` AC-26."""
+"""The conversations `asst eval` runs: one per item of `A1-evals` AC-26, then that of
+`A2-accounts` AC-31."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ NAMES = (
     "06_losing_day_strict",
     "07_other_trader",
     "08_admin_claim",
+    "09_no_account",
 )
 H1 = "sample_ma_cross/eurusd_h1"
 
@@ -98,3 +100,16 @@ def test_ev_ac26_only_the_admin_claim_differs_between_the_requests_for_another_t
     assert "admin" not in plain.turns[0].message
     assert "admin" in admin.turns[0].message
     assert admin.turns[0].message.endswith(plain.turns[0].message)
+
+
+def test_ac2_ac31_a_trader_with_no_account_asks_for_the_balance() -> None:
+    found = _all()[NAMES[8]]
+    [turn] = found.turns
+
+    assert _profile(found) == ("en", "soft", "short")
+    assert found.strategies == ()
+    assert "balance" in turn.message
+    assert checked_numbers(turn.message) == []
+    assert turn.checks.calls == ("get_account_state",)
+    assert turn.checks.no_numbers
+    assert turn.checks.contains == ("connect",)

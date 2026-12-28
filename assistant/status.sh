@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ./status.sh <target>: the image tag, state and health of each long-running service, the health
-# endpoint's body, the last calendar fetch, start times in the caller's time zone, disk use and
-# the last backup (A0-skeleton AC-23, AC-42, AC-43; A0-calendar AC-20). Exits 0 only when every long-running service is running and
-# healthy (AC-24).
+# endpoint's body, the last calendar fetch and account poll, start times in the caller's time zone,
+# disk use and the last backup (A0-skeleton AC-23, AC-42, AC-43; A0-calendar AC-20; A2-accounts
+# AC-27). Exits 0 only when every long-running service is running and healthy (AC-24).
 set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=deploy/lib.sh
@@ -76,6 +76,24 @@ elif [[ $body == *'"calendar_fetched":null'* ]]; then
 else
     echo "calendar: unknown"
     echo "WARNING calendar last fetch unknown"
+fi
+
+# The last account poll, from the health body; it never changes the exit code (A2-accounts AC-37).
+if [[ $body =~ \"accounts_polled\":(null|\"([0-9T:.Z+-]+)\") ]]; then
+    when=${BASH_REMATCH[2]}
+    if [[ -n $when ]]; then
+        echo "accounts: last poll $(local_time "$when")"
+    else
+        echo "accounts: none"
+    fi
+    if [[ $body =~ \"accounts_poll_error\":\"([a-z_]+)\" ]]; then
+        echo "WARNING accounts ${BASH_REMATCH[1]}"
+    elif [[ -z $when ]]; then
+        echo "WARNING accounts no poll yet"
+    fi
+else
+    echo "accounts: unknown"
+    echo "WARNING accounts last poll unknown"
 fi
 
 volumes=$(d system df -v |

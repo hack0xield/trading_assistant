@@ -13,6 +13,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 Side = Literal["buy", "sell"]
+HISTORY_CAP = 50  # Myfxbook returns at most its last 50 history entries (AC-23)
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,64 @@ class Transfer:
     kind: Literal["deposit", "withdrawal"] | None = None
     at: datetime | None = None
     amount: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class LinkedAccount:
+    """A Myfxbook account linked to one trader (`A2-accounts` D-7); `id` is Myfxbook's."""
+
+    id: str
+    trader_id: str
+    zone: str | None  # the broker's IANA zone (`A2-accounts` D-4)
+    login: str | None
+    broker: str | None
+    name: str | None
+    currency: str | None
+    held: bool  # Myfxbook still holds it
+    capped: bool  # its first read gave the cap of history entries (`A2-accounts` AC-19)
+    polled: datetime | None  # our last successful read
+
+
+@dataclass(frozen=True)
+class AccountState:
+    """What the account held at `updated`, Myfxbook's update time."""
+
+    updated: datetime
+    balance: Decimal | None
+    equity: Decimal | None
+    positions: tuple[Position, ...]
+
+
+@dataclass(frozen=True)
+class AccountRead:
+    """One read of an account; a `None` part was not read this time (`A2-accounts` 8.2)."""
+
+    account: SourceAccount
+    currency: str | None
+    state: AccountState | None
+    history: list[ClosedTrade | Transfer] | None
+
+
+@dataclass(frozen=True)
+class Added:
+    states: int
+    entries: int
+
+
+@dataclass(frozen=True)
+class Removed:
+    states: int
+    positions: int
+    trades: int
+    transfers: int
+
+
+@dataclass(frozen=True)
+class AccountPoll:
+    """The last successful poll of the accounts, and why the last one failed or did not run."""
+
+    polled: datetime | None
+    error: str | None
 
 
 def clean(text: str) -> str:

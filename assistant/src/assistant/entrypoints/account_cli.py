@@ -1,53 +1,49 @@
-"""`asst account list` and `asst account probe` (`A0-account-source`): read-only."""
+"""`asst account list` and `probe` (`A0-account-source`), and `add`, `set-zone` and `remove`,
+which keep the accounts linked to traders (`A2-accounts`). Myfxbook is only read."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from collections.abc import Callable
 from datetime import UTC, date, datetime, tzinfo
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, TextIO
+from typing import TextIO
 from zoneinfo import ZoneInfo
 
+from assistant.adapters.store import Store
 from assistant.app.accounts import (
+    AccountError,
     AccountSourceError,
     by_open_time,
+    check_link,
     closed_on,
+    connect_account,
     day_range,
     default_days,
 )
+from assistant.app.ports import StoreError
+from assistant.app.profiles import time_zones
 from assistant.domain.accounts import (
+    HISTORY_CAP,
     AccountInfo,
+    AccountRead,
     ClosedTrade,
+    LinkedAccount,
     Position,
     SourceAccount,
     Transfer,
     clean,
 )
+from assistant.entrypoints.account_poll import MakeSource, read_account
 from assistant.entrypoints.api import FILES
 from assistant.entrypoints.settings import Settings, SettingsError
-
-if TYPE_CHECKING:
-    from assistant.adapters.myfxbook import Myfxbook
 
 ZONES_FILE = FILES / "config" / "account-time-zones.json"
 NOT_PROVIDED = "not provided"
 SOURCE = "Myfxbook"
 KEY = "myfxbook"  # its key in `account-time-zones.json` (D-4)
-HISTORY_CAP = 50  # Myfxbook returns at most its last 50 history entries (AC-23)
-
-# Builds the Myfxbook client from the settings and Myfxbook's zone; tests pass a fake.
-MakeSource = Callable[[Settings, ZoneInfo | None], "Myfxbook"]
-
-
-def build_source(settings: Settings, zone: ZoneInfo | None) -> Myfxbook:
-    """Imported here: only the account commands need the client."""
-    from assistant.adapters.myfxbook import Myfxbook
-
-    return Myfxbook(settings.myfxbook_email, settings.myfxbook_password, zone)
 
 
 def load_zone(path: Path) -> ZoneInfo | None:
@@ -200,6 +196,119 @@ def _fail(message: str) -> int:
     return 1
 
 
+def _shown_zone(settings: Settings) -> tzinfo:
+    """An unknown or empty `ASST_TIMEZONE` shows UTC; the offset says which it is."""
+    return _zone(settings.display_zone) or UTC
+
+
+def _bad_zone(name: str) -> str:
+    return f"{clean(name)!r} is not an IANA time zone name"
+
+
+def _link_line(linked: LinkedAccount | None) -> str:
+    return "not connected" if linked is None else f"trader {linked.trader_id}"
+
+
+def _list_lines(held: list[SourceAccount], linked: list[LinkedAccount]) -> list[str]:
+    """What Myfxbook holds, or that it holds none (`A0-account-source` AC-6), then the
+    connected accounts it no longer holds (`A2-accounts` AC-7)."""
+    links = {account.id: account for account in linked}
+    lines = [f"{_account_line(a)}  {_link_line(links.pop(a.id, None))}" for a in held]
+    if not held:
+        lines.append(f"no account at {SOURCE} for our login")
+    lines += [
+        f"{_account_line(SourceAccount(a.id, a.login, a.broker, a.name))}  {_link_line(a)}  "
+        f"{SOURCE} no longer holds it"
+        for a in links.values()
+    ]
+    return lines
+
+
+def _added_lines(trader_id: str, read: AccountRead, entries: int, f: _Format) -> list[str]:
+    account, state = read.account, read.state
+    return [
+        f"connected account {_text(account.id)} to trader {trader_id}",
+        f"name {_text(account.name)}  login {_text(account.login)}  broker {_text(account.server)}",
+        f"balance: {f.money(state.balance if state else None)}",
+        f"equity: {f.money(state.equity if state else None)}",
+        f"updated: {f.time(state.updated if state else None)}",
+        f"history entries stored: {entries}",
+    ]
+
+
+def _add(args: argparse.Namespace, settings: Settings, make_source: MakeSource) -> list[str]:
+    """Everything that needs no request is checked first; nothing is linked unless every read
+    succeeded (`A2-accounts` AC-1, AC-2)."""
+    if args.zone is not None and args.zone not in time_zones():
+        raise AccountError(_bad_zone(args.zone))
+    store = Store.open(settings.db_path)
+    if store.trader(args.trader_id) is None:
+        raise AccountError(f"no trader {args.trader_id!r}")
+    settings.check_myfxbook()
+    check_link(store, args.trader_id, args.account_id)
+    source = make_source(settings, None)  # broker times are stored as given (D-4)
+    held = next((a for a in source.accounts() if a.id == args.account_id), None)
+    if held is None:
+        raise AccountError(f"{SOURCE} does not hold account {clean(args.account_id)}")
+    now = datetime.now(UTC)
+    read = read_account(source, held, None, now)
+    added = connect_account(store, args.trader_id, read, args.zone, now)
+    f = _Format(read.currency, _shown_zone(settings))
+    return _added_lines(args.trader_id, read, added.entries, f)
+
+
+def _set_zone(args: argparse.Namespace, settings: Settings) -> list[str]:
+    zone = None if args.zone == "none" else args.zone
+    if zone is not None and zone not in time_zones():
+        raise AccountError(_bad_zone(zone))
+    if not Store.open(settings.db_path).set_account_zone(args.account_id, zone):
+        raise AccountError(f"account {clean(args.account_id)} is not connected")
+    return [f"account {clean(args.account_id)}: broker zone {zone or 'none'}"]
+
+
+def _remove(args: argparse.Namespace, settings: Settings) -> list[str]:
+    removed = Store.open(settings.db_path).remove_account(args.account_id)
+    if removed is None:
+        raise AccountError(f"account {clean(args.account_id)} is not connected")
+    return [
+        f"removed account {clean(args.account_id)}: deleted {removed.states} states, "
+        f"{removed.positions} positions, {removed.trades} closed trades, "
+        f"{removed.transfers} transfers"
+    ]
+
+
+def _list(settings: Settings, make_source: MakeSource) -> list[str]:
+    settings.check_myfxbook()
+    held = make_source(settings, None).accounts()
+    return _list_lines(held, Store.open(settings.db_path).linked_accounts())
+
+
+def _probe(
+    args: argparse.Namespace, settings: Settings, make_source: MakeSource, today: date
+) -> list[str]:
+    last_day = args.last_day or today
+    first_day = args.first_day or default_days(args.last_day or today)[0]
+    if last_day < first_day:
+        raise AccountError("--to is before --from")
+    settings.check_myfxbook()
+    zone = load_zone(ZONES_FILE)
+    source = make_source(settings, zone)
+    start, end = day_range(first_day, last_day)
+    info = source.info(args.account_id)
+    positions = by_open_time(source.positions(args.account_id))
+    history = source.history(args.account_id, start, end)
+    return _probe_lines(
+        f"account {clean(args.account_id)} at {SOURCE}",
+        info,
+        positions,
+        closed_on(history, first_day, last_day),
+        (first_day, last_day),
+        _shown_zone(settings),
+        converted=zone is not None,
+        capped=len(history) >= HISTORY_CAP,
+    )
+
+
 def run(
     args: argparse.Namespace,
     settings: Settings,
@@ -207,43 +316,28 @@ def run(
     today: date,
     out: TextIO,
 ) -> int:
-    """`args.action` is `list` or `probe`. Nothing is printed to `out` unless every read
-    succeeded."""
-    probing = args.action == "probe"
-    account_id = clean(args.account_id) if probing else ""
-    if probing:
-        last_day = args.last_day or today
-        first_day = args.first_day or default_days(args.last_day or today)[0]
-        if last_day < first_day:
-            return _fail("--to is before --from")
+    """`args.action` is `list`, `probe`, `add`, `set-zone` or `remove`. Nothing is printed to
+    `out` unless all of it succeeded."""
     try:
-        settings.check_myfxbook()
-        zone = load_zone(ZONES_FILE) if probing else None
-    except SettingsError as e:
+        match args.action:
+            case "list":
+                lines = _list(settings, make_source)
+            case "probe":
+                lines = _probe(args, settings, make_source, today)
+            case "add":
+                lines = _add(args, settings, make_source)
+            case "set-zone":
+                lines = _set_zone(args, settings)
+            case "remove":
+                lines = _remove(args, settings)
+    except AccountError as e:
+        if not e.linked:
+            return _fail(e.message)
+        lines = [e.message]
+    except (SettingsError, StoreError) as e:
         return _fail(str(e))
-    source = make_source(settings, zone)
-    try:
-        if probing:
-            start, end = day_range(first_day, last_day)
-            info = source.info(args.account_id)
-            positions = by_open_time(source.positions(args.account_id))
-            history = source.history(args.account_id, start, end)
-            # An unknown or empty `ASST_TIMEZONE` shows UTC; the offset says which it is.
-            shown = _zone(settings.display_zone) or UTC
-            lines = _probe_lines(
-                f"account {account_id} at {SOURCE}",
-                info,
-                positions,
-                closed_on(history, first_day, last_day),
-                (first_day, last_day),
-                shown,
-                converted=zone is not None,
-                capped=len(history) >= HISTORY_CAP,
-            )
-        else:
-            lines = [_account_line(a) for a in source.accounts()]
-            lines = lines or [f"no account at {SOURCE} for our login"]
     except AccountSourceError as e:
+        account_id = clean(getattr(args, "account_id", ""))
         return _fail(_failure(account_id, e))
     print("\n".join(lines), file=out)
     return 0

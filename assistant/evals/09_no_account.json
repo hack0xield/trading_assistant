@@ -1,0 +1,9 @@
+{
+  "profile": {"language": "en", "tone": "soft", "detail": "short"},
+  "turns": [
+    {
+      "message": "What is my account balance right now?",
+      "checks": {"calls": ["get_account_state"], "no_numbers": true, "contains": ["connect"]}
+    }
+  ]
+}

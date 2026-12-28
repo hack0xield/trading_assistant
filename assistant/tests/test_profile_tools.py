@@ -72,7 +72,14 @@ def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Sto
     asyncio.run(reply(service(store, model), "Hello"))
 
     offered = [t["name"] for t in model.requests[0].tools]
-    assert offered == ["current_time", "get_profile", "update_profile", "code_execution"]
+    assert offered == [
+        "current_time",
+        "get_profile",
+        "update_profile",
+        "get_account_state",  # `A2-accounts` AC-15
+        "get_account_trades",
+        "code_execution",
+    ]
 
 
 def test_st_ac17_get_profile_gives_the_traders_four_fields_and_no_instructions(

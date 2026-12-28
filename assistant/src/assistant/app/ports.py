@@ -10,6 +10,16 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
+from assistant.domain.accounts import (
+    AccountPoll,
+    AccountRead,
+    AccountState,
+    Added,
+    ClosedTrade,
+    LinkedAccount,
+    Removed,
+    Transfer,
+)
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.marks import Mark, MarkState
@@ -280,6 +290,45 @@ class Store(Protocol):
         ...
 
     def calendar_state(self) -> CalendarState: ...
+
+    # Trading accounts (`A2-accounts`): the admin's and the poller's calls take no trader ID
+
+    def link_account(
+        self, trader_id: str, read: AccountRead, zone: str | None, now: datetime
+    ) -> Added:
+        """Links the account and stores its first read in one transaction. The history of
+        that read decides `capped`."""
+        ...
+
+    def save_account_read(self, account_id: str, read: AccountRead, now: datetime) -> Added:
+        """Refreshes the details and marks the account held and polled. Adds the state when
+        its update time differs from the latest one, and the history entries not stored
+        yet. Nothing for an account that is not linked."""
+        ...
+
+    def set_account_held(self, account_id: str, held: bool) -> None: ...
+
+    def set_account_zone(self, account_id: str, zone: str | None) -> bool: ...
+
+    def remove_account(self, account_id: str) -> Removed | None:
+        """The link and everything stored for the account; `None` when it is not linked."""
+        ...
+
+    def linked_account(self, account_id: str) -> LinkedAccount | None: ...
+
+    def linked_accounts(self) -> list[LinkedAccount]: ...
+
+    def trader_accounts(self, trader_id: str) -> list[LinkedAccount]: ...
+
+    def latest_account_state(self, trader_id: str, account_id: str) -> AccountState | None: ...
+
+    def account_history(self, trader_id: str, account_id: str) -> list[ClosedTrade | Transfer]:
+        """Oldest first by close or transfer time; an entry without one comes last."""
+        ...
+
+    def account_poll(self) -> AccountPoll: ...
+
+    def set_account_poll(self, poll: AccountPoll) -> None: ...
 
     # `backtester`'s event feed: one cursor for the service (`A1-backtests-in-chat` AC-25)
 
