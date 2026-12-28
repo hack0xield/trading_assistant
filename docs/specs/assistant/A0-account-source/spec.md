@@ -4,6 +4,7 @@
 - Stage: `A0.4`
 - Sources: founder's interview (2026-12-25); `roadmap-assistant.md` A0.4; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4; ARCH-3.1, ARCH-3.7, ARCH-3.8, ARCH-4.3, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 2, 2.4, 3.2.2, 3.2.3, 4.3.3, 4.7, 8.5.5, D-9, 7.3; `B0-data-sources` D-3, D-4 (spike pattern); `A0-skeleton` AC-23, AC-30 (`asst.sh`, time display); Myfxbook API pages, MetaApi docs, pricing page, terms and checkout (read 2026-12-25)
 - Supersedes: —
+- Changed later: `A2-accounts` (2026-12-28, after this spec was done): AC-2, AC-5
 
 ## 1. Problem and motivation
 
@@ -40,13 +41,13 @@
 ### Source setting
 
 - **AC-1** The `assistant` target files shall take the Myfxbook login as `MYFXBOOK_EMAIL` and `MYFXBOOK_PASSWORD`, and both `.env.example` files shall list these two with empty values and no other account source variable. (covers `A0.4`)
-- **AC-2** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN only the `asst account` commands shall fail, each with exit 1, a message that names the missing variable and no request sent, while the `assistant` service deploys, starts and serves the chat as before.
+- **AC-2** IF `MYFXBOOK_EMAIL` or `MYFXBOOK_PASSWORD` is empty or absent, THEN only the `asst account` commands shall fail, each with exit 1, a message that names the missing variable and no request sent, while the `assistant` service deploys, starts and serves the chat as before. *Changed after this spec was done, by `A2-accounts` AC-8, AC-26, 2026-12-28: `asst account remove` still works without them, and the account poller stays idle, with health saying why.*
 - AC-3 *Dropped 2026-12-25 by D-2: no source setting.*
 - AC-4 *Moved to AC-2.*
 
 ### `asst account list`
 
-- **AC-5** WHEN the admin runs `asst account list`, the CLI shall print one line per MT5 account Myfxbook holds for our login, with Myfxbook's account ID, the MT5 login, the server as Myfxbook gives it (the broker's name, such as `MetaQuotes` or `Admiral Markets`, not the MT5 server name; guide `docs/guides/account-source.md` section 1) and the account name, and exit 0. (covers `A0.4`)
+- **AC-5** WHEN the admin runs `asst account list`, the CLI shall print one line per MT5 account Myfxbook holds for our login, with Myfxbook's account ID, the MT5 login, the server as Myfxbook gives it (the broker's name, such as `MetaQuotes` or `Admiral Markets`, not the MT5 server name; guide `docs/guides/account-source.md` section 1) and the account name, and exit 0. (covers `A0.4`) *Changed after this spec was done, by `A2-accounts` AC-7, 2026-12-28: each line also shows the trader the account is linked to, or that it is not connected.*
 - **AC-6** IF Myfxbook holds no account for our login, THEN `asst account list` shall print a line saying so, naming Myfxbook, and exit 0.
 
 ### `asst account probe`
