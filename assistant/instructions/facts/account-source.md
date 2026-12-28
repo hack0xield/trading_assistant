@@ -8,3 +8,6 @@ The limits of the data on connected trading accounts, which comes from Myfxbook,
 - Of the history before the account was connected, at most the last 50 entries (closed trades, deposits, withdrawals) are known (`A0-account-source` AC-23).
 - Myfxbook gives trade and transfer times in the broker's server time, without a zone; they are converted to UTC only for an account whose broker zone is set (`A0-account-source` D-4).
 - A converted time may be an hour off near a DST change (`A2-accounts` 6.4).
+- Myfxbook gives a stop loss or take profit of 0 when none was set, shown as `none`; trades stored before discipline checks began have them as `not provided`, so for those a missing stop loss cannot be told apart (`A2-discipline` AC-39, AC-40).
+- Of a closed trade only the stop loss at its close is known, so one that was moved or removed while the trade was open cannot be seen (`A2-discipline` 6.1, 6.2).
+- Myfxbook gives no ticket, so an open position and its later closed trade are matched by symbol, side, volume, open time and open price; a position seen without a stop loss and its closed trade can each carry a `no_stop_loss` flag (`A2-discipline` 6.7).

@@ -9,14 +9,24 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from assistant.app.ports import CalendarState, ChatJob, StoreError
+from assistant.app.ports import (
+    CalendarState,
+    ChatJob,
+    PositionRow,
+    ReviewBatch,
+    StoredFlag,
+    StoreError,
+    TradeRow,
+)
 from assistant.domain.accounts import (
     HISTORY_CAP,
     AccountPoll,
@@ -32,7 +42,9 @@ from assistant.domain.accounts import (
 )
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
+from assistant.domain.discipline import Flag, Setting, StoredTrade, Subject
 from assistant.domain.marks import Mark, MarkJob, MarkState
+from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
@@ -152,9 +164,44 @@ TABLES = (
         trader_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT, at TEXT, amount TEXT)""",
     """CREATE UNIQUE INDEX IF NOT EXISTS account_transfers_once ON account_transfers (
         account_id, ifnull(kind, ''), ifnull(at, ''), ifnull(amount, ''))""",
+    # What one poll brought, to be reviewed (`A2-discipline` AC-17); `updated` is Myfxbook's
+    # update time of that read
+    """CREATE TABLE IF NOT EXISTS review_batches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, trader_id TEXT NOT NULL, account_id TEXT NOT NULL,
+        chat_id TEXT, state TEXT NOT NULL, kind TEXT, bundle TEXT, updated TEXT,
+        created_at TEXT NOT NULL)""",
+    # A trader's standing review chats (`A2-discipline` AC-28)
+    """CREATE TABLE IF NOT EXISTS review_chats (
+        trader_id TEXT NOT NULL, kind TEXT NOT NULL, chat_id TEXT NOT NULL,
+        PRIMARY KEY (trader_id, kind))""",
+    # The rules a trader changed (`A2-discipline` AC-18, AC-20)
+    """CREATE TABLE IF NOT EXISTS discipline_rules (
+        trader_id TEXT NOT NULL, rule TEXT NOT NULL, "on" INTEGER NOT NULL, threshold TEXT,
+        PRIMARY KEY (trader_id, rule))""",
+    # `subject` and `used` as JSON; `subject_key` tells subjects apart (`_subject_key`, AC-16)
+    """CREATE TABLE IF NOT EXISTS flags (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, rule TEXT NOT NULL,
+        severity TEXT NOT NULL, threshold TEXT, measured TEXT, subject TEXT NOT NULL,
+        subject_key TEXT NOT NULL, used TEXT NOT NULL, day TEXT, raised_at TEXT NOT NULL)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS flags_once ON flags (account_id, rule, subject_key)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS flags_once_a_day ON flags (account_id, rule, day)
+        WHERE rule IN ('daily_loss', 'overtrading')""",
+    # Days whose `overtrading` flag waits for a poll that brings a closed trade of that day
+    # (`A2-discipline` AC-11, spec 6.16)
+    """CREATE TABLE IF NOT EXISTS overtrading_due (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, day TEXT NOT NULL,
+        PRIMARY KEY (account_id, day))""",
     # The poller's own state, one row for the service, so no `trader_id`
     """CREATE TABLE IF NOT EXISTS account_poll (
         id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
+)
+
+# Columns added to a table after it was made: added on open where it lacks them
+ADDED_COLUMNS = (
+    ("account_trades", "stop_loss", "TEXT"),
+    ("account_trades", "take_profit", "TEXT"),
+    ("account_trades", "batch", "INTEGER"),
+    ("account_positions", "batch", "INTEGER"),
 )
 
 USAGE_COLUMNS = (
@@ -365,48 +412,73 @@ def _trade(row: sqlite3.Row) -> ClosedTrade:
         profit=_decimal(row["profit"]),
         commission=_decimal(row["commission"]),
         swap=_decimal(row["swap"]),
+        stop_loss=_decimal(row["stop_loss"]),
+        take_profit=_decimal(row["take_profit"]),
     )
 
 
-def _save_read(db: sqlite3.Connection, trader_id: str, account_id: str, read: AccountRead) -> Added:
-    """The state and the history of a read. Call it after a write, which holds the lock that
-    keeps another writer from adding the same state in between."""
+# The match key of `A2-discipline` AC-11
+def _key(p: Position) -> tuple:
+    return (p.symbol, p.side, p.volume, p.opened, p.open_price)
+
+
+def _save_read(
+    db: sqlite3.Connection,
+    trader_id: str,
+    account_id: str,
+    read: AccountRead,
+    review_at: datetime | None = None,
+) -> Added:
+    """The state and the history of a read; with `review_at`, also a review batch made then
+    for what is new in it. Call it after a write, which holds the lock that keeps another
+    writer from adding the same state in between."""
     states = entries = 0
+    new_positions: list[int] = []  # rowids
+    new_trades: list[int] = []
     key = (trader_id, account_id)
     state = read.state
     if state is not None:
         latest = db.execute(
-            "SELECT updated FROM account_states WHERE account_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id, updated FROM account_states WHERE account_id = ? ORDER BY id DESC LIMIT 1",
             (account_id,),
         ).fetchone()
         if latest is None or latest["updated"] != _text(state.updated):
             states = 1
+            shown: Counter[tuple] = Counter()  # equal positions each count
+            if latest is not None:
+                rows = db.execute(
+                    "SELECT * FROM account_positions WHERE state_id = ?", (latest["id"],)
+                )
+                shown = Counter(_key(_position(row)) for row in rows)
             state_id = db.execute(
                 "INSERT INTO account_states (trader_id, account_id, updated, balance, equity) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (*key, _text(state.updated), _amount(state.balance), _amount(state.equity)),
             ).lastrowid
-            db.executemany(
-                "INSERT INTO account_positions (state_id, trader_id, account_id, symbol, side, "
-                "volume, opened, open_price, stop_loss, take_profit, swap, profit) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
+            for position in state.positions:
+                position = replace(position, symbol=_cleaned(position.symbol))
+                rowid = db.execute(
+                    "INSERT INTO account_positions (state_id, trader_id, account_id, symbol, "
+                    "side, volume, opened, open_price, stop_loss, take_profit, swap, profit) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         state_id,
                         *key,
-                        _cleaned(p.symbol),
-                        p.side,
-                        _amount(p.volume),
-                        _given(p.opened),
-                        _amount(p.open_price),
-                        _amount(p.stop_loss),
-                        _amount(p.take_profit),
-                        _amount(p.swap),
-                        _amount(p.profit),
-                    )
-                    for p in state.positions
-                ],
-            )
+                        position.symbol,
+                        position.side,
+                        _amount(position.volume),
+                        _given(position.opened),
+                        _amount(position.open_price),
+                        _amount(position.stop_loss),
+                        _amount(position.take_profit),
+                        _amount(position.swap),
+                        _amount(position.profit),
+                    ),
+                ).lastrowid
+                if shown[_key(position)]:
+                    shown[_key(position)] -= 1
+                else:
+                    new_positions.append(rowid)
     for entry in read.history or []:
         if isinstance(entry, Transfer):
             entries += db.execute(
@@ -415,10 +487,10 @@ def _save_read(db: sqlite3.Connection, trader_id: str, account_id: str, read: Ac
                 (*key, entry.kind, _given(entry.at), _amount(entry.amount)),
             ).rowcount
         else:
-            entries += db.execute(
+            added = db.execute(
                 "INSERT OR IGNORE INTO account_trades (trader_id, account_id, symbol, side, "
-                "volume, opened, closed, open_price, close_price, profit, commission, swap) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "volume, opened, closed, open_price, close_price, profit, commission, swap, "
+                "stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     *key,
                     _cleaned(entry.symbol),
@@ -431,9 +503,137 @@ def _save_read(db: sqlite3.Connection, trader_id: str, account_id: str, read: Ac
                     _amount(entry.profit),
                     _amount(entry.commission),
                     _amount(entry.swap),
+                    _amount(entry.stop_loss),
+                    _amount(entry.take_profit),
                 ),
-            ).rowcount
-    return Added(states, entries)
+            )
+            if added.rowcount:
+                entries += 1
+                new_trades.append(added.lastrowid)
+    batch = None
+    if review_at is not None and (new_trades or new_positions):
+        batch = db.execute(
+            "INSERT INTO review_batches (trader_id, account_id, state, updated, created_at) "
+            "VALUES (?, ?, 'pending', ?, ?)",
+            (*key, None if state is None else _text(state.updated), _text(review_at)),
+        ).lastrowid
+        for table, rowids in (
+            ("account_trades", new_trades),
+            ("account_positions", new_positions),
+        ):
+            db.executemany(
+                f"UPDATE {table} SET batch = ? WHERE rowid = ?", [(batch, i) for i in rowids]
+            )
+    return Added(states, entries, batch)
+
+
+def _record(subject: Subject) -> dict[str, str | None]:
+    """A flag's trade or position, to be stored as JSON."""
+    closed = isinstance(subject, StoredTrade)
+    record = subject.trade if isinstance(subject, StoredTrade) else subject.position
+    values: dict[str, str | None] = {"kind": "trade" if closed else "position"}
+    for field in fields(record):
+        value = getattr(record, field.name)
+        if isinstance(value, datetime):
+            value = value.isoformat()
+        values[field.name] = None if value is None else str(value)
+    return values
+
+
+def _restored(values: dict[str, str | None]) -> ClosedTrade | Position:
+    kind = ClosedTrade if values.pop("kind") == "trade" else Position
+
+    def value(name: str, text: str | None) -> Any:
+        if name in ("symbol", "side"):
+            return text
+        return _moment(text) if name in ("opened", "closed") else _decimal(text)
+
+    return kind(**{name: value(name, text) for name, text in values.items()})
+
+
+def _subject_key(subject: Subject) -> str:
+    """What a flag is once per (`A2-discipline` AC-16). A closed trade: the stored trade, by
+    the columns of `account_trades_once` as stored, so two trades sharing the match key of
+    AC-11 (equal partial closes, spec 6.8) each get their flags and a batch is never told "no
+    rule was broken" for a trade that broke one (AC-23). A position: the match key of AC-11,
+    the same for `0.1` and `0.10`, so it is flagged once across states; apart from its closed
+    trade, which gets its own flags (spec 6.7); with its place among equal positions after the
+    first (`StoredPosition.nth`), so equal positions each get their flags."""
+    if isinstance(subject, StoredTrade):
+        t = subject.trade
+        return _json(
+            [
+                "trade", t.symbol, t.side, _amount(t.volume), _given(t.opened),
+                _given(t.closed), _amount(t.open_price), _amount(t.close_price),
+                _amount(t.profit), _amount(t.commission), _amount(t.swap),
+            ]
+        )  # fmt: skip
+    symbol, side, volume, opened, price = subject.key
+
+    def number(value: Decimal | None) -> str | None:
+        return None if value is None else f"{value.normalize():f}"
+
+    key = ["position", symbol, side, number(volume), _given(opened), number(price)]
+    return _json(key + [subject.nth] if subject.nth else key)
+
+
+def _batch(row: sqlite3.Row) -> ReviewBatch:
+    return ReviewBatch(
+        id=row["id"],
+        trader_id=row["trader_id"],
+        account_id=row["account_id"],
+        chat_id=row["chat_id"],
+        state=row["state"],
+        kind=row["kind"],
+        bundle=None if row["bundle"] is None else json.loads(row["bundle"]),
+        updated=_moment(row["updated"]),
+    )
+
+
+def _add_flags(
+    db: sqlite3.Connection,
+    trader_id: str,
+    account_id: str,
+    flags: Sequence[Flag],
+    now: datetime,
+) -> list[Flag]:
+    added = []
+    for flag in flags:
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO flags (trader_id, account_id, rule, severity, threshold, "
+            "measured, subject, subject_key, used, day, raised_at) "
+            "SELECT trader_id, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM accounts "
+            "WHERE trader_id = ? AND id = ?",
+            (
+                flag.rule,
+                flag.severity,
+                _amount(flag.threshold),
+                _amount(flag.measured),
+                _json(_record(flag.subject)),
+                _subject_key(flag.subject),
+                _json([_record(s) for s in flag.used]),
+                None if flag.day is None else flag.day.isoformat(),
+                _text(now),
+                trader_id,
+                account_id,
+            ),
+        ).rowcount
+        if inserted:
+            added.append(flag)
+    return added
+
+
+def _stored_flag(row: sqlite3.Row) -> StoredFlag:
+    return StoredFlag(
+        rule=row["rule"],
+        severity=row["severity"],
+        threshold=_decimal(row["threshold"]),
+        measured=_decimal(row["measured"]),
+        subject=_restored(json.loads(row["subject"])),
+        used=tuple(_restored(values) for values in json.loads(row["used"])),
+        day=None if row["day"] is None else date.fromisoformat(row["day"]),
+        raised_at=datetime.fromisoformat(row["raised_at"]),
+    )
 
 
 def _event(row: sqlite3.Row) -> CalendarEvent:
@@ -463,6 +663,10 @@ class Store:
                 with db:
                     for table in TABLES:
                         db.execute(table)
+                    for table, column, kind in ADDED_COLUMNS:
+                        columns = db.execute(f"PRAGMA table_info({table})").fetchall()
+                        if column not in [c[1] for c in columns]:
+                            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             store._probe()
         except (sqlite3.Error, OSError) as e:
             raise StoreError(f"cannot open the database {path}: {e}") from e
@@ -1052,7 +1256,7 @@ class Store:
             ).fetchall()
             if not linked:
                 return Added(0, 0)
-            return _save_read(db, linked[0]["trader_id"], account_id, read)
+            return _save_read(db, linked[0]["trader_id"], account_id, read, review_at=now)
 
     def set_account_held(self, account_id: str, held: bool) -> None:
         self._write("UPDATE accounts SET held = ? WHERE id = ?", (held, account_id))
@@ -1069,6 +1273,9 @@ class Store:
                 sql = f"DELETE FROM {table} WHERE account_id = ?"
                 return db.execute(sql, (account_id,)).rowcount
 
+            delete("flags")
+            delete("review_batches")
+            delete("overtrading_due")
             return Removed(
                 states=delete("account_states"),
                 positions=delete("account_positions"),
@@ -1124,6 +1331,186 @@ class Store:
             return at is None, at or datetime.min
 
         return sorted(entries, key=place)
+
+    def stored_trades(self, trader_id: str, account_id: str) -> list[TradeRow]:
+        rows = self._read(
+            "SELECT * FROM account_trades WHERE trader_id = ? AND account_id = ? ORDER BY rowid",
+            (trader_id, account_id),
+        )
+        return [TradeRow(_trade(row), row["batch"]) for row in rows]
+
+    def stored_positions(self, trader_id: str, account_id: str) -> list[PositionRow]:
+        rows = self._read(
+            "SELECT p.*, s.updated FROM account_positions AS p "
+            "JOIN account_states AS s ON s.id = p.state_id "
+            "WHERE p.trader_id = ? AND p.account_id = ? ORDER BY p.rowid",
+            (trader_id, account_id),
+        )
+        return [
+            PositionRow(_position(row), datetime.fromisoformat(row["updated"]), row["batch"])
+            for row in rows
+        ]
+
+    # The discipline rules and flags: each filters by the trader
+
+    def discipline_rules(self, trader_id: str) -> dict[str, Setting]:
+        rows = self._read(
+            'SELECT rule, "on", threshold FROM discipline_rules WHERE trader_id = ?', (trader_id,)
+        )
+        return {row["rule"]: Setting(bool(row["on"]), _decimal(row["threshold"])) for row in rows}
+
+    def set_discipline_rules(self, trader_id: str, settings: Mapping[str, Setting]) -> None:
+        with self._transaction() as db:
+            db.executemany(
+                'INSERT OR REPLACE INTO discipline_rules (trader_id, rule, "on", threshold) '
+                "VALUES (?, ?, ?, ?)",
+                [(trader_id, rule, s.on, _amount(s.threshold)) for rule, s in settings.items()],
+            )
+
+    def add_flags(
+        self, trader_id: str, account_id: str, flags: Sequence[Flag], now: datetime
+    ) -> list[Flag]:
+        with self._transaction() as db:
+            return _add_flags(db, trader_id, account_id, flags, now)
+
+    def flags(self, trader_id: str, account_id: str) -> list[StoredFlag]:
+        rows = self._read(
+            "SELECT * FROM flags WHERE trader_id = ? AND account_id = ? ORDER BY raised_at, rowid",
+            (trader_id, account_id),
+        )
+        return [_stored_flag(row) for row in rows]
+
+    # Review batches (`A2-discipline`)
+
+    def review_batches(self, state: str) -> list[ReviewBatch]:
+        rows = self._read("SELECT * FROM review_batches WHERE state = ? ORDER BY id", (state,))
+        return [_batch(row) for row in rows]
+
+    def review_batch(self, trader_id: str, batch_id: int) -> ReviewBatch | None:
+        rows = self._read(
+            "SELECT * FROM review_batches WHERE trader_id = ? AND id = ?", (trader_id, batch_id)
+        )
+        return _batch(rows[0]) if rows else None
+
+    def overtrading_due(self, trader_id: str, account_id: str) -> frozenset[date]:
+        rows = self._read(
+            "SELECT day FROM overtrading_due WHERE trader_id = ? AND account_id = ?",
+            (trader_id, account_id),
+        )
+        return frozenset(date.fromisoformat(row["day"]) for row in rows)
+
+    def save_checked_batch(
+        self,
+        trader_id: str,
+        batch_id: int,
+        flags: Sequence[Flag],
+        now: datetime,
+        describe: Callable[[list[Flag]], tuple[Kind, dict[str, Any]]],
+        *,
+        due: Collection[date],
+    ) -> bool:
+        key = (trader_id, batch_id)
+        with self._transaction() as db:
+            taken = db.execute(
+                "UPDATE review_batches SET state = 'checked' "
+                "WHERE trader_id = ? AND id = ? AND state = 'pending' RETURNING account_id",
+                key,
+            ).fetchall()
+            if not taken:
+                return False
+            account_id = taken[0]["account_id"]
+            added = _add_flags(db, trader_id, account_id, flags, now)
+            db.execute(
+                "DELETE FROM overtrading_due WHERE trader_id = ? AND account_id = ?",
+                (trader_id, account_id),
+            )
+            db.executemany(
+                "INSERT INTO overtrading_due (trader_id, account_id, day) VALUES (?, ?, ?)",
+                [(trader_id, account_id, day.isoformat()) for day in sorted(due)],
+            )
+            kind, bundle = describe(added)
+            db.execute(
+                "UPDATE review_batches SET kind = ?, bundle = ? WHERE trader_id = ? AND id = ?",
+                (kind, _json(bundle), *key),
+            )
+        return True
+
+    def add_checked_batch(
+        self,
+        trader_id: str,
+        chat_id: str,
+        kind: Kind,
+        bundle: dict[str, Any],
+        now: datetime,
+        account_id: str = "",
+    ) -> int:
+        with self._transaction() as db:
+            added = db.execute(
+                "INSERT INTO review_batches (trader_id, account_id, chat_id, state, kind, "
+                "bundle, created_at) VALUES (?, ?, ?, 'checked', ?, ?, ?)",
+                (trader_id, account_id, chat_id, kind, _json(bundle), _text(now)),
+            )
+            assert added.lastrowid is not None
+            return added.lastrowid
+
+    def review_chat(self, trader_id: str, chat_kind: ChatKind) -> str | None:
+        rows = self._read(
+            "SELECT c.id FROM review_chats AS r JOIN chats AS c "
+            "ON c.id = r.chat_id AND c.trader_id = r.trader_id "
+            "WHERE r.trader_id = ? AND r.kind = ?",
+            (trader_id, chat_kind),
+        )
+        return rows[0]["id"] if rows else None
+
+    def send_review(
+        self,
+        trader_id: str,
+        batch_id: int,
+        message: Message | None,
+        new_chat: tuple[ChatKind, str] | None = None,
+    ) -> bool:
+        with self._transaction() as db:
+            taken = db.execute(
+                "UPDATE review_batches SET state = 'sent' "
+                "WHERE trader_id = ? AND id = ? AND state = 'checked'",
+                (trader_id, batch_id),
+            ).rowcount
+            if not taken:
+                return False
+            if message is None:
+                return True
+            if new_chat is not None:
+                chat_kind, title = new_chat
+                db.execute(
+                    "INSERT INTO chats (id, trader_id, title, updated_at) VALUES (?, ?, ?, ?)",
+                    (message.chat_id, trader_id, title, _text(message.created_at)),
+                )
+                db.execute(
+                    "INSERT OR REPLACE INTO review_chats (trader_id, kind, chat_id) "
+                    "VALUES (?, ?, ?)",
+                    (trader_id, chat_kind, message.chat_id),
+                )
+            if not _add_message(db, trader_id, message):
+                db.rollback()
+                return False
+            db.execute(
+                "UPDATE chats SET unread = 1 WHERE trader_id = ? AND id = ?",
+                (trader_id, message.chat_id),
+            )
+        return True
+
+    def end_reply_with_notice(self, trader_id: str, reply: Message, notice: Message) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE messages SET parts = ?, status = ? "
+                "WHERE trader_id = ? AND chat_id = ? AND id = ?",
+                (_json(reply.parts), reply.status, trader_id, reply.chat_id, reply.id),
+            )
+            if _add_message(db, trader_id, notice):
+                db.execute(
+                    "UPDATE chats SET unread = 1 WHERE trader_id = ? AND id = ?",
+                    (trader_id, notice.chat_id),
+                )
 
     def account_poll(self) -> AccountPoll:
         rows = self._read("SELECT polled, error FROM account_poll", ())

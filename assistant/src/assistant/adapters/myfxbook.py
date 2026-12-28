@@ -84,8 +84,8 @@ class Myfxbook:
                 volume=_lots(raw.get("sizing")),
                 opened=self._time(raw.get("openTime")),
                 open_price=_price(raw.get("openPrice")),
-                stop_loss=_price(raw.get("sl")),
-                take_profit=_price(raw.get("tp")),
+                stop_loss=_decimal(raw.get("sl")),  # 0 is none (`A2-discipline` AC-39)
+                take_profit=_decimal(raw.get("tp")),
                 swap=_decimal(raw.get("swap")),
                 profit=_decimal(raw.get("profit")),
             )
@@ -121,6 +121,8 @@ class Myfxbook:
             profit=_decimal(raw.get("profit")),
             commission=_decimal(raw.get("commission")),
             swap=_decimal(raw.get("interest")),
+            stop_loss=_decimal(raw.get("sl")),
+            take_profit=_decimal(raw.get("tp")),
         )
 
     def _time(self, value: Any) -> datetime | None:

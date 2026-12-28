@@ -301,7 +301,7 @@ def test_ev_ac22_ac12_asst_eval_sets_up_the_run_from_the_target_settings(
     assert taken["folder"] == FILES / "evals"
     # The number check reads the assistant instructions, then each model facts file
     instructions = (FILES / "instructions" / "assistant.md").read_text(encoding="utf-8")
-    names = ("account-source.md", "backtester.md")  # name order
+    names = ("account-source.md", "backtester.md", "discipline.md")  # name order
     facts = [(FILES / "instructions" / "facts" / n).read_text(encoding="utf-8") for n in names]
     assert setup.system == "\n".join([instructions, *facts])
 

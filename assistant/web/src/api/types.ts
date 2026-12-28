@@ -142,6 +142,10 @@ export type WakeJob = {
 /** What woke the model, the first part of a wake-up reply (`A1-autonomous-analysis` AC-25). */
 export type WakePart = { type: "wake"; mark_id: string; note: string; jobs: WakeJob[] };
 
+/** What a review is about, the first part of a review reply (`A2-discipline` AC-24). The app
+ * draws nothing from the bundle. */
+export type ReviewPart = { type: "review"; batch_id: number; bundle: Record<string, unknown> };
+
 /** Why the assistant no longer waits for backtests (`A1-autonomous-analysis` AC-15, AC-18): the
  * budget fields are `null` for `paused`, `in_a_row` for `budget`. */
 export type MarkNoticePart = {
@@ -169,6 +173,7 @@ export type Part =
   | CompactionPart
   | CodePart
   | WakePart
+  | ReviewPart
   | MarkNoticePart
   | { type: "text"; text: string }
   | { type: "thinking"; text: string }

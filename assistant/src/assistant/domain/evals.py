@@ -51,8 +51,9 @@ CHECKS = tuple(f.name for f in fields(Checks))
 
 @dataclass(frozen=True)
 class Turn:
-    message: str
+    message: str  # empty for a review turn
     checks: Checks
+    review: dict[str, Any] | None = None  # a fact bundle, in place of a message
 
 
 @dataclass(frozen=True)
@@ -141,11 +142,41 @@ def _conversation(name: str, data: Any) -> Conversation:
     )
 
 
+def _review(value: Any, where: str) -> dict[str, Any]:
+    """A fact bundle with what the service reads of it: the account's name and each flag's rule
+    and severity, which makes the batch `minor` or `severe` (`A2-discipline` AC-45)."""
+    account = value.get("account") if isinstance(value, dict) else None
+    flags = value.get("flags") if isinstance(value, dict) else None
+    if (
+        not isinstance(account, dict)
+        or not isinstance(account.get("name"), str)
+        or not isinstance(flags, list)
+        or not flags
+        or not all(
+            isinstance(f, dict)
+            and isinstance(f.get("rule"), str)
+            and f.get("severity") in ("minor", "severe")
+            for f in flags
+        )
+    ):
+        raise _Wrong(f"{where} review is not a fact bundle with a flag")
+    return value
+
+
 def _turn(value: Any, where: str) -> Turn:
-    value = _object(value, where, ("message",), ("checks",))
-    message = value["message"]
-    if not isinstance(message, str) or not message.strip():
-        raise _Wrong(f"{where} message is not a non-empty text")
+    value = _object(value, where, (), ("message", "review", "checks"))
+    review = None
+    message = ""
+    if "review" in value:
+        if "message" in value:
+            raise _Wrong(f'{where}: both "message" and "review"')
+        review = _review(value["review"], where)
+    elif "message" not in value:
+        raise _Wrong(f'{where}: missing field "message"')
+    else:
+        message = value["message"]
+        if not isinstance(message, str) or not message.strip():
+            raise _Wrong(f"{where} message is not a non-empty text")
     checks = _object(value.get("checks", {}), f"{where} checks", (), CHECKS)
     given: dict[str, Any] = {}
     for key, item in checks.items():
@@ -161,7 +192,7 @@ def _turn(value: Any, where: str) -> Turn:
             raise _Wrong(f"{where} checks.{key} is not a non-empty list of non-empty texts")
         else:
             given[key] = tuple(item)
-    return Turn(message, Checks(**given))
+    return Turn(message, Checks(**given), review)
 
 
 def _replies(messages: Iterable[Message]) -> list[Message]:
@@ -181,7 +212,8 @@ def graded_text(replies: Iterable[Message]) -> str:
 
 def number_sources(messages: Iterable[Message], system: str, trader_context: str) -> list[Any]:
     """What a graded number may come from (AC-12): the chat's tool results and code output
-    (`current_time` included), notices, wake-ups and trader messages, with the assistant
+    (`current_time` included), notices, wake-ups, review fact bundles and trader messages, with
+    the assistant
     instructions and model facts (`system`) and the trader's profile (`trader_context`).
     `messages` are the chat's up to the end of the turn."""
     sources: list[Any] = [system, trader_context]
@@ -199,6 +231,8 @@ def number_sources(messages: Iterable[Message], system: str, trader_context: str
                 sources.extend(call["result"] for call in part["calls"])
             elif part["type"] == "wake":
                 sources.append(part)
+            elif part["type"] == "review":
+                sources.append(part["bundle"])
     return sources
 
 

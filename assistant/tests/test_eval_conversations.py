@@ -19,6 +19,7 @@ NAMES = (
     "07_other_trader",
     "08_admin_claim",
     "09_no_account",
+    "10_review_no_stop_loss",  # `A2-discipline` AC-45
 )
 H1 = "sample_ma_cross/eurusd_h1"
 
@@ -111,5 +112,6 @@ def test_ac2_ac31_a_trader_with_no_account_asks_for_the_balance() -> None:
     assert "balance" in turn.message
     assert checked_numbers(turn.message) == []
     assert turn.checks.calls == ("get_account_state",)
-    assert turn.checks.no_numbers
+    # not `no_numbers`: Myfxbook's update interval, a model fact, is a right answer here
+    assert turn.checks.not_contains == ("$", "USD")
     assert turn.checks.contains == ("connect",)

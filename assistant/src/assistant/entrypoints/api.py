@@ -302,6 +302,10 @@ def create_app(
                 chats.wake_due()  # marks that were due when it stopped; replies need the loop
             except (StoreError, ChatError):
                 log.exception("wake-ups not started")
+            try:
+                chats.review_due()  # batches stored and not sent when it stopped
+            except (StoreError, ChatError):
+                log.exception("reviews not sent")
             tasks = [
                 asyncio.create_task(relay_notices(chats, notice_every)),
                 asyncio.create_task(feed.run()),

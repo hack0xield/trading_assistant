@@ -108,7 +108,7 @@ def test_a_probe_reads_every_field_in_four_get_requests() -> None:
             volume=Decimal("0.10"),
             opened=datetime(2026, 3, 2, 9, 30),
             open_price=Decimal("1.0851"),
-            stop_loss=None,  # sent as 0: unset
+            stop_loss=Decimal("0"),  # sent as 0: none
             take_profit=Decimal("1.08"),
             swap=Decimal("-0.3"),
             profit=Decimal("-4.2"),
@@ -128,6 +128,8 @@ def test_a_probe_reads_every_field_in_four_get_requests() -> None:
             profit=Decimal("41.2"),
             commission=Decimal("-0.28"),
             swap=Decimal("-0.5"),
+            stop_loss=Decimal("0"),  # sent as 0: none
+            take_profit=Decimal("1.28"),
         ),
     ]
     assert server.methods == ["login", "get-my-accounts", "get-open-trades", "get-history"]
@@ -265,3 +267,17 @@ def test_ac15_every_request_waits_30_s_at_most() -> None:
 
     limits = {"connect": 30, "read": 30, "write": 30, "pool": 30}
     assert [r.extensions["timeout"] for r in server.requests] == [limits] * 4
+
+
+def test_dc_ac39_a_stop_loss_and_take_profit_are_read_with_0_as_none() -> None:
+    def row(**prices) -> dict:
+        return {"openTime": "03/01/2026 14:13", "closeTime": "03/01/2026 15:26",
+                "symbol": "EURUSD", "action": "Buy", **prices}  # fmt: skip
+
+    rows = [row(sl=1.05, tp=0), row()]
+    server = Server(get_history=[{"error": False, "history": rows}])
+
+    given, absent = source(server).history("111", NOW, NOW)
+
+    assert (given.stop_loss, given.take_profit) == (Decimal("1.05"), Decimal("0"))
+    assert (absent.stop_loss, absent.take_profit) == (None, None)

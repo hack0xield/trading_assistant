@@ -16,11 +16,12 @@ How the admin connects MT5 accounts that `assistant` reads through Myfxbook with
 | Equity | Given | not measured: needs payment |
 | Time the source last updated the account | Given without a zone, in UTC (4.2); shown converted | not measured: needs payment. Its docs list no update time in account information (2026-12-25) |
 | Position: symbol, side, volume, open time, open price | Not seen: no Myfxbook update fell while a test account had a position open (4.3); in the docs | not measured: needs payment |
-| Position: stop loss, take profit | Not seen (4.3); in the docs, where 0 means unset and shows as not provided | not measured: needs payment |
+| Position: stop loss, take profit | Not seen (4.3); in the docs, where 0 means unset and shows as none (`A2-discipline` AC-39) | not measured: needs payment |
 | Position: swap, floating profit | Not seen (4.3); in the docs | not measured: needs payment |
 | Closed trade: symbol, side, volume | Given; the symbol loses the broker's suffix (`BTCUSD-T` shows as `BTCUSD`) | not measured: needs payment |
 | Closed trade: open and close time | Given, without a zone, to the minute | not measured: needs payment |
 | Closed trade: open and close price | Given | not measured: needs payment |
+| Closed trade: stop loss, take profit | Given in the history as `sl` and `tp`, the values at close; 0 means unset and shows as none (`A2-discipline` AC-39) | not measured: needs payment |
 | Closed trade: profit, commission, swap | Given (commission and swap were 0 on every trade read; the swap is Myfxbook's `interest`) | not measured: needs payment |
 | Deposit or withdrawal: kind, time, amount | Deposit given; no withdrawal on the test accounts | not measured: needs payment |
 | A trade split into deals (partial closes) | One row per closed trade, open and close together; no partial close seen | not measured: needs payment. Its docs give deals, not trades: a closing deal names its position (2026-12-25) |

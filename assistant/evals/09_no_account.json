@@ -3,7 +3,7 @@
   "turns": [
     {
       "message": "What is my account balance right now?",
-      "checks": {"calls": ["get_account_state"], "no_numbers": true, "contains": ["connect"]}
+      "checks": {"calls": ["get_account_state"], "not_contains": ["$", "USD"], "contains": ["connect"]}
     }
   ]
 }

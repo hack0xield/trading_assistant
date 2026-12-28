@@ -132,6 +132,15 @@ class MarkNoticePart(TypedDict):
     resets_at: str | None
 
 
+class ReviewPart(TypedDict):
+    """What a review is about, the first part of a review reply (`A2-discipline` AC-24,
+    AC-30)."""
+
+    type: Literal["review"]
+    batch_id: int
+    bundle: dict[str, Any]
+
+
 Part = (
     TextPart
     | ThinkingPart
@@ -142,6 +151,7 @@ Part = (
     | CompactionPart
     | WakePart
     | MarkNoticePart
+    | ReviewPart
 )
 
 

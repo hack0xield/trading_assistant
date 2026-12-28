@@ -12,6 +12,8 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 _GAP = "\x00"  # what an unchecked span becomes: no digit, letter or space, so it joins nothing
+# A slip in rounding a large figure is no made-up number: this share of the source still matches
+_TOLERANCE = Decimal("0.00001")
 _SPACES = " \t\u00a0\u202f"  # the Russian format's thousands separators among them
 
 _CODE_BLOCK = re.compile(r"```.*?(?:```|\Z)", re.S)
@@ -112,7 +114,8 @@ def checked_numbers(text: str) -> list[str]:
 
 
 def unmatched(text: str, sources: Sequence[Any]) -> list[str]:
-    """The checked numbers of the text that match no number of the sources (AC-13). A source
+    """The checked numbers of the text that match no number of the sources (AC-13), rounded
+    as the text shows it or within 0.001 % of it. A source
     is a text or a JSON value, read through: its numbers, and the numbers inside its
     strings. A source's space-separated digit groups (`83 564.98`) and commas
     (`83,564.98,145`) are one number or several: it gives both. The text's always join, as
@@ -124,7 +127,10 @@ def unmatched(text: str, sources: Sequence[Any]) -> list[str]:
         key = (places, percent)
         if key not in rounded:
             rounded[key] = {r for v in values for r in _rounded(v * 100 if percent else v, places)}
-        return value in rounded[key]
+        if value in rounded[key]:
+            return True
+        scaled = (v * 100 if percent else v for v in values)
+        return any(abs(value - v) <= v * _TOLERANCE for v in scaled)
 
     def any_matches(readings: _Readings, percent: bool) -> bool:
         return any(

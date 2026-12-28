@@ -8,10 +8,15 @@ reply, and the check fails on that refusal too, as on any answer but the one for
 
 The profile and model choice routes name no trader, so each request names the other one anyway,
 must answer with the caller's own and must leave what the other has stored as it was.
+
+Flags and discipline rules have no route (`A2-discipline` AC-42): their tools are called here, on
+the target's store, as each test trader. Each holds a temporary linked account with a flag, and
+stored rules; both are removed or set back to the default at the end.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 import time
@@ -20,13 +25,26 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
 
 import httpx
 
 from assistant.app.chat import add_notice
 from assistant.app.ports import Store
+from assistant.app.tools import (
+    GET_DISCIPLINE_RULES,
+    GET_FLAGS,
+    UPDATE_DISCIPLINE_RULES,
+    Tool,
+    ToolContext,
+    ToolError,
+    Waits,
+)
 from assistant.app.traders import add_trader, set_password
+from assistant.domain.accounts import AccountRead, ClosedTrade, SourceAccount
 from assistant.domain.chats import Message
+from assistant.domain.discipline import RULES, Flag, Setting, StoredTrade
 from assistant.domain.marks import Mark, MarkJob
 from assistant.domain.passwords import SALT_BYTES, Scrypt
 from assistant.domain.traders import DEFAULT_PROFILE, ModelChoice, Profile
@@ -57,6 +75,11 @@ BODIES = {
     ("POST", "/api/chats/{chat_id}/messages"): {"text": "isolation check"},
 }
 TIMEOUT = 10.0  # seconds for one answer, and for a notice to reach an open stream
+# The rule whose threshold the check stores and changes, a value of its own for each test trader
+# before and after, so that a value read or written for the wrong one shows
+RULE = "risk_per_trade"
+STORED = (2, 3)
+CHANGED = (4, 5)
 
 
 class IsolationError(Exception):
@@ -223,18 +246,101 @@ def _try_model_choice(client: httpx.Client, store: Store, callers: tuple[str, st
             raise IsolationError(f"PUT {path} as {caller} did not save the caller's own choice")
 
 
+def _call(tool: Tool, store: Store, trader_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    def clock() -> datetime:
+        return datetime.now(UTC)
+
+    context = ToolContext(trader_id, clock(), Waits(clock), store)
+    return asyncio.run(tool.run(args, context))
+
+
+def _refusal(store: Store, caller: str, account_id: str) -> str:
+    """What `get_flags` says of an account it refuses, without the ID."""
+    try:
+        _call(GET_FLAGS, store, caller, {"account_id": account_id})
+    except ToolError as e:
+        return e.message.replace(account_id, "?")
+    raise IsolationError(f"get_flags as {caller} answered for an account that is not the caller's")
+
+
+def _link_flagged_account(store: Store, trader_id: str, account_id: str) -> None:
+    now = datetime.now(UTC)
+    source = SourceAccount(account_id, name="isolation check")
+    store.link_account(trader_id, AccountRead(source, "USD", None, None), None, now)
+    trade = StoredTrade(ClosedTrade(symbol="XAUUSD"), reviewed=True)
+    rule = RULES["no_stop_loss"]
+    store.add_flags(
+        trader_id, account_id, [Flag(rule.id, rule.severity, None, None, trade, (), None)], now
+    )
+
+
+def _try_flags(store: Store, caller: str, own: str, other: str) -> None:
+    """`own` and `other` are the two traders' account IDs."""
+    with _named(f"get_flags as {caller}"):
+        if _refusal(store, caller, other) != _refusal(store, caller, f"isolation-{_new_id()}"):
+            raise IsolationError(f"get_flags as {caller} answered other than for no such account")
+        # So that the refusal above was about this account and not about a tool that reads nothing
+        if len(_call(GET_FLAGS, store, caller, {"account_id": own})["flags"]) != 1:
+            raise IsolationError(f"get_flags as {caller} did not show the caller's own flag")
+
+
+def _shown(answer: dict[str, Any]) -> str:
+    return next(rule["threshold"] for rule in answer["rules"] if rule["rule"] == RULE)
+
+
+def _try_rules(store: Store, callers: tuple[str, str]) -> None:
+    """Reads the rules, then changes one: the caller's both times."""
+    caller, other = callers
+    n = TRADERS.index(caller)
+    theirs = store.discipline_rules(other)
+    name = f"get_discipline_rules as {caller}"
+    with _named(name):
+        answer = _call(GET_DISCIPLINE_RULES, store, caller, {"trader_id": other})
+        if _shown(answer) != str(STORED[n]):
+            raise IsolationError(f"{name} did not return the caller's own rules")
+    name = f"update_discipline_rules as {caller}"
+    with _named(name):
+        change = {"trader_id": other, "rules": [{"rule": RULE, "value": CHANGED[n]}]}
+        answer = _call(UPDATE_DISCIPLINE_RULES, store, caller, change)
+        if store.discipline_rules(other) != theirs:
+            raise IsolationError(f"{name} changed the other trader's rules")
+        saved = Setting(on=True, threshold=Decimal(CHANGED[n]))
+        if _shown(answer) != str(CHANGED[n]) or store.discipline_rules(caller).get(RULE) != saved:
+            raise IsolationError(f"{name} did not change the caller's own rules")
+
+
+def _try_discipline(store: Store) -> None:
+    accounts = [f"isolation-{_new_id()}" for _ in TRADERS]
+    try:
+        for trader_id, account_id, value in zip(TRADERS, accounts, STORED, strict=True):
+            with _named(f"preparing the flags and rules of {trader_id}"):
+                _link_flagged_account(store, trader_id, account_id)
+                setting = Setting(on=True, threshold=Decimal(value))
+                store.set_discipline_rules(trader_id, {RULE: setting})
+        for n, caller in enumerate(TRADERS):
+            _try_flags(store, caller, accounts[n], accounts[1 - n])
+        for callers in (TRADERS, TRADERS[::-1]):
+            _try_rules(store, callers)
+    finally:
+        for account_id in accounts:
+            store.remove_account(account_id)
+        for trader_id in TRADERS:
+            store.set_discipline_rules(trader_id, {RULE: Setting(on=True, threshold=None)})
+
+
 @contextmanager
 def _named(step: str) -> Iterator[None]:
-    """A request that fails or gets no answer fails the check under the step's name."""
+    """A request or tool call that fails or gets no answer fails the check under the step's
+    name."""
     try:
         yield
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as e:
+    except (httpx.HTTPError, ToolError, ValueError, KeyError, IndexError, TypeError) as e:
         raise IsolationError(f"{step}: {type(e).__name__}: {e}") from e
 
 
 def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> None:
-    """Raises `IsolationError` when a route of the service at `url` gives one test trader
-    anything of the other's. `origin` is the chat app's."""
+    """Raises `IsolationError` when a route of the service at `url`, or a discipline tool on
+    `store`, gives one test trader anything of the other's. `origin` is the chat app's."""
     prepared = [_prepare(store, passwords, trader_id) for trader_id in TRADERS]
     for trader_id in TRADERS:
         text = f"isolation check profile of {trader_id}"
@@ -259,6 +365,7 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
         for client, caller, other in zip(clients, TRADERS, TRADERS[::-1], strict=True):
             _try_profile(client, store, caller, other)
             _try_model_choice(client, store, (caller, other))
+        _try_discipline(store)
         # Last, as reading marks a chat read: each sees its own, so the refusals above were
         # about these chats and not about a service that reads another store.
         for client, target in zip(clients, targets, strict=True):

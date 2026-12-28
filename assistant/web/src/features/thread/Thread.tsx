@@ -73,6 +73,7 @@ function AssistantMessage() {
   const notice = useAuiState((s) => s.message.metadata.custom.notice) === true;
   const createdAt = useAuiState((s) => s.message.createdAt);
   const wokeUp = useAuiState((s) => s.message.metadata.custom.wokeUp) === true;
+  const review = useAuiState((s) => s.message.metadata.custom.review) === true;
   const budget = useAuiState((s) => s.message.metadata.custom.budget) as BudgetPart | null;
   const markNotice = useAuiState((s) => {
     const part = s.message.parts.find((p) => p.type === "data" && p.name === "mark_notice");
@@ -98,7 +99,7 @@ function AssistantMessage() {
       // Activity rows stack with no gap between them.
       className="flex min-w-0 flex-col gap-2 [&>[data-row]+[data-row]]:-mt-2"
     >
-      {(notice || wokeUp) && (
+      {(notice || wokeUp || review) && (
         <p className="text-xs text-muted-foreground">
           {wokeUp ? "The assistant went on by itself" : "Sent by the assistant"}
           {zone && ` · ${clockIn(createdAt.toISOString(), zone)}`}

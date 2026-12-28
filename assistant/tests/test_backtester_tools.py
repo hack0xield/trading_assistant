@@ -142,16 +142,19 @@ def test_bc_ac1_bc_ac2_a_request_offers_current_time_and_the_contracts_backteste
     *offered, code = model.requests[0].tools
     assert code == CODE_TOOL
     assert offered[0]["name"] == "current_time"
-    assert [t["name"] for t in offered[1:5]] == [
+    assert [t["name"] for t in offered[1:8]] == [
         "get_profile",
         "update_profile",
         "get_account_state",  # `A2-accounts` AC-15
         "get_account_trades",
+        "get_flags",  # `A2-discipline` AC-38
+        "get_discipline_rules",
+        "update_discipline_rules",
     ]
     assert offered[-1]["name"] == "wait_for_jobs"  # `A1-autonomous-analysis` AC-8
-    assert sorted(t["name"] for t in offered[5:-1]) == sorted(AC1_TOOLS)
+    assert sorted(t["name"] for t in offered[8:-1]) == sorted(AC1_TOOLS)
     contract = {t["name"]: t for t in CONTRACT["tools"]}
-    for tool in offered[5:-1]:
+    for tool in offered[8:-1]:
         frozen = contract[tool["name"]]
         assert (tool["description"], tool["input_schema"]) == (
             frozen["description"],

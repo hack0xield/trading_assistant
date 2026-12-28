@@ -37,7 +37,12 @@ def _number(value: Decimal | None) -> str:
     return NOT_PROVIDED if value is None else f"{value:f}"
 
 
-def _time(at: datetime | None) -> str:
+def _stop(value: Decimal | None) -> str:
+    """A stop loss or take profit: Myfxbook's 0 is none (`A2-discipline` AC-39, AC-40)."""
+    return "none" if value == 0 else _number(value)
+
+
+def shown_time(at: datetime | None) -> str:
     """An aware time in UTC with `Z`; a naive one is broker time, as stored."""
     if at is None:
         return NOT_PROVIDED
@@ -46,11 +51,11 @@ def _time(at: datetime | None) -> str:
     return f"{at.astimezone(UTC).replace(tzinfo=None).isoformat(timespec='seconds')}Z"
 
 
-def _converted(at: datetime | None, zone: ZoneInfo | None) -> datetime | None:
+def converted(at: datetime | None, zone: ZoneInfo | None) -> datetime | None:
     return at if at is None or at.tzinfo is not None else source_time(at, zone)
 
 
-def _zone(account: LinkedAccount) -> ZoneInfo | None:
+def zone_of(account: LinkedAccount) -> ZoneInfo | None:
     return ZoneInfo(account.zone) if account.zone else None
 
 
@@ -66,15 +71,25 @@ def _own(store: Store, trader_id: str, account_id: str | None) -> list[LinkedAcc
     return found
 
 
+def one_account(store: Store, trader_id: str, account_id: str | None) -> LinkedAccount | None:
+    """The one account the answer is about, `None` when the trader has none; more than one needs
+    the ID (AC-20, AC-21)."""
+    accounts = _own(store, trader_id, account_id)
+    if len(accounts) > 1:
+        listed = ", ".join(f"{a.id} ({_given(a.name)})" for a in accounts)
+        raise AccountError(f"you have more than one account, give account_id: {listed}")
+    return accounts[0] if accounts else None
+
+
 def _position(p: Position, zone: ZoneInfo | None) -> dict[str, str]:
     return {
         "symbol": _given(p.symbol),
         "side": _given(p.side),
         "volume": _number(p.volume),
-        "opened": _time(_converted(p.opened, zone)),
+        "opened": shown_time(converted(p.opened, zone)),
         "open_price": _number(p.open_price),
-        "stop_loss": _number(p.stop_loss),
-        "take_profit": _number(p.take_profit),
+        "stop_loss": _stop(p.stop_loss),
+        "take_profit": _stop(p.take_profit),
         "swap": _number(p.swap),
         "profit": _number(p.profit),
     }
@@ -82,7 +97,7 @@ def _position(p: Position, zone: ZoneInfo | None) -> dict[str, str]:
 
 def _state(store: Store, account: LinkedAccount) -> dict[str, Any]:
     state = store.latest_account_state(account.trader_id, account.id)
-    zone = _zone(account)
+    zone = zone_of(account)
     return {
         "account_id": account.id,
         "name": _given(account.name),
@@ -91,8 +106,8 @@ def _state(store: Store, account: LinkedAccount) -> dict[str, Any]:
         "currency": _given(account.currency),
         "balance": _number(state.balance if state else None),
         "equity": _number(state.equity if state else None),
-        "updated": _time(state.updated if state else None),
-        "last_poll": _time(account.polled),
+        "updated": shown_time(state.updated if state else None),
+        "last_poll": shown_time(account.polled),
         "held_by_myfxbook": account.held,
         "position_times": "UTC" if zone else UNCONVERTED,
         "open_positions": (
@@ -118,7 +133,7 @@ def _day(text: str, name: str) -> date:
     raise AccountError(f"`{name}` must be a day as YYYY-MM-DD")
 
 
-def _days(first: str | None, last: str | None, today: date) -> tuple[date, date]:
+def asked_days(first: str | None, last: str | None, today: date) -> tuple[date, date]:
     """A missing `to` is today's UTC date, a missing `from` the start of 30 days ending at
     `to`."""
     last_day = today if last is None else _day(last, "to")
@@ -136,9 +151,9 @@ def _days(first: str | None, last: str | None, today: date) -> tuple[date, date]
 
 def _convert(entry: ClosedTrade | Transfer, zone: ZoneInfo | None) -> ClosedTrade | Transfer:
     if isinstance(entry, Transfer):
-        return replace(entry, at=_converted(entry.at, zone))
+        return replace(entry, at=converted(entry.at, zone))
     return replace(
-        entry, opened=_converted(entry.opened, zone), closed=_converted(entry.closed, zone)
+        entry, opened=converted(entry.opened, zone), closed=converted(entry.closed, zone)
     )
 
 
@@ -150,20 +165,22 @@ def _entry(entry: ClosedTrade | Transfer) -> dict[str, str]:
     if isinstance(entry, Transfer):
         return {
             "kind": _given(entry.kind),
-            "time": _time(entry.at),
+            "time": shown_time(entry.at),
             "amount": _number(entry.amount),
         }
     return {
         "symbol": _given(entry.symbol),
         "side": _given(entry.side),
         "volume": _number(entry.volume),
-        "opened": _time(entry.opened),
-        "closed": _time(entry.closed),
+        "opened": shown_time(entry.opened),
+        "closed": shown_time(entry.closed),
         "open_price": _number(entry.open_price),
         "close_price": _number(entry.close_price),
         "profit": _number(entry.profit),
         "commission": _number(entry.commission),
         "swap": _number(entry.swap),
+        "stop_loss": _stop(entry.stop_loss),
+        "take_profit": _stop(entry.take_profit),
     }
 
 
@@ -176,15 +193,11 @@ def account_trades(
     today: date,
 ) -> dict[str, Any]:
     """AC-17 to AC-20, AC-23, AC-38."""
-    accounts = _own(store, trader_id, account_id)
-    if not accounts:
+    account = one_account(store, trader_id, account_id)
+    if account is None:
         return NONE_CONNECTED
-    if len(accounts) > 1:
-        listed = ", ".join(f"{a.id} ({_given(a.name)})" for a in accounts)
-        raise AccountError(f"you have more than one account, give account_id: {listed}")
-    [account] = accounts
-    first_day, last_day = _days(first, last, today)
-    zone = _zone(account)
+    first_day, last_day = asked_days(first, last, today)
+    zone = zone_of(account)
     history = [_convert(e, zone) for e in store.account_history(trader_id, account.id)]
     found = closed_on(history, first_day, last_day)
     state = store.latest_account_state(trader_id, account.id)
@@ -192,8 +205,8 @@ def account_trades(
         "account_id": account.id,
         "name": _given(account.name),
         "currency": _given(account.currency),
-        "updated": _time(state.updated if state else None),
-        "last_poll": _time(account.polled),
+        "updated": shown_time(state.updated if state else None),
+        "last_poll": shown_time(account.polled),
         "from": first_day.isoformat(),
         "to": last_day.isoformat(),
         "days": "UTC days" if zone else "broker days",
@@ -203,7 +216,7 @@ def account_trades(
     if len(found) > MAX_ENTRIES:
         answer["cut"] = (
             f"only the oldest {MAX_ENTRIES} of {len(found)} entries are listed; the last one "
-            f"listed closed at {_time(_ended(found[MAX_ENTRIES - 1]))}"
+            f"listed closed at {shown_time(_ended(found[MAX_ENTRIES - 1]))}"
         )
     times = [at for e in history if (at := _ended(e)) is not None]
     # Only a first read at Myfxbook's cap can have left older entries out (AC-38)
@@ -211,7 +224,7 @@ def account_trades(
         oldest = min(times)
         if datetime.combine(first_day, time.min, oldest.tzinfo) < oldest:
             answer["may_be_missing"] = (
-                f"entries from before {_time(oldest)} may be missing: the first read of the "
+                f"entries from before {shown_time(oldest)} may be missing: the first read of the "
                 f"account gave only its last {HISTORY_CAP} entries"
             )
     return answer

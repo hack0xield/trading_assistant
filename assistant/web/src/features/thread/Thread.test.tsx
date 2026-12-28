@@ -814,3 +814,46 @@ test.each([
   );
   expect(root).not.toHaveTextContent("Sent by the assistant");
 });
+
+const reviewPart: Part = {
+  type: "review",
+  batch_id: 1,
+  bundle: { account: { name: "Main" }, flags: [] },
+};
+const reviewed = (parts: Part[], status: MessageStatus = "complete"): Message => ({
+  ...message("v", "assistant", parts, status),
+  created_at: "2026-12-24T13:47:00Z",
+});
+
+test("dc_ac29_ a review reply arrives live, sent by the assistant, with no message before it", async () => {
+  open([message("r", "assistant", "Started.")]);
+  await screen.findByText("Started.");
+
+  emit(await opened("/api/events"), {
+    type: "message",
+    chat_id: "b",
+    message: reviewed([reviewPart], "writing"),
+  });
+  const source = await opened("/replies/v/stream");
+  emit(source, { type: "snapshot", message: reviewed([reviewPart], "writing") });
+  emit(source, { type: "text", delta: "You closed one trade." });
+
+  const root = (await screen.findByText("You closed one trade.")).closest("[data-role]");
+  expect(root).toHaveAttribute("data-role", "assistant");
+  // the review part draws nothing, not even a tool row
+  await vi.waitFor(() =>
+    expect(root).toHaveTextContent(/^Sent by the assistant · 15:47You closed one trade\./),
+  );
+  expect(root?.querySelector("[data-row]")).toBeNull();
+  expect(root?.previousElementSibling).toHaveTextContent("Started.");
+});
+
+test.each<MessageStatus>(["failed", "interrupted"])(
+  "dc_ac34_ offers no retry on a %s review reply",
+  async (status) => {
+    open([reviewed([reviewPart, { type: "text", text: "You closed" }], status)]);
+
+    await screen.findByText("You closed");
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  },
+);

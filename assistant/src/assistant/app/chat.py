@@ -15,6 +15,10 @@ When all the jobs the model marked have ended, the service starts a reply of its
 wake-up: its first part says what woke it, which each request gives the model as a user turn
 before that reply (`A1-autonomous-analysis` AC-10–AC-19, AC-29).
 
+The service also starts a reply to review a batch of a trader's new trades that broke a rule
+(`A2-discipline` AC-23–AC-36): its first part is the batch's fact bundle, a user turn before
+that reply in each request. A batch that broke none gets a notice and no model call.
+
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
 """
@@ -40,6 +44,7 @@ from assistant.app.ports import (
     Model,
     ModelFailed,
     ModelRequest,
+    ReviewBatch,
     Store,
     StoreError,
     TextDelta,
@@ -58,6 +63,14 @@ from assistant.app.replies import (
     TraderEvent,
 )
 from assistant.app.report_backs import deliver, iso_utc, keep_job, read_summary, reopened
+from assistant.app.reviews import (
+    check_batches,
+    clean_notice,
+    failed_notice,
+    log_review,
+    review_failed,
+    review_of,
+)
 from assistant.app.tools import (
     CODE_WAIT,
     TOOLS,
@@ -80,6 +93,7 @@ from assistant.domain.chats import (
     Message,
     ModelTurn,
     Part,
+    ReviewPart,
     Status,
     SummaryError,
     ToolPart,
@@ -90,6 +104,7 @@ from assistant.domain.chats import (
     judge_summary,
 )
 from assistant.domain.marks import Mark, MarkState, returned_jobs
+from assistant.domain.reviews import TITLES, chat_kind
 from assistant.domain.traders import EVAL_TRADER, ModelChoice, Profile
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, Tokens, UsageEntry, cost
 
@@ -351,6 +366,12 @@ def _wake_turn(part: WakePart) -> list[dict[str, Any]]:
     return [{"type": "text", "text": f"<wake-up>{data}</wake-up>"}]
 
 
+def _review_turn(part: ReviewPart) -> list[dict[str, Any]]:
+    """The user turn that starts a review, the same bytes in every later request: the fact
+    bundle, as data (`A2-discipline` AC-30, spec 9.1)."""
+    return [{"type": "text", "text": f"<review>{_unclosing(_dumps(part['bundle']))}</review>"}]
+
+
 def mark_info(mark: Mark, state: MarkState | None = None) -> MarkInfo:
     """The mark as the chat app gets it, in `state` when it has just changed to it."""
     return {
@@ -508,6 +529,8 @@ class ChatService:
         self._open_chat(trader_id, chat_id)
         replies = [m for m in self.store.messages(trader_id, chat_id) if m.role == "assistant"]
         if replies[-1].id != reply_id or old.status not in RETRYABLE:
+            raise ChatError("not_retryable")
+        if review_of(old.parts) is not None:  # its notice already lists the flags
             raise ChatError("not_retryable")
         wake = _wake_of(old)
         mark = self.store.mark(trader_id, chat_id, wake["mark_id"]) if wake is not None else None
@@ -716,6 +739,75 @@ class ChatService:
             {"type": "mark", "chat_id": mark.chat_id, "mark": mark_info(mark, state)},
         )
 
+    # Reviews (`A2-discipline` AC-23–AC-36)
+
+    def review_due(self) -> None:
+        """Checks the batches polls stored, then sends each checked one, oldest first: a
+        notice, a review reply or nothing. A chat with a reply being written is left for that
+        reply's end (AC-32). Budgets do not stop it (AC-36)."""
+        if self._closing:
+            return
+        check_batches(self.store, self.clock())
+        for batch in self.store.review_batches("checked"):
+            try:
+                self._send_review(batch)
+            except Exception:  # the others are still sent; this one is tried again
+                log.exception("review not sent trader=%s batch=%s", batch.trader_id, batch.id)
+
+    def _send_review(self, batch: ReviewBatch) -> None:
+        trader_id, kind, bundle = batch.trader_id, batch.kind, batch.bundle
+        assert kind is not None and bundle is not None
+        if kind == "quiet":
+            if self.store.send_review(trader_id, batch.id, None):
+                log_review(trader_id, batch.account_id, batch.id, bundle, "no message")
+            return
+        standing = chat_kind(kind)
+        chat = self.store.chat(trader_id, batch.chat_id) if batch.chat_id else None
+        if chat is None:
+            chat_id = self.store.review_chat(trader_id, standing)
+            chat = self.store.chat(trader_id, chat_id) if chat_id else None
+        new_chat = None
+        if chat is None:
+            title = TITLES[read_profile(self.store, trader_id).language][standing]
+            chat_id, new_chat = self.new_id(), (standing, title)
+        elif chat.writing:
+            return
+        else:
+            chat_id = chat.id
+        now = self.clock()
+        if kind == "clean":
+            notice = clean_notice(self.store, batch, chat_id, now, self.new_id)
+            if self.store.send_review(trader_id, batch.id, notice, new_chat):
+                log_review(trader_id, batch.account_id, batch.id, bundle, "notice")
+                self.relay_notices()
+            return
+        part = ReviewPart(type="review", batch_id=batch.id, bundle=bundle)
+        message = self._reply_message(chat_id, now, [part])
+        if not self.store.send_review(trader_id, batch.id, message, new_chat):
+            return
+        # The default model and effort (AC-35)
+        self._register(trader_id, message, self.catalogue.resolve(None))
+        log_review(trader_id, batch.account_id, batch.id, bundle, "model review")
+        self.start(message.id, Purpose.REVIEW)
+        self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
+        self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": message})
+
+    def _failed_review(self, trader_id: str, reply: Message, now: datetime) -> Message | None:
+        """The notice that stands in for a review reply that ended without its review
+        (AC-31); None for any other reply."""
+        part = review_of(reply.parts)
+        if part is None or not review_failed(reply.parts, reply.status):
+            return None
+        try:
+            notice = failed_notice(self.store, trader_id, reply, part, now, self.new_id)
+            batch = self.store.review_batch(trader_id, part["batch_id"])
+            account = batch.account_id if batch is not None else ""
+            log_review(trader_id, account, part["batch_id"], part["bundle"], "fallback notice")
+        except Exception:  # the reply still ends
+            log.exception("review notice not made trader=%s chat=%s", trader_id, reply.chat_id)
+            return None
+        return notice
+
     # The service's life
 
     def recover(self) -> None:
@@ -726,10 +818,12 @@ class ChatService:
             for before, after in zip(message.parts, parts, strict=True):
                 if after is not before and after["type"] == "code":
                     self._log_run(trader_id, message.chat_id, after, None)
-            self.store.update_message(
-                trader_id,
-                replace(message, parts=parts, status="interrupted"),
-            )
+            cut = replace(message, parts=parts, status="interrupted")
+            notice = self._failed_review(trader_id, cut, self.clock())
+            if notice is None:
+                self.store.update_message(trader_id, cut)
+            else:
+                self.store.end_reply_with_notice(trader_id, cut, notice)
         for call_id, entry in self.store.open_calls():
             self.store.close_call(call_id, replace(entry, complete=False))
         # Report-backs held for a reply the restart cut off, or not yet added when it came
@@ -1208,8 +1302,12 @@ class ChatService:
         final = reply.snapshot(status)
         self._writing.pop(reply.message.id, None)
         chat = None
+        notice = self._failed_review(reply.trader_id, final, self.clock())
         try:
-            self.store.update_message(reply.trader_id, final)
+            if notice is None:
+                self.store.update_message(reply.trader_id, final)
+            else:
+                self.store.end_reply_with_notice(reply.trader_id, final, notice)
             if status == "limit":  # the store counts its rounds (`A1-chat-restyle` AC-19)
                 final = self.store.message(reply.trader_id, reply.chat_id, final.id) or final
             chat = self._chat(reply.trader_id, reply.chat_id)
@@ -1221,11 +1319,20 @@ class ChatService:
         if chat is not None:
             self._emit(reply.trader_id, {"type": "chat", "chat": chat})
         self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
+        if notice is not None:
+            try:
+                self.relay_notices()
+            except (StoreError, ChatError):
+                log.exception("notices not relayed trader=%s", reply.trader_id)
         self._report_back(reply)  # those that waited for this reply (AC-26)
         try:
             self.wake_due()  # after the report-backs (`A1-autonomous-analysis` AC-14)
         except (StoreError, ChatError):
             log.exception("wake-up not started trader=%s chat=%s", reply.trader_id, reply.chat_id)
+        try:
+            self.review_due()  # those that waited for this reply (`A2-discipline` AC-32)
+        except (StoreError, ChatError):
+            log.exception("reviews not sent trader=%s chat=%s", reply.trader_id, reply.chat_id)
         log.info(
             "reply ended trader=%s chat=%s reply=%s status=%s request=%s",
             reply.trader_id,
@@ -1333,14 +1440,14 @@ class ChatService:
         partial replies' text kept (AC-44), earlier model turns replayed unchanged unless the
         instructions, tools or profile changed since (plan 1.3). It starts at the chat's last
         summary, which stands in for everything before it (`A1-runtime-limits` AC-16). Each
-        wake-up reply, the one being written too, has its user turn before it."""
+        wake-up and review reply, the one being written too, has its user turn before it."""
         messages = self.store.messages(reply.trader_id, reply.chat_id)
         stored = self.store.turns(reply.trader_id, reply.chat_id)
         left_out: set[str] = set()
         for i, message in enumerate(messages):
             if message.role == "assistant" and message.status == "refused":
                 left_out.add(message.id)
-                if _wake_of(message) is not None:
+                if _wake_of(message) is not None or review_of(message.parts) is not None:
                     continue  # no trader message asked for it
                 asked = next((m for m in reversed(messages[:i]) if m.role == "user"), None)
                 if asked is not None:
@@ -1351,7 +1458,8 @@ class ChatService:
         for turn in stored:
             turns.setdefault(turn.message_id, []).append(turn)
             stale = stale or turn.fingerprint != reply.fingerprint
-        # A summary that came in the first message kept holds that message's wake-up turn too
+        # A summary that came in the first message kept holds that message's wake-up or review
+        # turn too
         summarised = (
             bool(stored)
             and self.model.provider in RAW_REPLAY
@@ -1366,6 +1474,9 @@ class ChatService:
             wake = _wake_of(message)
             if wake is not None and not (n == 0 and summarised):
                 _append(history, "user", _wake_turn(wake))
+            review = review_of(message.parts)
+            if review is not None and not (n == 0 and summarised):
+                _append(history, "user", _review_turn(review))
             if message.id == reply.message.id:
                 break
             if message.role == "user":
@@ -1488,12 +1599,19 @@ class ChatService:
     ) -> Message:
         if trader_id == EVAL_TRADER:  # the default, also for its marks (`A1-settings` AC-28)
             choice = self.catalogue.resolve(None)
-        message = Message(self.new_id(), chat_id, "assistant", list(parts), "writing", now)
+        message = self._reply_message(chat_id, now, parts)
         self.store.add_message(trader_id, message)
-        reply = _Reply(trader_id, chat_id, message, choice, list(parts))
+        self._register(trader_id, message, choice)
+        return message
+
+    def _reply_message(self, chat_id: str, now: datetime, parts: Sequence[Part]) -> Message:
+        return Message(self.new_id(), chat_id, "assistant", list(parts), "writing", now)
+
+    def _register(self, trader_id: str, message: Message, choice: ModelChoice) -> None:
+        """Of a stored `writing` reply, what `start` writes it from."""
+        reply = _Reply(trader_id, message.chat_id, message, choice, list(message.parts))
         self._writing[message.id] = reply
         self.replies.start(message.id, reply.snapshot)
-        return message
 
     def _cancelled_before_start(self, reply_id: str) -> None:
         """A task cancelled before it ran never entered `run_reply`: end its reply here."""

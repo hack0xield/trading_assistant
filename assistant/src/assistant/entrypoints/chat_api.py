@@ -65,13 +65,18 @@ def uvicorn_exiting() -> bool:
 
 
 async def relay_notices(chats: ChatService, every: float) -> None:
-    """Runs as long as the service: `asst notify` stores from a process of its own."""
+    """Runs as long as the service: `asst notify` stores from a process of its own, and the
+    poller the batches of new trades to review (`A2-discipline` AC-33)."""
     while True:
         await asyncio.sleep(every)
         try:
             chats.relay_notices()
         except (StoreError, ChatError):
             log.exception("notices not relayed")
+        try:
+            chats.review_due()
+        except (StoreError, ChatError):
+            log.exception("reviews not sent")
 
 
 def _time(t: datetime) -> str:

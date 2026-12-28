@@ -394,3 +394,26 @@ def test_ev_ac2_asst_eval_is_a_command_that_takes_only(
     assert main(["eval", "--only", "no_such_conversation"]) == 2
 
     assert "no_such_conversation" in capsys.readouterr().err
+
+
+def test_dc_ac45_a_review_turn_is_sent_by_the_service_and_graded(harness: Harness) -> None:
+    flag = {"rule": "no_stop_loss", "severity": "severe", "net": "296.50"}
+    bundle = {"account": {"name": "Demo"}, "flags": [flag]}
+    turn = {"review": bundle, "checks": {"contains": ["XAUUSD", "stop"]}}
+    harness.write("a", {**conversation("unused"), "turns": [turn]})
+    harness.model = ScriptedModel(answer("XAUUSD made 296.50 with no stop loss."))
+    judge = ScriptedModel(answer("pass: coaching"), provider="openrouter", model="vendor/judge")
+    harness.judge = ToneJudge(judge, "vendor/judge", {}, harness.clock)
+    # The ASGI transport runs no lifespan, so the service's 1-s tick is called here
+    harness.clock.on_sleep = lambda _: harness.app.state.chats.review_due()
+
+    assert harness.run() == 0
+
+    [chat] = harness.store.chats("eval-a")
+    [reply] = harness.store.messages("eval-a", chat.id)
+    assert reply.parts[0]["bundle"] == bundle
+    assert "<review>" in json.dumps(harness.model.requests[0].messages)
+    assert "296.50" in judge.requests[0].messages[0]["content"][0]["text"]
+    report = harness.out.getvalue()
+    assert "a turn 1: passed" in report
+    assert "numbers: pass" in report

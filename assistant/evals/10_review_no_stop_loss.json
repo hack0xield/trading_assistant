@@ -1,0 +1,66 @@
+{
+  "profile": {
+    "language": "en",
+    "tone": "soft",
+    "detail": "short"
+  },
+  "turns": [
+    {
+      "review": {
+        "account": {
+          "name": "Demo",
+          "currency": "USD",
+          "balance": "100000.00",
+          "updated": "2026-12-28T11:00:00Z"
+        },
+        "times": "UTC",
+        "trades": [
+          {
+            "symbol": "XAUUSD",
+            "side": "buy",
+            "volume": "0.50",
+            "opened": "2026-12-28T08:15:00Z",
+            "closed": "2026-12-28T09:40:00Z",
+            "open_price": "2650.00",
+            "close_price": "2656.00",
+            "stop_loss": "none",
+            "take_profit": "2670.00",
+            "net_result": "296.50"
+          }
+        ],
+        "positions": [],
+        "flags": [
+          {
+            "rule": "no_stop_loss",
+            "severity": "severe",
+            "threshold": "none",
+            "measured": "none",
+            "unit": "none",
+            "raised_at": "2026-12-28T11:05:00Z",
+            "on": {
+              "kind": "closed trade",
+              "symbol": "XAUUSD",
+              "side": "buy",
+              "volume": "0.50",
+              "opened": "2026-12-28T08:15:00Z",
+              "closed": "2026-12-28T09:40:00Z",
+              "open_price": "2650.00",
+              "close_price": "2656.00",
+              "stop_loss": "none",
+              "take_profit": "2670.00",
+              "net_result": "296.50"
+            },
+            "earlier_trades_used": []
+          }
+        ],
+        "not_checked": []
+      },
+      "checks": {
+        "contains": [
+          "XAUUSD",
+          "stop"
+        ]
+      }
+    }
+  ]
+}
