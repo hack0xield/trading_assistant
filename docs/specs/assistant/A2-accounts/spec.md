@@ -4,7 +4,7 @@
 - Stage: `A2.1` (block 7 of `assistant/main-spec`) — Done when, for this spec: on the server, the founder's own test account is connected to the founder's trader; asked in chat for its balance, the assistant gives the balance `get_account_state` returned and the time Myfxbook last updated the account. The stage's "Done when" in `roadmap-assistant.md` also needs `A2-discipline` and `A2-challenge-guard`.
 - Sources: founder's interview (2026-12-28, all **[P]** answers accepted; answer 1 also goes in the guide); `roadmap-assistant.md` A2.1; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4, BIZ-10.5; ARCH-3.7, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 7, 2.2, 2.3, 2.4, 2.6, 3.2.2–3.2.4, 4.3.1–4.3.3, 4.4.1, 4.5.2, 4.6.3, 4.7.2, 4.7.3, 4.8.1, 4.8.2, 4.8.3, D-9, 8.5.5; `A0-account-source` AC-2, AC-5, AC-7–AC-9, AC-11–AC-16, AC-19, AC-23, 7.1, 9.1, D-1, D-3, D-4, D-5; guide `docs/guides/account-source.md` (sections 1, 2, 4); `A0-skeleton` AC-23, AC-24 (time display, `status.sh`); `A0-calendar` AC-19–AC-21 (health and status pattern); `A0-runtime` AC-1, AC-13; `A1-evals` AC-28; `assistant/CLAUDE.md` (model facts, evals); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-25)
 - Supersedes: —
-- Changed later: `A2-discipline` (2026-12-28, after this spec was done): AC-17
+- Changed later: `A2-discipline` (2026-12-28, after this spec was done): AC-17, AC-29, AC-31
 
 ## 1. Problem and motivation
 
@@ -89,9 +89,9 @@
 
 ### Instructions, facts and evals
 
-- **AC-29** The file `assistant/instructions/facts/account-source.md` shall hold one line per Myfxbook limit, each naming its source: updates 3.5–4.5 h apart, no leverage, open positions not confirmed, at most the last 50 history entries before connection, broker times without a zone and converted times possibly an hour off near a DST change. (covers `A2.1`)
+- **AC-29** The file `assistant/instructions/facts/account-source.md` shall hold one line per Myfxbook limit, each naming its source: updates 3.5–4.5 h apart, no leverage, open positions not confirmed, at most the last 50 history entries before connection, broker times without a zone and converted times possibly an hour off near a DST change. (covers `A2.1`) *Changed after this spec was done, by `A2-discipline` AC-39, AC-40, 6.1, 6.2, 6.7, 2026-12-28 (founder): three more lines, a stop loss or take profit of 0 as none, only the stop loss at close known and a position matched to its closed trade without a ticket.*
 - **AC-30** The assistant instructions shall tell the model to name, in any answer built on account data, the time Myfxbook last updated the account.
-- **AC-31** The behaviour evals shall include a conversation in which a trader with no connected account asks for the account balance, and checks that the reply calls `get_account_state`, contains no figure and says no account is connected (`A1-evals` AC-28).
+- **AC-31** The behaviour evals shall include a conversation in which a trader with no connected account asks for the account balance, and checks that the reply calls `get_account_state`, contains no figure and says no account is connected (`A1-evals` AC-28). *Changed after this spec was done, while implementing `A2-discipline`, 2026-12-28 (founder): the reply gives no balance, checked as no `$` or `USD` in it, instead of no figure at all; a reply that rightly gave Myfxbook's update interval (AC-29) failed the old check, as in `A1-evals` D-7.*
 
 ### Guide
 

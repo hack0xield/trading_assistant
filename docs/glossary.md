@@ -14,7 +14,12 @@ Terms used across docs, specs and code. Code names follow these terms.
 ## Assistant
 
 - **Chat**: one conversation of one trader in the chat app: messages, replies, thinking summaries and tool calls (`A0-runtime` D-8).
-- **Usage ledger**: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`), model, tokens, cost, request ID and time (`A0-runtime` D-7).
+- **Usage ledger**: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`, `review`), model, tokens, cost, request ID and time (`A0-runtime` D-7, `A2-discipline` D-7).
+- **Proactive message**: a message the assistant sends first, without a trader's message, added to one of the trader's chats (`assistant/main-spec` 3.5.1).
+- **Fact bundle**: the data the service hands the model for one proactive message: the numbers, links and texts it may quote, and nothing else (`assistant/main-spec` 3.5.2).
+- **Discipline rule**: a check in code over a trader's trades against a risk rule (such as a missing stop loss or too many trades a day), with a default threshold the trader can change or turn off in chat (`assistant/main-spec` 3.3.1, `A2-discipline` D-1).
+- **Severe flag**: a flag of `no_stop_loss`, `risk_per_trade` or `daily_loss`; a batch with one is reviewed in the trader's Discipline alerts chat, other flags are minor (`A2-discipline` D-3).
+- **Trade review**: the assistant's message about one batch of new closed trades and positions of one account, as one poll stores them (`A2-discipline` D-2).
 - **Assistant instructions**: our default instructions, the same for every trader and first in every model request; a trader's own instructions follow them (`A0-runtime` D-10, `assistant/main-spec` D-10).
 
 ## Trading
