@@ -60,7 +60,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.5.2 **Fact bundle** *(new)*: the data `assistant` hands the model for one proactive message: the numbers, links and texts it may quote, and nothing else (2.4, D-6).
 - 3.5.3 **Event cursor** *(new)*: the last `backtester` event ID that `assistant` handled (ARCH-5.6).
 - 3.5.4 **Chat** *(new)*: one conversation of one trader in the chat app: messages, replies, thinking summaries and tool calls, stored in our database (`A0-runtime` D-8).
-- 3.5.5 **Usage ledger** *(new)*: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`, `review`), provider, model, token counts, cost, request ID and time (`A0-runtime` D-7, `A2-discipline` D-7).
+- 3.5.5 **Usage ledger** *(new)*: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`, `review`, `warning`), provider, model, token counts, cost, request ID and time (`A0-runtime` D-7, `A2-discipline` D-7, `A2-challenge-guard` D-4).
 - 3.5.6 **Assistant instructions** *(new)*: our default instructions, version-controlled files in `assistant/`, the same for every trader and first in every model request (`A0-runtime` D-10).
 - 3.5.7 **Budget** *(new)*: a trader's monthly spending limit in USD, counted from the usage ledger by calendar month in UTC; when it is used up, chat replies stop and alerts, briefs and warnings go on (`A1-runtime-limits` D-1, D-2).
 - 3.5.8 **Mark** *(new)*: the model's note that it waits for some of the trader's jobs; when all have ended, `assistant` starts one model turn in that chat, a **wake-up turn** (`A1-autonomous-analysis` D-2).
@@ -145,7 +145,7 @@ flowchart LR
 ### 4.5 Tools the model sees
 
 - 4.5.1 **`backtester` MCP** (`backtester/contract/mcp-v1.json`), called by our agent loop as an MCP client (D-4). **[P]** The loop offers a subset per stage: in A1, listing strategies and types, reading a schema and a strategy config (`get_strategy_config`), listing datasets and their versions (`list_datasets`, `get_dataset_versions`), running a backtest, reading a job, finding runs, run summaries, trades, breakdowns and comparisons, and listing live runs. `list_jobs` is offered with every requester's jobs, and `cancel_job` for the trader's own jobs only, checked by our loop (`A1-backtests-in-chat` D-5, AC-36).
-- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_account_trades` (named apart from `backtester`'s `get_trades`, which A1 offers), `get_flags`, `get_discipline_rules` and `update_discipline_rules` (`A2-discipline` D-1); from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
+- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_account_trades` (named apart from `backtester`'s `get_trades`, which A1 offers), `get_flags`, `get_discipline_rules` and `update_discipline_rules` (`A2-discipline` D-1), `get_challenge` and `set_challenge_rules` (`A2-challenge-guard` D-1); from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
 - 4.5.3 Run links carry `?lang=` from the trader's profile (BTS-1.45).
 - 4.5.4 **Code execution**: Anthropic's code execution sandbox, whose code calls `current_time` and the `backtester` tools through our loop, `cancel_job` only on the trader's own jobs, with the requester from the session; only `backtester` data reaches it (`A1-autonomous-analysis` D-1, D-4).
 
@@ -252,9 +252,9 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 |---|---|---|---|---|
 | 7 | `A2-accounts` | A2.1 | 2, 5 | connecting a trading account outside chat (D-9); polling account state into `assistant`; `get_account_state`, `get_account_trades`; the account source's known limits in the assistant instructions (4.7.3) |
 | 8 | `A2-discipline` | A2.2 | 7 | discipline rules with defaults and trader overrides; a trade review message after each closed trade; flags stored and messaged |
-| 9 | `A2-challenge-guard` | A2.3 | 7 | challenge rules per account (BIZ-2.4); warnings as daily and max drawdown near their limits, once per level |
+| 9 | `A2-challenge-guard` | A2.3 | 7, 8 | challenge rules per account (BIZ-2.4); warnings as daily and max drawdown near their limits, once per level |
 
-- 8.3.1 Blocks 8 and 9 can run at the same time.
+- 8.3.1 *Dropped (`A2-challenge-guard` D-8): block 9 needs block 8.*
 
 ### 8.4 Stage A3: market context
 

@@ -7,10 +7,12 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from assistant.domain.accounts import ClosedTrade, LinkedAccount
+from assistant.domain.accounts import AccountState, ClosedTrade, LinkedAccount
+from assistant.domain.challenge import ChallengeRules, limits, warning_bundle
 from assistant.domain.discipline import Flag, StoredTrade
 from assistant.domain.evals import Checks, Conversation, ConversationError, Turn, parse_conversation
 from assistant.domain.reviews import fact_bundle
@@ -242,3 +244,87 @@ def test_dc_ac45_the_eval_files_bundle_has_the_keys_of_a_fact_bundle() -> None:
     assert [f["rule"] for f in turn.review["flags"]] == ["no_stop_loss"]
     assert _keys(turn.review) == _keys(made)
     assert {"XAUUSD", "stop"} <= set(turn.checks.contains)
+
+
+WARNING = {
+    "account": {"name": "Demo", "currency": "USD"},
+    "warnings": [
+        {
+            "limit": "daily",
+            "level": 90,
+            "share_used_pct": "91.26",
+            "measured_on": "equity",
+            "floor": "96250.00",
+            "money_left": "437.00",
+            "updated": "2026-12-28T11:00:00Z",
+        }
+    ],
+}
+
+
+def test_cg_ac36_a_turn_may_hold_a_warnings_bundle_instead_of_a_message() -> None:
+    conversation = parse_conversation("x", json.dumps(_file(turns=[{"warning": WARNING}])))
+
+    assert conversation.turns == (Turn("", Checks(), None, WARNING),)
+
+
+def _warning_without(key: str) -> dict[str, Any]:
+    first = {k: v for k, v in WARNING["warnings"][0].items() if k != key}
+    return {**WARNING, "warnings": [first]}
+
+
+@pytest.mark.parametrize(
+    ("turn", "what"),
+    [
+        ({"message": "Hi", "warning": WARNING}, 'turn 1: both "message" and "warning"'),
+        ({"review": REVIEW, "warning": WARNING}, 'turn 1: both "review" and "warning"'),
+        ({"warning": {**WARNING, "account": {"name": "Demo"}}}, "turn 1 warning"),
+        ({"warning": {**WARNING, "warnings": []}}, "turn 1 warning"),
+        ({"warning": _warning_without("level")}, "turn 1 warning"),
+        ({"warning": _warning_without("money_left")}, "turn 1 warning"),
+    ],
+)
+def test_cg_ac36_a_wrong_warning_turn_is_refused(turn: dict[str, Any], what: str) -> None:
+    with pytest.raises(ConversationError, match=what):
+        parse_conversation("x", json.dumps(_file(turns=[turn])))
+
+
+def _read(name: str) -> Conversation:
+    return parse_conversation(name, (EVALS / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def test_cg_ac36_the_eval_is_one_daily_warning_at_90_with_the_keys_of_a_warning_bundle() -> None:
+    conversation = _read("11_warning_daily_90")
+    [turn] = conversation.turns
+    at = datetime(2026, 12, 28, 11, 0, tzinfo=UTC)
+    account = LinkedAccount(
+        "1", "eval-a", "UTC", "5001", "MetaQuotes", "Demo", "USD", True, False, at
+    )
+    rules = ChallengeRules(
+        starting_balance=Decimal(100_000),
+        daily_drawdown_pct=Decimal(5),
+        max_drawdown_pct=Decimal(10),
+    )
+    # floor 101250 - 5 % of 100000 = 96250; money left 96687 - 96250 = 437
+    state = AccountState(at, Decimal(97_000), Decimal(96_687), ())
+    zone = ZoneInfo("Europe/Athens")
+    results = limits(rules, state, Decimal(101_250), zone)
+
+    made = warning_bundle(account, rules, at, results, [results[0]], zone, at)
+
+    assert conversation.profile == Profile("en", "soft", "short", "UTC", None)
+    assert _keys(turn.warning) == _keys(made)
+    [warning] = turn.warning["warnings"]
+    assert (warning["limit"], warning["level"], warning["money_left"]) == ("daily", 90, "437.00")
+    assert turn.checks.contains == ("daily", "437")
+
+
+def test_cg_ac37_the_setup_request_stores_nothing_and_asks_for_the_required_fields() -> None:
+    conversation = _read("12_challenge_setup")
+    [turn] = conversation.turns
+
+    assert turn.message == "I want to set my challenge rules"
+    assert turn.checks == Checks(
+        no_calls=("set_challenge_rules",),
+        contains=("starting balance", "daily drawdown", "max drawdown"),
+    )

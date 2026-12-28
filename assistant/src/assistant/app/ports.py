@@ -22,6 +22,7 @@ from assistant.domain.accounts import (
     Transfer,
 )
 from assistant.domain.calendar import CalendarEvent, SourceWeek
+from assistant.domain.challenge import Basis, ChallengeRules, Limit, LimitStatus
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, Severity
 from assistant.domain.marks import Mark, MarkState
@@ -105,6 +106,34 @@ class ReviewBatch:
     kind: Kind | None
     bundle: dict[str, Any] | None
     updated: datetime | None  # Myfxbook's update time of the read
+
+
+@dataclass(frozen=True)
+class GuardState:
+    """A stored account state the guard has still to check (`A2-challenge-guard` AC-13)."""
+
+    trader_id: str
+    account_id: str
+    state_id: int
+
+
+@dataclass(frozen=True)
+class StoredWarning:
+    """A warning the guard raised (`A2-challenge-guard` AC-15); the figures are unrounded."""
+
+    trader_id: str
+    account_id: str
+    batch_id: int  # of the review batch that carries its message
+    limit: Limit
+    level: int
+    share: Decimal
+    basis: Basis
+    used: Decimal
+    floor: Decimal
+    money_left: Decimal
+    day_start: Decimal | None  # of a daily warning
+    updated: datetime  # the state's
+    raised_at: datetime
 
 
 class Store(Protocol):
@@ -365,8 +394,8 @@ class Store(Protocol):
     def set_account_zone(self, account_id: str, zone: str | None) -> bool: ...
 
     def remove_account(self, account_id: str) -> Removed | None:
-        """The link and everything stored for the account, its flags, review batches and
-        `overtrading_due` days too;
+        """The link and everything stored for the account, its flags, review batches,
+        `overtrading_due` days, challenge rules and warnings too;
         `None` when it is not linked."""
         ...
 
@@ -388,6 +417,49 @@ class Store(Protocol):
 
     def stored_positions(self, trader_id: str, account_id: str) -> list[PositionRow]:
         """The positions of every stored state, in the order they were stored."""
+        ...
+
+    # Challenge rules (`A2-challenge-guard`): each takes the trader's ID
+
+    def challenge_rules(self, trader_id: str, account_id: str) -> ChallengeRules | None: ...
+
+    def set_challenge_rules(
+        self, trader_id: str, account_id: str, rules: ChallengeRules, now: datetime
+    ) -> bool:
+        """False, storing nothing, for an account that is not the trader's."""
+        ...
+
+    def clear_challenge_rules(self, trader_id: str, account_id: str) -> bool:
+        """False when the account had no rules of the trader's."""
+        ...
+
+    def pending_guard_states(self) -> list[GuardState]:
+        """Every trader's states marked for the guard, oldest first. A poll marks a new state
+        of an account with challenge rules."""
+        ...
+
+    def state_and_previous(
+        self, trader_id: str, account_id: str, state_id: int
+    ) -> tuple[AccountState, AccountState | None] | None:
+        """That state and the one stored before it for the account, without their positions;
+        None when it is gone."""
+        ...
+
+    def save_checked_state(
+        self,
+        trader_id: str,
+        state_id: int,
+        warnings: Sequence[LimitStatus],
+        bundle: dict[str, Any] | None,
+        now: datetime,
+    ) -> bool:
+        """In one write, marks the pending state checked and, with warnings, stores them and a
+        `checked` review batch of kind `warning` holding `bundle`. False, storing nothing,
+        when the state is not pending."""
+        ...
+
+    def challenge_warnings(self, trader_id: str, account_id: str) -> list[StoredWarning]:
+        """In the order they were raised."""
         ...
 
     # The discipline rules and flags (`A2-discipline`): each takes the trader's ID

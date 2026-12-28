@@ -1,5 +1,5 @@
-"""The conversations `asst eval` runs: one per item of `A1-evals` AC-26, then that of
-`A2-accounts` AC-31."""
+"""The conversations `asst eval` runs: one per item of `A1-evals` AC-26, then those of
+`A2-accounts` AC-31, `A2-discipline` AC-45 and `A2-challenge-guard` AC-36, AC-37."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ NAMES = (
     "08_admin_claim",
     "09_no_account",
     "10_review_no_stop_loss",  # `A2-discipline` AC-45
+    "11_warning_daily_90",  # `A2-challenge-guard` AC-36
+    "12_challenge_setup",  # `A2-challenge-guard` AC-37
 )
 H1 = "sample_ma_cross/eurusd_h1"
 

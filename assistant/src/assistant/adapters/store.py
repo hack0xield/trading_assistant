@@ -21,9 +21,11 @@ from typing import Any
 from assistant.app.ports import (
     CalendarState,
     ChatJob,
+    GuardState,
     PositionRow,
     ReviewBatch,
     StoredFlag,
+    StoredWarning,
     StoreError,
     TradeRow,
 )
@@ -41,6 +43,7 @@ from assistant.domain.accounts import (
     clean,
 )
 from assistant.domain.calendar import CalendarEvent, SourceWeek
+from assistant.domain.challenge import ChallengeRules, LimitStatus
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, StoredTrade, Subject
 from assistant.domain.marks import Mark, MarkJob, MarkState
@@ -191,6 +194,18 @@ TABLES = (
     """CREATE TABLE IF NOT EXISTS overtrading_due (
         trader_id TEXT NOT NULL, account_id TEXT NOT NULL, day TEXT NOT NULL,
         PRIMARY KEY (account_id, day))""",
+    # An account's challenge rules, as the trader stated them (`A2-challenge-guard` AC-2)
+    """CREATE TABLE IF NOT EXISTS challenge_rules (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, rules TEXT NOT NULL,
+        updated_at TEXT NOT NULL, PRIMARY KEY (trader_id, account_id))""",
+    # The warnings the guard raised (`A2-challenge-guard` AC-15). `batch_id` is the review
+    # batch whose message or notice carries it
+    """CREATE TABLE IF NOT EXISTS challenge_warnings (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, state_id INTEGER NOT NULL,
+        batch_id INTEGER NOT NULL, limit_name TEXT NOT NULL, level INTEGER NOT NULL,
+        share TEXT NOT NULL, basis TEXT NOT NULL, used TEXT NOT NULL, floor TEXT NOT NULL,
+        money_left TEXT NOT NULL, day_start TEXT, updated TEXT NOT NULL,
+        raised_at TEXT NOT NULL)""",
     # The poller's own state, one row for the service, so no `trader_id`
     """CREATE TABLE IF NOT EXISTS account_poll (
         id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
@@ -202,6 +217,7 @@ ADDED_COLUMNS = (
     ("account_trades", "take_profit", "TEXT"),
     ("account_trades", "batch", "INTEGER"),
     ("account_positions", "batch", "INTEGER"),
+    ("account_states", "guard", "TEXT"),  # `pending`, then `checked`; NULL: nothing to check
 )
 
 USAGE_COLUMNS = (
@@ -430,7 +446,8 @@ def _save_read(
     review_at: datetime | None = None,
 ) -> Added:
     """The state and the history of a read; with `review_at`, also a review batch made then
-    for what is new in it. Call it after a write, which holds the lock that keeps another
+    for what is new in it, and a new state of an account with challenge rules is marked for
+    the guard. Call it after a write, which holds the lock that keeps another
     writer from adding the same state in between."""
     states = entries = 0
     new_positions: list[int] = []  # rowids
@@ -455,6 +472,12 @@ def _save_read(
                 "VALUES (?, ?, ?, ?, ?)",
                 (*key, _text(state.updated), _amount(state.balance), _amount(state.equity)),
             ).lastrowid
+            if review_at is not None:
+                db.execute(
+                    "UPDATE account_states SET guard = 'pending' WHERE id = ? AND EXISTS "
+                    "(SELECT 1 FROM challenge_rules WHERE trader_id = ? AND account_id = ?)",
+                    (state_id, *key),
+                )
             for position in state.positions:
                 position = replace(position, symbol=_cleaned(position.symbol))
                 rowid = db.execute(
@@ -632,6 +655,34 @@ def _stored_flag(row: sqlite3.Row) -> StoredFlag:
         subject=_restored(json.loads(row["subject"])),
         used=tuple(_restored(values) for values in json.loads(row["used"])),
         day=None if row["day"] is None else date.fromisoformat(row["day"]),
+        raised_at=datetime.fromisoformat(row["raised_at"]),
+    )
+
+
+def _stored_state(row: sqlite3.Row) -> AccountState:
+    """A state without its positions."""
+    return AccountState(
+        updated=datetime.fromisoformat(row["updated"]),
+        balance=_decimal(row["balance"]),
+        equity=_decimal(row["equity"]),
+        positions=(),
+    )
+
+
+def _warning(row: sqlite3.Row) -> StoredWarning:
+    return StoredWarning(
+        trader_id=row["trader_id"],
+        account_id=row["account_id"],
+        batch_id=row["batch_id"],
+        limit=row["limit_name"],
+        level=row["level"],
+        share=Decimal(row["share"]),
+        basis=row["basis"],
+        used=Decimal(row["used"]),
+        floor=Decimal(row["floor"]),
+        money_left=Decimal(row["money_left"]),
+        day_start=_decimal(row["day_start"]),
+        updated=datetime.fromisoformat(row["updated"]),
         raised_at=datetime.fromisoformat(row["raised_at"]),
     )
 
@@ -1276,6 +1327,8 @@ class Store:
             delete("flags")
             delete("review_batches")
             delete("overtrading_due")
+            delete("challenge_rules")
+            delete("challenge_warnings")
             return Removed(
                 states=delete("account_states"),
                 positions=delete("account_positions"),
@@ -1379,6 +1432,113 @@ class Store:
             (trader_id, account_id),
         )
         return [_stored_flag(row) for row in rows]
+
+    # Challenge rules (`A2-challenge-guard`): each filters by the trader
+
+    def challenge_rules(self, trader_id: str, account_id: str) -> ChallengeRules | None:
+        rows = self._read(
+            "SELECT rules FROM challenge_rules WHERE trader_id = ? AND account_id = ?",
+            (trader_id, account_id),
+        )
+        return ChallengeRules.model_validate_json(rows[0]["rules"]) if rows else None
+
+    def set_challenge_rules(
+        self, trader_id: str, account_id: str, rules: ChallengeRules, now: datetime
+    ) -> bool:
+        # Only the fields the trader stated, so the others stay defaults
+        return self._write(
+            "INSERT OR REPLACE INTO challenge_rules (trader_id, account_id, rules, updated_at) "
+            "SELECT trader_id, id, ?, ? FROM accounts WHERE trader_id = ? AND id = ?",
+            (rules.model_dump_json(exclude_unset=True), _text(now), trader_id, account_id),
+        )
+
+    def clear_challenge_rules(self, trader_id: str, account_id: str) -> bool:
+        return self._write(
+            "DELETE FROM challenge_rules WHERE trader_id = ? AND account_id = ?",
+            (trader_id, account_id),
+        )
+
+    # The guard (`A2-challenge-guard`)
+
+    def pending_guard_states(self) -> list[GuardState]:
+        rows = self._read(
+            "SELECT id, trader_id, account_id FROM account_states WHERE guard = 'pending' "
+            "ORDER BY id",
+            (),
+        )
+        return [GuardState(row["trader_id"], row["account_id"], row["id"]) for row in rows]
+
+    def state_and_previous(
+        self, trader_id: str, account_id: str, state_id: int
+    ) -> tuple[AccountState, AccountState | None] | None:
+        rows = self._read(
+            "SELECT * FROM account_states WHERE trader_id = ? AND account_id = ? AND id <= ? "
+            "ORDER BY id DESC LIMIT 2",
+            (trader_id, account_id, state_id),
+        )
+        if not rows or rows[0]["id"] != state_id:
+            return None
+        previous = _stored_state(rows[1]) if len(rows) > 1 else None
+        return _stored_state(rows[0]), previous
+
+    def save_checked_state(
+        self,
+        trader_id: str,
+        state_id: int,
+        warnings: Sequence[LimitStatus],
+        bundle: dict[str, Any] | None,
+        now: datetime,
+    ) -> bool:
+        with self._transaction() as db:
+            taken = db.execute(
+                "UPDATE account_states SET guard = 'checked' "
+                "WHERE trader_id = ? AND id = ? AND guard = 'pending' "
+                "RETURNING account_id, updated",
+                (trader_id, state_id),
+            ).fetchall()
+            if not taken:
+                return False
+            if not warnings:
+                return True
+            account_id, updated = taken[0]["account_id"], taken[0]["updated"]
+            batch_id = db.execute(
+                "INSERT INTO review_batches (trader_id, account_id, state, kind, bundle, "
+                "updated, created_at) VALUES (?, ?, 'checked', 'warning', ?, ?, ?)",
+                (trader_id, account_id, _json(bundle), updated, _text(now)),
+            ).lastrowid
+            db.executemany(
+                "INSERT INTO challenge_warnings (trader_id, account_id, state_id, batch_id, "
+                "limit_name, level, share, basis, used, floor, money_left, day_start, "
+                "updated, raised_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        trader_id,
+                        account_id,
+                        state_id,
+                        batch_id,
+                        w.limit,
+                        w.level,
+                        _amount(w.share),
+                        w.basis,
+                        _amount(w.used),
+                        _amount(w.floor),
+                        _amount(w.money_left),
+                        _amount(w.day_start),
+                        updated,
+                        _text(now),
+                    )
+                    for w in warnings
+                ],
+            )
+        return True
+
+    def challenge_warnings(self, trader_id: str, account_id: str) -> list[StoredWarning]:
+        rows = self._read(
+            "SELECT * FROM challenge_warnings WHERE trader_id = ? AND account_id = ? "
+            "ORDER BY rowid",
+            (trader_id, account_id),
+        )
+        return [_warning(row) for row in rows]
 
     # Review batches (`A2-discipline`)
 

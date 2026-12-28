@@ -215,3 +215,11 @@ def test_ac2_ac30_answers_on_account_data_name_when_myfxbook_last_updated_it(
     section = requests[0].system.split("\n## Accounts\n")[1].split("\n## ")[0]
     line = rule(section, "account data", "Myfxbook last updated", "`updated`")
     assert line is not None and "by default" in line
+
+
+def test_cg_ac35_the_facts_say_a_dip_between_updates_is_not_seen() -> None:
+    line = rule(DISCIPLINE_FACTS, "challenge guard", "3.5", "4.5 h apart", "live equity")
+    assert line is not None
+    assert line.startswith("- ")
+    assert "dip below a floor between two updates is not seen" in line
+    assert "`A2-challenge-guard` AC-35" in line

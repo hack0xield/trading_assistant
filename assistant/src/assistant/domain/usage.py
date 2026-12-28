@@ -22,6 +22,7 @@ class Purpose(StrEnum):
     BRIEF = "brief"
     EVAL = "eval"
     REVIEW = "review"  # a review the service starts (`A2-discipline` D-7)
+    WARNING = "warning"  # a drawdown warning's turn (`A2-challenge-guard` D-4)
 
 
 @dataclass(frozen=True)

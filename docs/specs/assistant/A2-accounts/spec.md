@@ -4,7 +4,7 @@
 - Stage: `A2.1` (block 7 of `assistant/main-spec`) — Done when, for this spec: on the server, the founder's own test account is connected to the founder's trader; asked in chat for its balance, the assistant gives the balance `get_account_state` returned and the time Myfxbook last updated the account. The stage's "Done when" in `roadmap-assistant.md` also needs `A2-discipline` and `A2-challenge-guard`.
 - Sources: founder's interview (2026-12-28, all **[P]** answers accepted; answer 1 also goes in the guide); `roadmap-assistant.md` A2.1; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4, BIZ-10.5; ARCH-3.7, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 7, 2.2, 2.3, 2.4, 2.6, 3.2.2–3.2.4, 4.3.1–4.3.3, 4.4.1, 4.5.2, 4.6.3, 4.7.2, 4.7.3, 4.8.1, 4.8.2, 4.8.3, D-9, 8.5.5; `A0-account-source` AC-2, AC-5, AC-7–AC-9, AC-11–AC-16, AC-19, AC-23, 7.1, 9.1, D-1, D-3, D-4, D-5; guide `docs/guides/account-source.md` (sections 1, 2, 4); `A0-skeleton` AC-23, AC-24 (time display, `status.sh`); `A0-calendar` AC-19–AC-21 (health and status pattern); `A0-runtime` AC-1, AC-13; `A1-evals` AC-28; `assistant/CLAUDE.md` (model facts, evals); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-25)
 - Supersedes: —
-- Changed later: `A2-discipline` (2026-12-28, after this spec was done): AC-17, AC-29, AC-31
+- Changed later: `A2-discipline` (2026-12-28, after this spec was done): AC-17, AC-29, AC-31; `A2-challenge-guard` (2026-12-28): AC-5
 
 ## 1. Problem and motivation
 
@@ -46,7 +46,7 @@
 - **AC-3** IF the account is already linked to the same trader, THEN `asst account add` shall say so and exit 0, with no change.
 - **AC-4** WHEN the admin runs `asst account set-zone <account_id> <IANA|none>`, the CLI shall set or clear the account's broker zone and exit 0.
 - **AC-34** IF the account given to `asst account set-zone` is not connected or the zone is not an IANA zone name, THEN the CLI shall exit 1 with a message that names the problem, and change nothing.
-- **AC-5** WHEN the admin runs `asst account remove <account_id>`, the CLI shall stop polling the account, delete its link and every state, position, closed trade and transfer stored for it, print the counts deleted, and exit 0.
+- **AC-5** WHEN the admin runs `asst account remove <account_id>`, the CLI shall stop polling the account, delete its link and every state, position, closed trade and transfer stored for it, print the counts deleted, and exit 0. *Changed after this spec was done, by `A2-challenge-guard` AC-32 (D-8), 2026-12-28: the command also deletes the account's challenge rules and warnings; it prints the same lines.*
 - **AC-35** IF the account given to `asst account remove` is not connected, THEN the CLI shall exit 1 with a message that names the account ID, and delete nothing.
 - **AC-6** IF the account is linked to another trader, THEN `asst account add` shall exit 1 with a message that names that trader, and change nothing (D-7).
 - **AC-7** WHEN the admin runs `asst account list`, each line shall also show the trader the account is linked to, or that it is not connected, and for a connected account that Myfxbook no longer holds, that Myfxbook no longer holds it. (covers `A2.1`)

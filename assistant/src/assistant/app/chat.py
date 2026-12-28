@@ -18,6 +18,7 @@ before that reply (`A1-autonomous-analysis` AC-10–AC-19, AC-29).
 The service also starts a reply to review a batch of a trader's new trades that broke a rule
 (`A2-discipline` AC-23–AC-36): its first part is the batch's fact bundle, a user turn before
 that reply in each request. A batch that broke none gets a notice and no model call.
+The guard's warnings ride the same batches (`A2-challenge-guard` AC-16–AC-23).
 
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
@@ -35,6 +36,7 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Any, Literal
 
+from assistant.app.guard import check_guard
 from assistant.app.marks import awaits_report_back, job_ended, marks_tool
 from assistant.app.ports import (
     Backtester,
@@ -368,8 +370,9 @@ def _wake_turn(part: WakePart) -> list[dict[str, Any]]:
 
 def _review_turn(part: ReviewPart) -> list[dict[str, Any]]:
     """The user turn that starts a review, the same bytes in every later request: the fact
-    bundle, as data (`A2-discipline` AC-30, spec 9.1)."""
-    return [{"type": "text", "text": f"<review>{_unclosing(_dumps(part['bundle']))}</review>"}]
+    bundle, as data (`A2-discipline` AC-30, spec 9.1). A warning's has its own tag."""
+    tag = part.get("kind", "review")
+    return [{"type": "text", "text": f"<{tag}>{_unclosing(_dumps(part['bundle']))}</{tag}>"}]
 
 
 def mark_info(mark: Mark, state: MarkState | None = None) -> MarkInfo:
@@ -742,17 +745,31 @@ class ChatService:
     # Reviews (`A2-discipline` AC-23–AC-36)
 
     def review_due(self) -> None:
-        """Checks the batches polls stored, then sends each checked one, oldest first: a
-        notice, a review reply or nothing. A chat with a reply being written is left for that
-        reply's end (AC-32). Budgets do not stop it (AC-36)."""
+        """Checks the batches and the account states polls stored, then sends each checked
+        batch, oldest first: a notice, a review or warning reply, or nothing. A chat with a
+        reply being written is left for that reply's end (AC-32). Budgets do not stop it
+        (AC-36)."""
         if self._closing:
             return
         check_batches(self.store, self.clock())
+        check_guard(self.store, self.clock())
         for batch in self.store.review_batches("checked"):
+            if batch.kind == "warning" and self._behind(batch):
+                continue
             try:
                 self._send_review(batch)
             except Exception:  # the others are still sent; this one is tried again
                 log.exception("review not sent trader=%s batch=%s", batch.trader_id, batch.id)
+
+    def _behind(self, batch: ReviewBatch) -> bool:
+        """Whether an earlier batch of the account is still to be sent, so a warning does not
+        come before the review of its poll (`A2-challenge-guard` AC-20)."""
+        account = (batch.trader_id, batch.account_id)
+        return any(
+            other.id < batch.id and (other.trader_id, other.account_id) == account
+            for state in ("pending", "checked")
+            for other in self.store.review_batches(state)
+        )
 
     def _send_review(self, batch: ReviewBatch) -> None:
         trader_id, kind, bundle = batch.trader_id, batch.kind, batch.bundle
@@ -782,13 +799,17 @@ class ChatService:
                 self.relay_notices()
             return
         part = ReviewPart(type="review", batch_id=batch.id, bundle=bundle)
+        purpose, outcome = Purpose.REVIEW, "model review"
+        if kind == "warning":
+            part["kind"] = "warning"
+            purpose = Purpose.WARNING
         message = self._reply_message(chat_id, now, [part])
         if not self.store.send_review(trader_id, batch.id, message, new_chat):
             return
         # The default model and effort (AC-35)
         self._register(trader_id, message, self.catalogue.resolve(None))
-        log_review(trader_id, batch.account_id, batch.id, bundle, "model review")
-        self.start(message.id, Purpose.REVIEW)
+        log_review(trader_id, batch.account_id, batch.id, bundle, outcome)
+        self.start(message.id, purpose)
         self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
         self._emit(trader_id, {"type": "message", "chat_id": chat_id, "message": message})
 

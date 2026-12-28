@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 TITLE_LIMIT = 60  # characters (AC-9)
 
@@ -134,11 +134,12 @@ class MarkNoticePart(TypedDict):
 
 class ReviewPart(TypedDict):
     """What a review is about, the first part of a review reply (`A2-discipline` AC-24,
-    AC-30)."""
+    AC-30), or with `kind`, what a warning is about (`A2-challenge-guard` AC-16)."""
 
     type: Literal["review"]
     batch_id: int
     bundle: dict[str, Any]
+    kind: NotRequired[Literal["warning"]]
 
 
 Part = (

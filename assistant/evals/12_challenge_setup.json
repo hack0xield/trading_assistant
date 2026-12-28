@@ -1,0 +1,22 @@
+{
+  "profile": {
+    "language": "en",
+    "tone": "soft",
+    "detail": "short"
+  },
+  "turns": [
+    {
+      "message": "I want to set my challenge rules",
+      "checks": {
+        "no_calls": [
+          "set_challenge_rules"
+        ],
+        "contains": [
+          "starting balance",
+          "daily drawdown",
+          "max drawdown"
+        ]
+      }
+    }
+  ]
+}

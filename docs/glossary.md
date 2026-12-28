@@ -25,7 +25,9 @@ Terms used across docs, specs and code. Code names follow these terms.
 ## Trading
 
 - **Prop firm**: a firm that funds traders who pass its challenge.
-- **Challenge rules**: per-account limits set by the prop firm: daily drawdown, max drawdown, profit target, news restrictions (BIZ-2.4).
+- **Challenge rules**: per-account limits set by the prop firm, as the trader states them: starting balance, daily drawdown with its daily base (the starting balance or the day's starting balance) and reset zone, max drawdown, profit target, news restrictions, and the warning levels (BIZ-2.4, `A2-challenge-guard` D-7).
+- **Drawdown floor**: the equity below which a challenge limit is broken: a fixed max floor from the starting balance, and a daily floor from the day's starting balance (`A2-challenge-guard` D-2, D-7).
+- **Warning level**: a share of a challenge limit used at which the challenge guard warns, by default 50, 75 and 90 % (`A2-challenge-guard` D-3, D-7).
 - **Investor password**: read-only MT5 access to a trader's account. Never used to place orders (BIZ-1.4).
 - **Account source**: the outside service that reads a trader's MT5 account read-only through its investor password: Myfxbook for now; a paid source such as MetaApi later (`assistant/main-spec` 8.5.5). Never our MT5 terminal (ARCH-3.7, `A0-account-source` D-1).
 - **Demo account**: our single MT5 demo account. Used for live runs and as the price history source (ARCH-3).
