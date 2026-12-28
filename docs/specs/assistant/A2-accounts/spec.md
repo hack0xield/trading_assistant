@@ -1,6 +1,6 @@
 # A2: accounts: traders' MT5 accounts read through Myfxbook, polled and offered to the assistant
 
-- Status: draft
+- Status: approved
 - Stage: `A2.1` (block 7 of `assistant/main-spec`) — Done when, for this spec: on the server, the founder's own test account is connected to the founder's trader; asked in chat for its balance, the assistant gives the balance `get_account_state` returned and the time Myfxbook last updated the account. The stage's "Done when" in `roadmap-assistant.md` also needs `A2-discipline` and `A2-challenge-guard`.
 - Sources: founder's interview (2026-12-28, all **[P]** answers accepted; answer 1 also goes in the guide); `roadmap-assistant.md` A2.1; BIZ-1.4, BIZ-1.5, BIZ-2.3, BIZ-8.2, BIZ-10.4, BIZ-10.5; ARCH-3.7, ARCH-7.2, ARCH-7.6; `assistant/main-spec` block 7, 2.2, 2.3, 2.4, 2.6, 3.2.2–3.2.4, 4.3.1–4.3.3, 4.4.1, 4.5.2, 4.6.3, 4.7.2, 4.7.3, 4.8.1, 4.8.2, 4.8.3, D-9, 8.5.5; `A0-account-source` AC-2, AC-5, AC-7–AC-9, AC-11–AC-16, AC-19, AC-23, 7.1, 9.1, D-1, D-3, D-4, D-5; guide `docs/guides/account-source.md` (sections 1, 2, 4); `A0-skeleton` AC-23, AC-24 (time display, `status.sh`); `A0-calendar` AC-19–AC-21 (health and status pattern); `A0-runtime` AC-1, AC-13; `A1-evals` AC-28; `assistant/CLAUDE.md` (model facts, evals); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-25)
 - Supersedes: —
