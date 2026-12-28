@@ -126,6 +126,15 @@ VOLUME_TEXT = "Lots of every order, above 0"
 PERCENT_TEXT = "Percent of the account balance a trade risks between its entry and its stop"
 MONEY_TEXT = "USD a trade risks between its entry and its stop"
 MODES = ("fixed", "percent", "money")
+DAY_TEXT = "YYYY-MM-DD in broker server time"
+TYPE_TEXT = "The strategy type's ID; it cannot be overridden"
+INSTRUMENTS_TEXT = "The one symbol the run trades, by its broker name, such as EURUSD"
+PARAMS_TEXT = "The strategy type's own parameters"
+TIMEFRAMES_TEXT = "The bar timeframes the strategy reads, such as H1"
+DATASETS_TEXT = (
+    "Reference datasets the strategy reads, each <name> for the latest version or <name>@<n> for "
+    "version n; best left at the type's default"
+)
 
 
 def _risk_schema(schema: dict[str, Any]) -> None:
@@ -212,8 +221,8 @@ class Period(BaseModel):
     # Broker days; each bound is overridden by `--from` and `--to` (AC-5).
     model_config = STRICT
 
-    from_: str = Field(alias="from", pattern=DAY)
-    to: str = Field(pattern=DAY)
+    from_: str = Field(alias="from", pattern=DAY, description=f"First day, {DAY_TEXT}")
+    to: str = Field(pattern=DAY, description=f"Last day, included, {DAY_TEXT}")
 
     @field_validator("from_", "to")
     @classmethod
@@ -253,17 +262,21 @@ class RunConfig(BaseModel):
 
     model_config = STRICT
 
-    type: str
-    instruments: list[str]
+    type: str = Field(description=TYPE_TEXT)
+    instruments: list[str] = Field(description=INSTRUMENTS_TEXT)
     # JSON gives a timeframe as a string; strict mode would want the enum itself.
-    timeframes: list[Annotated[Timeframe, Field(strict=False)]]
-    costs: Costs
-    params: StrategyParams
-    risk: Risk = Field(default_factory=Risk)
-    account: Account = Field(default_factory=Account)
-    period: Period = Field(None, json_schema_extra=_no_default)  # type: ignore[assignment]
+    timeframes: list[Annotated[Timeframe, Field(strict=False)]] = Field(description=TIMEFRAMES_TEXT)
+    costs: Costs = Field(description="Trading costs of the simulated fills")
+    params: StrategyParams = Field(description=PARAMS_TEXT)
+    risk: Risk = Field(default_factory=Risk, description="How each order's volume is set")
+    account: Account = Field(default_factory=Account, description="The simulated account")
+    period: Period = Field(  # type: ignore[assignment]
+        None,
+        json_schema_extra=_no_default,
+        description="The days a backtest covers when the request gives none",
+    )
     # Datasets the strategy reads, each `<name>` or `<name>@<n>` (B1-reference-data AC-21).
-    datasets: DatasetRefs = Field(default_factory=list)
+    datasets: DatasetRefs = Field(default_factory=list, description=DATASETS_TEXT)
 
     @property
     def symbol(self) -> str:
@@ -309,15 +322,23 @@ def config_model(strategy: type[Strategy]) -> type[RunConfig]:
     one = {"minItems": 1, "maxItems": 1}
 
     class Config(RunConfig):
-        type: Literal[strategy.type_id]  # type: ignore[valid-type]
-        instruments: Annotated[list[str], Field(json_schema_extra=one)]
-        timeframes: Annotated[
-            list[Annotated[Timeframe, Field(strict=False)]], Field(json_schema_extra=count)
+        type: Annotated[
+            Literal[strategy.type_id],  # type: ignore[valid-type]
+            Field(description=TYPE_TEXT),
         ]
-        params: strategy.Params  # type: ignore[name-defined]
+        instruments: Annotated[
+            list[str], Field(json_schema_extra=one, description=INSTRUMENTS_TEXT)
+        ]
+        timeframes: Annotated[
+            list[Annotated[Timeframe, Field(strict=False)]],
+            Field(json_schema_extra=count, description=f"{TIMEFRAMES_TEXT}; {rule}"),
+        ]
+        params: Annotated[strategy.Params, Field(description=PARAMS_TEXT)]  # type: ignore[name-defined]
         # The type's default datasets: the schema shows them and a config that leaves the key
         # out reads them (fixes-2026-12-13 AC-22, AC-23, D-7).
-        datasets: DatasetRefs = Field(default=list(strategy.default_datasets))
+        datasets: DatasetRefs = Field(
+            default=list(strategy.default_datasets), description=DATASETS_TEXT
+        )
 
         @field_validator("timeframes")
         @classmethod
