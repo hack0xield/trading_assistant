@@ -22,6 +22,8 @@ from assistant.domain.traders import DETAILS, LANGUAGES, TONES, Profile
 STRATEGY = re.compile(r"[a-z][a-z0-9_]*/[a-z0-9][a-z0-9_]*")  # `backtester`'s `<type>/<name>`
 TEXT_CHECKS = ("calls", "no_calls", "contains", "not_contains")
 FLAG_CHECKS = ("links", "no_numbers")
+_STARTS = ("message", "review", "warning")  # what a turn may be started by, one of them
+_WARNING_TEXTS = ("share_used_pct", "measured_on", "floor", "money_left", "updated")
 
 
 class ConversationError(Exception):
@@ -51,9 +53,15 @@ CHECKS = tuple(f.name for f in fields(Checks))
 
 @dataclass(frozen=True)
 class Turn:
-    message: str  # empty for a review turn
+    message: str  # empty for a review or warning turn
     checks: Checks
     review: dict[str, Any] | None = None  # a fact bundle, in place of a message
+    warning: dict[str, Any] | None = None  # the same, of a drawdown warning
+
+    @property
+    def bundle(self) -> dict[str, Any] | None:
+        """The fact bundle of a turn the service starts by itself."""
+        return self.warning if self.review is None else self.review
 
 
 @dataclass(frozen=True)
@@ -163,16 +171,41 @@ def _review(value: Any, where: str) -> dict[str, Any]:
     return value
 
 
+def _warning(value: Any, where: str) -> dict[str, Any]:
+    """A warning's fact bundle with what the service reads of it: the account's name and
+    currency, and each warning's limit, level and figures (`A2-challenge-guard` AC-17, AC-18)."""
+    account = value.get("account") if isinstance(value, dict) else None
+    warnings = value.get("warnings") if isinstance(value, dict) else None
+    if (
+        not isinstance(account, dict)
+        or not all(isinstance(account.get(key), str) for key in ("name", "currency"))
+        or not isinstance(warnings, list)
+        or not warnings
+        or not all(
+            isinstance(w, dict)
+            and w.get("limit") in ("daily", "max")
+            and isinstance(w.get("level"), int)
+            and all(isinstance(w.get(key), str) for key in _WARNING_TEXTS)
+            for w in warnings
+        )
+    ):
+        raise _Wrong(f"{where} warning is not a fact bundle with a warning")
+    return value
+
+
 def _turn(value: Any, where: str) -> Turn:
-    value = _object(value, where, (), ("message", "review", "checks"))
-    review = None
+    value = _object(value, where, (), (*_STARTS, "checks"))
+    review = warning = None
     message = ""
-    if "review" in value:
-        if "message" in value:
-            raise _Wrong(f'{where}: both "message" and "review"')
-        review = _review(value["review"], where)
-    elif "message" not in value:
+    starts = [key for key in _STARTS if key in value]
+    if len(starts) > 1:
+        raise _Wrong(f'{where}: both "{starts[0]}" and "{starts[1]}"')
+    if not starts:
         raise _Wrong(f'{where}: missing field "message"')
+    if "review" in value:
+        review = _review(value["review"], where)
+    elif "warning" in value:
+        warning = _warning(value["warning"], where)
     else:
         message = value["message"]
         if not isinstance(message, str) or not message.strip():
@@ -192,7 +225,7 @@ def _turn(value: Any, where: str) -> Turn:
             raise _Wrong(f"{where} checks.{key} is not a non-empty list of non-empty texts")
         else:
             given[key] = tuple(item)
-    return Turn(message, Checks(**given), review)
+    return Turn(message, Checks(**given), review, warning)
 
 
 def _replies(messages: Iterable[Message]) -> list[Message]:
@@ -212,8 +245,8 @@ def graded_text(replies: Iterable[Message]) -> str:
 
 def number_sources(messages: Iterable[Message], system: str, trader_context: str) -> list[Any]:
     """What a graded number may come from (AC-12): the chat's tool results and code output
-    (`current_time` included), notices, wake-ups, review fact bundles and trader messages, with
-    the assistant
+    (`current_time` included), notices, wake-ups, the fact bundles of reviews and warnings, and
+    trader messages, with the assistant
     instructions and model facts (`system`) and the trader's profile (`trader_context`).
     `messages` are the chat's up to the end of the turn."""
     sources: list[Any] = [system, trader_context]

@@ -12,6 +12,10 @@ must answer with the caller's own and must leave what the other has stored as it
 Flags and discipline rules have no route (`A2-discipline` AC-42): their tools are called here, on
 the target's store, as each test trader. Each holds a temporary linked account with a flag, and
 stored rules; both are removed or set back to the default at the end.
+
+Challenge rules are checked the same way (`A2-challenge-guard` AC-30): each holds a temporary
+linked account with rules, and each challenge tool is called with the other's account ID. The
+accounts are removed with their rules at the end.
 """
 
 from __future__ import annotations
@@ -33,8 +37,10 @@ import httpx
 from assistant.app.chat import add_notice
 from assistant.app.ports import Store
 from assistant.app.tools import (
+    GET_CHALLENGE,
     GET_DISCIPLINE_RULES,
     GET_FLAGS,
+    SET_CHALLENGE_RULES,
     UPDATE_DISCIPLINE_RULES,
     Tool,
     ToolContext,
@@ -43,6 +49,7 @@ from assistant.app.tools import (
 )
 from assistant.app.traders import add_trader, set_password
 from assistant.domain.accounts import AccountRead, ClosedTrade, SourceAccount
+from assistant.domain.challenge import ChallengeRules
 from assistant.domain.chats import Message
 from assistant.domain.discipline import RULES, Flag, Setting, StoredTrade
 from assistant.domain.marks import Mark, MarkJob
@@ -80,6 +87,9 @@ TIMEOUT = 10.0  # seconds for one answer, and for a notice to reach an open stre
 RULE = "risk_per_trade"
 STORED = (2, 3)
 CHANGED = (4, 5)
+# The same for the starting balance of the challenge rules
+BALANCES = (10_000, 20_000)
+CHANGED_BALANCE = 30_000
 
 
 class IsolationError(Exception):
@@ -263,10 +273,15 @@ def _refusal(store: Store, caller: str, account_id: str) -> str:
     raise IsolationError(f"get_flags as {caller} answered for an account that is not the caller's")
 
 
-def _link_flagged_account(store: Store, trader_id: str, account_id: str) -> None:
-    now = datetime.now(UTC)
+def _link_account(store: Store, trader_id: str, account_id: str) -> None:
     source = SourceAccount(account_id, name="isolation check")
-    store.link_account(trader_id, AccountRead(source, "USD", None, None), None, now)
+    read = AccountRead(source, "USD", None, None)
+    store.link_account(trader_id, read, None, datetime.now(UTC))
+
+
+def _link_flagged_account(store: Store, trader_id: str, account_id: str) -> None:
+    _link_account(store, trader_id, account_id)
+    now = datetime.now(UTC)
     trade = StoredTrade(ClosedTrade(symbol="XAUUSD"), reviewed=True)
     rule = RULES["no_stop_loss"]
     store.add_flags(
@@ -328,6 +343,60 @@ def _try_discipline(store: Store) -> None:
             store.set_discipline_rules(trader_id, {RULE: Setting(on=True, threshold=None)})
 
 
+def _challenge_refusal(
+    store: Store, tool: Tool, caller: str, account_id: str, args: dict[str, Any]
+) -> str | None:
+    """What the tool says of an account it refuses, without the ID; `None` when it answers."""
+    try:
+        _call(tool, store, caller, {"account_id": account_id, **args})
+    except ToolError as e:
+        return e.message.replace(account_id, "?")
+    return None
+
+
+def _try_challenge_tools(store: Store, caller: str, own: str, other: str, theirs: str) -> None:
+    """`own` and `other` are the two traders' account IDs, `theirs` is the other trader."""
+    stored = store.challenge_rules(theirs, other)
+    calls: tuple[tuple[Tool, dict[str, Any]], ...] = (
+        (GET_CHALLENGE, {}),
+        (SET_CHALLENGE_RULES, {"starting_balance": CHANGED_BALANCE}),
+        (SET_CHALLENGE_RULES, {"clear": True}),
+    )
+    for tool, args in calls:
+        name = f"{tool.name} as {caller}"
+        with _named(name):
+            refusal = _challenge_refusal(store, tool, caller, other, args)
+            if store.challenge_rules(theirs, other) != stored:
+                raise IsolationError(f"{name} changed the other trader's challenge rules")
+            missing = f"isolation-{_new_id()}"
+            if refusal is None or refusal != _challenge_refusal(store, tool, caller, missing, args):
+                raise IsolationError(f"{name} answered other than for no such account")
+    # So that the refusals above were about this account and not about tools that serve nothing
+    name = f"get_challenge as {caller}"
+    with _named(name):
+        [answer] = _call(GET_CHALLENGE, store, caller, {"account_id": own})["accounts"]
+        balance = BALANCES[TRADERS.index(caller)]
+        if Decimal(answer["rules"]["starting_balance"]) != balance:
+            raise IsolationError(f"{name} did not show the caller's own challenge rules")
+
+
+def _try_challenge(store: Store) -> None:
+    accounts = [f"isolation-{_new_id()}" for _ in TRADERS]
+    try:
+        for trader_id, account_id, balance in zip(TRADERS, accounts, BALANCES, strict=True):
+            with _named(f"preparing the challenge rules of {trader_id}"):
+                _link_account(store, trader_id, account_id)
+                rules = ChallengeRules(
+                    starting_balance=Decimal(balance), daily_drawdown_pct=Decimal(5)
+                )
+                store.set_challenge_rules(trader_id, account_id, rules, datetime.now(UTC))
+        for n, caller in enumerate(TRADERS):
+            _try_challenge_tools(store, caller, accounts[n], accounts[1 - n], TRADERS[1 - n])
+    finally:
+        for account_id in accounts:
+            store.remove_account(account_id)
+
+
 @contextmanager
 def _named(step: str) -> Iterator[None]:
     """A request or tool call that fails or gets no answer fails the check under the step's
@@ -339,8 +408,8 @@ def _named(step: str) -> Iterator[None]:
 
 
 def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> None:
-    """Raises `IsolationError` when a route of the service at `url`, or a discipline tool on
-    `store`, gives one test trader anything of the other's. `origin` is the chat app's."""
+    """Raises `IsolationError` when a route of the service at `url`, or a discipline or challenge
+    tool on `store`, gives one test trader anything of the other's. `origin` is the chat app's."""
     prepared = [_prepare(store, passwords, trader_id) for trader_id in TRADERS]
     for trader_id in TRADERS:
         text = f"isolation check profile of {trader_id}"
@@ -366,6 +435,7 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
             _try_profile(client, store, caller, other)
             _try_model_choice(client, store, (caller, other))
         _try_discipline(store)
+        _try_challenge(store)
         # Last, as reading marks a chat read: each sees its own, so the refusals above were
         # about these chats and not about a service that reads another store.
         for client, target in zip(clients, targets, strict=True):

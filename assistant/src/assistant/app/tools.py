@@ -15,10 +15,12 @@ from zoneinfo import ZoneInfo
 
 from assistant.app.account_tools import account_state, account_trades
 from assistant.app.accounts import AccountError
+from assistant.app.challenge_tools import challenge, set_rules
 from assistant.app.discipline_tools import RulesError, flags, rules, update_rules
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
 from assistant.domain.cards import with_lang_links
+from assistant.domain.challenge import RulesRefused
 from assistant.domain.discipline import RULES
 from assistant.domain.traders import DETAILS, LANGUAGES, TONES, ModelChoice, Profile
 
@@ -209,6 +211,32 @@ async def update_discipline_rules(args: dict[str, Any], context: ToolContext) ->
         raise ToolError(e.message) from e
 
 
+async def get_challenge(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-challenge-guard` AC-25 to AC-27."""
+    try:
+        return challenge(context.store, context.trader_id, args.get("account_id"))
+    except AccountError as e:
+        raise ToolError(e.message) from e
+
+
+async def set_challenge_rules(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-challenge-guard` AC-2 to AC-4."""
+    fields = {k: v for k, v in args.items() if k not in ("account_id", "clear")}
+    try:
+        return set_rules(
+            context.store,
+            context.trader_id,
+            args["account_id"],
+            fields,
+            args.get("clear", False),
+            context.now,
+        )
+    except AccountError as e:
+        raise ToolError(e.message) from e
+    except RulesRefused as e:
+        raise ToolError(f"{'; '.join(e.problems)}: nothing was changed") from e
+
+
 NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 CURRENT_TIME = Tool(
@@ -346,6 +374,67 @@ UPDATE_DISCIPLINE_RULES = Tool(
     run=update_discipline_rules,
 )
 
+GET_CHALLENGE = Tool(
+    name="get_challenge",
+    description=(
+        "The challenge rules of the trader's connected accounts and, on the account as Myfxbook "
+        "last updated it, each drawdown limit's floor, equity, share used, money left and "
+        "warning level, and the profit against the target. Without account_id, every account."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"account_id": ACCOUNT_ID},
+        "additionalProperties": False,
+    },
+    run=get_challenge,
+)
+
+# The rule fields take no `type`, so a wrong value is refused with every other problem of the
+# call, each field named (`A2-challenge-guard` AC-3)
+SET_CHALLENGE_RULES = Tool(
+    name="set_challenge_rules",
+    description=(
+        "Stores the prop firm challenge rules the trader states for one account. Give only the "
+        "fields to set or change, the others are kept. Only values the trader stated: never fill "
+        "one from what you know of a firm. The fields: "
+        "prop_firm (text, at most 60 characters; optional, no default). "
+        "starting_balance (number, account currency, above 0 to 10000000; required). "
+        "daily_drawdown_pct (number, %, 0.5 to 50; optional, no default). "
+        "daily_base (initial: the daily % is of the starting balance, or day_start: of the "
+        "day's starting balance; optional, default initial). "
+        "reset_zone (IANA zone name whose midnight starts the trading day; optional, default "
+        "the account's broker zone). "
+        "max_drawdown_pct (number, %, 0.5 to 50; optional, no default). "
+        "profit_target_pct (number, %, 0.5 to 100; optional, no default). "
+        "news_restriction (none, or an object with minutes_before and minutes_after around "
+        "high-impact news, whole minutes 0 to 240 each; optional, default none). "
+        "warning_levels (array of 1 to 5 distinct whole percentages of a limit used, 10 to 99; "
+        "optional, default 50, 75, 90). "
+        "At least one of daily_drawdown_pct and max_drawdown_pct is required. "
+        "clear (true or false) deletes all the account's rules; give it without fields."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "account_id": ACCOUNT_ID,
+            "clear": {"type": "boolean"},
+            "prop_firm": {"description": "Text."},
+            "starting_balance": {"description": "A number."},
+            "daily_drawdown_pct": {"description": "A number, %."},
+            "daily_base": {"description": "initial or day_start."},
+            "reset_zone": {"description": "An IANA zone name, such as Europe/Prague."},
+            "max_drawdown_pct": {"description": "A number, %."},
+            "profit_target_pct": {"description": "A number, %."},
+            "news_restriction": {
+                "description": 'none, or {"minutes_before": 2, "minutes_after": 2}.'
+            },
+            "warning_levels": {"description": "An array of whole numbers."},
+        },
+        "required": ["account_id"],
+    },
+    run=set_challenge_rules,
+)
+
 TOOLS: tuple[Tool, ...] = (
     CURRENT_TIME,
     GET_PROFILE,
@@ -355,6 +444,8 @@ TOOLS: tuple[Tool, ...] = (
     GET_FLAGS,
     GET_DISCIPLINE_RULES,
     UPDATE_DISCIPLINE_RULES,
+    GET_CHALLENGE,
+    SET_CHALLENGE_RULES,
 )
 
 

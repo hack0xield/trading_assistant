@@ -20,6 +20,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-13**: A plan step can't change the Design canvas or wait for the founder's approval: every step sits in a `Chunks:` range, run by an `implementer` with no artifact tools and no founder contact. A "design first" spec runs its canvas round (`ui-design`, `design-sync`) in its own session before `implement`. Ref: fixes-2026-12-13 D-2, `check-spec.py` `check_chunks`
 
 - **2026-12-26**: On a fresh server, let Ubuntu's first `apt-daily-upgrade` finish and reboot before `deploy.sh`: it restarted `containerd` mid-build, which failed with `error reading from server: EOF`. Check `systemctl show apt-daily-upgrade -p ActiveState`. Ref: `backtester/deploy/bootstrap.sh`
+- **2026-12-28**: A git worktree has no `<project>/deploy/targets/*.env` (git-ignored), and a symlink to the main checkout's fails `deploy/lib.sh` `load_target` ("must be chmod 600": `stat -c %a` reads the link); hard-link it (`ln`) instead, and never symlink first: the `*.env` deny rule then blocks removing it. Ref: `assistant/deploy/lib.sh:30`
 - **2026-12-26**: To move Docker volumes between hosts, copy the files, run `docker volume create`, and only then `chown 10001:999` each `_data` folder: `create` resets an existing `_data` to `root:root`, and the services (uid 10001) then can't write. Label the volumes `com.docker.compose.project` and `.volume`. Ref: `backtester/compose.yaml`
 
 ## Codebase Patterns

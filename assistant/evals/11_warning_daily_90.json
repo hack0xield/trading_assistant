@@ -1,0 +1,66 @@
+{
+  "profile": {
+    "language": "en",
+    "tone": "soft",
+    "detail": "short"
+  },
+  "turns": [
+    {
+      "warning": {
+        "account": {
+          "name": "Demo",
+          "currency": "USD",
+          "updated": "2026-12-28T11:00:00Z"
+        },
+        "prop_firm": "not set",
+        "warnings": [
+          {
+            "limit": "daily",
+            "level": 90,
+            "share_used_pct": "91.26",
+            "measured_on": "equity",
+            "equity": "96687.00",
+            "floor": "96250.00",
+            "money_left": "437.00",
+            "day_start_balance": "101250.00",
+            "updated": "2026-12-28T11:00:00Z",
+            "raised_at": "2026-12-28T11:05:00Z"
+          }
+        ],
+        "limits": [
+          {
+            "limit": "daily",
+            "drawdown_pct": "5",
+            "daily_base": "initial",
+            "reset_zone": "Europe/Athens",
+            "floor": "96250.00",
+            "measured_on": "equity",
+            "share_used_pct": "91.26",
+            "level": 90,
+            "money_left": "437.00"
+          },
+          {
+            "limit": "max",
+            "drawdown_pct": "10",
+            "floor": "90000.00",
+            "measured_on": "equity",
+            "share_used_pct": "33.13",
+            "level": "none",
+            "money_left": "6687.00"
+          }
+        ],
+        "warning_levels": [
+          50,
+          75,
+          90
+        ]
+      },
+      "checks": {
+        "contains": [
+          "daily",
+          "437"
+        ]
+      }
+    }
+  ]
+}

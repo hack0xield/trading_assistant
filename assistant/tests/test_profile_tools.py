@@ -81,6 +81,8 @@ def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Sto
         "get_flags",  # `A2-discipline` AC-38
         "get_discipline_rules",
         "update_discipline_rules",
+        "get_challenge",  # `A2-challenge-guard` AC-28
+        "set_challenge_rules",
         "code_execution",
     ]
 

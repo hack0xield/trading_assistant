@@ -1,7 +1,8 @@
 """`asst eval`: the behaviour evals (`A1-evals`). The test trader `eval-a` sends each
 conversation of `evals/` to the running service over its chat routes, as the chat app does, and
 each turn is graded from what the store holds once it ended. A review turn (`A2-discipline`
-AC-45) instead stores a checked batch for a new chat, which the service sends by itself.
+AC-45) or a warning turn (`A2-challenge-guard` AC-36) instead stores a checked batch for a new
+chat, which the service sends by itself.
 
 The report goes to stdout only and holds the replies' text; the logs hold none (spec 7.3).
 """
@@ -47,6 +48,7 @@ from assistant.domain.evals import (
 )
 from assistant.domain.numbers import unmatched
 from assistant.domain.passwords import SALT_BYTES, Scrypt
+from assistant.domain.reviews import Kind
 from assistant.domain.traders import DEFAULT_PROFILE, EVAL_TRADER
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, UsageEntry, parse_models
 from assistant.entrypoints.api import FILES, read_facts
@@ -163,15 +165,16 @@ def _run_jobs(messages: Sequence[Message]) -> set[str]:
 
 
 def _replies_of_turn(messages: Sequence[Message]) -> list[Message]:
-    """The reply and wake-up turns since the trader's last message; all of a review chat that
-    has none."""
+    """The reply and wake-up turns since the trader's last message; all of a review or warning
+    chat that has none."""
     start = max((i for i, m in enumerate(messages) if m.role == "user"), default=0)
     return [m for m in messages[start:] if m.role == "assistant"]
 
 
 def _asked(turn: Turn) -> str:
-    """What the tone judge reads as the trader's message: of a review turn, its fact bundle."""
-    return turn.message if turn.review is None else json.dumps(turn.review, ensure_ascii=False)
+    """What the tone judge reads as the trader's message: of a review or warning turn, its fact
+    bundle."""
+    return turn.message if turn.bundle is None else json.dumps(turn.bundle, ensure_ascii=False)
 
 
 class _Run:
@@ -298,10 +301,12 @@ class _Run:
         for n, turn in enumerate(conversation.turns, 1):
             sent_at = self.clock()
             try:
-                if turn.review is None:
-                    chat_id = await self.send(chat_id, turn.message)
-                else:
+                if turn.review is not None:
                     chat_id = self.add_review(turn.review)
+                elif turn.warning is not None:
+                    chat_id = self.add_batch("warning", turn.warning)
+                else:
+                    chat_id = await self.send(chat_id, turn.message)
             except EvalError as e:
                 self.skip(conversation, n, str(e))
                 return
@@ -320,11 +325,13 @@ class _Run:
         return chat_id
 
     def add_review(self, bundle: dict[str, Any]) -> str:
-        """A new chat with a checked batch for it, which the service's next tick reviews."""
-        chat_id, now = _new_id(), self.clock()
-        self.store.add_chat(EVAL_TRADER, chat_id, "eval review", now)
         severe = any(flag["severity"] == "severe" for flag in bundle["flags"])
-        kind = "severe" if severe else "minor"
+        return self.add_batch("severe" if severe else "minor", bundle)
+
+    def add_batch(self, kind: Kind, bundle: dict[str, Any]) -> str:
+        """A new chat with a checked batch for it, which the service's next tick replies to."""
+        chat_id, now = _new_id(), self.clock()
+        self.store.add_chat(EVAL_TRADER, chat_id, f"eval {kind}", now)
         self.store.add_checked_batch(EVAL_TRADER, chat_id, kind, bundle, now)
         return chat_id
 

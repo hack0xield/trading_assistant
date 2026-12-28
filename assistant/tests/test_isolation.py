@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Iterator
@@ -256,3 +257,39 @@ def test_dc_ac42_fails_naming_a_tool_that_serves_the_other_trader(
 def test_fails_when_the_service_does_not_answer(db: Path, capsys) -> None:
     assert main(["isolation-check", "--url", "http://127.0.0.1:1"], passwords=PASSWORDS) == 1
     assert "isolation check failed: " in capsys.readouterr().err
+
+
+@pytest.mark.slow
+def test_cg_ac30_passes_and_leaves_no_account_or_challenge_rules(db: Path, capsys) -> None:
+    with serving(db) as service:
+        assert check(service) == 0, capsys.readouterr().err
+    assert Store.open(db).linked_accounts() == []
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("SELECT count(*) FROM challenge_rules").fetchone() == (0,)
+    assert service.model.requests == []
+
+
+# A tool that serves the other trader, on one kind of call each
+LEAKS = {
+    "read": ("get_challenge", "challenge", lambda args: True),
+    "set": ("set_challenge_rules", "set_rules", lambda args: not args[2]),
+    "clear": ("set_challenge_rules", "set_rules", lambda args: args[2]),
+}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("leak", LEAKS)
+def test_cg_ac30_fails_naming_a_challenge_tool_that_serves_the_other_trader(
+    db: Path, capsys, monkeypatch: pytest.MonkeyPatch, leak: str
+) -> None:
+    tool, name, leaks = LEAKS[leak]
+    real = getattr(tools, name)
+
+    def serve(store: Store, trader: str, *args: Any) -> Any:  # args: account, fields, clear, now
+        return real(store, _other(trader) if leaks(args) else trader, *args)
+
+    monkeypatch.setattr(tools, name, serve)
+    with serving(db) as service:
+        assert check(service) == 1
+    assert f"isolation check failed: {tool} " in capsys.readouterr().err
+    assert Store.open(db).linked_accounts() == []

@@ -11,13 +11,17 @@ import pytest
 
 from assistant.adapters.store import Store
 from assistant.app.accounts import AccountSourceError
+from assistant.app.guard import check_guard
 from assistant.domain.accounts import (
     AccountInfo,
+    AccountRead,
+    AccountState,
     ClosedTrade,
     Position,
     SourceAccount,
     Transfer,
 )
+from assistant.domain.challenge import merge
 from assistant.entrypoints import account_cli
 from assistant.entrypoints.cli import main
 from assistant.entrypoints.settings import Settings
@@ -580,6 +584,28 @@ def test_aac_ac5_remove_deletes_the_link_and_the_data_and_counts_them(
     ]
     assert store.linked_accounts() == []
     assert store.account_history("ann", "11") == []
+
+
+def test_cg_ac32_remove_also_deletes_the_challenge_rules_and_warnings(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    run(capsys, Factory(source(positions=[Position("EURUSD")])), "add", "ann", "11")
+    rules = merge(None, {"starting_balance": 1000, "max_drawdown_pct": 10})
+    store.set_challenge_rules("ann", "11", rules, NOW)
+    # 900 of a floor of 900: the max limit is used up
+    state = AccountState(NOW.replace(hour=13), Decimal("1000"), Decimal("900"), ())
+    store.save_account_read("11", AccountRead(HELD, "USD", state, []), NOW)
+    assert check_guard(store, NOW) == 1
+    assert store.challenge_warnings("ann", "11")
+
+    code, out, _ = run(capsys, Factory(), "remove", "11")
+
+    assert code == 0
+    assert out == [
+        "removed account 11: deleted 2 states, 1 positions, 1 closed trades, 1 transfers"
+    ]
+    assert store.challenge_rules("ann", "11") is None
+    assert store.challenge_warnings("ann", "11") == []
 
 
 def test_aac_ac35_removing_an_account_that_is_not_connected_names_it(

@@ -285,6 +285,42 @@ def evaluate(
     return Evaluation(tuple(flags), tuple(unchecked), tuple(sorted(waiting)))
 
 
+def balance_at(
+    balance: Decimal | None,
+    trades: Iterable[ClosedTrade],
+    transfers: Iterable[Transfer],
+    moment: datetime,
+    local: Callable[[datetime], datetime],
+    *,
+    at_too: bool = False,
+) -> Decimal | None:
+    """The balance at a moment (AC-3): the latest `balance` minus every trade closed and every
+    transfer made after it (or at it, with `at_too`); `None` when one is not provided. `moment`
+    is in the frame `local` brings the stored times to."""
+
+    def later(when: datetime) -> bool:
+        return when > moment or (at_too and when == moment)
+
+    total = balance
+    if total is None:
+        return None
+    for trade in trades:
+        closed = None if trade.closed is None else local(trade.closed)
+        net = net_result(trade)
+        if closed is None or (later(closed) and net is None):
+            return None
+        if later(closed) and net is not None:
+            total -= net
+    for transfer in transfers:
+        if transfer.at is None:
+            return None  # it may be after the moment
+        if later(local(transfer.at)):
+            if transfer.amount is None:
+                return None
+            total -= transfer.amount
+    return total
+
+
 def net_result(trade: ClosedTrade) -> Decimal | None:
     """Profit plus commission plus swap (AC-1); `None` when one is not provided."""
     if trade.profit is None or trade.commission is None or trade.swap is None:
@@ -399,29 +435,14 @@ class _Facts:
         return [t for _, t in sorted(found, key=lambda pair: pair[0])]
 
     def balance(self, moment: datetime, *, at_too: bool = False) -> Decimal | None:
-        """The balance at a moment (AC-3): the latest one minus every trade closed and every
-        transfer made after it (or at it, with `at_too`); `None` when one is not provided."""
-
-        def later(when: datetime) -> bool:
-            return when > moment or (at_too and when == moment)
-
-        total = self.history.balance
-        if total is None:
-            return None
-        for trade in self.trades:
-            closed, net = self.closed(trade), net_result(trade.trade)
-            if closed is None or (later(closed) and net is None):
-                return None
-            if later(closed) and net is not None:
-                total -= net
-        for transfer in self.history.transfers:
-            if transfer.at is None:
-                return None  # it may be after the moment
-            if later(self.days.local(transfer.at)):
-                if transfer.amount is None:
-                    return None
-                total -= transfer.amount
-        return total
+        return balance_at(
+            self.history.balance,
+            [t.trade for t in self.trades],
+            self.history.transfers,
+            moment,
+            self.days.local,
+            at_too=at_too,
+        )
 
     def risk(self, trade: StoredTrade) -> tuple[Decimal | None, str | None]:
         """A trade's risk % (AC-2) or, when it has none, why: the value not provided, or

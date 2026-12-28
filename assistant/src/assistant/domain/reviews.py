@@ -24,7 +24,8 @@ from assistant.domain.discipline import (
     net_result,
 )
 
-Kind = Literal["clean", "minor", "severe", "quiet"]  # of a checked batch (D-3, spec 6.10)
+# Of a checked batch (D-3, spec 6.10); a `warning` one is the guard's (`A2-challenge-guard`)
+Kind = Literal["clean", "minor", "severe", "quiet", "warning"]
 ChatKind = Literal["reviews", "alerts"]  # the two standing chats of a trader (D-4)
 
 FULL_TRADES = 20  # more reviewed trades than this, and only some are given in full (AC-27)
@@ -43,7 +44,7 @@ def batch_kind(flags: Sequence[Flag], trades: int) -> Kind:
 
 
 def chat_kind(kind: Kind) -> ChatKind:
-    return "alerts" if kind == "severe" else "reviews"
+    return "alerts" if kind in ("severe", "warning") else "reviews"
 
 
 def _time(at: datetime | None) -> str:
@@ -258,24 +259,24 @@ def reviewed_trades(bundle: dict[str, Any]) -> int:
     return len(bundle.get("trades", [])) + bundle.get("other_trades", {}).get("count", 0)
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     """Text from Myfxbook in a notice: nothing in it opens or ends a tag around the notice
     (spec 9.1)."""
     return text.replace("<", "\u2039").replace(">", "\u203a")
 
 
-def _given(text: str, language: str) -> str:
+def given(text: str, language: str) -> str:
     """A bundle's text in a notice, "not provided" in the trader's language (AC-23, AC-31)."""
-    return _TEXTS[language]["not_provided"] if text == NOT_PROVIDED else _plain(text)
+    return _TEXTS[language]["not_provided"] if text == NOT_PROVIDED else plain(text)
 
 
-def _local(shown: str, zone: tzinfo, language: str) -> str:
+def local_time(shown: str, zone: tzinfo, language: str) -> str:
     """A bundle's time as a trader reads it: in their zone with its offset, or as broker
     time."""
     try:
         at = datetime.fromisoformat(shown)
     except ValueError:
-        return _given(shown, language)  # not provided
+        return given(shown, language)  # not provided
     if at.tzinfo is None:
         return f"{at:%Y-%m-%d %H:%M} ({_TEXTS[language]['broker']})"
     local = at.astimezone(zone)
@@ -287,9 +288,9 @@ def clean_text(bundle: dict[str, Any], language: str, zone: tzinfo) -> str:
     """AC-23."""
     account = bundle["account"]
     return _TEXTS[language]["clean"].format(
-        name=_given(account["name"], language),
+        name=given(account["name"], language),
         trades=reviewed_trades(bundle),
-        updated=_local(account["updated"], zone, language),
+        updated=local_time(account["updated"], zone, language),
     )
 
 
@@ -297,12 +298,12 @@ def failed_text(bundle: dict[str, Any], language: str, zone: tzinfo) -> str:
     """AC-31: each flag with its rule, the trade's symbol and close time, the measured value
     and the threshold; a rule without a threshold has neither."""
     texts = _TEXTS[language]
-    lines = [texts["failed"].format(name=_given(bundle["account"]["name"], language))]
+    lines = [texts["failed"].format(name=given(bundle["account"]["name"], language))]
     for flag in bundle.get("flags", []):
         rule, trade = flag["rule"], flag["on"]
         closed = "closed" in trade
-        when = _local(trade["closed" if closed else "opened"], zone, language)
-        symbol = _given(trade["symbol"], language)
+        when = local_time(trade["closed" if closed else "opened"], zone, language)
+        symbol = given(trade["symbol"], language)
         line = (
             f"- {_RULE_NAMES[language].get(rule, rule)} ({rule}): {symbol}, "
             f"{texts['closed' if closed else 'opened'].format(time=when)}"

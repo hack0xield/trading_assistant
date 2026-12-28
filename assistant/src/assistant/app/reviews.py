@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from assistant.app.ports import PositionRow, ReviewBatch, Store, StoreError
 from assistant.app.profiles import read_profile
 from assistant.domain.accounts import Transfer
+from assistant.domain.challenge import warning_failed_text
 from assistant.domain.chats import Message, Part, ReviewPart, Status
 from assistant.domain.discipline import (
     AccountHistory,
@@ -167,14 +168,25 @@ def failed_notice(
     new_id: Callable[[], str],
 ) -> Message:
     profile = read_profile(store, trader_id)
-    text = failed_text(part["bundle"], profile.language, ZoneInfo(profile.time_zone))
+    write = warning_failed_text if part.get("kind") == "warning" else failed_text
+    text = write(part["bundle"], profile.language, ZoneInfo(profile.time_zone))
     return _notice(reply.chat_id, text, now, new_id)
 
 
 def log_review(
     trader_id: str, account_id: str, batch_id: int, bundle: dict[str, Any], outcome: str
 ) -> None:
-    """Spec 7.3: never the text of a message."""
+    """Spec 7.3, `A2-challenge-guard` 7.3: never the text of a message."""
+    if warnings := bundle.get("warnings"):
+        log.info(
+            "warning trader=%s account=%s batch=%s warnings=%s outcome=%s",
+            trader_id,
+            account_id or "-",
+            batch_id,
+            ",".join(f"{w['limit']}:{w['level']}" for w in warnings),
+            "model message" if outcome == "model review" else outcome,
+        )
+        return
     rules = Counter(f["rule"] for f in bundle.get("flags", []))
     log.info(
         "review trader=%s account=%s batch=%s trades=%s flags=%s outcome=%s",

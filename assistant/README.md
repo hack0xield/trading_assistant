@@ -20,6 +20,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Behaviour evals: fixed conversations graded for numbers, language, tone and isolation | [A1-evals](../docs/specs/assistant/A1-evals/spec.md) |
 | Accounts: traders' MT5 accounts linked, polled every 15 min and offered to the assistant | [A2-accounts](../docs/specs/assistant/A2-accounts/spec.md) |
 | Discipline: rules over traders' trades, flags, and trade reviews in two review chats | [A2-discipline](../docs/specs/assistant/A2-discipline/spec.md) |
+| Challenge guard: challenge rules per account and drawdown warnings in Discipline alerts | [A2-challenge-guard](../docs/specs/assistant/A2-challenge-guard/spec.md) |
 
 ## API
 
