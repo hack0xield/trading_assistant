@@ -81,6 +81,11 @@ def _number(value: Decimal | None) -> str:
     return NOT_PROVIDED if value is None else f"{value:f}"
 
 
+def _level(value: Decimal | None) -> str:
+    """A stop loss or take profit; Myfxbook gives 0 for none (A2-discipline D-6)."""
+    return "none" if value == 0 else _number(value)
+
+
 class _Format:
     """Money in the account's currency; times in the caller's zone (AC-12)."""
 
@@ -120,8 +125,8 @@ def _position_line(p: Position, f: _Format) -> str:
             f"volume {_number(p.volume)}",
             f"opened {f.time(p.opened)}",
             f"open price {_number(p.open_price)}",
-            f"stop loss {_number(p.stop_loss)}",
-            f"take profit {_number(p.take_profit)}",
+            f"stop loss {_level(p.stop_loss)}",
+            f"take profit {_level(p.take_profit)}",
             f"swap {f.money(p.swap)}",
             f"profit {f.money(p.profit)}",
         ]

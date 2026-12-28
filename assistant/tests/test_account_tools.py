@@ -4,6 +4,7 @@ real store, for two traders."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -168,6 +169,8 @@ def test_at_ac17_the_trades_of_the_last_30_days_oldest_first(store: Store) -> No
             "profit": "1010",
             "commission": "-7",
             "swap": "0",
+            "stop_loss": NP,
+            "take_profit": NP,
         },
     ]
 
@@ -316,6 +319,8 @@ def test_at_ac22_what_myfxbook_did_not_give_is_not_provided(store: Store) -> Non
         "profit": NP,
         "commission": NP,
         "swap": NP,
+        "stop_loss": NP,
+        "take_profit": NP,
     }
 
 
@@ -358,3 +363,18 @@ def test_at_ac25_nothing_of_another_traders_account_is_answered(store: Store) ->
 
     assert "13" not in [a["account_id"] for a in state(store)["accounts"]]
     assert "BOB" not in answers and "Bobs" not in answers
+
+
+def test_dc_ac40_stop_loss_and_take_profit_are_a_price_none_or_not_provided(
+    store: Store,
+) -> None:
+    protected = replace(TRADE, stop_loss=Decimal("2660.5"), take_profit=Decimal("0"))
+    old = replace(TRADE, closed=datetime(2026, 3, 11, 9, 0))  # stored before they were
+    link(store, history=[protected, old], positions=(replace(POSITION, stop_loss=Decimal("0")),))
+
+    first, second = trades(store)["entries"]
+    [position] = state(store)["accounts"][0]["open_positions"]
+
+    assert (first["stop_loss"], first["take_profit"]) == ("2660.5", "none")
+    assert (second["stop_loss"], second["take_profit"]) == (NP, NP)
+    assert (position["stop_loss"], position["take_profit"]) == ("none", "1.09000")

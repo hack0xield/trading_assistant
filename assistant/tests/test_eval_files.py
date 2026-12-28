@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from assistant.domain.accounts import ClosedTrade, LinkedAccount
+from assistant.domain.discipline import Flag, StoredTrade
 from assistant.domain.evals import Checks, Conversation, ConversationError, Turn, parse_conversation
+from assistant.domain.reviews import fact_bundle
 from assistant.domain.traders import Profile
+
+EVALS = Path(__file__).parent.parent / "evals"
+REVIEW = {"account": {"name": "Demo"}, "flags": [{"rule": "no_stop_loss", "severity": "severe"}]}
 
 
 def _file(**fields: Any) -> dict[str, Any]:
@@ -176,3 +185,60 @@ def test_ev_ac4_a_wrong_file_is_refused_naming_the_file_and_what_is_wrong(
 
     assert str(error.value).startswith("03_compare_configs.json: ")
     assert what in str(error.value)
+
+
+def test_dc_ac45_a_turn_may_hold_a_fact_bundle_instead_of_a_message() -> None:
+    conversation = parse_conversation("x", json.dumps(_file(turns=[{"review": REVIEW}])))
+
+    assert conversation.turns == (Turn("", Checks(), REVIEW),)
+
+
+@pytest.mark.parametrize(
+    ("turn", "what"),
+    [
+        ({"message": "Hi", "review": REVIEW}, 'turn 1: both "message" and "review"'),
+        ({"review": "x"}, "turn 1 review"),
+        ({"review": {**REVIEW, "flags": []}}, "turn 1 review"),
+        ({"review": {**REVIEW, "flags": [{"rule": "x", "severity": "high"}]}}, "turn 1 review"),
+        ({"review": {**REVIEW, "flags": [{"severity": "severe"}]}}, "turn 1 review"),
+        ({"review": {"flags": REVIEW["flags"]}}, "turn 1 review"),
+    ],
+)
+def test_dc_ac45_a_wrong_review_turn_is_refused(turn: dict[str, Any], what: str) -> None:
+    with pytest.raises(ConversationError, match=what):
+        parse_conversation("x", json.dumps(_file(turns=[turn])))
+
+
+def _keys(value: Any) -> Any:
+    """The keys of a JSON value, at every depth."""
+    if isinstance(value, dict):
+        return {key: _keys(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_keys(item) for item in value]
+    return None
+
+
+def test_dc_ac45_the_eval_files_bundle_has_the_keys_of_a_fact_bundle() -> None:
+    text = (EVALS / "10_review_no_stop_loss.json").read_text(encoding="utf-8")
+    conversation = parse_conversation("10_review_no_stop_loss", text)
+    [turn] = conversation.turns
+    at = datetime(2026, 12, 28, 11, 0, tzinfo=UTC)
+    account = LinkedAccount(
+        "1", "eval-a", "UTC", "5001", "MetaQuotes", "Demo", "USD", True, False, at
+    )
+    trade = StoredTrade(
+        ClosedTrade(
+            "XAUUSD", "buy", Decimal("0.5"), datetime(2026, 12, 28, 8), datetime(2026, 12, 28, 9),
+            Decimal("2650"), Decimal("2656"), Decimal("300"), Decimal("-3"), Decimal("0"),
+            stop_loss=Decimal("0"), take_profit=Decimal("2670"),
+        ),
+        True,
+    )  # fmt: skip
+    flag = Flag("no_stop_loss", "severe", None, None, trade, (), None)
+
+    made = fact_bundle(account, Decimal("100000"), at, [trade], [], [flag], [], at)
+
+    assert conversation.profile == Profile("en", "soft", "short", "UTC", None)
+    assert [f["rule"] for f in turn.review["flags"]] == ["no_stop_loss"]
+    assert _keys(turn.review) == _keys(made)
+    assert {"XAUUSD", "stop"} <= set(turn.checks.contains)

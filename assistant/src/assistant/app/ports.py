@@ -4,9 +4,9 @@ in `adapters` and the scripted fake in `tests/fakes.py` satisfy `Model`;
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
@@ -17,12 +17,15 @@ from assistant.domain.accounts import (
     Added,
     ClosedTrade,
     LinkedAccount,
+    Position,
     Removed,
     Transfer,
 )
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
+from assistant.domain.discipline import Flag, Setting, Severity
 from assistant.domain.marks import Mark, MarkState
+from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
 
@@ -53,6 +56,55 @@ class ChatJob:
     # The report-back's parts, built and not yet added: owed while not `sent`, kept for a retry
     # once closed (AC-35, AC-39); None once added
     held: list[Part] | None
+
+
+@dataclass(frozen=True)
+class TradeRow:
+    """A stored closed trade and the review batch a poll put it in (`A2-discipline` AC-17);
+    `None` for one stored by a link or before this feature."""
+
+    trade: ClosedTrade
+    batch: int | None
+
+
+@dataclass(frozen=True)
+class PositionRow:
+    """An open position of one stored state, with the state's update time; `batch` only on the
+    state that first showed it."""
+
+    position: Position
+    updated: datetime
+    batch: int | None
+
+
+@dataclass(frozen=True)
+class StoredFlag:
+    """A stored flag (`A2-discipline` AC-15); `subject` and `used` as they were when it was
+    raised, their times as stored."""
+
+    rule: str
+    severity: Severity
+    threshold: Decimal | None
+    measured: Decimal | None
+    subject: ClosedTrade | Position
+    used: tuple[ClosedTrade | Position, ...]
+    day: date | None
+    raised_at: datetime
+
+
+@dataclass(frozen=True)
+class ReviewBatch:
+    """What one poll brought, to be reviewed (`A2-discipline` AC-17): `pending`, then
+    `checked` with its kind and fact bundle, then `sent`."""
+
+    id: int
+    trader_id: str
+    account_id: str
+    chat_id: str | None  # the chat its message goes to, when not the standing one of its kind
+    state: Literal["pending", "checked", "sent"]
+    kind: Kind | None
+    bundle: dict[str, Any] | None
+    updated: datetime | None  # Myfxbook's update time of the read
 
 
 class Store(Protocol):
@@ -303,7 +355,9 @@ class Store(Protocol):
     def save_account_read(self, account_id: str, read: AccountRead, now: datetime) -> Added:
         """Refreshes the details and marks the account held and polled. Adds the state when
         its update time differs from the latest one, and the history entries not stored
-        yet. Nothing for an account that is not linked."""
+        yet; in the same write, a pending review batch for the trades it added and the
+        positions the previous state did not show (`A2-discipline` AC-17). Nothing for an
+        account that is not linked."""
         ...
 
     def set_account_held(self, account_id: str, held: bool) -> None: ...
@@ -311,7 +365,9 @@ class Store(Protocol):
     def set_account_zone(self, account_id: str, zone: str | None) -> bool: ...
 
     def remove_account(self, account_id: str) -> Removed | None:
-        """The link and everything stored for the account; `None` when it is not linked."""
+        """The link and everything stored for the account, its flags, review batches and
+        `overtrading_due` days too;
+        `None` when it is not linked."""
         ...
 
     def linked_account(self, account_id: str) -> LinkedAccount | None: ...
@@ -324,6 +380,100 @@ class Store(Protocol):
 
     def account_history(self, trader_id: str, account_id: str) -> list[ClosedTrade | Transfer]:
         """Oldest first by close or transfer time; an entry without one comes last."""
+        ...
+
+    def stored_trades(self, trader_id: str, account_id: str) -> list[TradeRow]:
+        """In the order they were stored."""
+        ...
+
+    def stored_positions(self, trader_id: str, account_id: str) -> list[PositionRow]:
+        """The positions of every stored state, in the order they were stored."""
+        ...
+
+    # The discipline rules and flags (`A2-discipline`): each takes the trader's ID
+
+    def discipline_rules(self, trader_id: str) -> dict[str, Setting]:
+        """The rules the trader changed; the others are at their defaults (AC-18)."""
+        ...
+
+    def set_discipline_rules(self, trader_id: str, settings: Mapping[str, Setting]) -> None:
+        """In one write; rules not named stay as they are."""
+        ...
+
+    def add_flags(
+        self, trader_id: str, account_id: str, flags: Sequence[Flag], now: datetime
+    ) -> list[Flag]:
+        """Returns those it added: one rule once per account and trade or position (AC-11's
+        match key), a day rule once per account and day (AC-16). Nothing for an account that
+        is not the trader's."""
+        ...
+
+    def flags(self, trader_id: str, account_id: str) -> list[StoredFlag]:
+        """Oldest first by the time raised."""
+        ...
+
+    # Review batches: the service reads every trader's; each write takes the trader's ID
+
+    def review_batches(self, state: str) -> list[ReviewBatch]:
+        """Every trader's batches in `state`, oldest first."""
+        ...
+
+    def review_batch(self, trader_id: str, batch_id: int) -> ReviewBatch | None: ...
+
+    def overtrading_due(self, trader_id: str, account_id: str) -> frozenset[date]:
+        """The account's days whose `overtrading` flag waits for a closed trade (AC-11)."""
+        ...
+
+    def save_checked_batch(
+        self,
+        trader_id: str,
+        batch_id: int,
+        flags: Sequence[Flag],
+        now: datetime,
+        describe: Callable[[list[Flag]], tuple[Kind, dict[str, Any]]],
+        *,
+        due: Collection[date],
+    ) -> bool:
+        """In one write: adds the flags as `add_flags` does, stores the kind and bundle that
+        `describe` makes of those it added, sets the account's `overtrading_due` days to
+        `due`, and marks the batch `checked`. False, and nothing changes, when it is not the
+        trader's pending batch."""
+        ...
+
+    def add_checked_batch(
+        self,
+        trader_id: str,
+        chat_id: str,
+        kind: Kind,
+        bundle: dict[str, Any],
+        now: datetime,
+        account_id: str = "",
+    ) -> int:
+        """A batch already checked, whose message goes to that chat (the eval's review turn);
+        returns its ID."""
+        ...
+
+    def review_chat(self, trader_id: str, chat_kind: ChatKind) -> str | None:
+        """The trader's standing chat of that kind, while it exists (AC-28)."""
+        ...
+
+    def send_review(
+        self,
+        trader_id: str,
+        batch_id: int,
+        message: Message | None,
+        new_chat: tuple[ChatKind, str] | None = None,
+    ) -> bool:
+        """In one write: marks the `checked` batch `sent` and adds its message, a notice or a
+        reply, to the message's chat, marked unread; with `new_chat`, a kind and a title, that
+        chat is added first as the trader's standing one of the kind. No message for a quiet
+        batch. False, and nothing changes, when the batch is not the trader's `checked` one or
+        the chat is not the trader's."""
+        ...
+
+    def end_reply_with_notice(self, trader_id: str, reply: Message, notice: Message) -> None:
+        """In one write: the reply's parts and status, and the notice in its chat, marked
+        unread (AC-31)."""
         ...
 
     def account_poll(self) -> AccountPoll: ...

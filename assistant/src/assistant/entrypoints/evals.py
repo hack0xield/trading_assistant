@@ -1,6 +1,7 @@
 """`asst eval`: the behaviour evals (`A1-evals`). The test trader `eval-a` sends each
 conversation of `evals/` to the running service over its chat routes, as the chat app does, and
-each turn is graded from what the store holds once it ended.
+each turn is graded from what the store holds once it ended. A review turn (`A2-discipline`
+AC-45) instead stores a checked batch for a new chat, which the service sends by itself.
 
 The report goes to stdout only and holds the replies' text; the logs hold none (spec 7.3).
 """
@@ -18,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 import httpx
 
@@ -162,9 +163,15 @@ def _run_jobs(messages: Sequence[Message]) -> set[str]:
 
 
 def _replies_of_turn(messages: Sequence[Message]) -> list[Message]:
-    """The reply and wake-up turns since the trader's last message."""
-    start = max(i for i, m in enumerate(messages) if m.role == "user")
+    """The reply and wake-up turns since the trader's last message; all of a review chat that
+    has none."""
+    start = max((i for i, m in enumerate(messages) if m.role == "user"), default=0)
     return [m for m in messages[start:] if m.role == "assistant"]
+
+
+def _asked(turn: Turn) -> str:
+    """What the tone judge reads as the trader's message: of a review turn, its fact bundle."""
+    return turn.message if turn.review is None else json.dumps(turn.review, ensure_ascii=False)
 
 
 class _Run:
@@ -291,7 +298,10 @@ class _Run:
         for n, turn in enumerate(conversation.turns, 1):
             sent_at = self.clock()
             try:
-                chat_id = await self.send(chat_id, turn.message)
+                if turn.review is None:
+                    chat_id = await self.send(chat_id, turn.message)
+                else:
+                    chat_id = self.add_review(turn.review)
             except EvalError as e:
                 self.skip(conversation, n, str(e))
                 return
@@ -309,15 +319,28 @@ class _Run:
         await self._post(f"/api/chats/{chat_id}/messages", {"text": text}, 202)
         return chat_id
 
+    def add_review(self, bundle: dict[str, Any]) -> str:
+        """A new chat with a checked batch for it, which the service's next tick reviews."""
+        chat_id, now = _new_id(), self.clock()
+        self.store.add_chat(EVAL_TRADER, chat_id, "eval review", now)
+        severe = any(flag["severity"] == "severe" for flag in bundle["flags"])
+        kind = "severe" if severe else "minor"
+        self.store.add_checked_batch(EVAL_TRADER, chat_id, kind, bundle, now)
+        return chat_id
+
     async def wait(self, chat_id: str, deadline: datetime) -> list[Message] | None:
-        """The chat's messages once the turn ended (AC-7): no reply being written, no wake-up
-        pending and every job final, on two looks in a row, as the service works in between.
-        None at the deadline."""
+        """The chat's messages once the turn ended (AC-7): a reply there and none being written,
+        no wake-up pending and every job final, on two looks in a row, as the service works in
+        between. None at the deadline."""
         done: set[str] = set()
         ended = 0
         while True:
             messages = self.store.messages(EVAL_TRADER, chat_id)
-            over = not _waiting(self.store, chat_id) and await self._over(messages, done)
+            over = (
+                any(m.role == "assistant" for m in messages)  # a review may not be there yet
+                and not _waiting(self.store, chat_id)
+                and await self._over(messages, done)
+            )
             ended = ended + 1 if over else 0
             if ended == 2:
                 return messages
@@ -410,7 +433,7 @@ class _Run:
                 "pass" if language else "fail",
                 "" if language else f"not more than half of the letters are {script}",
             ),
-            await self.tone(conversation.profile.tone, turn.message, text),
+            await self.tone(conversation.profile.tone, _asked(turn), text),
             Check("isolation", "fail" if places else "pass", places),
         ]
         failures = dict(

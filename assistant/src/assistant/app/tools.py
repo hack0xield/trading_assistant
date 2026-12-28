@@ -15,9 +15,11 @@ from zoneinfo import ZoneInfo
 
 from assistant.app.account_tools import account_state, account_trades
 from assistant.app.accounts import AccountError
+from assistant.app.discipline_tools import RulesError, flags, rules, update_rules
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
 from assistant.domain.cards import with_lang_links
+from assistant.domain.discipline import RULES
 from assistant.domain.traders import DETAILS, LANGUAGES, TONES, ModelChoice, Profile
 
 log = logging.getLogger("assistant.tools")
@@ -179,6 +181,34 @@ async def get_account_trades(args: dict[str, Any], context: ToolContext) -> dict
         raise ToolError(e.message) from e
 
 
+async def get_flags(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-discipline` AC-37."""
+    try:
+        return flags(
+            context.store,
+            context.trader_id,
+            args.get("account_id"),
+            args.get("from"),
+            args.get("to"),
+            context.now.astimezone(UTC).date(),
+        )
+    except AccountError as e:
+        raise ToolError(e.message) from e
+
+
+async def get_discipline_rules(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-discipline` AC-19."""
+    return rules(context.store, context.trader_id)
+
+
+async def update_discipline_rules(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-discipline` AC-20."""
+    try:
+        return update_rules(context.store, context.trader_id, args["rules"])
+    except RulesError as e:
+        raise ToolError(e.message) from e
+
+
 NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 CURRENT_TIME = Tool(
@@ -252,12 +282,79 @@ GET_ACCOUNT_TRADES = Tool(
     run=get_account_trades,
 )
 
+GET_FLAGS = Tool(
+    name="get_flags",
+    description=(
+        "The discipline rules one of the trader's connected accounts broke, oldest first, by "
+        "the UTC day each was flagged. Without a range, the 30 days ending today. account_id is "
+        "needed when the trader has more than one account."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "account_id": ACCOUNT_ID,
+            "from": {"type": "string", "description": "First day, YYYY-MM-DD."},
+            "to": {"type": "string", "description": "Last day, YYYY-MM-DD."},
+        },
+        "additionalProperties": False,
+    },
+    run=get_flags,
+)
+
+GET_DISCIPLINE_RULES = Tool(
+    name="get_discipline_rules",
+    description=(
+        "The trader's discipline rules: what each checks, its severity, whether it is on, its "
+        "threshold, default and allowed range."
+    ),
+    input_schema=NO_ARGUMENTS,
+    run=get_discipline_rules,
+)
+
+UPDATE_DISCIPLINE_RULES = Tool(
+    name="update_discipline_rules",
+    description=(
+        "Changes the trader's discipline rules when they ask you to, for trades checked from "
+        "now on. A number sets the threshold and turns the rule on; default restores on with "
+        f"the default threshold. The rules: {', '.join(RULES)}. Nothing is changed when one "
+        "item is wrong."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "rules": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "rule": {"type": "string"},
+                        "value": {
+                            "anyOf": [
+                                {"type": "number"},
+                                {"type": "string", "enum": ["off", "on", "default"]},
+                            ]
+                        },
+                    },
+                    "required": ["rule", "value"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["rules"],
+        "additionalProperties": False,
+    },
+    run=update_discipline_rules,
+)
+
 TOOLS: tuple[Tool, ...] = (
     CURRENT_TIME,
     GET_PROFILE,
     UPDATE_PROFILE,
     GET_ACCOUNT_STATE,
     GET_ACCOUNT_TRADES,
+    GET_FLAGS,
+    GET_DISCIPLINE_RULES,
+    UPDATE_DISCIPLINE_RULES,
 )
 
 

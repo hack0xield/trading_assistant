@@ -21,6 +21,7 @@ class Purpose(StrEnum):
     ALERT = "alert"
     BRIEF = "brief"
     EVAL = "eval"
+    REVIEW = "review"  # a review the service starts (`A2-discipline` D-7)
 
 
 @dataclass(frozen=True)

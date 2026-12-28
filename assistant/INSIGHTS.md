@@ -10,6 +10,8 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 
 ## What Works
 
+- **2026-12-28**: Before trusting an eval run, check the deployed facts match the tree (`docker exec assistant-assistant-1 sh -c 'wc -l /app/instructions/facts/*.md'`): a facts edit from another session during `./deploy.sh local` left the image on a partial state. Ref: `A2-discipline` 2.8
+
 - **2026-12-27**: To find why an eval turn failed, read its stored chat read-only in the running service (`docker exec assistant-assistant-1 python -c` with `sqlite3.connect('file:/app/data/db/assistant.sqlite3?mode=ro', uri=True)`, table `messages`, column `parts`); a code part's `output` showed the number check, not the model, was wrong. Ref: `A1-evals` R0.5
 
 ## What Doesn't Work
@@ -21,6 +23,8 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 
 ## Codebase Patterns
 
+- **2026-12-28**: To test `ChatService.recover()` as after a killed process, replace `chats.start` with a no-op; ending `asyncio.run` with a reply task pending cancels it, which runs the interrupted-reply path instead. Ref: `assistant/tests/test_review_messages.py`
+
 - **2026-12-25**: Anthropic requests send no server-side `fallbacks`, although the `claude-api` skill adds them by default for `claude-sonnet-5-6` (founder): a refusal ends the reply and the ledger keeps one model per call. Why: rare in trading chat, and a fallback model breaks one-model ledger entries and the price table. Ref: `A0-runtime` 6.4, AC-45, AC-26
 - **2026-12-25**: `.dockerignore` is a whitelist (`*`, then `!` lines), so every new `COPY` source in the `Dockerfile` needs its own `!` line. Why: `./check.sh` builds no image, so only a deploy shows the missing file. Ref: `assistant/.dockerignore`
 - **2026-12-26**: `ChatService.recover()` is synchronous and runs in `create_app` before the event loop, and a Stop cancels the reply task; so a `backtester` read that a report-back needs must finish and be stored where the event cursor protects it (`job_finished`), not in a reply or at recovery. Ref: `assistant/src/assistant/app/report_backs.py` `read_finished`, `keep_job`
@@ -28,6 +32,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: An env autouse fixture in `tests/conftest.py` must be session-scoped (`pytest.MonkeyPatch.context()`): `test_facts.py` builds the app in a module-scoped fixture, which runs before any function-scoped one. Ref: `assistant/tests/conftest.py`
 - **2026-12-27**: A test that enters the app's lifespan without a fake `make_calendar` downloads the live Forex Factory feed and uses up its rate limit. Ref: `assistant/tests/test_api.py`
 - **2026-12-28**: A new `instructions/facts/*.md` file also breaks `tests/test_eval_report.py` (`test_ev_ac22_ac12_…`, a hard-coded list of facts files in the expected system text), not only `tests/test_facts.py`; add the file there in name order. Ref: `assistant/tests/test_eval_report.py`
+- **2026-12-28**: A new tool in `app/tools.py` `TOOLS` breaks the exact offered-tool lists in `tests/test_profile_tools.py` (`test_st_ac16_…`) and `tests/test_backtester_tools.py` (`test_bc_ac1_bc_ac2_…`, its `offered[a:b]` slices); a step that adds a tool lists both in its Files. Likewise a new `evals/*.json` breaks `tests/test_eval_conversations.py` `NAMES`. Ref: `A2-discipline` 2.3, 2.8
 
 ## Tool & Library Notes
 
@@ -65,5 +70,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: A `caplog` count of `assistant.*` INFO lines passes alone but fails in the full run: an earlier app startup (`entrypoints/api.py` `log.setLevel(logging.INFO)`) leaves the logger at INFO, so lines from before `caplog.set_level` count too. Call `caplog.clear()` before the action under test. Ref: `assistant/tests/test_marks.py`
 
 ## Open Questions
+
+- **2026-12-28**: Discipline rules match an open position to its closed trade by symbol, side, volume, open time and price; Myfxbook's open-position rows were never seen live (guide 4.3) and closed trades drop the symbol suffix. Check the first real open position against its closed trade; a kept suffix would double-count it in `overtrading` and `open_positions`. Ref: `assistant/src/assistant/domain/discipline.py` `_closes`
 
 - **2026-12-27**: The image's SQLite is 3.46.1, in the range of the WAL-reset corruption bug (fixed in 3.51.3; very rare, needs two connections writing or checkpointing at the same instant). Not checked: whether Debian patched it. Ref: `https://www.sqlite.org/wal.html` 11, `assistant/Dockerfile`

@@ -23,6 +23,8 @@ from fakes import ScriptedModel
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
+from assistant.app import tools
+from assistant.domain.discipline import Setting
 from assistant.domain.passwords import Scrypt
 from assistant.entrypoints.api import create_app
 from assistant.entrypoints.cli import main
@@ -211,6 +213,44 @@ def test_rt_ac42_creates_the_traders_resets_passwords_and_adds_chats(db: Path) -
         assert len(notices) >= 2
         assert chat.title == f"isolation check: {trader}"
         assert json.dumps(notices[0].parts).count(trader) == 1
+
+
+def _other(trader_id: str) -> str:
+    return next(t for t in TRADERS if t != trader_id)
+
+
+@pytest.mark.slow
+def test_dc_ac42_passes_and_leaves_no_account_or_changed_rule(db: Path, capsys) -> None:
+    with serving(db) as service:
+        assert check(service) == 0, capsys.readouterr().err
+    store = Store.open(db)
+    assert store.linked_accounts() == []
+    for trader in TRADERS:  # every stored choice is back at its default
+        assert set(store.discipline_rules(trader).values()) == {Setting(on=True, threshold=None)}
+    assert service.model.requests == []
+
+
+# What each tool calls, to be given the other trader as a tool with no trader filter would serve
+TOOL_CALLS = {
+    "get_flags": "flags",
+    "get_discipline_rules": "rules",
+    "update_discipline_rules": "update_rules",
+}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tool", TOOL_CALLS)
+def test_dc_ac42_fails_naming_a_tool_that_serves_the_other_trader(
+    db: Path, capsys, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    real = getattr(tools, TOOL_CALLS[tool])
+    monkeypatch.setattr(
+        tools, TOOL_CALLS[tool], lambda store, trader, *args: real(store, _other(trader), *args)
+    )
+    with serving(db) as service:
+        assert check(service) == 1
+    assert f"isolation check failed: {tool} " in capsys.readouterr().err
+    assert Store.open(db).linked_accounts() == []
 
 
 def test_fails_when_the_service_does_not_answer(db: Path, capsys) -> None:

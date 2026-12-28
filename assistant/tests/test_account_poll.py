@@ -287,3 +287,20 @@ def test_a_stored_state_and_no_update_time_reads_and_stores_nothing_more(store: 
     assert source.calls == ["refresh", "accounts", "info 77"]
     assert store.latest_account_state("ann", "77") == STATE
     assert store.account_history("ann", "77") == [TRADE]
+
+
+def test_dc_ac17_a_poll_puts_what_it_stored_in_one_review_batch(store: Store) -> None:
+    link(store)
+    source = Source()
+
+    poll_accounts(source, store, NOW)
+
+    [trade] = store.stored_trades("ann", "77")
+    [position] = store.stored_positions("ann", "77")
+    assert trade.batch is not None and position.batch == trade.batch
+
+    source.updated = UPDATED + timedelta(hours=4)  # the same trade and position again
+    poll_accounts(source, store, NOW)
+
+    assert [t.batch for t in store.stored_trades("ann", "77")] == [trade.batch]
+    assert [p.batch for p in store.stored_positions("ann", "77")] == [trade.batch, None]

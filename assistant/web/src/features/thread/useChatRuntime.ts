@@ -51,6 +51,7 @@ function convert(message: Message): ThreadMessageLike {
       if (part.type === "card") return { type: "data-card", data: part };
       if (part.type === "code") return { type: "data-code", data: part };
       if (part.type === "wake") return { type: "data-wake", data: part };
+      if (part.type === "review") return { type: "data-review", data: part };
       if (part.type === "mark_notice") return { type: "data-mark_notice", data: part };
       if (part.type === "text") return { type: "text", text: part.text };
       if (part.type === "thinking") return { type: "reasoning", text: part.text };
@@ -72,6 +73,7 @@ function convert(message: Message): ThreadMessageLike {
         status: message.status,
         notice: message.role === "notice",
         wokeUp: message.parts[0]?.type === "wake",
+        review: message.parts[0]?.type === "review",
         // Shown under the reply, or as the notice itself, not among its parts.
         budget: message.parts.find((part) => part.type === "budget") ?? null,
       },
@@ -128,10 +130,15 @@ export function useChatRuntime(chatId: string | undefined, chat: OpenChat | unde
     () => history?.map((m) => (m.id === live?.id && m.status === "writing" ? live : m)) ?? [],
     [history, live],
   );
-  // Only the chat's last reply can be retried (AC-46); notices after it don't count.
+  // Only the chat's last reply can be retried (AC-46); notices after it don't count. A review
+  // reply never can (`A2-discipline` AC-34).
   const last = messages.findLast((m) => m.role === "assistant");
   const retryId =
-    last && (last.status === "failed" || last.status === "interrupted") ? last.id : undefined;
+    last &&
+    last.parts[0]?.type !== "review" &&
+    (last.status === "failed" || last.status === "interrupted")
+      ? last.id
+      : undefined;
 
   // The composer's model and effort at this moment (AC-22); before the menus are read there is
   // none, and the service uses the saved choice.

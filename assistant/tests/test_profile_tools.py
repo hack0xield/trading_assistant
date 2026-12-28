@@ -78,6 +78,9 @@ def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Sto
         "update_profile",
         "get_account_state",  # `A2-accounts` AC-15
         "get_account_trades",
+        "get_flags",  # `A2-discipline` AC-38
+        "get_discipline_rules",
+        "update_discipline_rules",
         "code_execution",
     ]
 

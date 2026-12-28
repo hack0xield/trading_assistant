@@ -1,7 +1,8 @@
 """A trading account as Myfxbook reads it (`A0-account-source`).
 
-A field Myfxbook does not give is `None`, never 0 or a guess (AC-11). An aware time is
-known in UTC; a naive one is as Myfxbook gave it, its zone unknown."""
+A field Myfxbook does not give is `None`, never 0 or a guess (AC-11); a stop loss or take
+profit Myfxbook gives as `0` is none, kept as `Decimal(0)` (`A2-discipline` AC-39). An aware
+time is known in UTC; a naive one is as Myfxbook gave it, its zone unknown."""
 
 from __future__ import annotations
 
@@ -60,6 +61,9 @@ class ClosedTrade:
     profit: Decimal | None = None
     commission: Decimal | None = None
     swap: Decimal | None = None
+    # `Decimal(0)` is "none", Myfxbook's `0`; `None` is "not provided" (`A2-discipline` D-6).
+    stop_loss: Decimal | None = None
+    take_profit: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,7 @@ class AccountRead:
 class Added:
     states: int
     entries: int
+    batch: int | None = None  # the review batch a poll made (`A2-discipline` AC-17)
 
 
 @dataclass(frozen=True)

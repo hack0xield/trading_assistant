@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from assistant.domain.chats import Message
+from assistant.domain.evals import number_sources
 from assistant.domain.numbers import checked_numbers, unmatched
 
 RUN = "01JR0000000000000000000000"
@@ -82,6 +85,21 @@ def test_ev_ac13_a_number_matches_a_source_rounded_to_its_decimals(
     text: str, sources: list[Any], expected: list[str]
 ) -> None:
     assert unmatched(text, sources) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "source", "expected"),
+    [
+        ("12 075,90 USD", "12075.999999999998", []),  # cut off, not rounded
+        ("12 075,80 USD", "12075.999999999998", ["12 075,80"]),
+        ("36.3 %", 0.364, ["36.3 %"]),
+        ("1.03539", 1.03537, ["1.03539"]),
+    ],
+)
+def test_ev_ac13_a_slip_within_a_thousandth_of_a_percent_matches(
+    text: str, source: object, expected: list[str]
+) -> None:
+    assert unmatched(text, [source]) == expected
 
 
 def test_ev_ac13_ac14_unchecked_numbers_never_count_as_unmatched() -> None:
@@ -247,3 +265,12 @@ def test_ev_ac14_a_numeric_date_ends_before_a_joined_year_suffix(
     text: str, sources: list[Any]
 ) -> None:
     assert unmatched(text, sources) == []
+
+
+def test_dc_ac45_a_review_part_is_a_source_of_numbers() -> None:
+    part = {"type": "review", "batch_id": 1, "bundle": {"balance": "100000.00", "net": "296.50"}}
+    reply = Message("m", "c", "assistant", [part], "complete", datetime(2026, 12, 28, tzinfo=UTC))
+
+    sources = number_sources([reply], "", "")
+
+    assert unmatched("Net 296.50 on a balance of 100,000, not 297.75", sources) == ["297.75"]

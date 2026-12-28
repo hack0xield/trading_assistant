@@ -152,6 +152,20 @@ def test_acc_ac7_ac8_ac9_ac12_the_probe_prints_the_account_positions_and_history
     ]
 
 
+def test_acc_ac11_the_probe_shows_a_stop_loss_given_as_0_as_none(
+    capsys: pytest.CaptureFixture[str], zones_file: Path
+) -> None:
+    source = FakeSource(positions=[Position(stop_loss=Decimal(0), take_profit=Decimal(0))])
+
+    code, out, _ = run(
+        capsys, Factory(source), "probe", "11", "--from", "2026-01-01", "--to", "2026-01-01"
+    )
+
+    line = next(x for x in out if x.startswith("  "))
+    assert code == 0
+    assert "stop loss none  take profit none" in line
+
+
 def test_acc_ac11_a_field_the_source_does_not_give_is_not_provided(
     capsys: pytest.CaptureFixture[str], zones_file: Path
 ) -> None:

@@ -1,5 +1,6 @@
 """The model facts and the instructions on backtests (`A1-backtests-in-chat` AC-8–AC-11, AC-37,
-D-4), and those on connected accounts (`A2-accounts` AC-29, AC-30)."""
+D-4), those on connected accounts (`A2-accounts` AC-29, AC-30) and those on discipline checks
+(`A2-discipline`)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ PROJECT = Path(__file__).resolve().parent.parent
 INSTRUCTIONS = (PROJECT / "instructions" / "assistant.md").read_text(encoding="utf-8")
 FACTS = (PROJECT / "instructions" / "facts" / "backtester.md").read_text(encoding="utf-8")
 ACCOUNT_FACTS = (PROJECT / "instructions" / "facts" / "account-source.md").read_text(
+    encoding="utf-8"
+)
+DISCIPLINE_FACTS = (PROJECT / "instructions" / "facts" / "discipline.md").read_text(
     encoding="utf-8"
 )
 NOW = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
@@ -72,7 +76,11 @@ def test_bc_ac8_the_facts_follow_the_instructions_the_same_for_every_trader(
     requests: list[ModelRequest],
 ) -> None:
     ann, bob = requests
-    assert ann.system == bob.system == "\n".join([INSTRUCTIONS, ACCOUNT_FACTS, FACTS])
+    assert (
+        ann.system
+        == bob.system
+        == "\n".join([INSTRUCTIONS, ACCOUNT_FACTS, FACTS, DISCIPLINE_FACTS])
+    )
     assert ann.tools == bob.tools
 
 
@@ -116,6 +124,7 @@ def test_bc_ac8_a_change_of_the_facts_changes_the_fingerprint(tmp_path: Path) ->
         (["one instrument"], "`B1-strategy-sdk` AC-3"),
         (["price cache lacks", "single MT5 terminal", "slow"], "`B4-jobs` 8.3"),
         (["same inputs", "reuses"], "`B4-jobs` AC-29"),
+        (["drawdown", "closed trades only", "100,000 USD"], "`B1-run-store` D-6"),
         (["redeploy", "once more"], "`B4-jobs` AC-15"),
     ],
 )
@@ -129,7 +138,7 @@ def test_bc_ac9_each_fact_is_one_line_with_its_server_value_and_source(
 
 def test_bc_ac9_every_fact_line_names_a_source() -> None:
     facts = [line for line in FACTS.splitlines() if line.startswith("- ")]
-    assert len(facts) == 8
+    assert len(facts) == 9
     assert all(re.search(r"\(.*`.*`.*\)", line) for line in facts)
 
 
@@ -163,6 +172,9 @@ def test_bc_ac37_results_are_discussed_only_after_get_run_summary(
         (["last 50", "before the account was connected"], "`A0-account-source` AC-23"),
         (["broker's server time", "without a zone"], "`A0-account-source` D-4"),
         (["an hour off", "DST change"], "`A2-accounts` 6.4"),
+        (["stop loss or take profit of 0", "`not provided`"], "`A2-discipline` AC-39, AC-40"),
+        (["only the stop loss at its close", "moved or removed"], "`A2-discipline` 6.1, 6.2"),
+        (["no ticket", "can each carry a `no_stop_loss` flag"], "`A2-discipline` 6.7"),
     ],
 )
 def test_ac2_ac29_each_account_source_limit_is_one_line_with_its_source(
@@ -176,8 +188,25 @@ def test_ac2_ac29_each_account_source_limit_is_one_line_with_its_source(
 
 def test_ac2_ac29_the_account_facts_hold_one_line_per_limit_and_no_other() -> None:
     facts = [line for line in ACCOUNT_FACTS.splitlines() if line.startswith("- ")]
-    assert len(facts) == 6
+    assert len(facts) == 9
     assert all(re.search(r"\(.*`.*`.*\)", line) for line in facts)
+
+
+@pytest.mark.parametrize(
+    ("terms", "source"),
+    [
+        (["after the account was connected", "does not prove"], "`A2-discipline` AC-5, AC-17"),
+        (["all their accounts", "cannot differ per account"], "`A2-discipline` AC-4, AC-22"),
+        (["by itself", "Trade reviews", "Discipline alerts"], "`A2-discipline` AC-23 to AC-25"),
+    ],
+)
+def test_dc_each_fact_on_the_checks_is_one_line_with_its_source(
+    terms: list[str], source: str
+) -> None:
+    line = rule(DISCIPLINE_FACTS, *terms)
+    assert line is not None, terms
+    assert line.startswith("- ")
+    assert source in line
 
 
 def test_ac2_ac30_answers_on_account_data_name_when_myfxbook_last_updated_it(
