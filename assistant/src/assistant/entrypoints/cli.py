@@ -28,7 +28,7 @@ from assistant.app.traders import (
 from assistant.domain.budget import month_start, usd
 from assistant.domain.calendar import Impact
 from assistant.domain.passwords import SALT_BYTES, Scrypt
-from assistant.entrypoints import account_cli, evals
+from assistant.entrypoints import account_cli, account_poll, evals
 from assistant.entrypoints import calendar as calendar_cli
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.isolation import IsolationError, check_isolation
@@ -65,7 +65,9 @@ def _parser() -> argparse.ArgumentParser:
             flag, dest=dest, type=date.fromisoformat, required=True, help="UTC day, YYYY-MM-DD"
         )
 
-    account = commands.add_parser("account", help="read trading accounts from Myfxbook")
+    account = commands.add_parser(
+        "account", help="trading accounts read from Myfxbook, and the traders they belong to"
+    )
     reads = account.add_subparsers(dest="action", required=True)
     reads.add_parser("list", help="the accounts Myfxbook holds for our login")
     probe = reads.add_parser("probe", help="an account's state, open positions and history")
@@ -74,6 +76,15 @@ def _parser() -> argparse.ArgumentParser:
         probe.add_argument(
             flag, dest=dest, type=date.fromisoformat, help="UTC day; by default the last 30 days"
         )
+    link = reads.add_parser("add", help="link an account to a trader and read it once")
+    link.add_argument("trader_id")
+    link.add_argument("account_id", help="Myfxbook's ID, as `account list` shows it")
+    link.add_argument("--zone", help="the broker's IANA time zone, such as Europe/Athens")
+    zone = reads.add_parser("set-zone", help="set or clear a connected account's broker zone")
+    zone.add_argument("account_id")
+    zone.add_argument("zone", metavar="iana|none")
+    drop = reads.add_parser("remove", help="unlink an account and delete everything stored of it")
+    drop.add_argument("account_id")
 
     calendar = commands.add_parser("calendar", help="the stored economic calendar")
     uses = calendar.add_subparsers(dest="action", required=True)
@@ -206,7 +217,7 @@ def main(
     argv: list[str] | None = None,
     *,
     passwords: Scrypt | None = None,
-    make_source: account_cli.MakeSource | None = None,
+    make_source: account_poll.MakeSource | None = None,
     make_calendar: calendar_cli.MakeSource | None = None,
 ) -> int:
     parser = _parser()
@@ -216,7 +227,7 @@ def main(
         print(settings.version)
         return 0
     if args.command == "account":
-        build = make_source or account_cli.build_source
+        build = make_source or account_poll.build_source
         return account_cli.run(args, settings, build, datetime.now(UTC).date(), sys.stdout)
     if args.command == "calendar":
         make = make_calendar or calendar_cli.build_source

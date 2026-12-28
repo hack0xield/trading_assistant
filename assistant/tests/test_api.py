@@ -16,16 +16,23 @@ import pytest
 from fakes import ScriptedModel
 from fastapi.testclient import TestClient
 from test_events import FlakyBacktester, event
+from test_myfxbook import Server
+from test_myfxbook import source as myfxbook
 
 from assistant.adapters.calendar import ForexFactory
 from assistant.adapters.store import Store
 from assistant.app.ports import BacktesterError, TextDelta, TurnEnd
+from assistant.domain.accounts import AccountPoll
 from assistant.domain.calendar import SourceWeek
 from assistant.domain.marks import Mark, MarkJob
 from assistant.domain.traders import ModelChoice
 from assistant.entrypoints.api import create_app
 
 NOW = datetime(2026, 1, 10, 12, 30, 5, 250_000, tzinfo=UTC)
+
+
+def offline_calendar() -> ForexFactory:
+    return ForexFactory(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
 
 
 def answering(status: int) -> Callable[[httpx.Request], httpx.Response]:
@@ -74,6 +81,8 @@ def test_health_is_ok_and_reads_the_backtester_without_mt5(client) -> None:
         "event_cursor": None,
         "events_read": None,
         "event_feed": "ok",
+        "accounts_polled": None,
+        "accounts_poll_error": None,
     }
     assert asked == ["GET http://backtester:8000/api/v1/strategy-types"]
 
@@ -101,6 +110,8 @@ def test_health_is_degraded_when_the_store_cannot_be_written(
         "event_cursor": None,
         "events_read": None,
         "event_feed": "ok",
+        "accounts_polled": None,
+        "accounts_poll_error": None,
     }
 
 
@@ -136,6 +147,58 @@ def test_ac19_ac21_health_gives_the_last_calendar_fetch(client, tmp_path: Path) 
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert response.json()["calendar_fetched"] == "2020-01-01T03:00:05.000Z"
+
+
+def test_ac26_ac37_health_gives_the_last_account_poll(client, tmp_path: Path) -> None:
+    api = client()
+    polled = datetime(2020, 1, 1, 3, 0, 5, tzinfo=UTC)
+    store = Store.open(tmp_path / "assistant.sqlite3")
+    store.set_account_poll(AccountPoll(polled, "credentials_refused"))
+
+    response = api.get("/api/health")
+
+    body = response.json()
+    assert (response.status_code, body["status"]) == (200, "ok")
+    assert (body["accounts_polled"], body["accounts_poll_error"]) == (
+        "2020-01-01T03:00:05.000Z",
+        "credentials_refused",
+    )
+
+
+def test_ac10_the_service_runs_the_account_poll_until_it_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MYFXBOOK_EMAIL", "admin@example.test")
+    monkeypatch.setenv("MYFXBOOK_PASSWORD", "secret-password")
+    server = Server()
+    ended: list[str] = []
+
+    async def main() -> None:
+        sleeping = asyncio.Event()
+
+        async def sleep(seconds: float) -> None:
+            sleeping.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append("cancelled")
+
+        app = create_app(
+            db_path=tmp_path / "db.sqlite3",
+            model=ScriptedModel(),
+            web_dist=tmp_path / "dist",
+            make_calendar=lambda _: offline_calendar(),
+            make_accounts=lambda settings, zone: myfxbook(server),
+            accounts_sleep=sleep,
+        )
+        async with app.router.lifespan_context(app):
+            await asyncio.wait_for(sleeping.wait(), 5)
+
+    asyncio.run(main())
+
+    assert server.methods == ["login", "get-my-accounts"]
+    assert ended == ["cancelled"]
+    assert Store.open(tmp_path / "db.sqlite3").account_poll().error is None
 
 
 def test_bc_ac32_health_gives_the_event_cursor_and_the_last_read_or_an_unreadable_feed(

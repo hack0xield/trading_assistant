@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from assistant.adapters.store import Store
 from assistant.app.accounts import AccountSourceError
 from assistant.domain.accounts import (
     AccountInfo,
@@ -66,8 +67,9 @@ class Factory:
 
 
 @pytest.fixture(autouse=True)
-def env(monkeypatch: pytest.MonkeyPatch) -> None:
+def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("ASST_TIMEZONE", raising=False)
+    monkeypatch.setenv("ASSISTANT_DB", str(tmp_path / "assistant.sqlite3"))
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
 
@@ -96,8 +98,8 @@ def test_acc_ac5_one_line_per_account(capsys: pytest.CaptureFixture[str]) -> Non
 
     assert code == 0
     assert out == [
-        "id 11  login 5001  server MetaQuotes-Demo  name First[2J one",
-        "id 12  login not provided  server not provided  name not provided",
+        "id 11  login 5001  server MetaQuotes-Demo  name First[2J one  not connected",
+        "id 12  login not provided  server not provided  name not provided  not connected",
     ]
 
 
@@ -391,3 +393,220 @@ def test_acc_ac23_the_cap_line_shows_when_the_range_keeps_fewer_than_50(
     assert code == 0
     assert "closed trades and transfers, 2026-01-01 to 2026-01-01 (not converted): 1" in out
     assert out[-1] == CAP_LINE
+
+
+# `asst account add`, `set-zone`, `remove` and the links in `list` (`A2-accounts`)
+
+NOW = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+HELD = SourceAccount("11", "5001", "MetaQuotes", "Demo")
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Store:
+    store = Store.open(tmp_path / "assistant.sqlite3")
+    store.add_trader("ann", "hash", NOW)
+    store.add_trader("bob", "hash", NOW)
+    return store
+
+
+def source(accounts=(HELD,), **kwargs) -> FakeSource:
+    info = AccountInfo("USD", None, Decimal("1000"), Decimal("1005.4"), NOW)
+    kwargs.setdefault("info", info)
+    kwargs.setdefault(
+        "history",
+        [
+            Transfer("deposit", datetime(2026, 1, 1, 12, 0), Decimal("1000")),
+            ClosedTrade("XAUUSD", "sell", closed=datetime(2026, 1, 2, 9, 30)),
+        ],
+    )
+    return FakeSource(accounts=accounts, **kwargs)
+
+
+def test_aac_ac1_add_links_reads_once_and_prints_the_account(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
+    monkeypatch.setenv("ASST_TIMEZONE", "Europe/Kyiv")
+    factory = Factory(source(positions=[Position("EURUSD")]))
+
+    code, out, _ = run(capsys, factory, "add", "ann", "11", "--zone", "Europe/Athens")
+
+    assert code == 0
+    assert out == [
+        "connected account 11 to trader ann",
+        "name Demo  login 5001  broker MetaQuotes",
+        "balance: 1000.00 USD",
+        "equity: 1005.40 USD",
+        "updated: 2026-01-05 12:00:00 +02:00",
+        "history entries stored: 2",
+    ]
+    assert factory.calls == [None]  # broker times are kept as Myfxbook gives them (D-4)
+    linked = store.linked_account("11")
+    assert (linked.trader_id, linked.zone, linked.capped) == ("ann", "Europe/Athens", False)
+    assert store.latest_account_state("ann", "11").positions == (Position("EURUSD"),)
+    assert store.account_history("ann", "11")[0].at == datetime(2026, 1, 1, 12, 0)
+
+
+@pytest.mark.parametrize(
+    ("argv", "named"),
+    [
+        (["carl", "11"], "carl"),
+        (["ann", "99"], "99"),
+        (["ann", "11", "--zone", "Mars/Base"], "Mars/Base"),
+        (["ann", "11", "--zone", "localtime"], "localtime"),
+    ],
+)
+def test_aac_ac2_add_names_the_problem_and_links_nothing(
+    capsys: pytest.CaptureFixture[str], store: Store, argv: list[str], named: str
+) -> None:
+    code, out, err = run(capsys, Factory(source()), "add", *argv)
+
+    assert (code, out) == (1, [])
+    assert named in err
+    assert store.linked_accounts() == []
+
+
+def test_aac_ac2_a_failed_read_links_nothing(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    failing = source()
+
+    def history(account_id, start, end):
+        raise AccountSourceError("unavailable", "no answer in 30 s")
+
+    failing.history = history
+
+    code, out, err = run(capsys, Factory(failing), "add", "ann", "11")
+
+    assert (code, out) == (1, [])
+    assert "Myfxbook is unavailable: no answer in 30 s" in err
+    assert store.linked_accounts() == []
+
+
+@pytest.mark.parametrize(
+    ("trader", "code", "said"),
+    [
+        ("ann", 0, "account 11 is already connected to trader ann"),  # AC-3
+        ("bob", 1, "account 11 is connected to trader ann"),  # AC-6
+    ],
+)
+def test_aac_ac3_ac6_a_linked_account_is_not_linked_again(
+    capsys: pytest.CaptureFixture[str], store: Store, trader: str, code: int, said: str
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11")
+    before = store.linked_account("11")
+    factory = Factory(source())
+
+    got, out, err = run(capsys, factory, "add", trader, "11", "--zone", "Europe/Athens")
+
+    assert got == code
+    assert said in (out[0] if code == 0 else err)
+    assert factory.calls == []
+    assert store.linked_accounts() == [before]
+
+
+@pytest.mark.parametrize("name", ["MYFXBOOK_EMAIL", "MYFXBOOK_PASSWORD"])
+def test_aac_ac8_only_add_needs_the_credentials(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    store: Store,
+    name: str,
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11")
+    monkeypatch.delenv(name)
+    factory = Factory(source())
+
+    code, out, err = run(capsys, factory, "add", "ann", "12")
+
+    assert (code, out, factory.calls) == (1, [], [])
+    assert name in err
+    assert run(capsys, factory, "set-zone", "11", "Europe/Athens")[0] == 0
+    assert run(capsys, factory, "remove", "11")[0] == 0
+    assert factory.calls == []
+
+
+def test_aac_ac4_set_zone_sets_and_clears_the_zone(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11")
+
+    code, out, _ = run(capsys, Factory(), "set-zone", "11", "Europe/Athens")
+    assert (code, out) == (0, ["account 11: broker zone Europe/Athens"])
+    assert store.linked_account("11").zone == "Europe/Athens"
+
+    code, out, _ = run(capsys, Factory(), "set-zone", "11", "none")
+    assert (code, out) == (0, ["account 11: broker zone none"])
+    assert store.linked_account("11").zone is None
+
+
+@pytest.mark.parametrize(
+    ("argv", "named"), [(["99", "Europe/Athens"], "99"), (["11", "Mars/Base"], "Mars/Base")]
+)
+def test_aac_ac34_set_zone_names_the_problem_and_changes_nothing(
+    capsys: pytest.CaptureFixture[str], store: Store, argv: list[str], named: str
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11", "--zone", "Europe/Kyiv")
+
+    code, out, err = run(capsys, Factory(), "set-zone", *argv)
+
+    assert (code, out) == (1, [])
+    assert named in err
+    assert store.linked_account("11").zone == "Europe/Kyiv"
+
+
+def test_aac_ac5_remove_deletes_the_link_and_the_data_and_counts_them(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    run(capsys, Factory(source(positions=[Position("EURUSD")])), "add", "ann", "11")
+
+    code, out, _ = run(capsys, Factory(), "remove", "11")
+
+    assert code == 0
+    assert out == [
+        "removed account 11: deleted 1 states, 1 positions, 1 closed trades, 1 transfers"
+    ]
+    assert store.linked_accounts() == []
+    assert store.account_history("ann", "11") == []
+
+
+def test_aac_ac35_removing_an_account_that_is_not_connected_names_it(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11")
+
+    code, out, err = run(capsys, Factory(), "remove", "99")
+
+    assert (code, out) == (1, [])
+    assert "99" in err
+    assert len(store.linked_accounts()) == 1
+
+
+def test_aac_ac7_the_list_shows_the_links_and_what_myfxbook_no_longer_holds(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    other = SourceAccount("12", "5002", "MetaQuotes", "Two")
+    run(capsys, Factory(source()), "add", "ann", "11")
+    run(capsys, Factory(source(accounts=[other])), "add", "bob", "12")
+    third = SourceAccount("13")
+
+    code, out, _ = run(capsys, Factory(source(accounts=[HELD, third])), "list")
+
+    assert code == 0
+    assert out == [
+        "id 11  login 5001  server MetaQuotes  name Demo  trader ann",
+        "id 13  login not provided  server not provided  name not provided  not connected",
+        "id 12  login 5002  server MetaQuotes  name Two  trader bob  Myfxbook no longer holds it",
+    ]
+
+
+def test_acc_ac6_aac_ac7_an_empty_myfxbook_list_is_said_beside_the_links(
+    capsys: pytest.CaptureFixture[str], store: Store
+) -> None:
+    run(capsys, Factory(source()), "add", "ann", "11")
+
+    code, out, _ = run(capsys, Factory(source(accounts=[])), "list")
+
+    assert code == 0
+    assert out == [
+        "no account at Myfxbook for our login",
+        "id 11  login 5001  server MetaQuotes  name Demo  trader ann  Myfxbook no longer holds it",
+    ]

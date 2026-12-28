@@ -66,6 +66,15 @@ def budget_default_env() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True, scope="session")
+def no_myfxbook_env() -> Iterator[None]:
+    """No test reaches Myfxbook: without the login the service's account poller idles."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("MYFXBOOK_EMAIL", raising=False)
+        patch.delenv("MYFXBOOK_PASSWORD", raising=False)
+        yield
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """A copy of the package and its check script, for a test that plants a fault in it."""

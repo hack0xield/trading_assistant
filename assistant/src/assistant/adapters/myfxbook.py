@@ -51,6 +51,10 @@ class Myfxbook:
         self._session: str | None = None
         self._accounts: dict[str, dict[str, Any]] | None = None
 
+    def refresh(self) -> None:
+        """Reads the account list again at the next call; the session is kept."""
+        self._accounts = None
+
     def accounts(self) -> list[SourceAccount]:
         return [
             SourceAccount(
@@ -135,7 +139,7 @@ class Myfxbook:
         return raw
 
     def _my_accounts(self) -> dict[str, dict[str, Any]]:
-        """Read once per instance, so a probe stays at four requests."""
+        """Read once until `refresh`, so a probe stays at four requests."""
         if self._accounts is None:
             rows = self._rows("get-my-accounts.json", "accounts")
             self._accounts = {_string(raw.get("id")) or "": raw for raw in rows}

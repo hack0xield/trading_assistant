@@ -46,7 +46,7 @@ Only the investor password is used; never give a source the master password. Our
 
 - **2.1** Myfxbook: sign in at `https://www.myfxbook.com`, add an account to your portfolio, choose MetaTrader 5 with Auto Update, and enter the account number, the investor password and the broker server. Wait until the account shows data. Leave live tracking off to stay free.
 - **2.2** Myfxbook credentials for the target file: `MYFXBOOK_EMAIL` and `MYFXBOOK_PASSWORD`, the login of that Myfxbook account. A session is bound to the login IP and lasts 1 month (read 2026-12-25); each `asst account` command logs in again, so nothing has to be renewed. No login limit is documented.
-- **2.3** Put the two variables in `assistant/deploy/targets/<target>.env`, the password in single quotes (`MYFXBOOK_PASSWORD='ab$cd#ef'`): compose reads a `$` in an unquoted value as a variable, so `ab$cd#ef` would reach Myfxbook as `ab#ef`. Then run `./deploy.sh <target>` from `assistant/`; a target other than `local` needs a clean git tree. While either is empty or missing, only the `asst account` commands fail, naming it; the chat runs as before.
+- **2.3** Put the two variables in `assistant/deploy/targets/<target>.env`, the password in single quotes (`MYFXBOOK_PASSWORD='ab$cd#ef'`): compose reads a `$` in an unquoted value as a variable, so `ab$cd#ef` would reach Myfxbook as `ab#ef`. Then run `./deploy.sh <target>` from `assistant/`; a target other than `local` needs a clean git tree. While either is empty or missing, the `asst account` commands that read Myfxbook (`list`, `probe`, `add`) fail, naming it, and nothing is polled (6.4); the chat runs as before.
 - **2.4** Find the account ID: `./asst.sh <target> account list`. Then `./asst.sh <target> account probe <id>`, with `--from YYYY-MM-DD --to YYYY-MM-DD` for another range than the last 30 days.
 
 ## 3. Paid alternative
@@ -82,3 +82,15 @@ Prices read on 2026-12-25 (D-1).
 - **5.4** MetaRpc (`mrpc.pro`): USD 4 per terminal per month (720 h), lower at volume, minimum top-up USD 1. Not chosen: not free.
 - **5.5** Unofficial MT5 protocol libraries: not chosen, reverse-engineered and fragile, possibly against MetaQuotes' terms.
 - **5.6** MQL5 Signals: not chosen, no API, only scraping.
+
+## 6. Accounts in the chat
+
+The assistant reads connected accounts from its own store, which the service fills by polling Myfxbook (`A2-accounts`). The commands run from `assistant/`.
+
+- **6.1** Only the admin adds accounts: on Myfxbook's site, under our one Myfxbook login (2.1, 2.2), then linked to a trader here. Why: Myfxbook's API can't add accounts and is for personal information only (1.2). Traders connecting their own accounts waits until a second trader joins (A4.4) (`A2-accounts` D-1).
+- **6.2** Link an account to a trader: add it on Myfxbook (2.1) and wait until it shows data; find its ID with `./asst.sh <target> account list`, which also shows the trader each account is linked to, or `not connected`; then `./asst.sh <target> account add <trader> <id> --zone <zone>`, where `<trader>` is the ID given to `asst trader add`, or without `--zone` while the zone isn't known. This is `asst account add`: it reads the account once, stores it, and prints its balance, equity, update time and the number of history entries stored. An account is linked to at most one trader.
+- **6.3** Set or clear its broker zone: `./asst.sh <target> account set-zone <id> <zone>`, or `none` instead of the zone (`asst account set-zone`). Stored times are converted when read, so a zone set later applies to past trades too.
+- **6.4** The service polls every connected account every 15 min, while Myfxbook itself updates an account hours apart (4.2). `./status.sh <target>` shows the last successful poll, and a `WARNING accounts` line with the reason when the last one failed or did not run.
+- **6.5** Remove it: `./asst.sh <target> account remove <id>` (`asst account remove`) unlinks the account and deletes everything stored of it. The account stays on Myfxbook; delete it on its site. Added again, only Myfxbook's last 50 history entries come back.
+- **6.6** Pick the zone: it is the time zone of the broker server's clock, as an IANA name. Compare the time in the MT5 terminal's Market Watch (or a fresh trade's time there, or in `account probe`) with UTC, then take a zone with that offset that changes clocks as the broker does: `Europe/Athens` for a server on UTC+2 in winter and UTC+3 in summer, `Etc/UTC` for one on UTC. The Admirals demo read UTC+2 on 2026-12-25 (4.2). Without a zone the assistant gives the trade times as broker time, marked as not converted.
+- **6.7** DST caveat: a broker that changes its clock on US dates doesn't match an EU zone such as `Europe/Athens` for about 3 weeks a year, and converted times are then an hour off (`A2-accounts` 6.4).

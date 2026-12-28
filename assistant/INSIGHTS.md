@@ -27,6 +27,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: A new compose variable also goes into `tests/scripts.py` `COMMON` (and its prefix into `run_script`'s stripped caller variables), the exact `environment` dict of `tests/test_target_file.py`, `VARIABLES` and the `environment` dict of `tests/test_compose.py`, and an `unset` in `deploy/lib.sh` `load_target`. Why: `test_target_file.py` is `slow`, so `./check.sh` misses it. Ref: `assistant/tests/test_target_file.py`
 - **2026-12-27**: An env autouse fixture in `tests/conftest.py` must be session-scoped (`pytest.MonkeyPatch.context()`): `test_facts.py` builds the app in a module-scoped fixture, which runs before any function-scoped one. Ref: `assistant/tests/conftest.py`
 - **2026-12-27**: A test that enters the app's lifespan without a fake `make_calendar` downloads the live Forex Factory feed and uses up its rate limit. Ref: `assistant/tests/test_api.py`
+- **2026-12-28**: A new `instructions/facts/*.md` file also breaks `tests/test_eval_report.py` (`test_ev_ac22_ac12_…`, a hard-coded list of facts files in the expected system text), not only `tests/test_facts.py`; add the file there in name order. Ref: `assistant/tests/test_eval_report.py`
 
 ## Tool & Library Notes
 

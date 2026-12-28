@@ -17,6 +17,19 @@ from pathlib import Path
 from typing import Any
 
 from assistant.app.ports import CalendarState, ChatJob, StoreError
+from assistant.domain.accounts import (
+    HISTORY_CAP,
+    AccountPoll,
+    AccountRead,
+    AccountState,
+    Added,
+    ClosedTrade,
+    LinkedAccount,
+    Position,
+    Removed,
+    Transfer,
+    clean,
+)
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.marks import Mark, MarkJob, MarkState
@@ -111,6 +124,37 @@ TABLES = (
     # The last `backtester` event handled or skipped (`A1-backtests-in-chat` AC-20, AC-21, AC-25)
     """CREATE TABLE IF NOT EXISTS event_cursor (
         id INTEGER PRIMARY KEY, last_event_id INTEGER NOT NULL)""",
+    # Trading accounts (`A2-accounts` D-2). `id` is Myfxbook's, so one trader per account (D-7).
+    # Trade and transfer times are kept as Myfxbook gives them (D-4).
+    """CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY, trader_id TEXT NOT NULL, zone TEXT, login TEXT, broker TEXT,
+        name TEXT, currency TEXT, held INTEGER NOT NULL, capped INTEGER NOT NULL,
+        polled TEXT)""",
+    """CREATE TABLE IF NOT EXISTS account_states (
+        id INTEGER PRIMARY KEY, trader_id TEXT NOT NULL, account_id TEXT NOT NULL,
+        updated TEXT NOT NULL, balance TEXT, equity TEXT)""",
+    "CREATE INDEX IF NOT EXISTS account_states_by_account ON account_states (account_id)",
+    """CREATE TABLE IF NOT EXISTS account_positions (
+        state_id INTEGER NOT NULL, trader_id TEXT NOT NULL, account_id TEXT NOT NULL,
+        symbol TEXT, side TEXT, volume TEXT, opened TEXT, open_price TEXT, stop_loss TEXT,
+        take_profit TEXT, swap TEXT, profit TEXT)""",
+    "CREATE INDEX IF NOT EXISTS account_positions_by_state ON account_positions (state_id)",
+    """CREATE TABLE IF NOT EXISTS account_trades (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, symbol TEXT, side TEXT, volume TEXT,
+        opened TEXT, closed TEXT, open_price TEXT, close_price TEXT, profit TEXT,
+        commission TEXT, swap TEXT)""",
+    # A missing field is NULL, which a unique index would count as never equal
+    """CREATE UNIQUE INDEX IF NOT EXISTS account_trades_once ON account_trades (
+        account_id, ifnull(symbol, ''), ifnull(side, ''), ifnull(volume, ''),
+        ifnull(opened, ''), ifnull(closed, ''), ifnull(open_price, ''),
+        ifnull(close_price, ''), ifnull(profit, ''), ifnull(commission, ''), ifnull(swap, ''))""",
+    """CREATE TABLE IF NOT EXISTS account_transfers (
+        trader_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT, at TEXT, amount TEXT)""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS account_transfers_once ON account_transfers (
+        account_id, ifnull(kind, ''), ifnull(at, ''), ifnull(amount, ''))""",
+    # The poller's own state, one row for the service, so no `trader_id`
+    """CREATE TABLE IF NOT EXISTS account_poll (
+        id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
 )
 
 USAGE_COLUMNS = (
@@ -256,6 +300,140 @@ def _usage(row: sqlite3.Row) -> UsageEntry:
         ended_at=datetime.fromisoformat(row["ended_at"]),
         complete=bool(row["complete"]),
     )
+
+
+def _linked(row: sqlite3.Row) -> LinkedAccount:
+    return LinkedAccount(
+        id=row["id"],
+        trader_id=row["trader_id"],
+        zone=row["zone"],
+        login=row["login"],
+        broker=row["broker"],
+        name=row["name"],
+        currency=row["currency"],
+        held=bool(row["held"]),
+        capped=bool(row["capped"]),
+        polled=_moment(row["polled"]),
+    )
+
+
+def _cleaned(text: str | None) -> str | None:
+    """Text from Myfxbook, before it is stored (`A2-accounts` 9.1)."""
+    return None if text is None else clean(text) or None
+
+
+def _amount(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _given(value: datetime | None) -> str | None:
+    """A time as Myfxbook gave it: a naive one stays naive (`A2-accounts` D-4)."""
+    return None if value is None else value.isoformat()
+
+
+def _decimal(text: str | None) -> Decimal | None:
+    return None if text is None else Decimal(text)
+
+
+def _moment(text: str | None) -> datetime | None:
+    return None if text is None else datetime.fromisoformat(text)
+
+
+def _position(row: sqlite3.Row) -> Position:
+    return Position(
+        symbol=row["symbol"],
+        side=row["side"],
+        volume=_decimal(row["volume"]),
+        opened=_moment(row["opened"]),
+        open_price=_decimal(row["open_price"]),
+        stop_loss=_decimal(row["stop_loss"]),
+        take_profit=_decimal(row["take_profit"]),
+        swap=_decimal(row["swap"]),
+        profit=_decimal(row["profit"]),
+    )
+
+
+def _trade(row: sqlite3.Row) -> ClosedTrade:
+    return ClosedTrade(
+        symbol=row["symbol"],
+        side=row["side"],
+        volume=_decimal(row["volume"]),
+        opened=_moment(row["opened"]),
+        closed=_moment(row["closed"]),
+        open_price=_decimal(row["open_price"]),
+        close_price=_decimal(row["close_price"]),
+        profit=_decimal(row["profit"]),
+        commission=_decimal(row["commission"]),
+        swap=_decimal(row["swap"]),
+    )
+
+
+def _save_read(db: sqlite3.Connection, trader_id: str, account_id: str, read: AccountRead) -> Added:
+    """The state and the history of a read. Call it after a write, which holds the lock that
+    keeps another writer from adding the same state in between."""
+    states = entries = 0
+    key = (trader_id, account_id)
+    state = read.state
+    if state is not None:
+        latest = db.execute(
+            "SELECT updated FROM account_states WHERE account_id = ? ORDER BY id DESC LIMIT 1",
+            (account_id,),
+        ).fetchone()
+        if latest is None or latest["updated"] != _text(state.updated):
+            states = 1
+            state_id = db.execute(
+                "INSERT INTO account_states (trader_id, account_id, updated, balance, equity) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (*key, _text(state.updated), _amount(state.balance), _amount(state.equity)),
+            ).lastrowid
+            db.executemany(
+                "INSERT INTO account_positions (state_id, trader_id, account_id, symbol, side, "
+                "volume, opened, open_price, stop_loss, take_profit, swap, profit) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        state_id,
+                        *key,
+                        _cleaned(p.symbol),
+                        p.side,
+                        _amount(p.volume),
+                        _given(p.opened),
+                        _amount(p.open_price),
+                        _amount(p.stop_loss),
+                        _amount(p.take_profit),
+                        _amount(p.swap),
+                        _amount(p.profit),
+                    )
+                    for p in state.positions
+                ],
+            )
+    for entry in read.history or []:
+        if isinstance(entry, Transfer):
+            entries += db.execute(
+                "INSERT OR IGNORE INTO account_transfers (trader_id, account_id, kind, at, "
+                "amount) VALUES (?, ?, ?, ?, ?)",
+                (*key, entry.kind, _given(entry.at), _amount(entry.amount)),
+            ).rowcount
+        else:
+            entries += db.execute(
+                "INSERT OR IGNORE INTO account_trades (trader_id, account_id, symbol, side, "
+                "volume, opened, closed, open_price, close_price, profit, commission, swap) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *key,
+                    _cleaned(entry.symbol),
+                    entry.side,
+                    _amount(entry.volume),
+                    _given(entry.opened),
+                    _given(entry.closed),
+                    _amount(entry.open_price),
+                    _amount(entry.close_price),
+                    _amount(entry.profit),
+                    _amount(entry.commission),
+                    _amount(entry.swap),
+                ),
+            ).rowcount
+    return Added(states, entries)
 
 
 def _event(row: sqlite3.Row) -> CalendarEvent:
@@ -830,6 +1008,133 @@ class Store:
         return CalendarState(
             datetime.fromisoformat(rows[0]["fetched_at"]),
             datetime.fromisoformat(rows[0]["covered_until"]),
+        )
+
+    # Trading accounts (`A2-accounts`)
+
+    def link_account(
+        self, trader_id: str, read: AccountRead, zone: str | None, now: datetime
+    ) -> Added:
+        account = read.account
+        capped = read.history is not None and len(read.history) >= HISTORY_CAP
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO accounts (id, trader_id, zone, login, broker, name, currency, "
+                "held, capped, polled) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                (
+                    account.id,
+                    trader_id,
+                    zone,
+                    _cleaned(account.login),
+                    _cleaned(account.server),
+                    _cleaned(account.name),
+                    _cleaned(read.currency),
+                    capped,
+                    _text(now),
+                ),
+            )
+            return _save_read(db, trader_id, account.id, read)
+
+    def save_account_read(self, account_id: str, read: AccountRead, now: datetime) -> Added:
+        account = read.account
+        with self._transaction() as db:
+            linked = db.execute(
+                "UPDATE accounts SET login = ?, broker = ?, name = ?, currency = ?, held = 1, "
+                "polled = ? WHERE id = ? RETURNING trader_id",
+                (
+                    _cleaned(account.login),
+                    _cleaned(account.server),
+                    _cleaned(account.name),
+                    _cleaned(read.currency),
+                    _text(now),
+                    account_id,
+                ),
+            ).fetchall()
+            if not linked:
+                return Added(0, 0)
+            return _save_read(db, linked[0]["trader_id"], account_id, read)
+
+    def set_account_held(self, account_id: str, held: bool) -> None:
+        self._write("UPDATE accounts SET held = ? WHERE id = ?", (held, account_id))
+
+    def set_account_zone(self, account_id: str, zone: str | None) -> bool:
+        return self._write("UPDATE accounts SET zone = ? WHERE id = ?", (zone, account_id))
+
+    def remove_account(self, account_id: str) -> Removed | None:
+        with self._transaction() as db:
+            if not db.execute("DELETE FROM accounts WHERE id = ?", (account_id,)).rowcount:
+                return None
+
+            def delete(table: str) -> int:
+                sql = f"DELETE FROM {table} WHERE account_id = ?"
+                return db.execute(sql, (account_id,)).rowcount
+
+            return Removed(
+                states=delete("account_states"),
+                positions=delete("account_positions"),
+                trades=delete("account_trades"),
+                transfers=delete("account_transfers"),
+            )
+
+    def linked_account(self, account_id: str) -> LinkedAccount | None:
+        rows = self._read("SELECT * FROM accounts WHERE id = ?", (account_id,))
+        return _linked(rows[0]) if rows else None
+
+    def linked_accounts(self) -> list[LinkedAccount]:
+        return [_linked(row) for row in self._read("SELECT * FROM accounts ORDER BY rowid", ())]
+
+    def trader_accounts(self, trader_id: str) -> list[LinkedAccount]:
+        rows = self._read("SELECT * FROM accounts WHERE trader_id = ? ORDER BY rowid", (trader_id,))
+        return [_linked(row) for row in rows]
+
+    def latest_account_state(self, trader_id: str, account_id: str) -> AccountState | None:
+        with self._transaction() as db:
+            state = db.execute(
+                "SELECT * FROM account_states WHERE trader_id = ? AND account_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (trader_id, account_id),
+            ).fetchone()
+            if state is None:
+                return None
+            positions = db.execute(
+                "SELECT * FROM account_positions WHERE trader_id = ? AND state_id = ? "
+                "ORDER BY rowid",
+                (trader_id, state["id"]),
+            ).fetchall()
+        return AccountState(
+            updated=datetime.fromisoformat(state["updated"]),
+            balance=_decimal(state["balance"]),
+            equity=_decimal(state["equity"]),
+            positions=tuple(_position(row) for row in positions),
+        )
+
+    def account_history(self, trader_id: str, account_id: str) -> list[ClosedTrade | Transfer]:
+        sql = "SELECT * FROM {} WHERE trader_id = ? AND account_id = ? ORDER BY rowid"
+        key = (trader_id, account_id)
+        with self._transaction() as db:
+            trades = db.execute(sql.format("account_trades"), key).fetchall()
+            transfers = db.execute(sql.format("account_transfers"), key).fetchall()
+        entries: list[ClosedTrade | Transfer] = [_trade(row) for row in trades]
+        entries += [
+            Transfer(row["kind"], _moment(row["at"]), _decimal(row["amount"])) for row in transfers
+        ]
+
+        def place(entry: ClosedTrade | Transfer) -> tuple[bool, datetime]:
+            at = entry.closed if isinstance(entry, ClosedTrade) else entry.at
+            return at is None, at or datetime.min
+
+        return sorted(entries, key=place)
+
+    def account_poll(self) -> AccountPoll:
+        rows = self._read("SELECT polled, error FROM account_poll", ())
+        if not rows:
+            return AccountPoll(None, None)
+        return AccountPoll(_moment(rows[0]["polled"]), rows[0]["error"])
+
+    def set_account_poll(self, poll: AccountPoll) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO account_poll (id, polled, error) VALUES (1, ?, ?)",
+            (None if poll.polled is None else _text(poll.polled), poll.error),
         )
 
     # The cursor of `backtester`'s event feed: service-wide, so no trader ID

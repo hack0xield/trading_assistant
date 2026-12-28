@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from assistant.app.account_tools import account_state, account_trades
+from assistant.app.accounts import AccountError
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
 from assistant.domain.cards import with_lang_links
@@ -154,6 +156,29 @@ async def change_profile(args: dict[str, Any], context: ToolContext) -> dict[str
     return _fields(profile)
 
 
+async def get_account_state(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-accounts` AC-15, AC-16, AC-21."""
+    try:
+        return account_state(context.store, context.trader_id, args.get("account_id"))
+    except AccountError as e:
+        raise ToolError(e.message) from e
+
+
+async def get_account_trades(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A2-accounts` AC-17 to AC-21."""
+    try:
+        return account_trades(
+            context.store,
+            context.trader_id,
+            args.get("account_id"),
+            args.get("from"),
+            args.get("to"),
+            context.now.astimezone(UTC).date(),
+        )
+    except AccountError as e:
+        raise ToolError(e.message) from e
+
+
 NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 CURRENT_TIME = Tool(
@@ -192,7 +217,48 @@ UPDATE_PROFILE = Tool(
     run=change_profile,
 )
 
-TOOLS: tuple[Tool, ...] = (CURRENT_TIME, GET_PROFILE, UPDATE_PROFILE)
+ACCOUNT_ID: dict[str, Any] = {"type": "string", "description": "The account's ID."}
+
+GET_ACCOUNT_STATE = Tool(
+    name="get_account_state",
+    description=(
+        "The trader's connected trading accounts as Myfxbook last read them: balance, equity, "
+        "open positions, and when Myfxbook last updated each. Without account_id, every account."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {"account_id": ACCOUNT_ID},
+        "additionalProperties": False,
+    },
+    run=get_account_state,
+)
+
+GET_ACCOUNT_TRADES = Tool(
+    name="get_account_trades",
+    description=(
+        "Closed trades, deposits and withdrawals of one of the trader's connected accounts, "
+        "oldest first, by close day. Without a range, the 30 days ending today. account_id is "
+        "needed when the trader has more than one account."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "account_id": ACCOUNT_ID,
+            "from": {"type": "string", "description": "First day, YYYY-MM-DD."},
+            "to": {"type": "string", "description": "Last day, YYYY-MM-DD."},
+        },
+        "additionalProperties": False,
+    },
+    run=get_account_trades,
+)
+
+TOOLS: tuple[Tool, ...] = (
+    CURRENT_TIME,
+    GET_PROFILE,
+    UPDATE_PROFILE,
+    GET_ACCOUNT_STATE,
+    GET_ACCOUNT_TRADES,
+)
 
 
 def backtester_tools(definitions: Sequence[dict[str, Any]], port: Backtester) -> tuple[Tool, ...]:
