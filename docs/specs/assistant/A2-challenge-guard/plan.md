@@ -4,7 +4,7 @@
 
 ## 1. Constraints
 
-- 1.1 The branch needs `A2-discipline`'s code (spec D-8): once that code is committed, `implement` creates `feature/a2-challenge-guard` from `docs/a2-challenge-guard-spec` and merges `feature/a2-discipline` into it, or `main` if A2-discipline is merged by then (founder, 2026-12-28, planning item 1). Names below of `A2-discipline` code (`check_batches`, `review_due`, `_send_review`, `send_review`, `ReviewPart`, `review_batches`) are as in its working tree on 2026-12-28.
+- 1.1 The branch needs `A2-discipline`'s code (spec D-8), merged to `main` in 630e104: `implement` creates `feature/a2-challenge-guard` from `main` (founder, 2026-12-28, planning item 1).
 - 1.2 Onion layers: limits, levels and warnings are pure code in `domain/` with time passed in; no new port; wiring only in `entrypoints/` — skill `onion-architecture`, `assistant/main-spec` 2.3, D-3
 - 1.3 Every new table has a `trader_id` column and every read filters by it; tools take no trader ID — `assistant/main-spec` 2.2, 2.6; spec 7.4, AC-29
 - 1.4 The store is forward-only: new tables by `CREATE … IF NOT EXISTS`; a new column on an existing table goes into `ADDED_COLUMNS`, keeping every row — `assistant/src/assistant/adapters/store.py` docstring and `Store.open`
