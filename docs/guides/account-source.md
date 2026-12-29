@@ -15,17 +15,17 @@ How the admin connects MT5 accounts that `assistant` reads through Myfxbook with
 | Balance | Given | not measured: needs payment |
 | Equity | Given | not measured: needs payment |
 | Time the source last updated the account | Given without a zone, in UTC (4.2); shown converted | not measured: needs payment. Its docs list no update time in account information (2026-12-25) |
-| Position: symbol, side, volume, open time, open price | Not seen: no Myfxbook update fell while a test account had a position open (4.3); in the docs | not measured: needs payment |
-| Position: stop loss, take profit | Not seen (4.3); in the docs, where 0 means unset and shows as none (`A2-discipline` AC-39) | not measured: needs payment |
-| Position: swap, floating profit | Not seen (4.3); in the docs | not measured: needs payment |
+| Position: symbol, side, volume, open time, open price | Given with the investor password (4.3, 2026-12-28), in the format of closed trades: no broker suffix, broker time to the minute | not measured: needs payment |
+| Position: stop loss, take profit | Given; 0 means unset, also after one was removed (4.3, 2026-12-29) | not measured: needs payment |
+| Position: swap, floating profit | Given; the profit does not include the swap (4.3) | not measured: needs payment |
 | Closed trade: symbol, side, volume | Given; the symbol loses the broker's suffix (`BTCUSD-T` shows as `BTCUSD`) | not measured: needs payment |
 | Closed trade: open and close time | Given, without a zone, to the minute | not measured: needs payment |
 | Closed trade: open and close price | Given | not measured: needs payment |
-| Closed trade: stop loss, take profit | Given in the history as `sl` and `tp`, the values at close; 0 means unset and shows as none (`A2-discipline` AC-39) | not measured: needs payment |
-| Closed trade: profit, commission, swap | Given (commission and swap were 0 on every trade read; the swap is Myfxbook's `interest`) | not measured: needs payment |
+| Closed trade: stop loss, take profit | Not reliable: `sl` and `tp` were 0 on trades that still had one at close (4.3), so 0 does not mean unset; a trade closed by its take profit gave it (4.1 account) | not measured: needs payment |
+| Closed trade: profit, commission, swap | Given; the swap is Myfxbook's `interest`, and `profit` already includes it (4.3). Commission was 0 on every trade read, so whether `profit` includes it is not known | not measured: needs payment |
 | Deposit or withdrawal: kind, time, amount | Deposit given; no withdrawal on the test accounts | not measured: needs payment |
 | A trade split into deals (partial closes) | One row per closed trade, open and close together; no partial close seen | not measured: needs payment. Its docs give deals, not trades: a closing deal names its position (2026-12-25) |
-| Refresh delay measured | 3 h 35 min to 4 h 23 min from close to the first probe showing the trade, on 4 trades (4.2; `local`, 2026-12-25). Myfxbook updated the account at 12:40 and next at 17:06 UTC, on Auto Update | not measured: needs payment |
+| Refresh delay measured | 3 h 35 min to 4 h 23 min from close to the first probe showing the trade, on 4 trades (4.2; `local`, 2026-12-25). Myfxbook updated the account at 12:40 and next at 17:06 UTC, on Auto Update; on 2026-12-28 two updates were 5 h 15 min apart (4.3) | not measured: needs payment |
 | Oldest closed trade returned | MetaQuotes-Demo: the trade opened 2026-12-07, all its history (13 entries, under the limit of 50). Admirals Trade.MT5: all 4 trades and the deposit. At most the last 50 transactions (docs, 2026-12-25) | not measured: needs payment. Not stated on the pages read (2026-12-25) |
 | Time zone of its times (`assistant/config/account-time-zones.json`) | Depends on the broker server, so the file holds `null` (D-4): trade and transfer times are the broker's server time, to the minute (Admirals: UTC+2, 2026-12-25), as the API page says; the update time is UTC | UTC: every time carries it (docs, 2026-12-25), so the file has no MetaApi key |
 | Rate limits, documented (2026-12-25) | None for the methods used. Only `get-community-outlook` is limited (free: 100 requests per 24 h) | CPU credits. Per application, times the number of deployed accounts: 1,000 per s, 6,000 per min, 18,000 per h, 43,200 per 6 h. Per account: 5,000 per 10 s. Account information or positions cost 50; deals by time range cost 75 + 0.65 per deal. HTTP 429 when exceeded |
@@ -70,7 +70,13 @@ Read on `local` on 2026-12-25 with `asst account probe`, Myfxbook on the Auto Up
   - Not seen yet: open positions (empty list) and closed trades (none yet).
   - The refresh delay was measured on a third account, an Admirals Trade.MT5 demo (EUR): on 25 Dec no forex session was open and Zero.MT5 has no crypto. Four 0.01-lot trades on `BTCUSD-T` and `ETHUSD-T`, opened and closed by a script through the founder's local MT5 terminal, closed at 12:45:45, 12:56:52, 13:28:57 and 13:33:52 UTC. Probes every 2 to 5 minutes showed only the deposit, `updated 12:40`, until the run at 17:08:40 UTC, which showed all 4 with every field and `updated 17:06`. So the delays were 4 h 23 min, 4 h 12 min, 3 h 40 min and 3 h 35 min; Myfxbook updated about 4.5 h apart.
   - Times: Myfxbook gave the deposit at 14:34 and the trades' closes at 14:45, 14:56, 15:28 and 15:33: the broker's server time (UTC+2), seconds cut. The update times 12:40 and 17:06 are UTC.
-- **4.3** Whether Myfxbook reads open positions from the investor password is not settled: no update fell while a test account had a position open (the one trade held 20 min, between two updates 4.5 h apart), so its list of open positions was always empty. Balance, equity and closed trades came through on every account, so nothing of AC-21's list was shown unreadable, and the paid alternative (section 3) is not called for by this spike (D-1).
+- **4.3** Open positions, checked on `local` on 2026-12-28 and 29 on the Admirals Trade.MT5 demo of 4.2 (hedging): four positions held over several updates, then closed by a script with market orders. Nothing of AC-21's list was shown unreadable, so the paid alternative (section 3) is not called for (D-1).
+  - Myfxbook reads open positions from the investor password. Each came as its own row, also two equal ones (same symbol, side, volume, minute and price), in the same order in both reads.
+  - A position and its closed trade gave the same symbol (`BTCUSD-T` as `BTCUSD` in both), side, volume (`"0.10"`), open time (broker time, to the minute) and open price.
+  - Open positions give the stop loss and take profit as set, 0 when unset or removed.
+  - Closed trades gave `sl` 0 and `tp` 0, also the one with a stop loss at 1.04675 and the one with a take profit at 1.04664 until the close. The closing orders carried neither, which is the likely cause. Not tried: a close by hand in the terminal, a stop loss being hit.
+  - A closed trade's `profit` includes the swap: 0.44 profit and -0.26 swap in the terminal came as `profit` 0.18, `interest` -0.26; the four `profit` values add up to the balance change, -8.10 EUR. An open position's `profit` does not include it. Commission was 0.
+  - Updates came at 15:16, then 20:31 UTC on 2026-12-28, 5 h 15 min apart, and at 05:31 and 09:06 UTC on 2026-12-29.
 - **4.4** What Myfxbook shows for a wrong investor password or an unknown broker server was not tried.
 
 ## 5. Options not tried
