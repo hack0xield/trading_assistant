@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { Strip } from "#components/Strip";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "#components/ui/sheet";
@@ -182,7 +182,15 @@ function ThreadSlot({
 /** `settings` puts the Settings page where the thread is (`A1-settings` AC-3). */
 export function ChatLayout({ settings = false }: { settings?: boolean }) {
   const { chatId } = useParams();
+  const { key } = useLocation();
   const [listOpen, setListOpen] = useState(false);
+  // Any move to a chat closes the panel, a tapped notification's too (`A3-push` AC-15). A move to
+  // `/chats` does not: the not-found page opens the panel there.
+  const [seenKey, setSeenKey] = useState(key);
+  if (key !== seenKey) {
+    setSeenKey(key);
+    if (chatId !== undefined) setListOpen(false);
+  }
   const stream = useTraderEvents();
   const client = useQueryClient();
   const open = useChats().data?.find((chat) => chat.id === chatId);

@@ -23,6 +23,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Challenge guard: challenge rules per account and drawdown warnings in Discipline alerts | [A2-challenge-guard](../docs/specs/assistant/A2-challenge-guard/spec.md) |
 | Morning brief: the day's calendar and the platform's demo runs on trading days, and `get_calendar` | [A3-morning-brief](../docs/specs/assistant/A3-morning-brief/spec.md) |
 | Reminders: market dates in the morning brief, `get_market_dates`, and warnings before high-impact news | [A3-reminders](../docs/specs/assistant/A3-reminders/spec.md) |
+| Push: the installable chat app and notifications for messages the assistant sends first | [A3-push](../docs/specs/assistant/A3-push/spec.md) |
 
 ## API
 

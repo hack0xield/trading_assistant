@@ -20,6 +20,9 @@ The service also starts a reply to review a batch of a trader's new trades that 
 that reply in each request. A batch that broke none gets a notice and no model call.
 The guard's warnings ride the same batches (`A2-challenge-guard` AC-16–AC-23).
 
+Each notice relayed, and each reply the service started that ends complete, is pushed to the
+trader's devices (`A3-push` AC-11–AC-13).
+
 The caller passes the time of a sent message in; the loop reads `clock` and `new_id`, which the
 composition root gives.
 """
@@ -58,6 +61,7 @@ from assistant.app.ports import (
     Usage,
 )
 from assistant.app.profiles import read_model_choice, read_profile
+from assistant.app.push import Notifier
 from assistant.app.replies import (
     Feed,
     MarkInfo,
@@ -430,6 +434,8 @@ class _Reply:
     code_started: dict[str, datetime] = field(default_factory=dict)  # by code run ID
     summaries: dict[str, dict[str, Any]] = field(default_factory=dict)  # by run ID
     summary_errors: dict[str, SummaryError] = field(default_factory=dict)  # by run ID
+    # Started by the service, not by the trader, so its end is pushed (`A3-push` AC-12)
+    unasked: bool = False
 
     def snapshot(self, status: Status = "writing") -> Message:
         return replace(self.message, parts=[_copy(p) for p in self.parts], status=status)
@@ -452,7 +458,9 @@ class ChatService:
         backtester: Backtester | None = None,
         *,
         budget_default: Decimal,
+        notifier: Notifier | None = None,
     ) -> None:
+        self.notifier = notifier  # push to the traders' devices (`A3-push`)
         self.budget_default = budget_default  # of a trader with no budget of their own
         self.backtester = backtester  # reads the figures of the result cards
         self.store = store
@@ -602,12 +610,14 @@ class ChatService:
 
     def relay_notices(self) -> None:
         """Sends each notice stored since the last call to its trader's open event streams,
-        whichever process stored it (AC-25)."""
+        whichever process stored it (AC-25), and pushes it (`A3-push` AC-11)."""
         for seq, trader_id, notice in self.store.notices_after(self._announced):
             chat = self._chat(trader_id, notice.chat_id)
             self._announced = seq
             self._emit(trader_id, {"type": "chat", "chat": chat})
             self._emit(trader_id, {"type": "message", "chat_id": notice.chat_id, "message": notice})
+            if self.notifier is not None:
+                self.notifier.message_added(trader_id, notice)
 
     # Marks and wake-ups (`A1-autonomous-analysis` AC-10–AC-19, AC-28)
 
@@ -685,7 +695,7 @@ class ChatService:
         )
         # A model no longer offered gives way to the default, as a saved choice does
         choice = self.catalogue.resolve(mark.choice)
-        reply = self._add_reply(trader_id, chat_id, now, choice, [wake])
+        reply = self._add_reply(trader_id, chat_id, now, choice, [wake], unasked=True)
         log.info(
             "wake-up trader=%s chat=%s mark=%s jobs=%s reply=%s",
             trader_id,
@@ -821,7 +831,7 @@ class ChatService:
         if not self.store.send_review(trader_id, batch.id, message, new_chat):
             return
         # The default model and effort (AC-35)
-        self._register(trader_id, message, self.catalogue.resolve(None))
+        self._register(trader_id, message, self.catalogue.resolve(None), unasked=True)
         log_review(trader_id, batch.account_id, batch.id, bundle, outcome)
         self.start(message.id, purpose)
         self._emit(trader_id, {"type": "chat", "chat": self._chat(trader_id, chat_id)})
@@ -887,12 +897,16 @@ class ChatService:
             await asyncio.gather(task, return_exceptions=True)
 
     async def shutdown(self) -> None:
-        """Ends every reply being written; each is kept as interrupted."""
+        """Ends every reply being written; each is kept as interrupted. Pushes not yet
+        answered are dropped."""
         self._closing = True
         tasks = [t for t in self._tasks.values() if not t.done()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self.notifier is not None:  # last, as an ending reply may add a notice
+            self.notifier.cancel()
+            await self.notifier.drain()
 
     # The loop
 
@@ -1370,6 +1384,10 @@ class ChatService:
         if chat is not None:
             self._emit(reply.trader_id, {"type": "chat", "chat": chat})
         self._emit(reply.trader_id, {"type": "message", "chat_id": reply.chat_id, "message": final})
+        # Stored, and no notice stands in for it (`A3-push` AC-12, AC-13)
+        pushed = reply.unasked and status == "complete" and notice is None and chat is not None
+        if pushed and self.notifier is not None:
+            self.notifier.message_added(reply.trader_id, final)
         if notice is not None:
             try:
                 self.relay_notices()
@@ -1647,20 +1665,24 @@ class ChatService:
         now: datetime,
         choice: ModelChoice,
         parts: Sequence[Part] = (),
+        unasked: bool = False,
     ) -> Message:
         if trader_id == EVAL_TRADER:  # the default, also for its marks (`A1-settings` AC-28)
             choice = self.catalogue.resolve(None)
         message = self._reply_message(chat_id, now, parts)
         self.store.add_message(trader_id, message)
-        self._register(trader_id, message, choice)
+        self._register(trader_id, message, choice, unasked)
         return message
 
     def _reply_message(self, chat_id: str, now: datetime, parts: Sequence[Part]) -> Message:
         return Message(self.new_id(), chat_id, "assistant", list(parts), "writing", now)
 
-    def _register(self, trader_id: str, message: Message, choice: ModelChoice) -> None:
+    def _register(
+        self, trader_id: str, message: Message, choice: ModelChoice, unasked: bool = False
+    ) -> None:
         """Of a stored `writing` reply, what `start` writes it from."""
-        reply = _Reply(trader_id, message.chat_id, message, choice, list(message.parts))
+        parts = list(message.parts)
+        reply = _Reply(trader_id, message.chat_id, message, choice, parts, unasked=unasked)
         self._writing[message.id] = reply
         self.replies.start(message.id, reply.snapshot)
 

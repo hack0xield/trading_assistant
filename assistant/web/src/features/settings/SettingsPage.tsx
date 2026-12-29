@@ -17,6 +17,7 @@ import { clockIn } from "#lib/time";
 import { cn } from "#lib/utils";
 import { ApiError, useProfile, useSaveProfile, useTimeZones } from "../../api/client";
 import type { Profile, TimeZone } from "../../api/types";
+import { NotificationsRow } from "./NotificationsRow";
 
 /** `A1-settings` AC-1; counted in code points, as the service counts. */
 const MAX_INSTRUCTIONS = 1500;
@@ -475,6 +476,9 @@ export function SettingsPage({ reconnecting }: { reconnecting: boolean }) {
               <Skeleton className="h-44" />
             </div>
           )}
+          <div className="mt-6">
+            <NotificationsRow />
+          </div>
         </div>
       </div>
     </main>

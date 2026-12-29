@@ -27,6 +27,7 @@ from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, Severity
 from assistant.domain.marks import Mark, MarkState
 from assistant.domain.news import EventKey
+from assistant.domain.push import PushKeys, PushSubscription
 from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
@@ -624,6 +625,46 @@ class Store(Protocol):
         ...
 
     def set_event_cursor(self, event_id: int) -> None: ...
+
+    # Push notifications (`A3-push` AC-10): the service's one key pair, and the browsers'
+    # subscriptions, each one trader's at a time (D-3)
+
+    def push_keys(self) -> PushKeys | None: ...
+
+    def add_push_keys(self, keys: PushKeys) -> PushKeys:
+        """Returns the stored pair: the one stored first stays."""
+        ...
+
+    def put_push_subscription(self, trader_id: str, sub: PushSubscription, now: datetime) -> None:
+        """A subscription with a stored endpoint replaces it and moves it to the trader
+        (AC-9)."""
+        ...
+
+    def holds_push_subscription(self, trader_id: str, endpoint: str) -> bool: ...
+
+    def push_subscriptions(self, trader_id: str) -> list[PushSubscription]: ...
+
+    def delete_push_subscription(self, endpoint: str, trader_id: str | None = None) -> bool:
+        """With a trader ID, only when that trader holds it; without one, whoever does, for a
+        subscription its push service reported gone (AC-20)."""
+        ...
+
+
+# The push port (`A3-push` D-1): `adapters.webpush.WebPushSender` and a test fake satisfy it.
+
+
+class PushFailed(Exception):
+    """The push service gave no answer; `reason` holds nothing of the subscription."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class PushSender(Protocol):
+    async def send(self, sub: PushSubscription, payload: bytes) -> int:
+        """The push service's HTTP status; raises `PushFailed` when it gave none in time."""
+        ...
 
 
 # The `backtester` port (`A1-backtests-in-chat` AC-3, AC-5).

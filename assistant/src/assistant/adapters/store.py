@@ -48,6 +48,7 @@ from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, StoredTrade, Subject
 from assistant.domain.marks import Mark, MarkJob, MarkState
 from assistant.domain.news import EventKey, event_key
+from assistant.domain.push import PushKeys, PushSubscription
 from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import (
     DEFAULT_PROFILE,
@@ -228,6 +229,14 @@ TABLES = (
     # The poller's own state, one row for the service, so no `trader_id`
     """CREATE TABLE IF NOT EXISTS account_poll (
         id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
+    # The service's push key pair, one row, so no `trader_id` (`A3-push` D-2)
+    """CREATE TABLE IF NOT EXISTS push_keys (
+        id INTEGER PRIMARY KEY, private_key TEXT NOT NULL, public_key TEXT NOT NULL)""",
+    # A browser's push subscription, one trader's at a time (`A3-push` D-3)
+    """CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint TEXT PRIMARY KEY, trader_id TEXT NOT NULL, p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL, created_at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS push_subscriptions_by_trader ON push_subscriptions (trader_id)",
 )
 
 # Columns added to a table after it was made: added on open where it lacks them
@@ -1894,6 +1903,51 @@ class Store:
     def set_event_cursor(self, event_id: int) -> None:
         self._write(
             "INSERT OR REPLACE INTO event_cursor (id, last_event_id) VALUES (1, ?)", (event_id,)
+        )
+
+    # The push key pair and the browsers' subscriptions (`A3-push` AC-10)
+
+    def push_keys(self) -> PushKeys | None:
+        rows = self._read("SELECT private_key, public_key FROM push_keys", ())
+        return PushKeys(rows[0]["private_key"], rows[0]["public_key"]) if rows else None
+
+    def add_push_keys(self, keys: PushKeys) -> PushKeys:
+        with self._transaction() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO push_keys (id, private_key, public_key) VALUES (1, ?, ?)",
+                (keys.private_key, keys.public_key),
+            )
+            row = db.execute("SELECT private_key, public_key FROM push_keys").fetchone()
+            return PushKeys(row["private_key"], row["public_key"])
+
+    def put_push_subscription(self, trader_id: str, sub: PushSubscription, now: datetime) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO push_subscriptions "
+            "(endpoint, trader_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)",
+            (sub.endpoint, trader_id, sub.p256dh, sub.auth, _text(now)),
+        )
+
+    def holds_push_subscription(self, trader_id: str, endpoint: str) -> bool:
+        return bool(
+            self._read(
+                "SELECT 1 FROM push_subscriptions WHERE trader_id = ? AND endpoint = ?",
+                (trader_id, endpoint),
+            )
+        )
+
+    def push_subscriptions(self, trader_id: str) -> list[PushSubscription]:
+        rows = self._read(
+            "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE trader_id = ? "
+            "ORDER BY rowid",
+            (trader_id,),
+        )
+        return [PushSubscription(row["endpoint"], row["p256dh"], row["auth"]) for row in rows]
+
+    def delete_push_subscription(self, endpoint: str, trader_id: str | None = None) -> bool:
+        return self._write(
+            "DELETE FROM push_subscriptions "
+            "WHERE endpoint = ? AND trader_id = COALESCE(?, trader_id)",
+            (endpoint, trader_id),
         )
 
     @contextmanager

@@ -11,6 +11,16 @@ const origin = new URL(process.env.CHAT_BASE_URL || "http://localhost:8100").ori
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rolldownOptions: {
+      // The service worker is a second entry, at the root and under one name, so its scope is
+      // the whole app and a new build replaces it (`A3-push` D-1).
+      input: { index: "index.html", sw: "src/sw/sw.ts" },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === "sw" ? "sw.js" : "assets/[name]-[hash].js"),
+      },
+    },
+  },
   server: {
     proxy: {
       // Server-sent events pass unbuffered: the proxy pipes a response as it arrives, and an
