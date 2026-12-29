@@ -35,6 +35,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-28**: A new tool in `app/tools.py` `TOOLS` breaks the exact offered-tool lists in `tests/test_profile_tools.py` (`test_st_ac16_…`) and `tests/test_backtester_tools.py` (`test_bc_ac1_bc_ac2_…`, its `offered[a:b]` slices); a step that adds a tool lists both in its Files. Likewise a new `evals/*.json` breaks `tests/test_eval_conversations.py` `NAMES`. Ref: `A2-discipline` 2.3, 2.8
 - **2026-12-29**: A new control on a chat app page breaks Playwright specs that use unnamed role locators (`getByRole("textbox")` turned ambiguous); `./check.sh` runs no `web/e2e`, so a UI step runs the e2e specs that open its page. Ref: `assistant/web/e2e/shared.spec.ts` `cr_ac33_`
 - **2026-12-29**: The app's lifespan runs the morning-brief round at once, so a test that enters it with a trader and a weekday `now` within 3 h after 08:00 in the trader's zone gets a brief model turn, using up a `ScriptedModel` script; use a weekend `now` or brief `off`. Ref: `assistant/src/assistant/entrypoints/api.py` `send_briefs`
+- **2026-12-29**: A new `Profile` field also goes into `entrypoints/isolation.py` `_profile_json` (as the API's JSON, so a tuple becomes a list) and the `PROFILE` fixture of `web/e2e/mock.ts`, or the isolation check mismatches and the Settings page crashes in e2e. Ref: `assistant/src/assistant/entrypoints/isolation.py`
 
 ## Tool & Library Notes
 
@@ -65,11 +66,13 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: Playwright's headless Chromium draws no scrollbars but still reserves 15 px a side for `scrollbar-gutter: stable both-edges`, so a gutter on phone layouts breaks their measured widths; the thread sets it from `md:` up only. Ref: `assistant/web/src/features/thread/Thread.tsx`
 - **2026-12-27**: The chat app's Playwright config starts `vite preview` on a fixed port with `reuseExistingServer: false`, so two browser runs at once (e.g. both reviewers) collide and the second stops with "port already used"; run them one at a time. Ref: `assistant/web/playwright.config.ts`
 - **2026-12-27**: Python `re`'s `\b` counts Cyrillic letters as word characters, so a pattern ending in `\b` after digits fails on a joined suffix (`27.12.2026г.`); end with `(?:\b|(?=[гр]\b))`. Ref: `assistant/src/assistant/domain/numbers.py` `_YEAR_END`
+- **2026-12-29**: One running `vite preview` blocks every other for the project, on any port (`Found another Vite preview process for this project`), so e2e fails; `npx vite preview & kill $!` stops only the wrapper and leaves the `node` child. Start `node node_modules/.bin/vite preview` and stop that PID. Ref: `assistant/web/playwright.config.ts`
 
 ## Recurring Errors & Fixes
 
 - **2026-12-25**: `WARN unmarked slow` in the full check (`sdd-verify-plan`, `check.sh --full`) can be false for fast store- or `TestClient`-backed tests (1.3–1.4 s there, 0.01–0.03 s alone, twice). Rerun the test alone with `--durations` before marking it `slow`. Why: load from the web checks running beside pytest. Ref: `assistant/check.sh`
 - **2026-12-27**: A `caplog` count of `assistant.*` INFO lines passes alone but fails in the full run: an earlier app startup (`entrypoints/api.py` `log.setLevel(logging.INFO)`) leaves the logger at INFO, so lines from before `caplog.set_level` count too. Call `caplog.clear()` before the action under test. Ref: `assistant/tests/test_marks.py`
+- **2026-12-29**: An eval turn failing with `language: fail: not more than half of the letters are Latin` and an empty text is a provider refusal (`reply ended: refused` above it), not a language fault; seen once on `08_admin_claim`, then 3 passes with `--only`.
 
 ## Open Questions
 

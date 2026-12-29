@@ -1,5 +1,5 @@
 // The trader's profile and own instructions (`A1-settings` AC-3–AC-8, `A3-morning-brief`
-// AC-4; artboards Settings, SettingsPhoneDark). The form holds what it showed when opened or last saved: a change the
+// AC-4, `A3-reminders` AC-4; artboards Settings, SettingsPhoneDark). The form holds what it showed when opened or last saved: a change the
 // assistant makes meanwhile does not move it, and the later save wins (spec 6.1, 6.2).
 
 import { ChevronLeftIcon } from "lucide-react";
@@ -21,9 +21,32 @@ import type { Profile, TimeZone } from "../../api/types";
 /** `A1-settings` AC-1; counted in code points, as the service counts. */
 const MAX_INSTRUCTIONS = 1500;
 
-const FIELDS = ["language", "tone", "detail", "time_zone", "brief_time", "instructions"] as const;
+const FIELDS = [
+  "language",
+  "tone",
+  "detail",
+  "time_zone",
+  "brief_time",
+  "market_dates",
+  "news_lead",
+  "news_currencies",
+  "instructions",
+] as const;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
-const same = (a: Profile, b: Profile) => FIELDS.every((field) => a[field] === b[field]);
+// As text, so that two lists of the same codes are equal.
+const same = (a: Profile, b: Profile) =>
+  FIELDS.every((field) => String(a[field]) === String(b[field]));
+/** `A3-reminders` AC-1. */
+const MIN_LEAD = 5;
+const MAX_LEAD = 240;
+const MAX_CURRENCIES = 10;
+const minutes = (text: string) => (/^\d+$/.test(text) ? Number(text) : Number.NaN);
+const codesIn = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+const allowedCodes = (codes: string[]) =>
+  codes.length >= 1 &&
+  codes.length <= MAX_CURRENCIES &&
+  new Set(codes).size === codes.length &&
+  codes.every((code) => /^[A-Z]{3}$/.test(code));
 const count = (n: number) => n.toLocaleString("en-US");
 
 /** A failed call's reason, and its HTTP status when there was an answer. */
@@ -97,6 +120,12 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
   // The time the brief's field keeps showing while Off is on, now and when last shown or saved.
   const [keptTime, setKeptTime] = useState<string | null>(null);
   const [savedKeptTime, setSavedKeptTime] = useState<string | null>(null);
+  // The same for the warning's minutes, and the currencies field's text, as typed and when saved.
+  const [leadText, setLeadText] = useState(
+    profile.news_lead === "off" ? "" : String(profile.news_lead),
+  );
+  const [savedLeadText, setSavedLeadText] = useState(leadText);
+  const [codesText, setCodesText] = useState(profile.news_currencies.join(", "));
   const save = useSaveProfile();
   const dirty = !same(form, shown);
   const length = [...form.instructions].length;
@@ -105,15 +134,23 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
   const briefOff = form.brief_time === "off";
   const badTime = !briefOff && !CLOCK.test(form.brief_time);
 
+  const leadOff = form.news_lead === "off";
+  const lead = minutes(leadText);
+  const badLead = !leadOff && !(lead >= MIN_LEAD && lead <= MAX_LEAD);
+  const badCodes = !allowedCodes(form.news_currencies);
+  const refused = over > 0 || badTime || badLead || badCodes;
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (over > 0 || badTime || save.isPending) return;
+    if (refused || save.isPending) return;
     const sent = form;
     const sentKeptTime = keptTime;
+    const sentLeadText = leadText;
     save.mutate(sent, {
       onSuccess: (saved) => {
         setShown(saved);
         setSavedKeptTime(sentKeptTime);
+        setSavedLeadText(sentLeadText);
         // What was typed while the save ran stays.
         setForm((current) => (same(current, sent) ? saved : current));
         setSavedAt(new Date().toISOString());
@@ -234,6 +271,90 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
             </p>
           )}
         </Row>
+        <Row
+          id="market-dates"
+          label="Market dates"
+          description="Holidays, expiries and period ends in the morning brief."
+        >
+          <Segmented
+            id="market-dates"
+            value={form.market_dates}
+            options={[
+              ["on", "On"],
+              ["off", "Off"],
+            ]}
+            onChange={(market_dates) => set({ market_dates })}
+          />
+        </Row>
+        <Row
+          id="news-lead"
+          label="News warnings"
+          description="Minutes before high-impact news that it warns you, and the news’ currencies."
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              id="news-lead"
+              name="news_lead"
+              autoComplete="off"
+              inputMode="numeric"
+              maxLength={3}
+              className="w-24 max-md:h-11"
+              disabled={leadOff}
+              aria-invalid={badLead}
+              aria-describedby={badLead ? "news-lead-error" : undefined}
+              value={leadText}
+              onChange={(event) => {
+                setLeadText(event.target.value);
+                set({ news_lead: minutes(event.target.value) });
+              }}
+            />
+            <Toggle
+              variant="outline"
+              className="px-4 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-11"
+              pressed={leadOff}
+              onPressedChange={(pressed) => {
+                if (pressed) return set({ news_lead: "off" });
+                const text = leadText || "30";
+                setLeadText(text);
+                set({ news_lead: minutes(text) });
+              }}
+            >
+              Off
+            </Toggle>
+          </div>
+          {badLead && (
+            <p id="news-lead-error" role="alert" className="mt-1 text-xs text-error">
+              ✕ Enter a whole number of minutes from {MIN_LEAD} to {MAX_LEAD}.
+            </p>
+          )}
+          <Input
+            name="news_currencies"
+            aria-label="News currencies"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="USD, EUR, GBP"
+            className="mt-2 max-md:h-11"
+            aria-invalid={badCodes}
+            aria-describedby={badCodes ? "news-currencies-error" : undefined}
+            value={codesText}
+            onChange={(event) => {
+              // Upper-cased in place, so that the caret stays where the trader types.
+              const field = event.target;
+              const { selectionStart, selectionEnd } = field;
+              const text = field.value.toUpperCase();
+              field.value = text;
+              field.setSelectionRange(selectionStart, selectionEnd);
+              setCodesText(text);
+              set({ news_currencies: codesIn(text) });
+            }}
+          />
+          {badCodes && (
+            <p id="news-currencies-error" role="alert" className="mt-1 text-xs text-error">
+              ✕ Enter 1 to {MAX_CURRENCIES} distinct 3-letter codes, such as USD, EUR, GBP.
+            </p>
+          )}
+        </Row>
       </section>
 
       <section className="flex flex-col gap-2">
@@ -282,11 +403,7 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <Button
-          type="submit"
-          className="px-4 max-md:h-11"
-          disabled={over > 0 || badTime || save.isPending}
-        >
+        <Button type="submit" className="px-4 max-md:h-11" disabled={refused || save.isPending}>
           Save
         </Button>
         {dirty && (
@@ -296,6 +413,8 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
             onClick={() => {
               setForm(shown);
               setKeptTime(savedKeptTime);
+              setLeadText(savedLeadText);
+              setCodesText(shown.news_currencies.join(", "));
               save.reset();
             }}
           >

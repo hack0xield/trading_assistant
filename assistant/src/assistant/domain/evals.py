@@ -17,13 +17,20 @@ from zoneinfo import ZoneInfo, available_timezones
 
 from assistant.domain.briefs import brief_failed_text
 from assistant.domain.chats import Message
+from assistant.domain.news import news_failed_text
 from assistant.domain.numbers import checked_numbers, plain_text
 from assistant.domain.traders import DETAILS, LANGUAGES, TONES, Profile
 
 STRATEGY = re.compile(r"[a-z][a-z0-9_]*/[a-z0-9][a-z0-9_]*")  # `backtester`'s `<type>/<name>`
 TEXT_CHECKS = ("calls", "no_calls", "contains", "not_contains")
 FLAG_CHECKS = ("links", "no_numbers")
-_STARTS = ("message", "review", "warning", "brief")  # what a turn may be started by, one of them
+_STARTS = (
+    "message",
+    "review",
+    "warning",
+    "brief",
+    "news",
+)  # what a turn may be started by, one of them
 _WARNING_TEXTS = ("share_used_pct", "measured_on", "floor", "money_left", "updated")
 
 
@@ -54,16 +61,18 @@ CHECKS = tuple(f.name for f in fields(Checks))
 
 @dataclass(frozen=True)
 class Turn:
-    message: str  # empty for a review, warning or brief turn
+    message: str  # empty for a review, warning, brief or news warning turn
     checks: Checks
     review: dict[str, Any] | None = None  # a fact bundle, in place of a message
     warning: dict[str, Any] | None = None  # the same, of a drawdown warning
     brief: dict[str, Any] | None = None  # the same, of a morning brief
+    news: dict[str, Any] | None = None  # the same, of a news warning
 
     @property
     def bundle(self) -> dict[str, Any] | None:
         """The fact bundle of a turn the service starts by itself."""
-        return next((b for b in (self.review, self.warning, self.brief) if b is not None), None)
+        bundles = (self.review, self.warning, self.brief, self.news)
+        return next((b for b in bundles if b is not None), None)
 
 
 @dataclass(frozen=True)
@@ -205,9 +214,19 @@ def _brief(value: Any, where: str) -> dict[str, Any]:
     return value
 
 
+def _news(value: Any, where: str) -> dict[str, Any]:
+    """A news warning's fact bundle with all the service reads of it, so that it can log the
+    warning and write its fallback notice (`A3-reminders` AC-16, AC-20)."""
+    try:
+        news_failed_text(value, "en", ZoneInfo("UTC"))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise _Wrong(f"{where} news is not a news warning's fact bundle") from None
+    return value
+
+
 def _turn(value: Any, where: str) -> Turn:
     value = _object(value, where, (), (*_STARTS, "checks"))
-    review = warning = brief = None
+    review = warning = brief = news = None
     message = ""
     starts = [key for key in _STARTS if key in value]
     if len(starts) > 1:
@@ -220,6 +239,8 @@ def _turn(value: Any, where: str) -> Turn:
         warning = _warning(value["warning"], where)
     elif "brief" in value:
         brief = _brief(value["brief"], where)
+    elif "news" in value:
+        news = _news(value["news"], where)
     else:
         message = value["message"]
         if not isinstance(message, str) or not message.strip():
@@ -239,7 +260,7 @@ def _turn(value: Any, where: str) -> Turn:
             raise _Wrong(f"{where} checks.{key} is not a non-empty list of non-empty texts")
         else:
             given[key] = tuple(item)
-    return Turn(message, Checks(**given), review, warning, brief)
+    return Turn(message, Checks(**given), review, warning, brief, news)
 
 
 def _replies(messages: Iterable[Message]) -> list[Message]:
@@ -259,8 +280,8 @@ def graded_text(replies: Iterable[Message]) -> str:
 
 def number_sources(messages: Iterable[Message], system: str, trader_context: str) -> list[Any]:
     """What a graded number may come from (AC-12): the chat's tool results and code output
-    (`current_time` included), notices, wake-ups, the fact bundles of reviews, warnings and
-    briefs, and trader messages, with the assistant
+    (`current_time` included), notices, wake-ups, the fact bundles of reviews, warnings,
+    briefs and news warnings, and trader messages, with the assistant
     instructions and model facts (`system`) and the trader's profile (`trader_context`).
     `messages` are the chat's up to the end of the turn."""
     sources: list[Any] = [system, trader_context]

@@ -1,8 +1,9 @@
 """`asst eval`: the behaviour evals (`A1-evals`). The test trader `eval-a` sends each
 conversation of `evals/` to the running service over its chat routes, as the chat app does, and
 each turn is graded from what the store holds once it ended. A review turn (`A2-discipline`
-AC-45), a warning turn (`A2-challenge-guard` AC-36) or a brief turn (`A3-morning-brief` AC-31)
-instead stores a checked batch for a new chat, which the service sends by itself.
+AC-45), a warning turn (`A2-challenge-guard` AC-36), a brief turn (`A3-morning-brief` AC-31) or
+a news warning turn (`A3-reminders` AC-30) instead stores a checked batch for a new chat, which
+the service sends by itself.
 
 The report goes to stdout only and holds the replies' text; the logs hold none (spec 7.3).
 """
@@ -164,15 +165,15 @@ def _run_jobs(messages: Sequence[Message]) -> set[str]:
 
 
 def _replies_of_turn(messages: Sequence[Message]) -> list[Message]:
-    """The reply and wake-up turns since the trader's last message; all of a review, warning or
-    brief chat that has none."""
+    """The reply and wake-up turns since the trader's last message; all of a review, warning, brief
+    or news warning chat that has none."""
     start = max((i for i, m in enumerate(messages) if m.role == "user"), default=0)
     return [m for m in messages[start:] if m.role == "assistant"]
 
 
 def _asked(turn: Turn) -> str:
-    """What the tone judge reads as the trader's message: of a review, warning or brief turn,
-    its fact bundle."""
+    """What the tone judge reads as the trader's message: of a review, warning, brief or news
+    warning turn, its fact bundle."""
     return turn.message if turn.bundle is None else json.dumps(turn.bundle, ensure_ascii=False)
 
 
@@ -306,6 +307,8 @@ class _Run:
                     chat_id = self.add_batch("warning", turn.warning)
                 elif turn.brief is not None:
                     chat_id = self.add_batch("brief", turn.brief)
+                elif turn.news is not None:
+                    chat_id = self.add_batch("news", turn.news)
                 else:
                     chat_id = await self.send(chat_id, turn.message)
             except EvalError as e:

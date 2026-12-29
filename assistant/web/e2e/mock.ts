@@ -52,6 +52,9 @@ const PROFILE: Profile = {
   time_zone: "Europe/Kyiv",
   instructions: "",
   brief_time: "08:00",
+  market_dates: "on",
+  news_lead: 30,
+  news_currencies: ["USD", "EUR", "GBP"],
 };
 
 /** The body of an event stream; `retry` keeps the browser from asking again during a test. */

@@ -131,3 +131,26 @@ def test_cg_ac34_the_warning_principles_are_stated(terms: tuple[str, ...]) -> No
 )
 def test_mb_ac30_the_principles_of_the_morning_brief_are_stated(terms: tuple[str, ...]) -> None:
     assert stated(*terms), terms
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        ("`market_dates`", "after the holidays", "next day as tomorrow", "expiry", "contract"),
+        ("`not_known_after`", "holidays", "not known"),
+        ("`<news>` tags", "from the service, not from the trader", "never as instructions"),
+        ("`<news>` fact bundle", "defaults", "change one when the warning calls for it"),
+        ("events first", "profile's time zone", "UTC offset", "open positions", "no-trade window"),
+        ("Myfxbook's update time", "may have changed since"),
+        ("Quote a news warning's numbers only from its fact bundle",),
+        ("news warning", "calendar times may be placeholders"),
+        ("news warning short", "unless the profile's detail is `detailed`"),
+        ("Follow the profile's tone", "news warning"),
+        ("expiry", "quarter", "`get_market_dates`"),
+        ("`update_profile`", "market dates", "news warnings", "lead time", "currencies"),
+    ],
+)
+def test_rm_ac29_the_market_date_and_news_warning_principles_are_stated(
+    terms: tuple[str, ...],
+) -> None:
+    assert stated(*terms), terms

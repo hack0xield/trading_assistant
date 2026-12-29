@@ -215,7 +215,11 @@ def _answer(
 
 
 def _profile_json(profile: Profile) -> dict:
-    return {**asdict(profile), "instructions": profile.instructions or ""}
+    return {
+        **asdict(profile),
+        "instructions": profile.instructions or "",
+        "news_currencies": list(profile.news_currencies),  # as the API answers it
+    }
 
 
 def _try_profile(client: httpx.Client, store: Store, caller: str, other: str) -> None:

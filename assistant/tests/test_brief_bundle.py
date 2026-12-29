@@ -8,6 +8,7 @@ import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import jsonschema
 import pytest
@@ -16,6 +17,7 @@ from fakes import FakeBacktester
 from assistant.adapters.store import Store
 from assistant.app.briefs import gather_brief
 from assistant.app.ports import BacktesterError
+from assistant.domain.briefs import brief_failed_text
 from assistant.domain.calendar import CalendarEvent, SourceWeek
 from assistant.domain.traders import Profile
 
@@ -245,3 +247,131 @@ def test_mb_ac18_a_summary_not_read_leaves_the_other_figures(store: Store) -> No
         ("R4", False),
     ]
     assert runs[0]["figures"] is None and runs[3]["figures"]["trades"] == 2
+
+
+# Market dates (`A3-reminders` AC-7, AC-8). 8 January 2027 is a Friday, the EUR and GBP options
+# expiry of table 5.1; the next weekday is Monday 11 January.
+
+THURSDAY, FRIDAY = date(2027, 1, 7), date(2027, 1, 8)
+
+
+def holiday(day: date, title: str) -> CalendarEvent:
+    return CalendarEvent(day, None, "all_day", "USD", "holiday", title, None, None)
+
+
+def market_bundle(store: Store, day: date, until: datetime | None) -> dict[str, Any]:
+    if until is not None:
+        holidays = [
+            holiday(date(2027, 1, 8), "Friday's holiday"),
+            holiday(date(2027, 1, 11), "Monday's holiday"),
+            holiday(date(2027, 1, 12), "Tuesday's holiday"),
+        ]
+        week = SourceWeek(datetime(2027, 1, 3, tzinfo=UTC), until, holidays)
+        store.replace_calendar([week], PREVIOUS)
+    send = datetime.combine(day, SEND.timetz())
+    return asyncio.run(gather_brief(store, FakeBacktester(), "ann", day, send))
+
+
+def expiries(day: str) -> list[dict[str, str]]:
+    return [
+        {
+            "date": day,
+            "kind": "expiration",
+            "label": f"{contract} expiry",
+            "contract": contract,
+            "contract_month": "2027-01",
+        }
+        for contract in ("EUR options", "GBP options")
+    ]
+
+
+def test_rm_ac7_fridays_brief_holds_the_market_dates_up_to_monday(store: Store) -> None:
+    got = market_bundle(store, FRIDAY, datetime(2027, 1, 17, tzinfo=UTC))
+
+    assert got["market_dates"] == {
+        "dates": [
+            *expiries("2027-01-08"),
+            {
+                "date": "2027-01-11",
+                "kind": "holiday",
+                "label": "Monday's holiday",
+                "currency": "USD",
+            },
+        ]
+    }
+    assert [e["title"] for e in got["calendar"]["holidays"]] == ["Friday's holiday"]
+
+
+def test_rm_ac7_the_day_before_a_market_date_names_it(store: Store) -> None:
+    got = market_bundle(store, THURSDAY, datetime(2027, 1, 17, tzinfo=UTC))
+
+    dates = got["market_dates"]["dates"]
+    assert [d["date"] for d in dates] == ["2027-01-08"] * 3  # the holiday and both expiries
+
+
+@pytest.mark.parametrize(
+    ("until", "note"),
+    [
+        (datetime(2027, 1, 11, 23, tzinfo=UTC), {"not_known_after": "2027-01-11T23:00:00Z"}),
+        (datetime(2027, 1, 12, tzinfo=UTC), {}),
+        (None, {"not_known_after": None}),
+    ],
+)
+def test_rm_ac7_a_range_that_ends_before_the_last_date_is_over_is_said(
+    store: Store, until: datetime | None, note: dict[str, Any]
+) -> None:
+    part = market_bundle(store, FRIDAY, until)["market_dates"]
+
+    assert {k: v for k, v in part.items() if k != "dates"} == note
+
+
+def test_rm_ac8_market_dates_off_leaves_the_part_out(store: Store) -> None:
+    off = Profile("ru", "soft", "short", "Europe/Kyiv", None, market_dates="off")
+    store.set_profile("ann", off, PREVIOUS)
+
+    got = market_bundle(store, FRIDAY, None)
+
+    assert "market_dates" not in got
+
+
+@pytest.mark.parametrize(
+    ("language", "lines"),
+    [
+        (
+            "en",
+            [
+                "Market dates:",
+                "- 2027-01-08: EUR options expiry, contract month 2027-01",
+                "- 2027-01-08: GBP options expiry, contract month 2027-01",
+                "- 2027-01-11: USD: holiday: Monday's holiday",
+            ],
+        ),
+        (
+            "ru",
+            [
+                "Рыночные даты:",
+                "- 2027-01-08: экспирация: опционы EUR, контрактный месяц 2027-01",
+                "- 2027-01-08: экспирация: опционы GBP, контрактный месяц 2027-01",
+                "- 2027-01-11: USD: праздник: Monday's holiday",
+            ],
+        ),
+    ],
+)
+def test_rm_ac7_the_notice_lists_the_market_dates(
+    store: Store, language: str, lines: list[str]
+) -> None:
+    bundle = market_bundle(store, FRIDAY, datetime(2027, 1, 17, tzinfo=UTC))
+
+    got = brief_failed_text(bundle, language, ZoneInfo("Europe/Kyiv")).splitlines()
+
+    at = got.index(lines[0])
+    assert got[at : at + len(lines)] == lines
+
+
+def test_rm_ac7_the_notice_says_where_the_known_holidays_end(store: Store) -> None:
+    # The 24 h of the calendar part are covered, Monday is not
+    bundle = market_bundle(store, FRIDAY, datetime(2027, 1, 9, 12, tzinfo=UTC))
+
+    got = brief_failed_text(bundle, "en", ZoneInfo("Europe/Kyiv"))
+
+    assert "Market holidays after 2027-01-09 14:00 (UTC+02:00) are not known." in got

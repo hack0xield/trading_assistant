@@ -60,7 +60,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 - 3.5.2 **Fact bundle** *(new)*: the data `assistant` hands the model for one proactive message: the numbers, links and texts it may quote, and nothing else (2.4, D-6).
 - 3.5.3 **Event cursor** *(new)*: the last `backtester` event ID that `assistant` handled (ARCH-5.6).
 - 3.5.4 **Chat** *(new)*: one conversation of one trader in the chat app: messages, replies, thinking summaries and tool calls, stored in our database (`A0-runtime` D-8).
-- 3.5.5 **Usage ledger** *(new)*: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`, `review`, `warning`), provider, model, token counts, cost, request ID and time (`A0-runtime` D-7, `A2-discipline` D-7, `A2-challenge-guard` D-4).
+- 3.5.5 **Usage ledger** *(new)*: one entry per model call: trader, purpose (`chat`, `alert`, `brief`, `eval`, `review`, `warning`, `news`), provider, model, token counts, cost, request ID and time (`A0-runtime` D-7, `A2-discipline` D-7, `A2-challenge-guard` D-4, `A3-reminders` D-2).
 - 3.5.6 **Assistant instructions** *(new)*: our default instructions, version-controlled files in `assistant/`, the same for every trader and first in every model request (`A0-runtime` D-10).
 - 3.5.7 **Budget** *(new)*: a trader's monthly spending limit in USD, counted from the usage ledger by calendar month in UTC; when it is used up, chat replies stop and alerts, briefs and warnings go on (`A1-runtime-limits` D-1, D-2).
 - 3.5.8 **Mark** *(new)*: the model's note that it waits for some of the trader's jobs; when all have ended, `assistant` starts one model turn in that chat, a **wake-up turn** (`A1-autonomous-analysis` D-2).
@@ -145,13 +145,13 @@ flowchart LR
 ### 4.5 Tools the model sees
 
 - 4.5.1 **`backtester` MCP** (`backtester/contract/mcp-v1.json`), called by our agent loop as an MCP client (D-4). **[P]** The loop offers a subset per stage: in A1, listing strategies and types, reading a schema and a strategy config (`get_strategy_config`), listing datasets and their versions (`list_datasets`, `get_dataset_versions`), running a backtest, reading a job, finding runs, run summaries, trades, breakdowns and comparisons, and listing live runs. `list_jobs` is offered with every requester's jobs, and `cancel_job` for the trader's own jobs only, checked by our loop (`A1-backtests-in-chat` D-5, AC-36).
-- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_account_trades` (named apart from `backtester`'s `get_trades`, which A1 offers), `get_flags`, `get_discipline_rules` and `update_discipline_rules` (`A2-discipline` D-1), `get_challenge` and `set_challenge_rules` (`A2-challenge-guard` D-1); from A3 `get_calendar`. Every tool is bound to the trader of the session (2.2).
+- 4.5.2 **Our own tools** **[P]**: a few task-shaped tools with compact answers (skill `mcp-builder` for their shape), called in-process by the loop: `current_time` (A0), `get_profile` and `update_profile` (BIZ-2.2.11; `update_profile` never changes the free-text instructions, D-10), and the mark tool (3.5.8, `A1-autonomous-analysis` AC-8), from A2 `get_account_state`, `get_account_trades` (named apart from `backtester`'s `get_trades`, which A1 offers), `get_flags`, `get_discipline_rules` and `update_discipline_rules` (`A2-discipline` D-1), `get_challenge` and `set_challenge_rules` (`A2-challenge-guard` D-1); from A3 `get_calendar` and `get_market_dates` (`A3-reminders` D-4). Every tool is bound to the trader of the session (2.2).
 - 4.5.3 Run links carry `?lang=` from the trader's profile (BTS-1.45).
 - 4.5.4 **Code execution**: Anthropic's code execution sandbox, whose code calls `current_time` and the `backtester` tools through our loop, `cancel_job` only on the trader's own jobs, with the requester from the session; only `backtester` data reaches it (`A1-autonomous-analysis` D-1, D-4).
 
 ### 4.6 Proactive messages
 
-- 4.6.1 **[P]** `assistant` starts a model turn in one of the trader's chats with the fact bundle (D-6). The message then stays in the chat, so the trader can ask about it. Trade reviews go into two standing chats per trader, Trade reviews and Discipline alerts, made at their first message (`A2-discipline` D-4). Morning briefs go into one standing Morning brief chat per trader, made at the first brief (`A3-morning-brief` D-1).
+- 4.6.1 **[P]** `assistant` starts a model turn in one of the trader's chats with the fact bundle (D-6). The message then stays in the chat, so the trader can ask about it. Trade reviews go into two standing chats per trader, Trade reviews and Discipline alerts, made at their first message (`A2-discipline` D-4). Morning briefs go into one standing Morning brief chat per trader, made at the first brief (`A3-morning-brief` D-1). News warnings go into the same chat, made at the first of either (`A3-reminders` D-2).
 - 4.6.2 The chat app shows a message the service adds without a reload (`A0-runtime` AC-25). Notifying a trader whose browser is closed needs push notifications (6.6).
 - 4.6.3 Times shown to a trader are in the trader's profile timezone with its UTC offset. Storage and every API stay UTC (ARCH-7.6, `backtester/main-spec` 4.7.5). The founder's timezone is `Europe/Kyiv`.
 - 4.6.4 A wake-up turn (3.5.8) is a model turn in the chat that made the mark, with the model and effort of the trader's message that started the task, and counts in the budget (`A1-autonomous-analysis` AC-10, AC-12).
@@ -261,7 +261,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | # | Block (spec folder) | Owns | Needs | Delivers |
 |---|---|---|---|---|
 | 10 | `A3-morning-brief` | A3.1 | 4, 5 | the brief at the profile's time on trading days: calendar events, holidays, and the demo live and signal runs since the last brief from `backtester` (summary `since`, B3.11) |
-| 11 | `A3-reminders` | A3.2 | 4, 7 | reminders for market dates; a warning before high-impact news, marked when the trader has open positions |
+| 11 | `A3-reminders` | A3.2 | 4, 7, 10 | reminders for market dates; a warning before high-impact news, marked when the trader has open positions |
 | 12 | `A3-push` | — (6.6) | 1 | Web Push for proactive messages from the chat app installed on desktop or phone (BIZ-10.3) |
 
 ### 8.5 Stage A4: later
@@ -289,7 +289,7 @@ flowchart LR
     b1 --> b12[12 push]
     b2 & b5 --> b7[7 accounts] --> b8[8 discipline] & b9[9 challenge-guard]
     b4 & b5 --> b10[10 morning-brief]
-    b4 & b7 --> b11[11 reminders]
+    b4 & b7 & b10 --> b11[11 reminders]
 ```
 
 - 8.6.1 Stage order stays as in `roadmap-assistant.md` §2 (A0 → A1 → A2 → A3 → A4). `backtester` already meets A1's need for B4 (`roadmap.md` 6.2).

@@ -42,7 +42,7 @@ async def not_offered(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"code": "not_offered"}, status_code=422)
 
 
-def _profile_json(profile: Profile) -> dict[str, str]:
+def _profile_json(profile: Profile) -> dict[str, Any]:
     return {**asdict(profile), "instructions": profile.instructions or ""}
 
 
@@ -59,6 +59,9 @@ class ProfileBody(BaseModel):
     time_zone: str
     instructions: str
     brief_time: str
+    market_dates: str
+    news_lead: int | str
+    news_currencies: list[str]
 
 
 class ModelChoiceBody(BaseModel):
@@ -71,11 +74,11 @@ def profile_router(chats: ChatService, current_trader: Callable[[Request], str])
     Trader = Annotated[str, Depends(current_trader)]
 
     @router.get("/api/profile")
-    async def get_profile(trader_id: Trader) -> dict[str, str]:
+    async def get_profile(trader_id: Trader) -> dict[str, Any]:
         return _profile_json(read_profile(chats.store, trader_id))
 
     @router.put("/api/profile")
-    async def put_profile(body: ProfileBody, trader_id: Trader) -> dict[str, str]:
+    async def put_profile(body: ProfileBody, trader_id: Trader) -> dict[str, Any]:
         profile = Profile(**body.model_dump())
         return _profile_json(save_profile(chats.store, trader_id, profile, chats.clock()))
 

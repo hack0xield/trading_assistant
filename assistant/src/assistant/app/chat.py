@@ -39,6 +39,7 @@ from typing import Any, Literal
 from assistant.app.briefs import drop_late_brief
 from assistant.app.guard import check_guard
 from assistant.app.marks import awaits_report_back, job_ended, marks_tool
+from assistant.app.news import drop_late_news
 from assistant.app.ports import (
     Backtester,
     CallStarted,
@@ -371,8 +372,8 @@ def _wake_turn(part: WakePart) -> list[dict[str, Any]]:
 
 def _review_turn(part: ReviewPart) -> list[dict[str, Any]]:
     """The user turn that starts a review, the same bytes in every later request: the fact
-    bundle, as data (`A2-discipline` AC-30, spec 9.1). A warning's and a morning brief's have
-    their own tags."""
+    bundle, as data (`A2-discipline` AC-30, spec 9.1). A warning's, a morning brief's and a
+    news warning's have their own tags."""
     tag = part.get("kind", "review")
     return [{"type": "text", "text": f"<{tag}>{_unclosing(_dumps(part['bundle']))}</{tag}>"}]
 
@@ -748,9 +749,10 @@ class ChatService:
 
     def review_due(self) -> None:
         """Checks the batches and the account states polls stored, then sends each checked
-        batch, oldest first: a notice, a review, warning or brief reply, or nothing. A chat with a
-        reply being written is left for that reply's end (AC-32). Budgets do not stop it
-        (AC-36)."""
+        batch, oldest first: a notice, a review, warning, brief or news warning reply, or
+        nothing. A chat with a reply being written is left for that reply's end (AC-32). Budgets
+        do not stop it (AC-36). A news warning whose first event has started is not sent;
+        the next round warns of its later events (`A3-reminders` AC-19)."""
         if self._closing:
             return
         check_batches(self.store, self.clock())
@@ -759,6 +761,10 @@ class ChatService:
             if batch.kind == "warning" and self._behind(batch):
                 continue
             try:
+                if batch.kind == "news" and drop_late_news(
+                    self.store, batch.trader_id, batch.id, self.clock()
+                ):
+                    continue
                 self._send_review(batch)
             except Exception:  # the others are still sent; this one is tried again
                 log.exception("review not sent trader=%s batch=%s", batch.trader_id, batch.id)
@@ -808,6 +814,9 @@ class ChatService:
         elif kind == "brief":
             part["kind"] = "brief"
             purpose = Purpose.BRIEF
+        elif kind == "news":
+            part["kind"] = "news"
+            purpose = Purpose.NEWS
         message = self._reply_message(chat_id, now, [part])
         if not self.store.send_review(trader_id, batch.id, message, new_chat):
             return
@@ -845,7 +854,7 @@ class ChatService:
                 if after is not before and after["type"] == "code":
                     self._log_run(trader_id, message.chat_id, after, None)
             cut = replace(message, parts=parts, status="interrupted")
-            late = self._late_brief(trader_id, cut)
+            late = self._late(trader_id, cut)
             notice = None if late else self._failed_review(trader_id, cut, self.clock())
             if notice is None:
                 self.store.update_message(trader_id, cut)
@@ -854,18 +863,22 @@ class ChatService:
         for batch in self.store.review_batches("checked"):
             if batch.kind == "brief":  # one due and never sent (`A3-morning-brief` AC-8)
                 drop_late_brief(self.store, batch.trader_id, batch.id, self.clock())
+            elif batch.kind == "news":  # `A3-reminders` AC-18, AC-21
+                drop_late_news(self.store, batch.trader_id, batch.id, self.clock())
         for call_id, entry in self.store.open_calls():
             self.store.close_call(call_id, replace(entry, complete=False))
         # Report-backs held for a reply the restart cut off, or not yet added when it came
         deliver(self.store, self.store.held_jobs(), self.clock(), self.new_id)
 
-    def _late_brief(self, trader_id: str, cut: Message) -> bool:
-        """Whether the cut reply is a brief with no text, too late for its notice
-        (`A3-morning-brief` AC-8, AC-22); it is then recorded as skipped."""
+    def _late(self, trader_id: str, cut: Message) -> bool:
+        """Whether the cut reply is a brief or a news warning with no text, too late for its
+        notice (`A3-morning-brief` AC-8, AC-22, `A3-reminders` AC-21); it is then recorded as
+        skipped."""
         part = review_of(cut.parts)
-        if part is None or part.get("kind") != "brief" or not review_failed(cut.parts, cut.status):
+        if part is None or not review_failed(cut.parts, cut.status):
             return False
-        return drop_late_brief(self.store, trader_id, part["batch_id"], self.clock())
+        drop = {"brief": drop_late_brief, "news": drop_late_news}.get(part.get("kind", ""))
+        return drop is not None and drop(self.store, trader_id, part["batch_id"], self.clock())
 
     async def wait(self, reply_id: str) -> None:
         """Until the reply's task has ended."""

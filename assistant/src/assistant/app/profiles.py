@@ -18,10 +18,16 @@ from assistant.app.ports import Store
 from assistant.domain.traders import (
     BRIEF_OFF,
     BRIEF_TIME,
+    CURRENCY,
     DEFAULT_PROFILE,
     DETAILS,
     LANGUAGES,
+    MARKET_DATES,
+    MAX_CURRENCIES,
     MAX_INSTRUCTIONS,
+    MAX_LEAD,
+    MIN_LEAD,
+    NEWS_OFF,
     TONES,
     ModelChoice,
     Profile,
@@ -31,7 +37,16 @@ from assistant.domain.usage import Catalogue
 log = logging.getLogger("assistant.profiles")
 
 # What `update_profile` may change: never the instructions (AC-19)
-UPDATABLE = ("language", "tone", "detail", "time_zone", "brief_time")
+UPDATABLE = (
+    "language",
+    "tone",
+    "detail",
+    "time_zone",
+    "brief_time",
+    "market_dates",
+    "news_lead",
+    "news_currencies",
+)
 
 
 class ProfileError(Exception):
@@ -103,6 +118,7 @@ def _check(profile: Profile) -> None:
         ("tone", TONES),
         ("detail", DETAILS),
         ("time_zone", time_zones()),
+        ("market_dates", MARKET_DATES),
     ):
         value = getattr(profile, field)
         if not isinstance(value, str) or value not in allowed:
@@ -110,11 +126,23 @@ def _check(profile: Profile) -> None:
     brief = profile.brief_time
     if not isinstance(brief, str) or (brief != BRIEF_OFF and not BRIEF_TIME.fullmatch(brief)):
         raise ProfileError("invalid", "brief_time")
+    lead = profile.news_lead
+    if lead != NEWS_OFF and (type(lead) is not int or not MIN_LEAD <= lead <= MAX_LEAD):
+        raise ProfileError("invalid", "news_lead")
+    codes = profile.news_currencies
+    if (
+        not isinstance(codes, list | tuple)
+        or not 1 <= len(codes) <= MAX_CURRENCIES
+        or not all(isinstance(code, str) and CURRENCY.fullmatch(code) for code in codes)
+        or len(set(codes)) != len(codes)
+    ):
+        raise ProfileError("invalid", "news_currencies")
 
 
 def _store(
     store: Store, trader_id: str, before: Profile, profile: Profile, now: datetime, verb: str
 ) -> Profile:
+    profile = replace(profile, news_currencies=tuple(profile.news_currencies))  # from JSON: a list
     store.set_profile(trader_id, profile, now)
     old = asdict(before)
     changed = [field for field, value in asdict(profile).items() if old[field] != value]

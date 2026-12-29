@@ -47,9 +47,11 @@ from assistant.domain.challenge import ChallengeRules, LimitStatus
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, StoredTrade, Subject
 from assistant.domain.marks import Mark, MarkJob, MarkState
+from assistant.domain.news import EventKey, event_key
 from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import (
     DEFAULT_PROFILE,
+    NEWS_OFF,
     TEST_TRADERS,
     ModelChoice,
     Profile,
@@ -218,6 +220,11 @@ TABLES = (
     """CREATE TABLE IF NOT EXISTS briefs (
         trader_id TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, batch_id INTEGER,
         send_at TEXT NOT NULL, PRIMARY KEY (trader_id, day))""",
+    # The events a trader's news warnings cover (`A3-reminders` AC-15): `sent` with the review
+    # batch that carries them, or `skipped`
+    """CREATE TABLE IF NOT EXISTS news_warnings (
+        trader_id TEXT NOT NULL, currency TEXT NOT NULL, title TEXT NOT NULL, at TEXT NOT NULL,
+        state TEXT NOT NULL, batch_id INTEGER, PRIMARY KEY (trader_id, currency, title, at))""",
     # The poller's own state, one row for the service, so no `trader_id`
     """CREATE TABLE IF NOT EXISTS account_poll (
         id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
@@ -233,6 +240,9 @@ ADDED_COLUMNS = (
     ("profiles", "brief_time", "TEXT"),  # NULL: the default
     ("profiles", "brief_set_at", "TEXT"),  # when the trader last changed it
     ("calendar_state", "covered_from", "TEXT"),  # NULL until the next fetch
+    ("profiles", "market_dates", "TEXT"),  # NULL in these three: the default
+    ("profiles", "news_lead", "TEXT"),  # minutes, or `off`
+    ("profiles", "news_currencies", "TEXT"),  # a JSON list
 )
 
 USAGE_COLUMNS = (
@@ -836,10 +846,27 @@ class Store:
     def profile(self, trader_id: str) -> Profile | None:
         rows = self._read(
             "SELECT language, tone, detail, time_zone, instructions, "
-            "COALESCE(brief_time, ?) AS brief_time FROM profiles WHERE trader_id = ?",
+            "COALESCE(brief_time, ?) AS brief_time, market_dates, news_lead, news_currencies "
+            "FROM profiles WHERE trader_id = ?",
             (DEFAULT_PROFILE.brief_time, trader_id),
         )
-        return Profile(**rows[0]) if rows else None
+        if not rows:
+            return None
+        row = dict(rows[0])
+        market_dates, lead = row.pop("market_dates"), row.pop("news_lead")
+        codes = row.pop("news_currencies")
+        return Profile(
+            **row,
+            market_dates=market_dates or DEFAULT_PROFILE.market_dates,
+            news_lead=DEFAULT_PROFILE.news_lead
+            if lead is None
+            else lead
+            if lead == NEWS_OFF
+            else int(lead),
+            news_currencies=DEFAULT_PROFILE.news_currencies
+            if codes is None
+            else tuple(json.loads(codes)),
+        )
 
     def set_profile(self, trader_id: str, profile: Profile, now: datetime) -> None:
         """`brief_set_at` moves to `now` only when the brief time differs from the stored one,
@@ -847,10 +874,13 @@ class Store:
         default = DEFAULT_PROFILE.brief_time
         self._write(
             "INSERT INTO profiles (trader_id, language, tone, detail, time_zone, instructions, "
-            "updated_at, brief_time, brief_set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "updated_at, brief_time, brief_set_at, market_dates, news_lead, news_currencies) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (trader_id) DO UPDATE SET language = excluded.language, "
             "tone = excluded.tone, detail = excluded.detail, time_zone = excluded.time_zone, "
             "instructions = excluded.instructions, updated_at = excluded.updated_at, "
+            "market_dates = excluded.market_dates, news_lead = excluded.news_lead, "
+            "news_currencies = excluded.news_currencies, "
             "brief_time = excluded.brief_time, brief_set_at = CASE "
             "WHEN COALESCE(profiles.brief_time, ?) = excluded.brief_time "
             "THEN profiles.brief_set_at ELSE excluded.updated_at END",
@@ -864,6 +894,9 @@ class Store:
                 _text(now),
                 profile.brief_time,
                 None if profile.brief_time == default else _text(now),
+                profile.market_dates,
+                str(profile.news_lead),
+                json.dumps(list(profile.news_currencies)),
                 default,
             ),
         )
@@ -937,6 +970,69 @@ class Store:
             )
             db.execute(
                 "UPDATE briefs SET state = 'skipped' WHERE trader_id = ? AND batch_id = ?",
+                (trader_id, batch_id),
+            )
+
+    # The news warnings (`A3-reminders`)
+
+    def news_covered(self, trader_id: str) -> set[EventKey]:
+        rows = self._read(
+            "SELECT currency, title, at FROM news_warnings WHERE trader_id = ?", (trader_id,)
+        )
+        return {(r["currency"], r["title"], datetime.fromisoformat(r["at"])) for r in rows}
+
+    def add_news(
+        self,
+        trader_id: str,
+        group: Sequence[CalendarEvent],
+        send_at: datetime,
+        bundle: dict[str, Any],
+    ) -> int | None:
+        with self._transaction() as db:
+            batch_id = db.execute(
+                "INSERT INTO review_batches (trader_id, account_id, state, kind, bundle, "
+                "created_at) VALUES (?, '', 'checked', 'news', ?, ?)",
+                (trader_id, _json(bundle), _text(send_at)),
+            ).lastrowid
+            for key in map(event_key, group):
+                taken = db.execute(
+                    "INSERT OR IGNORE INTO news_warnings (trader_id, currency, title, at, "
+                    "state, batch_id) VALUES (?, ?, ?, ?, 'sent', ?)",
+                    (trader_id, key[0], key[1], _text(key[2]), batch_id),
+                )
+                if not taken.rowcount:
+                    db.rollback()
+                    return None
+        return batch_id
+
+    def skip_news(self, trader_id: str, group: Sequence[CalendarEvent], now: datetime) -> None:
+        with self._transaction() as db:
+            db.executemany(
+                "INSERT OR IGNORE INTO news_warnings (trader_id, currency, title, at, state) "
+                "VALUES (?, ?, ?, ?, 'skipped')",
+                [(trader_id, c, title, _text(at)) for c, title, at in map(event_key, group)],
+            )
+
+    def news_of(self, trader_id: str, batch_id: int) -> datetime | None:
+        rows = self._read(
+            "SELECT MIN(at) AS at FROM news_warnings WHERE trader_id = ? AND batch_id = ?",
+            (trader_id, batch_id),
+        )
+        return _moment(rows[0]["at"])
+
+    def drop_news(self, trader_id: str, batch_id: int, now: datetime) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE review_batches SET state = 'sent' "
+                "WHERE trader_id = ? AND id = ? AND state = 'checked'",
+                (trader_id, batch_id),
+            )
+            db.execute(
+                "DELETE FROM news_warnings WHERE trader_id = ? AND batch_id = ? AND at > ?",
+                (trader_id, batch_id, _text(now)),
+            )
+            db.execute(
+                "UPDATE news_warnings SET state = 'skipped' WHERE trader_id = ? AND batch_id = ?",
                 (trader_id, batch_id),
             )
 

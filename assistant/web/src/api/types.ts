@@ -12,6 +12,10 @@ export type Profile = {
   instructions: string;
   /** `HH:MM` in the trader's time zone, or `off`. */
   brief_time: string;
+  market_dates: "on" | "off";
+  /** Minutes before high-impact news that a warning is sent, or `off`. */
+  news_lead: number | "off";
+  news_currencies: string[];
 };
 
 /** A row of `GET /api/time-zones`: the zone and today's offset, `+02:00`. */

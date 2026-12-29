@@ -72,3 +72,16 @@ Which free economic calendar `assistant` reads, and how the two sources consider
 - **4.5** FTMO's calendar filters by low, medium and high impact (its page description, 2026-12-25). Whether it has a holiday level: not answered.
 - **4.6** Match with the Forex Factory feed: by name, FTMO's three levels are the feed's `Low`, `Medium` and `High`; the feed adds `Holiday`. The rule itself does not follow impact, so the feed's `High` events are not FTMO's restricted list: in the week of 2026-12-20 the feed marked `High` three events the list does not name (CAD GDP m/m, USD Core PCE Price Index m/m, JPY BOJ Gov Ueda Speaks), and no listed event fell in that week. Whether every listed event is `High` in the feed: not answered from the one week read.
 - **4.7** Forbidden Trading Practices also forbid gap trading by opening trades when major global news, macroeconomic events, or corporate reports or earnings are scheduled and might affect the market, with no time window or impact level given (2026-11-02 version, read 2026-12-25).
+
+## 5. Market date rules
+
+- **5.1** The fixed rules for expirations and US holidays (`A3-reminders` tables 5.1 and 5.2, D-3), checked on 2026-12-29. `cmegroup.com` closed or timed out every direct request (`curl` and a page fetch), so its pages were seen only as extracts in search results; CME's rule filings at `cftc.gov` were read in full text.
+
+| Rule | Result | Source |
+|---|---|---|
+| EUR and GBP futures: 2 business days before the third Wednesday | Agrees | EUR: CME's contract specs of the Euro FX and E-mini Euro FX futures (extracts). GBP: `discounttrading.com/currency-futures.html` (extract, not CME) |
+| EUR and GBP monthly options: the second Friday before the third Wednesday, the business day before it on an Exchange holiday | Agrees, except Good Friday | GBP: CME rule 251A01 in the filings `cftc.gov/filings/ptc/ptc061517cmedcm002.pdf` and `ptc111822cmedcm002.pdf` (read). EUR: CME's EUR/USD monthly options calendar, April 2027 contract, last trade 2027-04-09 (extract) |
+| The same options on a Good Friday | Differs: CME kept Friday 2026-04-03 as a valid expiry date for EUR/USD and GBP/USD monthly options | CME Special Executive Report 9528 of 2025-03-12 and CME Clearing's Good Friday 2026 advisory (extracts) |
+| Gold options: 4th last business day of the month before the contract month, a business day earlier on a Friday or the day before a holiday | Agrees | COMEX rule 115101.E in `cftc.gov/filings/ptc/ptc090916comexdcm001.pdf` (read); CME's gold option contract specs (extract) |
+| Gold futures: 3rd last business day of the contract month; February, April, June, August, October, December | Agrees | COMEX rule 113102.E; months in CME Special Executive Report 9637R (extracts) |
+| A fixed-date holiday on a Saturday is held on the Friday before | Differs for New Year's Day: none is observed for Saturday 2028-01-01, and Friday 2027-12-31 is a trade date. Agrees for Juneteenth and Christmas 2027 | CME's holiday calendar (extract). The December 2021 gold future, also before a Saturday New Year's Day, expired on 2021-12-29 (Barchart, TradingView; extracts), which counts 2021-12-31 as a business day |
