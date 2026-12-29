@@ -451,3 +451,13 @@ test("rm_ac4_ says what currencies are allowed and stops a save otherwise", asyn
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });
+
+test("pu_ac2_ shows the Notifications row outside the form that Save stores", async () => {
+  open();
+  await instructions();
+
+  const row = screen.getByRole("region", { name: "Notifications" });
+  const form = screen.getByRole("button", { name: "Save" }).closest("form");
+  expect(form).not.toBeNull();
+  expect(form).not.toContainElement(row);
+});

@@ -12,7 +12,8 @@ export default defineConfig({
   fullyParallel: true,
   // Under `node_modules`, which Biome skips: `.last-run.json` would fail `npm run check`.
   outputDir: "node_modules/.cache/e2e",
-  use: { baseURL: BASE },
+  // A service worker would answer past the page's API mocks; `install.spec.ts` allows it.
+  use: { baseURL: BASE, serviceWorkers: "block" },
   webServer: {
     command: "npx vite preview --port 4175 --strictPort",
     url: BASE,

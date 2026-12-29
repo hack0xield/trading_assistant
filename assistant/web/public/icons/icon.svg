@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Trading Assistant</title>
+  <rect width="512" height="512" fill="#16181d"/>
+  <!-- "TA" as shapes, so it needs no font; inside the maskable safe circle. -->
+  <path fill="#ffffff" d="M108 176h144v36h-52v124h-40V212h-52z"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M308 176h44l60 160h-42l-11-32h-58l-11 32h-42zM312 270h36l-18-54z"/>
+</svg>

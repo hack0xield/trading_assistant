@@ -57,6 +57,9 @@ const PROFILE: Profile = {
   news_currencies: ["USD", "EUR", "GBP"],
 };
 
+/** A well-formed VAPID public key: 65 bytes, base64url. */
+const PUSH_KEY = `B${"A".repeat(86)}`;
+
 /** The body of an event stream; `retry` keeps the browser from asking again during a test. */
 const eventStream = (frames: string[]) => ({
   contentType: "text/event-stream",
@@ -96,6 +99,10 @@ export async function mockApi(page: Page, fixture: Fixture = {}) {
         mark.state = "cancelled";
         return route.fulfill({ status: 202 });
       }
+      // Notifications on Settings: a browser that has turned nothing on.
+      if (path === "/api/push/key") return route.fulfill({ json: { public_key: PUSH_KEY } });
+      if (path === "/api/push/subscription/state") return route.fulfill({ json: { on: false } });
+      if (path === "/api/push/subscription") return route.fulfill({ status: 204 });
       if (!get) return notFound();
       if (path === "/api/me") return route.fulfill({ json: me });
       if (path === "/api/events") {

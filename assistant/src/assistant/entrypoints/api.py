@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import mimetypes
 import secrets
 import sys
 import time
@@ -29,12 +30,14 @@ from assistant.adapters.backtester import BacktesterClient, reachable
 from assistant.adapters.model_anthropic import AnthropicModel
 from assistant.adapters.model_openrouter import OpenRouterModel
 from assistant.adapters.store import Store, StoreError
+from assistant.adapters.webpush import WebPushSender, new_push_keys
 from assistant.app.briefs import run_briefs
 from assistant.app.chat import ChatError, ChatService
 from assistant.app.events import EventFeed
 from assistant.app.news import run_news
-from assistant.app.ports import Backtester, Model
+from assistant.app.ports import Backtester, Model, PushSender
 from assistant.app.profiles import ProfileError
+from assistant.app.push import Notifier
 from assistant.app.report_backs import ReportBacks
 from assistant.app.tools import TOOLS, backtester_tools
 from assistant.domain.accounts import AccountPoll
@@ -59,11 +62,15 @@ from assistant.entrypoints.chat_api import (
     uvicorn_exiting,
 )
 from assistant.entrypoints.profile_api import not_offered, profile_error, profile_router
+from assistant.entrypoints.push_api import push_router
 from assistant.entrypoints.settings import Settings, SettingsError
 
 Now = Callable[[], datetime]
 
 log = logging.getLogger("assistant")
+
+# `StaticFiles` names a file's type by its extension, and Python does not know this one
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 # `backtester`'s webhook: a wake-up only, on the `trading` network (`A1-backtests-in-chat` D-7, D-8)
 WEBHOOK = "/api/webhooks/backtester"
@@ -266,6 +273,7 @@ def create_app(
     make_accounts: MakeAccountSource | None = None,
     accounts_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     brief_every: float = 30.0,
+    push_sender: PushSender | None = None,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
@@ -282,6 +290,11 @@ def create_app(
         if budget_default is None:
             budget_default = env.budget_default()
         store = Store.open(Path(db_path) if db_path else env.db_path)
+        # The push keys are made once and kept with the data (`A3-push` D-2)
+        push_keys = store.push_keys() or store.add_push_keys(new_push_keys())
+        # The contact a push service sees: the chat's https origin, never an email (D-1)
+        subject = origin if origin is not None and origin.startswith("https://") else None
+        notifier = Notifier(store, push_sender or WebPushSender(push_keys, subject, now))
         if models is None:
             models = parse_models(json.loads((FILES / "config" / "prices.json").read_text()))
         mcp = json.loads((FILES / "config" / "backtester-mcp-v1.json").read_text(encoding="utf-8"))
@@ -306,6 +319,7 @@ def create_app(
             facts=read_facts(FILES / "instructions" / "facts"),
             backtester=client,
             budget_default=budget_default,
+            notifier=notifier,
         )
         chats.recover()  # before any request, so before any new reply (spec 6.2)
         report_backs = ReportBacks(
@@ -373,6 +387,7 @@ def create_app(
 
     app.include_router(chat_router(chats, app.state.current_trader, ping_every, exiting))
     app.include_router(profile_router(chats, app.state.current_trader))
+    app.include_router(push_router(store, push_keys.public_key, app.state.current_trader, now))
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

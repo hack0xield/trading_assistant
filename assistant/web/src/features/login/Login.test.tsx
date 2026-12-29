@@ -117,3 +117,47 @@ test("rt_ac4_ opens the chats on a login and only the login page after logout", 
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledWith("/api/logout", expect.objectContaining({ method: "POST" }));
 });
+
+test("pu_ac8_ logout sends this browser's endpoint and drops its subscription", async () => {
+  const unsubscribe = vi.fn(() => new Promise<boolean>(() => {})); // never ends: not waited for
+  const endpoint = "https://fcm.googleapis.com/fcm/send/one";
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: Object.assign(new EventTarget(), {
+      getRegistration: async () => ({
+        pushManager: { getSubscription: async () => ({ endpoint, unsubscribe }) },
+      }),
+    }),
+  });
+  const fetch = stubService();
+  render(<App />);
+  await logIn("anna", "secret");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+
+  expect(await screen.findByRole("button", { name: "Log in" })).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/logout",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ endpoint }) }),
+  );
+  expect(unsubscribe).toHaveBeenCalled();
+  Reflect.deleteProperty(navigator, "serviceWorker");
+});
+
+test("pu_ac8_ logout goes on when the browser never answers for its subscription", async () => {
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { getRegistration: () => new Promise(() => {}) }),
+  });
+  const fetch = stubService();
+  render(<App />);
+  await logIn("anna", "secret");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+
+  expect(
+    await screen.findByRole("button", { name: "Log in" }, { timeout: 3000 }),
+  ).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith("/api/logout", { method: "POST", headers: undefined });
+  Reflect.deleteProperty(navigator, "serviceWorker");
+});

@@ -89,6 +89,10 @@ class LoginBody(BaseModel):
     password: str
 
 
+class LogoutBody(BaseModel):
+    endpoint: str | None = None  # of this browser's push subscription, when it has one
+
+
 def auth_router(
     store: Store,
     passwords: Scrypt,
@@ -122,8 +126,13 @@ def auth_router(
         return response
 
     @router.post("/api/logout", status_code=204)
-    def log_out(request: Request) -> Response:
+    def log_out(request: Request, body: LogoutBody | None = None) -> Response:
         if token := request.cookies.get(COOKIE):
+            # Before the session ends: the device gets no push for this trader after it
+            # (`A3-push` AC-8)
+            trader_id = session_trader(store, token, now())
+            if trader_id is not None and body is not None and body.endpoint is not None:
+                store.delete_push_subscription(body.endpoint, trader_id)
             logout(store, token)
         response = Response(status_code=204)
         response.delete_cookie(COOKIE, httponly=True, samesite="lax", secure=secure)

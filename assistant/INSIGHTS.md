@@ -68,6 +68,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: The chat app's Playwright config starts `vite preview` on a fixed port with `reuseExistingServer: false`, so two browser runs at once (e.g. both reviewers) collide and the second stops with "port already used"; run them one at a time. Ref: `assistant/web/playwright.config.ts`
 - **2026-12-27**: Python `re`'s `\b` counts Cyrillic letters as word characters, so a pattern ending in `\b` after digits fails on a joined suffix (`27.12.2026г.`); end with `(?:\b|(?=[гр]\b))`. Ref: `assistant/src/assistant/domain/numbers.py` `_YEAR_END`
 - **2026-12-29**: One running `vite preview` blocks every other for the project, on any port (`Found another Vite preview process for this project`), so e2e fails; `npx vite preview & kill $!` stops only the wrapper and leaves the `node` child. Start `node node_modules/.bin/vite preview` and stop that PID. Ref: `assistant/web/playwright.config.ts`
+- **2026-12-29**: Playwright's headless Chromium reports `Notification.permission` as `denied` even after `grantPermissions(["notifications"])`, so in e2e the Notifications row always shows blocked; stub it in an init script for another state. Ref: `assistant/web/src/features/settings/NotificationsRow.tsx`
 
 ## Recurring Errors & Fixes
 
