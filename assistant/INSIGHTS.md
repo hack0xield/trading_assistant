@@ -36,6 +36,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-29**: A new control on a chat app page breaks Playwright specs that use unnamed role locators (`getByRole("textbox")` turned ambiguous); `./check.sh` runs no `web/e2e`, so a UI step runs the e2e specs that open its page. Ref: `assistant/web/e2e/shared.spec.ts` `cr_ac33_`
 - **2026-12-29**: The app's lifespan runs the morning-brief round at once, so a test that enters it with a trader and a weekday `now` within 3 h after 08:00 in the trader's zone gets a brief model turn, using up a `ScriptedModel` script; use a weekend `now` or brief `off`. Ref: `assistant/src/assistant/entrypoints/api.py` `send_briefs`
 - **2026-12-29**: A new `Profile` field also goes into `entrypoints/isolation.py` `_profile_json` (as the API's JSON, so a tuple becomes a list) and the `PROFILE` fixture of `web/e2e/mock.ts`, or the isolation check mismatches and the Settings page crashes in e2e. Ref: `assistant/src/assistant/entrypoints/isolation.py`
+- **2026-12-29**: Web Push is our own code on `cryptography` + `httpx` (RFC 8291/8292), not `pywebpush` (blocking `requests`, 3 more packages); no `vite-plugin-pwa`/Workbox; the VAPID `sub` is the chat's https origin, never an email (founder). Ref: `A3-push` D-1, `assistant/src/assistant/adapters/webpush.py`
 
 ## Tool & Library Notes
 
