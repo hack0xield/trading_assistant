@@ -1,6 +1,6 @@
 # A2: closed trade values: stop loss, take profit and net result of Myfxbook's closed trades
 
-- Status: draft
+- Status: done
 - Stage: `A2.2` (block 8 of `assistant/main-spec`) — Done when: on the server, on the founder's connected test account, a trade whose stop loss Myfxbook showed while it was open is closed before its stop loss is hit and its review holds no `no_stop_loss` flag on it; and a trade Myfxbook showed open without a stop loss closes, and the Discipline alerts chat holds a review that names the missing stop loss. The second part replaces the "Done when" of `A2-discipline`.
 - Sources: the founder's request for this fix and answers (2026-12-29: a missed flag rather than a false one, the last seen value stands in, the update interval, tests first and in the implementation session, nothing closed by hand); the check of 2026-12-28 and 29 on `local` (guide `docs/guides/account-source.md` 4.3); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-29); `A2-discipline` AC-1–AC-3, AC-5–AC-7, AC-10, AC-11, AC-13, AC-21, AC-26, AC-39, AC-40, 6.1, 6.2, 6.7, D-5; `A2-accounts` AC-17, AC-29; `A2-challenge-guard` AC-6, AC-35; BIZ-5.1–5.3
 - Supersedes: —
