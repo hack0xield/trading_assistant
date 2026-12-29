@@ -1,8 +1,8 @@
 # A2: closed trade values: stop loss, take profit and net result of Myfxbook's closed trades
 
 - Status: draft
-- Stage: `A2.2` (block 8 of `assistant/main-spec`) — Done when: on the server, on the founder's connected test account, a trade whose stop loss Myfxbook showed while it was open is closed by hand and its review holds no `no_stop_loss` flag on it; and a trade Myfxbook showed open without a stop loss closes, and the Discipline alerts chat holds a review that names the missing stop loss. The second part replaces the "Done when" of `A2-discipline`.
-- Sources: the founder's request for this fix and answers (2026-12-29: a missed flag rather than a false one, the last seen value stands in, commission still added, the update interval); the check of 2026-12-28 and 29 on `local` (guide `docs/guides/account-source.md` 4.3); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-29); `A2-discipline` AC-1–AC-3, AC-5–AC-7, AC-10, AC-11, AC-13, AC-21, AC-26, AC-39, AC-40, 6.1, 6.2, 6.7, D-5; `A2-accounts` AC-17, AC-29; `A2-challenge-guard` AC-6, AC-35; BIZ-5.1–5.3
+- Stage: `A2.2` (block 8 of `assistant/main-spec`) — Done when: on the server, on the founder's connected test account, a trade whose stop loss Myfxbook showed while it was open is closed before its stop loss is hit and its review holds no `no_stop_loss` flag on it; and a trade Myfxbook showed open without a stop loss closes, and the Discipline alerts chat holds a review that names the missing stop loss. The second part replaces the "Done when" of `A2-discipline`.
+- Sources: the founder's request for this fix and answers (2026-12-29: a missed flag rather than a false one, the last seen value stands in, the update interval, tests first and in the implementation session, nothing closed by hand); the check of 2026-12-28 and 29 on `local` (guide `docs/guides/account-source.md` 4.3); `assistant/INSIGHTS.md` (Myfxbook entries of 2026-12-29); `A2-discipline` AC-1–AC-3, AC-5–AC-7, AC-10, AC-11, AC-13, AC-21, AC-26, AC-39, AC-40, 6.1, 6.2, 6.7, D-5; `A2-accounts` AC-17, AC-29; `A2-challenge-guard` AC-6, AC-35; BIZ-5.1–5.3
 - Supersedes: —
 
 ## 1. Problem and motivation
@@ -25,6 +25,7 @@
 - 3.3 One flag instead of two for a position and its closed trade (`no_stop_loss`, `open_positions`) — accepted in `A2-discipline` 6.7; no double count in any number.
 - 3.4 `asst account probe` — it shows what Myfxbook gives, to check the source itself.
 - 3.5 Flagging a stop loss removed while a position is open, before it closes — a position is checked once, when newly seen (`A2-discipline` AC-6); its closed trade is flagged (AC-3).
+- 3.6 Stop loss and take profit in the answer of `get_flags` — it gives neither (`A2-discipline` AC-37), and flags raised before this change would show their old values, the false "none" of 1.1 among them; `get_account_trades` gives the right ones (AC-5).
 
 ## 4. User stories
 
@@ -42,12 +43,12 @@ AC-1–AC-4 hold for the stop loss and the take profit, each on its own. "Its op
 - **AC-3** WHEN Myfxbook gives a closed trade 0 and its open position last seen had 0, the rules shall take the closed trade as having none, so that a missing stop loss raises `no_stop_loss` on it. (covers BIZ-5.3)
 - **AC-4** IF Myfxbook gives a closed trade 0, and no stored open position matches it, its open position last seen had the value not provided, or equal open positions matching its key were last seen with different values, THEN the rules shall take the value as not provided, raise no flag that needs it, and name the rule as not checked with the missing value (`A2-discipline` AC-5). (D-1)
 - **AC-5** The `get_account_trades` tool shall give each closed trade's stop loss and take profit as AC-1–AC-4 take them: the value, none, or not provided.
-- **AC-6** The fact bundle of a review and the answer of `get_flags` for flags raised after this change shall give each closed trade's stop loss and take profit as AC-1–AC-4 take them.
+- **AC-6** The fact bundle of a review shall give each closed trade's stop loss and take profit as AC-1–AC-4 take them.
 
 ### Net result
 
-- **AC-7** The rules shall take a closed trade's net result as its Myfxbook profit plus its commission, without adding the swap: profit 0.18, commission 0 and swap -0.26 give 0.18, which is not losing. (D-3)
-- **AC-8** The rules shall take a trade's risk (`A2-discipline` AC-2) from its profit without the swap: profit 0.18 and swap -0.26 count as 0.44.
+- **AC-7** The rules shall take a closed trade's net result as its Myfxbook profit plus its commission, without adding the swap: profit 0.18, commission 0 and swap -0.26 give 0.18, which is not losing; where the test of AC-14 shows that the profit already includes the commission, it shall take the profit alone. (D-3)
+- **AC-8** The rules shall take a trade's risk (`A2-discipline` AC-2) from its profit without the swap: profit 0.18 and swap -0.26 count as 0.44; where the test of AC-14 shows that the profit includes the commission, also without the commission.
 - **AC-9** The balance at a time (`A2-discipline` AC-3), which the discipline rules and the challenge guard use, shall be computed from the net results of AC-7: a latest balance of 49,985.53 after trades of profit 0.18, -9.60, 0.60 and 0.72 with commission 0 gives 49,993.63 before them, whatever their swaps.
 
 ### What the model knows
@@ -60,6 +61,12 @@ AC-1–AC-4 hold for the stop loss and the take profit, each on its own. "Its op
 
 - **AC-13** WHEN the service runs with a store filled before this change, AC-1–AC-9 shall hold for the trades and positions already in it, with no step by the admin.
 
+### Tests before the fix
+
+- **AC-14** The guide `docs/guides/account-source.md` 4.3 shall state, measured on demo accounts before AC-1–AC-9 are built, what Myfxbook gives as stop loss and take profit for one trade closed by its stop loss and one closed by its take profit, both trades having had both values; and, from one trade that was charged a commission, whether Myfxbook's profit includes it. (D-4)
+- **AC-15** IF no connected demo account that charges a commission can be traded without the founder, THEN the guide shall state that this is still not known, and AC-7 and AC-8 shall keep adding the commission.
+- **AC-16** IF the test shows Myfxbook giving a closed trade a stop loss or take profit that is neither 0 nor the one it had, THEN the implementation shall stop before AC-1–AC-6 are built and report it to the founder, since AC-1 would no longer hold.
+
 ## 6. Edge cases
 
 - 6.1 A trade opened and closed between two updates, without a stop loss → not flagged, named as not checked. Accepted: a missed flag is better than a false one (D-1).
@@ -70,7 +77,7 @@ AC-1–AC-4 hold for the stop loss and the take profit, each on its own. "Its op
 - 6.6 A closed trade without a stored stop loss (stored before `A2-discipline`) → stays not provided.
 - 6.7 The swap not provided → the net result is still known (AC-7); risk is not checked, naming the swap (AC-8).
 - 6.8 A batch whose trades raise no flag but have rules not checked → the notice of `A2-discipline` AC-23 as today **[P]**.
-- 6.9 A commission on the trade → added to the profit, as before (AC-7). Whether Myfxbook's profit already includes it is not known: it was 0 on every trade read (guide 4.3). Checked on the first trade of an account that charges one; if it is included, AC-7 changes.
+- 6.9 A trade closed by hand in the terminal → not tested; whether Myfxbook gives its stop loss or 0, AC-1–AC-4 cover it.
 
 ## 7. Non-functional requirements
 
@@ -83,6 +90,7 @@ AC-1–AC-4 hold for the stop loss and the take profit, each on its own. "Its op
 - 8.2 The match of a position to its closed trade — [reused: `A2-discipline` AC-11]
 - 8.3 Effective stop loss, take profit, net result and balance — [deterministic: 8.1 and 8.2]
 - 8.4 Measured behaviour of Myfxbook — [reused: guide `docs/guides/account-source.md` 4.3]
+- 8.5 Test trades of AC-14 — [external: Myfxbook, a read every 10–15 min until its next update, usually 3.5–5.5 h after the trades close; the founder's MT5 terminal, a few orders of 0.01 lots on demo accounts, not the `backtester` one]. Two are already placed on 42909200 (2026-12-29 09:42 UTC, order comments `SLHIT`, ticket 1238723502, stop loss 1.06695, take profit 1.08707; `TPHIT`, ticket 1238723503, stop loss 1.08716, take profit 1.06704). Scripts, logs and notes: `~/.local/share/trading-assistant/myfxbook-check/` on the founder's machine (`NOTES.md` first).
 
 ## 9. Untrusted inputs
 
@@ -93,6 +101,7 @@ AC-1–AC-4 hold for the stop loss and the take profit, each on its own. "Its op
 - **D-1** A closed trade's 0 without an open position to tell is not provided, so no flag. Why: `no_stop_loss` is severe, and a false one tells a disciplined trader they broke a rule. Rejected: keep 0 as none — the false flags of 1.1; flag it with a "may be wrong" note — still an alert the trader can't act on.
 - **D-2** When Myfxbook gives 0, the open position's last seen value stands in. Why: it is the only record of the stop loss, it is already stored, and positions match their closed trades (guide 4.3). Rejected: always not provided — `no_stop_loss`, `risk_per_trade` and `risk_reward` would hardly ever work on closed trades.
 - **D-3** The swap is left out of the net result because Myfxbook's profit includes it (measured, guide 4.3). Why: the four test trades' profits add up to the balance change exactly. Rejected: storing the profit without the swap — the stored trades would differ from what Myfxbook gives, and the ones already stored would come in again as new.
+- **D-4** The implementation starts with the test of AC-14, and its session opens and closes the test trades itself (founder, 2026-12-29), only on the demo accounts 42909200 and 42909193, after checking the login and that it is a demo. Why: the first check closed its trades only by a script's market orders and without a commission, and the answers can change AC-1, AC-7 and AC-8. Rejected: fix first and check on the first such trade — a second fix if an assumption is wrong; a trade closed by hand — neither answer would change the fix (6.9).
 
 ## 11. Open questions
 
