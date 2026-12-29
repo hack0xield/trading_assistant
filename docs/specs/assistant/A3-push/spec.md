@@ -1,6 +1,6 @@
 # A3: push notifications for messages the assistant sends first
 
-- Status: approved
+- Status: done
 - Stage: — (block 12 of `assistant/main-spec`; settles its gap 6.6). Done when, for this spec: on the server, with the installed chat app closed on the founder's phone, an `asst notify hack0xield <text>` and the next news warning or morning brief each arrive as a notification, and tapping one opens that chat.
 - Sources: founder's interview (2026-12-29: all **[P]** answers accepted); BIZ-9.1, BIZ-10.2, BIZ-10.3, BIZ-10.5, BIZ-10.6; `assistant/main-spec` block 12, 2.6, 2.7, 3.5.1, 4.4.3, 4.6.1, 4.6.2, 4.8.1, 6.6, 8.5.3; `A0-runtime` AC-4, AC-5, AC-25, D-1, D-3; `A1-backtests-in-chat` D-2; `A1-runtime-limits` D-2; `A1-autonomous-analysis` D-2; `A2-discipline` D-4; `A2-challenge-guard` D-4; `A3-morning-brief` D-1, 3.7; `A3-reminders` D-2, D-6, 3.6, 3.7; `assistant/web/DESIGN.md` (Settings, Buttons); `assistant/src/assistant/app/chat.py` (`add_notice`, wake-ups), `assistant/src/assistant/adapters/store.py` (every message the service adds marks its chat unread); `assistant/web/` (no web app manifest, no service worker); Web Push protocol RFC 8030, message encryption RFC 8291, VAPID RFC 8292
 - Supersedes: —

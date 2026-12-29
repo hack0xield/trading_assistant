@@ -85,6 +85,7 @@ The terms code uses. Terms already in `docs/glossary.md` keep their meaning. A t
 | `adapters/backtester` | adapters | REST client from `backtester/contract/v1.json`, MCP client from `mcp-v1.json` | satisfies `Backtester` |
 | `adapters/accounts` | adapters | Myfxbook client of the account source (`A0-account-source` D-1) | plain client; an `AccountSource` port only when a second source is added (8.5.5, ARCH-4.3) |
 | `adapters/calendar` | adapters | client of the A0.5 source (`A0-calendar` D-1) | plain client; a `CalendarSource` port only when a second source is added (ARCH-4.3) |
+| `adapters/webpush` | adapters | encrypted sends to the browsers' push services (`A3-push` D-1) | satisfies `PushSender`; the other implementation is a test fake |
 | `adapters/store` | adapters | SQLite | satisfies `Store` |
 | `entrypoints/*` | entrypoints | chat API and the served chat app, webhook receiver, scheduler, `asst` CLI, composition root | processes (4.2) |
 
@@ -117,7 +118,7 @@ flowchart LR
 
 ### 4.3 Storage
 
-- 4.3.1 **[P]** One SQLite file in WAL mode on a volume (D-8). It holds traders, their login sessions and user profile IDs, chats, the usage ledger, profiles, trading accounts with challenge rules, account states and closed trades, flags and warnings, calendar events, proactive messages, the event cursor and scheduler state.
+- 4.3.1 **[P]** One SQLite file in WAL mode on a volume (D-8). It holds traders, their login sessions and user profile IDs, chats, the usage ledger, profiles, trading accounts with challenge rules, account states and closed trades, flags and warnings, calendar events, proactive messages, the event cursor, scheduler state, and the push key pair with the devices' push subscriptions (`A3-push` D-2).
 - 4.3.2 Every table with trader data has a trader ID column, and every use case filters by it (2.6). A test reads each tool as trader A and checks that no row of trader B is returned.
 - 4.3.3 **[P]** Credentials for a trading account never enter chat, the model or logs (D-9). The account source holds them, and `assistant` stores only the source's account ID (`A0-account-source` D-3). *Refined 2026-12-28 by `A2-accounts` D-1: every account sits under our one Myfxbook login, which only the admin uses.*
 - 4.3.4 Chats and what the assistant "remembers" (BIZ-8.3) are in our database, so A4.3 can show and delete them (BIZ-8.4); the provider keeps no conversation state for us (`A0-runtime` D-8).
@@ -152,7 +153,7 @@ flowchart LR
 ### 4.6 Proactive messages
 
 - 4.6.1 **[P]** `assistant` starts a model turn in one of the trader's chats with the fact bundle (D-6). The message then stays in the chat, so the trader can ask about it. Trade reviews go into two standing chats per trader, Trade reviews and Discipline alerts, made at their first message (`A2-discipline` D-4). Morning briefs go into one standing Morning brief chat per trader, made at the first brief (`A3-morning-brief` D-1). News warnings go into the same chat, made at the first of either (`A3-reminders` D-2).
-- 4.6.2 The chat app shows a message the service adds without a reload (`A0-runtime` AC-25). Notifying a trader whose browser is closed needs push notifications (6.6).
+- 4.6.2 The chat app shows a message the service adds without a reload (`A0-runtime` AC-25). A notice, or a turn the service started that ends complete, is also pushed to each device where its trader turned push on, so it reaches a trader whose browser is closed; the notification shows the chat's title and the start of the message (`A3-push` D-1, D-4).
 - 4.6.3 Times shown to a trader are in the trader's profile timezone with its UTC offset. Storage and every API stay UTC (ARCH-7.6, `backtester/main-spec` 4.7.5). The founder's timezone is `Europe/Kyiv`.
 - 4.6.4 A wake-up turn (3.5.8) is a model turn in the chat that made the mark, with the model and effort of the trader's message that started the task, and counts in the budget (`A1-autonomous-analysis` AC-10, AC-12).
 
@@ -202,7 +203,7 @@ Things the build needs that no requirement or stage item covers yet. The require
 - 6.2 **Per-trader run visibility.** `backtester` shows every run and job to every caller (BTS-1.22), so through MCP one trader could see, or with `cancel_job` cancel, another trader's backtest. That is harmless while only the founder uses the product, but BIZ-1.2 needs it closed before a second trader (A4.4): filter in `backtester` (B5.7) or proxy through `assistant` (D-4). *`cancel_job` closed 2026-12-26: our loop cancels only the trader's own jobs (`A1-backtests-in-chat` AC-36); seeing others' runs and jobs stays open.*
 - 6.3 **Profile before onboarding.** The A1.4 evals check tone against the trader's setting, but onboarding is A4.2. In block 13 the trader sets language, tone, detail, timezone and free-text instructions on the Settings page or in conversation (D-10); A4.2 later fills the same profile in conversation. Covered by BIZ-2.2.13 (2026-12-24).
 - 6.4 **Trader connection (BIZ-2.1).** Only stage A4.2 lists it. Until then, the admin creates a trader with `asst trader add` (`A0-runtime` AC-1).
-- 6.6 **Push notifications.** Proactive messages (BIZ-9.1) reach a trader whose browser is closed only through push notifications (BIZ-10.3), which no stage item covers. **[P]** Web Push from the chat app installed on the phone, block 12, before A3.
+- 6.6 **Push notifications.** Proactive messages (BIZ-9.1) reach a trader whose browser is closed only through push notifications (BIZ-10.3), which no stage item covers. **[P]** Web Push from the chat app installed on the phone, block 12, before A3. Settled by `A3-push` D-1.
 - 6.7 **Invented numbers by the trader's choice.** ARCH-7.3 says every stat comes from a backtest result, never from the model; a trader's own instructions (D-10) could ask the model to estimate. **[P]** The invariant holds for everything we build and test: tools return only real results, and our default never estimates. What the model writes under a trader's own instructions is the trader's choice; ARCH-7.3 gets a note saying so in block 13. Settled by `A1-settings` D-2.
 - 6.5 **Founder as requester.** UI runs record `admin` (`B4-api` AC-20). **[P]** The founder's chat runs record the founder's trader ID, so runs from chat and runs from the UI stay apart. Settled in block 5 (`A1-backtests-in-chat` AC-3).
 
