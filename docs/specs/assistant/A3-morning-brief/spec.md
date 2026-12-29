@@ -2,7 +2,7 @@
 
 - Status: draft
 - Stage: `A3.1` (block 10 of `assistant/main-spec`). Done when, for this spec: on the server, the founder's Morning brief chat gets a brief at the profile's brief time on 5 trading days in a row; its events match `asst calendar list` for the brief's 24 h, and its run figures match `backtester`'s summary `since` of each run. The stage's "Done when" in `roadmap-assistant.md` also needs `A3-reminders`.
-- Sources: founder's interview (2026-12-29: runs stated plainly as the platform's, not the trader's; expected volatility in words from the calendar's high-impact events; all other **[P]** answers accepted); `roadmap-assistant.md` A3.1 and the A3 "Done when"; BIZ-1.7, BIZ-2.2.5, BIZ-2.2.8, BIZ-2.2.11, BIZ-2.2.13, BIZ-4.1, BIZ-5.6, BIZ-8.2, BIZ-9.1, BIZ-10.4–10.6; ARCH-5.2, ARCH-5.5, ARCH-7.3, ARCH-7.6; glossary **Morning brief**; `assistant/main-spec` block 10, 2.3, 2.4, 2.8, 3.4.1, 3.5.1, 3.5.2, 3.5.5, 4.4.3, 4.5.2, 4.5.3, 4.6.1–4.6.3, gaps 6.1, 6.2, D-6, D-12, D-14; `A0-calendar` AC-5–AC-9, AC-25, AC-26, D-1, D-3; guide `docs/guides/calendar-source.md` 2.4, 2.6; `A1-settings` AC-1, AC-3, AC-5, AC-16–AC-18, AC-28; `A1-runtime-limits` D-2; `A1-backtests-in-chat` D-6; `A2-discipline` AC-28, AC-29, AC-31–AC-33; `A2-challenge-guard` AC-18, AC-21–AC-24, AC-36; `A1-evals` AC-1, AC-3, AC-12, AC-16, AC-17; `A0-runtime` AC-13, AC-25; `B3-live-launcher` AC-36, AC-37 (summary `since`); `backtester/contract/v1.json` (`GET /api/v1/runs`, `GET /api/v1/runs/{run_id}/summary`) and `mcp-v1.json` (`list_live_runs`, `get_run_summary`); `assistant/web/DESIGN.md` (Settings, A message the assistant sends first); `assistant/INSIGHTS.md` (Forex Factory entries of 2026-12-25)
+- Sources: founder's interview (2026-12-29: runs stated plainly as the platform's, not the trader's; expected volatility in words from the calendar's high-impact events; all other **[P]** answers accepted; planning answers 2026-12-29: AC-8 wins over AC-22's catch-up, runs read in up to 3 list calls, the since date is the UTC date of the since time, untimed events on the window's UTC dates are listed); `roadmap-assistant.md` A3.1 and the A3 "Done when"; BIZ-1.7, BIZ-2.2.5, BIZ-2.2.8, BIZ-2.2.11, BIZ-2.2.13, BIZ-4.1, BIZ-5.6, BIZ-8.2, BIZ-9.1, BIZ-10.4–10.6; ARCH-5.2, ARCH-5.5, ARCH-7.3, ARCH-7.6; glossary **Morning brief**; `assistant/main-spec` block 10, 2.3, 2.4, 2.8, 3.4.1, 3.5.1, 3.5.2, 3.5.5, 4.4.3, 4.5.2, 4.5.3, 4.6.1–4.6.3, gaps 6.1, 6.2, D-6, D-12, D-14; `A0-calendar` AC-5–AC-9, AC-25, AC-26, D-1, D-3; guide `docs/guides/calendar-source.md` 2.4, 2.6; `A1-settings` AC-1, AC-3, AC-5, AC-16–AC-18, AC-28; `A1-runtime-limits` D-2; `A1-backtests-in-chat` D-6; `A2-discipline` AC-28, AC-29, AC-31–AC-33; `A2-challenge-guard` AC-18, AC-21–AC-24, AC-36; `A1-evals` AC-1, AC-3, AC-12, AC-16, AC-17; `A0-runtime` AC-13, AC-25; `B3-live-launcher` AC-36, AC-37 (summary `since`); `backtester/contract/v1.json` (`GET /api/v1/runs`, `GET /api/v1/runs/{run_id}/summary`) and `mcp-v1.json` (`list_live_runs`, `get_run_summary`); `assistant/web/DESIGN.md` (Settings, A message the assistant sends first); `assistant/INSIGHTS.md` (Forex Factory entries of 2026-12-25)
 - Supersedes: —
 
 ## 1. Problem and motivation
@@ -57,13 +57,13 @@
 ### Fact bundle
 
 - **AC-10** The brief's fact bundle shall hold the brief's date, its send time in UTC, the profile's time zone, the calendar part (AC-11, AC-12), the runs part (AC-13–AC-16) and nothing else. (main-spec 3.5.2)
-- **AC-11** The calendar part shall hold every stored event of impact `high` or `medium` whose time falls from the send time to 24 h after it, each with its time in UTC, currency, impact, title, forecast, previous and its all-day or tentative mark; every stored `holiday` event dated on the brief's date; and the time of the last successful calendar fetch. (covers BIZ-4.1)
+- **AC-11** The calendar part shall hold every stored event of impact `high` or `medium` whose time falls from the send time to 24 h after it, and every stored event of those impacts with no time (tentative, or all-day and not a holiday) dated on a UTC date that this 24 h touches, as `asst calendar list` reads a range (`A0-calendar` AC-9), each with its time in UTC (its date where it has no time), currency, impact, title, forecast, previous and its all-day or tentative mark; every stored `holiday` event dated on the brief's date; and the time of the last successful calendar fetch. (covers BIZ-4.1)
 - **AC-12** IF there is no successful calendar fetch, or the range the last one covered (`A0-calendar` AC-6) does not hold the whole 24 h of AC-11, THEN the calendar part shall say that the calendar does not cover the brief's window, with the last fetch time and the end of its range or that there is none, and still hold the events stored in the window.
-- **AC-13** The runs part shall hold every live and signal run in `backtester` that is running at the send time, and every one whose status is `stopped` or `failed` with a last broker day on or after the since date, whoever started it, each with its run ID, strategy, symbol, mode, status and link with `?lang=` from the profile (main-spec 4.5.3). (covers BIZ-4.1)
+- **AC-13** The runs part shall hold every live and signal run in `backtester` that is running at the send time, and every one whose status is `stopped` or `failed` with a last broker day on or after the UTC date of the since time (AC-15), whoever started it, each with its run ID, strategy, symbol, mode, status and link with `?lang=` from the profile (main-spec 4.5.3). (covers BIZ-4.1)
 - **AC-14** The runs part shall give each run of AC-13 its figures since the since time, as `backtester`'s summary `since` gives them (`B3-live-launcher` AC-36): trades, net P&L in USD, signals, rejected orders, outages, and the position or open positions with their floating P&L. (covers BIZ-4.1)
 - **AC-15** The since time shall be the send time of the trader's previous brief, or 24 h before the send time where the trader has none.
 - **AC-16** The runs part shall state that its runs are the platform's live and signal runs on our demo account, not the trader's accounts or trades. (D-3)
-- **AC-17** IF `backtester` does not answer the list of runs or answers with an error, THEN the runs part shall say the run figures are unavailable, and the brief shall still be sent with its calendar part.
+- **AC-17** IF `backtester` does not answer any part of the list of runs (7.2) or answers it with an error, THEN the runs part shall say the run figures are unavailable and list no runs **[P]**, and the brief shall still be sent with its calendar part.
 - **AC-18** IF `backtester` does not answer one run's summary or answers with an error, THEN the runs part shall hold that run without figures, marked unavailable, and keep the other runs' figures.
 
 ### Sending and showing
@@ -71,7 +71,7 @@
 - **AC-19** WHEN a brief is due, the service shall start one model turn in the trader's Morning brief chat with the brief's fact bundle, first creating that chat, with a title in the profile's language that names the morning brief, where the trader has none. (D-1)
 - **AC-20** IF a brief's model turn fails (provider error, refusal, or a reply with no text), THEN the service shall add to the same chat a notice, in the profile's language, that lists the calendar part's events with time in the profile's zone, currency, impact and title, the holidays, and each run with its figures and link, and that says which part is unavailable where AC-12, AC-17 or AC-18 applies.
 - **AC-21** WHILE a reply is running in the Morning brief chat, the service shall start a brief turn there only after that reply has ended.
-- **AC-22** IF the service stops after a brief became due and before its message or notice was added, THEN the service shall add it once after it starts again; each brief shall be in at most one message or notice.
+- **AC-22** IF the service stops after a brief became due and before its message or notice was added, THEN the service shall add it once after it starts again, unless AC-8 applies; each brief shall be in at most one message or notice.
 - **AC-23** The service shall run brief turns with the default model and effort (`A1-settings` AC-28), record each of their model calls in the usage ledger with the trader and purpose `brief`, and run them while the trader's monthly budget is used up (`A1-runtime-limits` D-2). (covers BIZ-10.6)
 - **AC-24** The chat app shall show a brief the model wrote as an assistant message with no trader message before it, and an AC-20 notice as it shows notices, each without a reload, its chat moving to the top of the chat list, as `A2-discipline` AC-29 says for reviews.
 
@@ -102,8 +102,8 @@
 - 6.7 A brief time that occurs twice on a daylight saving change day → one brief (AC-6).
 - 6.8 The trader changes the time zone → the brief time stays the same wall time in the new zone; AC-6 counts dates in the zone in force when the brief is sent.
 - 6.9 The trader moves the brief time later on a date whose brief was not yet sent → sent at the new time (AC-5); already sent → nothing more that day (AC-6).
-- 6.10 A run started and stopped between two briefs → listed if its last broker day is on or after the since date (AC-13).
-- 6.11 A placeholder or tentative event time → listed at the source's time; the instructions mention placeholders (AC-30, `A0-calendar` AC-26).
+- 6.10 A run started and stopped between two briefs → listed if its last broker day is on or after the UTC date of the since time (AC-13); broker days run ahead of UTC, so at worst a run that ended a few hours before the since time is listed, with zero figures.
+- 6.11 A placeholder or tentative event time → listed at the source's time; the instructions mention placeholders (AC-30, `A0-calendar` AC-26). An event stored with no time → listed with its date and mark when its UTC date is one the 24 h touches (AC-11).
 - 6.12 A trader's own instructions (main-spec D-10) ask for no brief → the brief is still sent and the wording follows them (main-spec 2.9); `off` is the way to stop it.
 - 6.13 The trader deletes the Morning brief chat, if the chat app allows it → the next brief creates a new one (AC-19).
 - 6.14 Several traders with the same brief time → each gets their own brief turn (AC-28), with the same runs part.
@@ -111,14 +111,14 @@
 ## 7. Non-functional requirements
 
 - 7.1 Cost: one brief turn per trader per trading day on the default model, about 22 a month for the founder, plus the rounds of any tool the model calls; no model call to decide anything (main-spec 2.3).
-- 7.2 Load: the calendar is read from our store only, with no extra Forex Factory request (`A0-calendar` D-3); `backtester` gets one list of runs and one summary per listed run per brief, reading run folders, never the MT5 terminal; nothing starts or stops a run (ARCH-5.2).
+- 7.2 Load: the calendar is read from our store only, with no extra Forex Factory request (`A0-calendar` D-3); `backtester` gets up to 3 list calls and one summary per listed run per brief (the runs running now in both modes, and the `live` and the `signal` runs not running, from the since date; one list call takes one mode and either `running` or `from`), reading run folders, never the MT5 terminal; nothing starts or stops a run (ARCH-5.2).
 - 7.3 Observability: each brief logs the trader, date, number of events and runs, and outcome (model message, fallback notice, skipped).
 - 7.4 Isolation: brief times, briefs and the Morning brief chat are keyed by trader ID (main-spec 2.6); the calendar and the runs are shared platform data.
 
 ## 8. Inputs (provenance)
 
 - 8.1 Calendar events and the last fetch's time and range — [reused: `A0-calendar` AC-6–AC-9, AC-25]
-- 8.2 Live and signal runs and their summary `since` — [external: `backtester` REST or MCP, 1 list call plus 1 summary call per listed run, per brief; reads run folders only, never MT5]
+- 8.2 Live and signal runs and their summary `since` — [external: `backtester` REST or MCP, up to 3 list calls plus 1 summary call per listed run, per brief; reads run folders only, never MT5]
 - 8.3 Trader profile (language, tone, detail, time zone) — [reused: `A1-settings` AC-1]
 - 8.4 Brief time — [deterministic: stored from the Settings form or `update_profile`, validated by AC-2]
 - 8.5 Due briefs, since time, windows — [deterministic: the service's clock and the stored record of sent briefs]
