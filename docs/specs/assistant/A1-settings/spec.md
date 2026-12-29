@@ -4,6 +4,7 @@
 - Stage: — (block 13 of `assistant/main-spec`; starts gap 6.3, owns no stage item) — Done when: the A1 "Done when" in `roadmap-assistant.md`; this spec adds no part of it, and `A1-evals` (A1.4) checks tone against the profile it stores.
 - Sources: founder interview (2026-12-26, all **[P]** answers accepted); `assistant/main-spec` block 13, 2.9, 3.2.1, 4.5.2, 4.5.3, 4.6.3, 4.8.2, D-10, D-12, gaps 6.3, 6.7; BIZ-2.2.5, BIZ-2.2.9, BIZ-2.2.11, BIZ-2.2.13, BIZ-5.6; BTS-1.45; ARCH-7.3, ARCH-7.6; `A0-runtime` AC-13, AC-17, AC-28, AC-31, AC-46, 3.9, D-6, D-10; `A1-backtests-in-chat` 3.1, AC-8, AC-18, AC-23 (as committed in `e56b6ac`); `A1-runtime-limits` 3.1; `A1-autonomous-analysis` AC-12; `assistant/web/DESIGN.md` (Settings, Composer, Model and effort; artboards Settings, SettingsPhoneDark, ComposerStates, ComposerPhone); Anthropic docs "Effort", "Models overview", "Pricing" and "Prefix checks on thinking blocks" (read 2026-12-26); `assistant/INSIGHTS.md` 2026-12-25
 - Supersedes: —
+- Changed later: `A3-morning-brief` (2026-12-29, after this spec was done): AC-3, AC-17, AC-18
 
 ## 1. Problem and motivation
 
@@ -44,7 +45,7 @@
 
 - **AC-1** The trader profile shall hold, per trader, a language (`en` or `ru`), a tone (`soft` or `strict`), a detail level (`short` or `detailed`), an IANA time zone, and free-text instructions of at most 1,500 characters. (covers BIZ-2.2.5, BIZ-2.2.9, BIZ-2.2.13)
 - **AC-2** WHILE a trader has never saved a profile, the service shall use English, Soft, Short, `UTC` and no instructions for that trader **[P]**. (covers BIZ-5.6)
-- **AC-3** WHEN a trader opens Settings, the chat app shall show the trader's saved profile in the form that `assistant/web/DESIGN.md` "Settings" lays out: Language (English, Russian), Tone (Soft · Strict), Detail (Short · Detailed), Time zone, and Your instructions with the counter `n / 1,500`. (covers BIZ-2.2.13)
+- **AC-3** WHEN a trader opens Settings, the chat app shall show the trader's saved profile in the form that `assistant/web/DESIGN.md` "Settings" lays out: Language (English, Russian), Tone (Soft · Strict), Detail (Short · Detailed), Time zone, and Your instructions with the counter `n / 1,500`. (covers BIZ-2.2.13) *Changed after this spec was done, by `A3-morning-brief` AC-4 (D-4), 2026-12-29: the form has a Morning brief row too, after Time zone.*
 - **AC-4** The Time zone control shall offer every IANA time zone, each shown with its current UTC offset (`Europe/Kyiv · UTC+02:00`).
 - **AC-5** WHEN the trader saves, the service shall store the whole form for that trader, and the page shall show `✓ Saved at HH:MM` in the saved time zone.
 - **AC-6** WHILE the form differs from the values the page showed when it was opened or last saved, the page shall show `Unsaved changes` and offer Discard changes, which restores those values.
@@ -64,8 +65,8 @@
 ### Profile in conversation
 
 - **AC-16** WHEN the service builds a model request for a chat reply, it shall offer the model `get_profile` and `update_profile` beside the tools it already offers.
-- **AC-17** WHEN the model calls `get_profile`, the service shall return the session trader's language, tone, detail level and time zone, and not the instructions.
-- **AC-18** WHEN the model calls `update_profile` with one or more of language, tone, detail level and time zone, the service shall store the valid values for the session trader and return the profile as stored; IF a value is not one AC-1 allows, THEN it shall store nothing and return an error that names the field. (covers BIZ-2.2.11)
+- **AC-17** WHEN the model calls `get_profile`, the service shall return the session trader's language, tone, detail level and time zone, and not the instructions. *Changed after this spec was done, by `A3-morning-brief` AC-3 (D-4), 2026-12-29: `get_profile` returns the brief time too.*
+- **AC-18** WHEN the model calls `update_profile` with one or more of language, tone, detail level and time zone, the service shall store the valid values for the session trader and return the profile as stored; IF a value is not one AC-1 allows, THEN it shall store nothing and return an error that names the field. (covers BIZ-2.2.11) *Changed after this spec was done, by `A3-morning-brief` AC-2 (D-4), 2026-12-29: `update_profile` also takes the brief time, `HH:MM` or `off`.*
 - **AC-19** The `update_profile` tool shall have no argument for the instructions, and no tool shall change a trader's instructions. (main-spec D-10)
 
 ### Model and effort

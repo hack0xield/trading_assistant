@@ -75,6 +75,6 @@ Terms used across docs, specs and code. Code names follow these terms.
 - **Run link**: a web UI link that opens one run, with its run ID in the path (BTS-1.11).
 - **Live view**: the run viewer showing a live or signal run, updating on its own while it runs (B3.9).
 - **Pattern alert**: a message to a trader when a validated pattern forms, with its backtest stats (BIZ §3).
-- **Morning brief**: the daily message with key events, holidays and expected volatility (BIZ-4.1).
+- **Morning brief**: the daily message with key events, holidays and expected volatility (BIZ-4.1), and the platform's demo runs with their figures since the last brief. Expected volatility is said in words: the currencies the calendar's high-impact events of the next 24 h touch, and when, with no figure (`A3-morning-brief` D-2).
 - **Discipline flag**: a detected behaviour such as revenge entry, overtrading or no stop loss (BIZ-5.3).
 - **Challenge guard**: a warning as an account nears its drawdown limits (BIZ-5.4).
