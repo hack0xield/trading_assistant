@@ -13,6 +13,7 @@ The rules for writing docs and specs are the `sdd` plugin's [`docs/conventions.m
 | `product.md` | What the assistant does and for whom | `BIZ` |
 | `product-backtester.md` | What `backtester` does and for whom | `BTS` |
 | `glossary.md` | Product and domain terms | — |
+| `assistant-features.md` | Overview of `assistant` as built: features on request, every message it writes first and its trigger, test recipes, model spending map. Cites the specs, restates none | — |
 | `architecture.md` | Overall structure: projects and module boundaries, contracts, data flow, tech stack, deploy, invariants. Diagrams in Mermaid | `ARCH` |
 | `roadmap.md` | Order of work and stage status | `DEV` |
 | `roadmap-backtester.md`, `roadmap-assistant.md` | Stages, their items and "Done when" | `B0.1`, `A0.1` |
