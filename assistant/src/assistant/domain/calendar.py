@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Any, Literal, get_args
 
 from assistant.domain.accounts import clean
 
 Impact = Literal["high", "medium", "low", "holiday", "unknown"]
 Mark = Literal["all_day", "tentative"]
+IMPACT_LEVELS: tuple[str, ...] = get_args(Impact)
 
 IMPACTS: dict[str, Impact] = {
     "high": "high",
@@ -32,6 +33,16 @@ class CalendarEvent:
     title: str
     forecast: str | None
     previous: str | None
+
+
+@dataclass(frozen=True)
+class CalendarState:
+    """The last successful calendar fetch and the range it covered; `None` before the first
+    one. `covered_from` is also `None` for a fetch stored before it was kept."""
+
+    fetched: datetime | None
+    covered_until: datetime | None
+    covered_from: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -88,3 +99,26 @@ def source_event(
         forecast=_text(forecast or "") or None,
         previous=_text(previous or "") or None,
     )
+
+
+def utc_time(at: datetime | None) -> str | None:
+    """An aware time as `YYYY-MM-DDTHH:MM:SSZ`, the form of fact bundles and tool answers."""
+    if at is None:
+        return None
+    return f"{at.astimezone(UTC).replace(tzinfo=None).isoformat(timespec='seconds')}Z"
+
+
+def event_fields(event: CalendarEvent) -> dict[str, Any]:
+    """An event as the model gets it (`A3-morning-brief` AC-11, AC-25). `date` is the UTC date
+    of `time`; an event without a time has the source's date."""
+    day = event.day if event.at is None else event.at.astimezone(UTC).date()
+    return {
+        "time": utc_time(event.at),
+        "date": day.isoformat(),
+        "currency": event.currency,
+        "impact": event.impact,
+        "title": event.title,
+        "forecast": event.forecast,
+        "previous": event.previous,
+        "mark": event.mark,
+    }

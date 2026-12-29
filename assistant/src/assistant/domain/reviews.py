@@ -24,9 +24,11 @@ from assistant.domain.discipline import (
     net_result,
 )
 
-# Of a checked batch (D-3, spec 6.10); a `warning` one is the guard's (`A2-challenge-guard`)
-Kind = Literal["clean", "minor", "severe", "quiet", "warning"]
-ChatKind = Literal["reviews", "alerts"]  # the two standing chats of a trader (D-4)
+# Of a checked batch (D-3, spec 6.10); a `warning` one is the guard's (`A2-challenge-guard`), a
+# `brief` one a morning brief's (`A3-morning-brief`)
+Kind = Literal["clean", "minor", "severe", "quiet", "warning", "brief"]
+# The standing chats of a trader (D-4, `A3-morning-brief` D-1)
+ChatKind = Literal["reviews", "alerts", "brief"]
 
 FULL_TRADES = 20  # more reviewed trades than this, and only some are given in full (AC-27)
 NOT_PROVIDED = "not provided"
@@ -44,6 +46,8 @@ def batch_kind(flags: Sequence[Flag], trades: int) -> Kind:
 
 
 def chat_kind(kind: Kind) -> ChatKind:
+    if kind == "brief":
+        return "brief"
     return "alerts" if kind in ("severe", "warning") else "reviews"
 
 
@@ -194,8 +198,12 @@ def fact_bundle(
 # The review messages, in the trader's profile language (spec 8.6)
 
 TITLES: dict[str, dict[ChatKind, str]] = {
-    "en": {"reviews": "Trade reviews", "alerts": "Discipline alerts"},
-    "ru": {"reviews": "Разбор сделок", "alerts": "Сигналы дисциплины"},
+    "en": {"reviews": "Trade reviews", "alerts": "Discipline alerts", "brief": "Morning brief"},
+    "ru": {
+        "reviews": "Разбор сделок",
+        "alerts": "Сигналы дисциплины",
+        "brief": "Утренний брифинг",
+    },
 }
 
 _TEXTS = {

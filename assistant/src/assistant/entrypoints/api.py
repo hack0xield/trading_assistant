@@ -29,6 +29,7 @@ from assistant.adapters.backtester import BacktesterClient, reachable
 from assistant.adapters.model_anthropic import AnthropicModel
 from assistant.adapters.model_openrouter import OpenRouterModel
 from assistant.adapters.store import Store, StoreError
+from assistant.app.briefs import run_briefs
 from assistant.app.chat import ChatError, ChatService
 from assistant.app.events import EventFeed
 from assistant.app.ports import Backtester, Model
@@ -220,6 +221,20 @@ class ChatApp(StaticFiles):
         return response
 
 
+async def send_briefs(
+    store: Store, backtester: Backtester, chats: ChatService, now: Now, every: float
+) -> None:
+    """Adds the due morning briefs and sends them, at once and then every `every` seconds
+    (`A3-morning-brief` AC-5, AC-7)."""
+    while True:
+        try:
+            await run_briefs(store, backtester, now())
+            chats.review_due()
+        except Exception:  # the next round tries again
+            log.exception("briefs not sent")
+        await asyncio.sleep(every)
+
+
 def create_app(
     *,
     db_path: Path | str | None = None,
@@ -245,6 +260,7 @@ def create_app(
     budget_default: Decimal | None = None,
     make_accounts: MakeAccountSource | None = None,
     accounts_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    brief_every: float = 30.0,
 ) -> FastAPI:
     """The app; each setting left out comes from its env var or its file. Exits 1 when the store
     cannot be opened, so the restart policy starts the service again (A0-skeleton AC-8), and,
@@ -309,6 +325,7 @@ def create_app(
             tasks = [
                 asyncio.create_task(relay_notices(chats, notice_every)),
                 asyncio.create_task(feed.run()),
+                asyncio.create_task(send_briefs(store, client, chats, now, brief_every)),
                 asyncio.create_task(
                     fetch_daily(store, make_calendar or build_source, env, now, calendar_sleep)
                 ),

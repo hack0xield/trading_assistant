@@ -36,6 +36,7 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Any, Literal
 
+from assistant.app.briefs import drop_late_brief
 from assistant.app.guard import check_guard
 from assistant.app.marks import awaits_report_back, job_ended, marks_tool
 from assistant.app.ports import (
@@ -370,7 +371,8 @@ def _wake_turn(part: WakePart) -> list[dict[str, Any]]:
 
 def _review_turn(part: ReviewPart) -> list[dict[str, Any]]:
     """The user turn that starts a review, the same bytes in every later request: the fact
-    bundle, as data (`A2-discipline` AC-30, spec 9.1). A warning's has its own tag."""
+    bundle, as data (`A2-discipline` AC-30, spec 9.1). A warning's and a morning brief's have
+    their own tags."""
     tag = part.get("kind", "review")
     return [{"type": "text", "text": f"<{tag}>{_unclosing(_dumps(part['bundle']))}</{tag}>"}]
 
@@ -746,7 +748,7 @@ class ChatService:
 
     def review_due(self) -> None:
         """Checks the batches and the account states polls stored, then sends each checked
-        batch, oldest first: a notice, a review or warning reply, or nothing. A chat with a
+        batch, oldest first: a notice, a review, warning or brief reply, or nothing. A chat with a
         reply being written is left for that reply's end (AC-32). Budgets do not stop it
         (AC-36)."""
         if self._closing:
@@ -803,6 +805,9 @@ class ChatService:
         if kind == "warning":
             part["kind"] = "warning"
             purpose = Purpose.WARNING
+        elif kind == "brief":
+            part["kind"] = "brief"
+            purpose = Purpose.BRIEF
         message = self._reply_message(chat_id, now, [part])
         if not self.store.send_review(trader_id, batch.id, message, new_chat):
             return
@@ -840,15 +845,27 @@ class ChatService:
                 if after is not before and after["type"] == "code":
                     self._log_run(trader_id, message.chat_id, after, None)
             cut = replace(message, parts=parts, status="interrupted")
-            notice = self._failed_review(trader_id, cut, self.clock())
+            late = self._late_brief(trader_id, cut)
+            notice = None if late else self._failed_review(trader_id, cut, self.clock())
             if notice is None:
                 self.store.update_message(trader_id, cut)
             else:
                 self.store.end_reply_with_notice(trader_id, cut, notice)
+        for batch in self.store.review_batches("checked"):
+            if batch.kind == "brief":  # one due and never sent (`A3-morning-brief` AC-8)
+                drop_late_brief(self.store, batch.trader_id, batch.id, self.clock())
         for call_id, entry in self.store.open_calls():
             self.store.close_call(call_id, replace(entry, complete=False))
         # Report-backs held for a reply the restart cut off, or not yet added when it came
         deliver(self.store, self.store.held_jobs(), self.clock(), self.new_id)
+
+    def _late_brief(self, trader_id: str, cut: Message) -> bool:
+        """Whether the cut reply is a brief with no text, too late for its notice
+        (`A3-morning-brief` AC-8, AC-22); it is then recorded as skipped."""
+        part = review_of(cut.parts)
+        if part is None or part.get("kind") != "brief" or not review_failed(cut.parts, cut.status):
+            return False
+        return drop_late_brief(self.store, trader_id, part["batch_id"], self.clock())
 
     async def wait(self, reply_id: str) -> None:
         """Until the reply's task has ended."""

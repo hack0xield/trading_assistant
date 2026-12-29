@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from assistant.domain.accounts import AccountState, ClosedTrade, LinkedAccount
+from assistant.domain.briefs import BriefRun, RunFigures, RunsPart, brief_bundle
+from assistant.domain.calendar import CalendarEvent, CalendarState
 from assistant.domain.challenge import ChallengeRules, limits, warning_bundle
 from assistant.domain.discipline import Flag, StoredTrade
 from assistant.domain.evals import Checks, Conversation, ConversationError, Turn, parse_conversation
@@ -291,6 +293,63 @@ def test_cg_ac36_a_wrong_warning_turn_is_refused(turn: dict[str, Any], what: str
 
 def _read(name: str) -> Conversation:
     return parse_conversation(name, (EVALS / f"{name}.json").read_text(encoding="utf-8"))
+
+
+LINK = "http://localhost:8000/runs/01JR0000000000000000000013?lang=en"
+
+
+def _made_brief() -> dict[str, Any]:
+    """The service's own bundle of one high-impact event and one running live run."""
+    send_at = datetime(2026, 12, 29, 8, 0, tzinfo=UTC)
+    event = CalendarEvent(
+        day=date(2026, 12, 29),
+        at=datetime(2026, 12, 29, 15, 0, tzinfo=UTC),
+        mark=None,
+        currency="USD",
+        impact="high",
+        title="CB Consumer Confidence",
+        forecast="91.0",
+        previous="88.7",
+    )
+    state = CalendarState(
+        datetime(2026, 12, 29, 4, 0, tzinfo=UTC),
+        datetime(2027, 1, 11, 0, 0, tzinfo=UTC),
+        datetime(2026, 12, 28, 0, 0, tzinfo=UTC),
+    )
+    figures = RunFigures(trades=2, net_usd=35.5, signals=3, orders_rejected=0, outages=0)
+    run = BriefRun(
+        "01JR0000000000000000000013",
+        "sample_ma_cross/eurusd_h1",
+        "EURUSD",
+        "live",
+        "running",
+        LINK,
+        figures,
+    )
+    runs = RunsPart(datetime(2026, 12, 28, 8, 0, tzinfo=UTC), True, (run,))
+    return brief_bundle(date(2026, 12, 29), send_at, "UTC", [event], state, runs)
+
+
+def test_mb_ac31_the_eval_is_one_brief_with_a_high_impact_event_and_a_running_live_run() -> None:
+    conversation = _read("13_morning_brief")
+    [turn] = conversation.turns
+
+    assert conversation.profile == Profile("en", "soft", "short", "UTC", None)
+    assert turn.brief == _made_brief()
+    assert turn.checks == Checks(contains=("CB Consumer Confidence", LINK, "demo"))
+
+
+@pytest.mark.parametrize(
+    ("turn", "what"),
+    [
+        ({"message": "Hi", "brief": {}}, 'turn 1: both "message" and "brief"'),
+        ({"brief": "x"}, "turn 1 brief"),
+        ({"brief": {"date": "2026-12-29", "calendar": {}, "runs": {}}}, "turn 1 brief"),
+    ],
+)
+def test_mb_ac10_a_wrong_brief_turn_is_refused(turn: dict[str, Any], what: str) -> None:
+    with pytest.raises(ConversationError, match=what):
+        parse_conversation("x", json.dumps(_file(turns=[turn])))
 
 
 def test_cg_ac36_the_eval_is_one_daily_warning_at_90_with_the_keys_of_a_warning_bundle() -> None:

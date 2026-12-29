@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -112,12 +113,16 @@ def test_the_rest_reads_ask_the_v1_paths() -> None:
         backtester = rest(answer)
         assert await backtester.job("J/1") == {"ok": True}
         await backtester.run_summary("R1")
+        await backtester.run_summary("R1", datetime(2026, 3, 9, 8, 0, 5, 600, tzinfo=UTC))
+        await backtester.list_runs({"running": "true", "limit": "200"})
         await backtester.events(7, 200)
 
     asyncio.run(read())
     assert asked == [
         "/api/v1/jobs/J%2F1",
         "/api/v1/runs/R1/summary",
+        "/api/v1/runs/R1/summary?since=2026-03-09T08%3A00%3A05Z",
+        "/api/v1/runs?running=true&limit=200",
         "/api/v1/events?after=7&limit=200",
     ]
 

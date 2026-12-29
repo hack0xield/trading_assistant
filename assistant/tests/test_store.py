@@ -205,7 +205,7 @@ def test_a_reopened_store_keeps_the_calendar_events_and_state(path: Path) -> Non
     store = Store.open(path)
 
     assert store.calendar_events(SUNDAY, SUNDAY + WEEK) == events
-    assert store.calendar_state() == CalendarState(NOW, SUNDAY + WEEK)
+    assert store.calendar_state() == CalendarState(NOW, SUNDAY + WEEK, SUNDAY)
 
 
 def test_a_calendar_replace_covers_only_the_fetched_weeks(path: Path) -> None:

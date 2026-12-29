@@ -54,9 +54,15 @@ from assistant.domain.chats import Message
 from assistant.domain.discipline import RULES, Flag, Setting, StoredTrade
 from assistant.domain.marks import Mark, MarkJob
 from assistant.domain.passwords import SALT_BYTES, Scrypt
-from assistant.domain.traders import DEFAULT_PROFILE, ModelChoice, Profile
+from assistant.domain.traders import (
+    BRIEF_OFF,
+    DEFAULT_PROFILE,
+    ISOLATION_TRADERS,
+    ModelChoice,
+    Profile,
+)
 
-TRADERS = ("isolation-a", "isolation-b")
+TRADERS = ISOLATION_TRADERS
 CHAT_ROUTES = (
     ("GET", "/api/chats"),
     ("POST", "/api/chats"),
@@ -222,7 +228,11 @@ def _try_profile(client: httpx.Client, store: Store, caller: str, other: str) ->
         if _answer(client, "GET", path, caller, other) != _profile_json(own):
             raise IsolationError(f"GET {path} as {caller} did not return the caller's own profile")
     with _named(f"PUT {path} as {caller}"):
-        saved = replace(own, instructions=f"isolation check change by {caller}: {_new_id()}")
+        saved = replace(
+            own,
+            instructions=f"isolation check change by {caller}: {_new_id()}",
+            brief_time="06:30" if theirs is None or theirs.brief_time != "06:30" else "06:45",
+        )
         answer = _answer(client, "PUT", path, caller, other, _profile_json(saved))
         if store.profile(other) != theirs:
             raise IsolationError(f"PUT {path} as {caller} changed the other trader's profile")
@@ -413,7 +423,8 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
     prepared = [_prepare(store, passwords, trader_id) for trader_id in TRADERS]
     for trader_id in TRADERS:
         text = f"isolation check profile of {trader_id}"
-        profile = replace(DEFAULT_PROFILE, instructions=text)
+        # No morning brief for a test trader, which would cost a model call each day
+        profile = replace(DEFAULT_PROFILE, instructions=text, brief_time=BRIEF_OFF)
         store.set_profile(trader_id, profile, datetime.now(UTC))
     targets = [target for target, _ in prepared]
     clients = [
@@ -447,6 +458,10 @@ def check_isolation(store: Store, passwords: Scrypt, url: str, origin: str) -> N
     finally:
         for client in clients:
             client.close()
+        for trader_id in TRADERS:
+            left = store.profile(trader_id)
+            if left is not None:
+                store.set_profile(trader_id, replace(left, brief_time=BRIEF_OFF), datetime.now(UTC))
         for target in targets:
             store.update_message(target.trader_id, replace(target.reply, status="stopped"))
             store.end_mark(target.trader_id, target.mark_id, "cancelled", datetime.now(UTC))

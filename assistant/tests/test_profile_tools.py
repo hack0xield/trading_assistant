@@ -66,7 +66,7 @@ def call(
     return result, error, model
 
 
-def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Store) -> None:
+def test_st_ac16_mb_ac27_a_chat_request_offers_get_profile_and_update_profile(store: Store) -> None:
     model = ScriptedModel(answer("Hi"))
 
     asyncio.run(reply(service(store, model), "Hello"))
@@ -83,11 +83,12 @@ def test_st_ac16_a_chat_request_offers_get_profile_and_update_profile(store: Sto
         "update_discipline_rules",
         "get_challenge",  # `A2-challenge-guard` AC-28
         "set_challenge_rules",
+        "get_calendar",  # `A3-morning-brief` AC-27
         "code_execution",
     ]
 
 
-def test_st_ac17_get_profile_gives_the_traders_four_fields_and_no_instructions(
+def test_st_ac17_mb_ac3_get_profile_gives_the_traders_fields_and_no_instructions(
     store: Store,
 ) -> None:
     save_profile(store, "ann", KYIV, NOW)
@@ -101,6 +102,7 @@ def test_st_ac17_get_profile_gives_the_traders_four_fields_and_no_instructions(
         "tone": "strict",
         "detail": "detailed",
         "time_zone": "Europe/Kyiv",
+        "brief_time": "08:00",
     }
 
 
@@ -115,6 +117,7 @@ def test_st_ac18_update_profile_stores_the_values_for_the_session_trader(store: 
         "tone": "strict",
         "detail": "short",
         "time_zone": "Europe/Kyiv",
+        "brief_time": "08:00",
     }
     assert read_profile(store, "ann") == Profile(
         "en", "strict", "short", "Europe/Kyiv", "Start with the drawdown."
@@ -138,6 +141,27 @@ def test_st_ac18_a_value_not_allowed_stores_nothing_and_names_the_field(
 
     assert error
     assert named in result["error"]
+    assert store.profile("ann") is None
+
+
+@pytest.mark.parametrize("value", ["00:00", "23:59", "off"])
+def test_mb_ac2_update_profile_stores_a_brief_time(store: Store, value: str) -> None:
+    result, error, _ = call(store, "update_profile", {"brief_time": value})
+
+    assert not error
+    assert result["brief_time"] == value
+    assert read_profile(store, "ann").brief_time == value
+    assert read_profile(store, "bob") == DEFAULT_PROFILE
+
+
+@pytest.mark.parametrize("value", ["24:00", "08:60", "8:00", "08:00\n", "OFF", "", None, 800])
+def test_mb_ac2_a_bad_brief_time_stores_nothing_and_names_the_field(
+    store: Store, value: object
+) -> None:
+    result, error, _ = call(store, "update_profile", {"brief_time": value})
+
+    assert error
+    assert "brief_time" in result["error"]
     assert store.profile("ann") is None
 
 

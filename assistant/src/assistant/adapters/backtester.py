@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -14,6 +15,7 @@ from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
 
 from assistant.app.ports import BacktesterError, ToolAnswer
+from assistant.domain.calendar import utc_time
 
 PROBE_PATH = "/api/v1/strategy-types"  # a read that needs no MT5; never `/api/v1/health`
 PROBE_TIMEOUT = 2.0  # seconds for the whole request (A0-skeleton AC-7)
@@ -96,8 +98,12 @@ class BacktesterClient:
     async def job(self, job_id: str) -> dict[str, Any]:
         return await self._get(f"/api/v1/jobs/{_segment(job_id)}")
 
-    async def run_summary(self, run_id: str) -> dict[str, Any]:
-        return await self._get(f"/api/v1/runs/{_segment(run_id)}/summary")
+    async def list_runs(self, params: dict[str, str]) -> dict[str, Any]:
+        return await self._get("/api/v1/runs", params)
+
+    async def run_summary(self, run_id: str, since: datetime | None = None) -> dict[str, Any]:
+        params = None if since is None else {"since": utc_time(since)}
+        return await self._get(f"/api/v1/runs/{_segment(run_id)}/summary", params)
 
     async def events(self, after: int, limit: int) -> dict[str, Any]:
         return await self._get("/api/v1/events", {"after": after, "limit": limit})

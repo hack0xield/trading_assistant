@@ -173,6 +173,9 @@ def test_st_ac30_passes_after_trying_the_profile_and_model_choice_as_both(db: Pa
         for method, path in PROFILE_ROUTES:
             assert (trader, method, path) in service.seen
     assert service.model.requests == []
+    store = Store.open(db)
+    # `A3-morning-brief` AC-28: no test trader is left with a brief to be sent
+    assert [store.profile(trader).brief_time for trader in TRADERS] == ["off", "off"]
 
 
 @pytest.mark.slow

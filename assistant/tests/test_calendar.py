@@ -1,5 +1,7 @@
 """The calendar types and fetch rules (A0-calendar AC-5 to AC-9, AC-11, AC-12, AC-25)."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -7,6 +9,7 @@ import pytest
 
 from assistant.adapters.store import Store
 from assistant.app.calendar import CalendarError, fetch_calendar, next_fetch
+from assistant.app.ports import CalendarState
 from assistant.domain.calendar import CalendarEvent, SourceWeek, source_event
 
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
@@ -99,6 +102,22 @@ def test_an_event_with_neither_a_time_nor_a_mark_is_refused() -> None:
         event(at=None)
 
 
+def test_mb_ac25_a_state_made_before_the_range_start_was_kept_has_none(tmp_path: Path) -> None:
+    path = tmp_path / "old.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE calendar_state (id INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, "
+            "covered_until TEXT NOT NULL)"
+        )
+        db.execute("INSERT INTO calendar_state VALUES (1, ?, ?)", (NOW.isoformat(),) * 2)
+
+    store = Store.open(path)
+
+    assert store.calendar_state() == CalendarState(NOW, NOW, None)
+    fetch_calendar(week(event()), None, store, NOW + HOUR)
+    assert store.calendar_state() == CalendarState(NOW + HOUR, END, START)
+
+
 def test_a_fetch_stores_both_weeks_and_records_its_time_and_range(store: Store) -> None:
     later = event(day=date(2026, 12, 30), at=datetime(2026, 12, 30, 15, tzinfo=UTC), title="GDP")
 
@@ -109,6 +128,7 @@ def test_a_fetch_stores_both_weeks_and_records_its_time_and_range(store: Store) 
     assert stored(store) == ["CPI", "GDP"]
     state = store.calendar_state()
     assert (state.fetched, state.covered_until) == (NOW, END + timedelta(days=7))
+    assert state.covered_from == START
 
 
 @pytest.mark.parametrize(

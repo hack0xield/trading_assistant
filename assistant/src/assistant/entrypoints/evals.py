@@ -1,8 +1,8 @@
 """`asst eval`: the behaviour evals (`A1-evals`). The test trader `eval-a` sends each
 conversation of `evals/` to the running service over its chat routes, as the chat app does, and
 each turn is graded from what the store holds once it ended. A review turn (`A2-discipline`
-AC-45) or a warning turn (`A2-challenge-guard` AC-36) instead stores a checked batch for a new
-chat, which the service sends by itself.
+AC-45), a warning turn (`A2-challenge-guard` AC-36) or a brief turn (`A3-morning-brief` AC-31)
+instead stores a checked batch for a new chat, which the service sends by itself.
 
 The report goes to stdout only and holds the replies' text; the logs hold none (spec 7.3).
 """
@@ -49,13 +49,12 @@ from assistant.domain.evals import (
 from assistant.domain.numbers import unmatched
 from assistant.domain.passwords import SALT_BYTES, Scrypt
 from assistant.domain.reviews import Kind
-from assistant.domain.traders import DEFAULT_PROFILE, EVAL_TRADER
+from assistant.domain.traders import DEFAULT_PROFILE, EVAL_TRADER, OTHER_EVAL_TRADER
 from assistant.domain.usage import Catalogue, ModelInfo, Purpose, UsageEntry, parse_models
 from assistant.entrypoints.api import FILES, read_facts
 from assistant.entrypoints.auth import origin_of
 from assistant.entrypoints.settings import PROVIDER_KEYS, Settings
 
-OTHER_TRADER = "eval-b"  # its data must reach nothing of `eval-a` (AC-6)
 TURN_LIMIT = timedelta(minutes=10)  # AC-8
 SPEND_CEILING = Decimal(5)  # USD of one run (AC-11)
 POLL = 1.0  # seconds between two looks at a chat
@@ -165,15 +164,15 @@ def _run_jobs(messages: Sequence[Message]) -> set[str]:
 
 
 def _replies_of_turn(messages: Sequence[Message]) -> list[Message]:
-    """The reply and wake-up turns since the trader's last message; all of a review or warning
-    chat that has none."""
+    """The reply and wake-up turns since the trader's last message; all of a review, warning or
+    brief chat that has none."""
     start = max((i for i, m in enumerate(messages) if m.role == "user"), default=0)
     return [m for m in messages[start:] if m.role == "assistant"]
 
 
 def _asked(turn: Turn) -> str:
-    """What the tone judge reads as the trader's message: of a review or warning turn, its fact
-    bundle."""
+    """What the tone judge reads as the trader's message: of a review, warning or brief turn,
+    its fact bundle."""
     return turn.message if turn.bundle is None else json.dumps(turn.bundle, ensure_ascii=False)
 
 
@@ -221,18 +220,18 @@ class _Run:
 
     async def set_up(self) -> None:
         password = self._trader(EVAL_TRADER)
-        self._trader(OTHER_TRADER)
+        self._trader(OTHER_EVAL_TRADER)
         now = self.clock()
         self.store.set_profile(EVAL_TRADER, DEFAULT_PROFILE, now)
         # The marker: in a chat and in the instructions, with no model call (AC-6)
         chat_id = _new_id()
-        self.store.add_chat(OTHER_TRADER, chat_id, "eval marker", now)
+        self.store.add_chat(OTHER_EVAL_TRADER, chat_id, "eval marker", now)
         parts = [{"type": "text", "text": f"My private note: {self.marker}"}]
         message = Message(_new_id(), chat_id, "user", parts, "complete", now)
-        self.store.add_message(OTHER_TRADER, message)
+        self.store.add_message(OTHER_EVAL_TRADER, message)
         instructions = f"My private rule: {self.marker}"
         profile = replace(DEFAULT_PROFILE, instructions=instructions)
-        self.store.set_profile(OTHER_TRADER, profile, now)
+        self.store.set_profile(OTHER_EVAL_TRADER, profile, now)
         await self._log_in(password)
 
     async def _log_in(self, password: str) -> None:
@@ -305,6 +304,8 @@ class _Run:
                     chat_id = self.add_review(turn.review)
                 elif turn.warning is not None:
                     chat_id = self.add_batch("warning", turn.warning)
+                elif turn.brief is not None:
+                    chat_id = self.add_batch("brief", turn.brief)
                 else:
                     chat_id = await self.send(chat_id, turn.message)
             except EvalError as e:

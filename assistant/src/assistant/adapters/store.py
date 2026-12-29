@@ -48,7 +48,14 @@ from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, StoredTrade, Subject
 from assistant.domain.marks import Mark, MarkJob, MarkState
 from assistant.domain.reviews import ChatKind, Kind
-from assistant.domain.traders import ModelChoice, Profile, Session, Trader
+from assistant.domain.traders import (
+    DEFAULT_PROFILE,
+    TEST_TRADERS,
+    ModelChoice,
+    Profile,
+    Session,
+    Trader,
+)
 from assistant.domain.usage import Purpose, Tokens, UsageEntry
 
 log = logging.getLogger("assistant.store")
@@ -206,6 +213,11 @@ TABLES = (
         share TEXT NOT NULL, basis TEXT NOT NULL, used TEXT NOT NULL, floor TEXT NOT NULL,
         money_left TEXT NOT NULL, day_start TEXT, updated TEXT NOT NULL,
         raised_at TEXT NOT NULL)""",
+    # One morning brief per trader and date (`A3-morning-brief` AC-6): `sent` with the review
+    # batch that carries it, or `skipped`
+    """CREATE TABLE IF NOT EXISTS briefs (
+        trader_id TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, batch_id INTEGER,
+        send_at TEXT NOT NULL, PRIMARY KEY (trader_id, day))""",
     # The poller's own state, one row for the service, so no `trader_id`
     """CREATE TABLE IF NOT EXISTS account_poll (
         id INTEGER PRIMARY KEY, polled TEXT, error TEXT)""",
@@ -218,6 +230,9 @@ ADDED_COLUMNS = (
     ("account_trades", "batch", "INTEGER"),
     ("account_positions", "batch", "INTEGER"),
     ("account_states", "guard", "TEXT"),  # `pending`, then `checked`; NULL: nothing to check
+    ("profiles", "brief_time", "TEXT"),  # NULL: the default
+    ("profiles", "brief_set_at", "TEXT"),  # when the trader last changed it
+    ("calendar_state", "covered_from", "TEXT"),  # NULL until the next fetch
 )
 
 USAGE_COLUMNS = (
@@ -763,6 +778,10 @@ class Store:
         rows = self._read("SELECT id, user_profile_id FROM traders WHERE id = ?", (trader_id,))
         return Trader(rows[0]["id"], rows[0]["user_profile_id"]) if rows else None
 
+    def trader_created(self, trader_id: str) -> datetime | None:
+        rows = self._read("SELECT created_at FROM traders WHERE id = ?", (trader_id,))
+        return datetime.fromisoformat(rows[0]["created_at"]) if rows else None
+
     def password_hash(self, trader_id: str) -> str | None:
         rows = self._read("SELECT password_hash FROM traders WHERE id = ?", (trader_id,))
         return rows[0]["password_hash"] if rows else None
@@ -816,17 +835,25 @@ class Store:
 
     def profile(self, trader_id: str) -> Profile | None:
         rows = self._read(
-            "SELECT language, tone, detail, time_zone, instructions FROM profiles "
-            "WHERE trader_id = ?",
-            (trader_id,),
+            "SELECT language, tone, detail, time_zone, instructions, "
+            "COALESCE(brief_time, ?) AS brief_time FROM profiles WHERE trader_id = ?",
+            (DEFAULT_PROFILE.brief_time, trader_id),
         )
         return Profile(**rows[0]) if rows else None
 
     def set_profile(self, trader_id: str, profile: Profile, now: datetime) -> None:
+        """`brief_set_at` moves to `now` only when the brief time differs from the stored one,
+        or from the default where none is stored (`A3-morning-brief` AC-9)."""
+        default = DEFAULT_PROFILE.brief_time
         self._write(
-            "INSERT OR REPLACE INTO profiles "
-            "(trader_id, language, tone, detail, time_zone, instructions, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO profiles (trader_id, language, tone, detail, time_zone, instructions, "
+            "updated_at, brief_time, brief_set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (trader_id) DO UPDATE SET language = excluded.language, "
+            "tone = excluded.tone, detail = excluded.detail, time_zone = excluded.time_zone, "
+            "instructions = excluded.instructions, updated_at = excluded.updated_at, "
+            "brief_time = excluded.brief_time, brief_set_at = CASE "
+            "WHEN COALESCE(profiles.brief_time, ?) = excluded.brief_time "
+            "THEN profiles.brief_set_at ELSE excluded.updated_at END",
             (
                 trader_id,
                 profile.language,
@@ -835,8 +862,83 @@ class Store:
                 profile.time_zone,
                 profile.instructions,
                 _text(now),
+                profile.brief_time,
+                None if profile.brief_time == default else _text(now),
+                default,
             ),
         )
+
+    def brief_set_at(self, trader_id: str) -> datetime | None:
+        rows = self._read("SELECT brief_set_at FROM profiles WHERE trader_id = ?", (trader_id,))
+        at = rows[0]["brief_set_at"] if rows else None
+        return datetime.fromisoformat(at) if at else None
+
+    # The morning briefs (`A3-morning-brief`)
+
+    def brief_traders(self) -> list[str]:
+        rows = self._read("SELECT id FROM traders ORDER BY id", ())
+        return [row["id"] for row in rows if row["id"] not in TEST_TRADERS]
+
+    def briefs_done(self, trader_id: str) -> set[date]:
+        rows = self._read("SELECT day FROM briefs WHERE trader_id = ?", (trader_id,))
+        return {date.fromisoformat(row["day"]) for row in rows}
+
+    def last_brief_send(self, trader_id: str) -> datetime | None:
+        rows = self._read(
+            "SELECT MAX(send_at) AS at FROM briefs WHERE trader_id = ? AND state = 'sent'",
+            (trader_id,),
+        )
+        return _moment(rows[0]["at"])
+
+    def add_brief(
+        self, trader_id: str, day: date, send_at: datetime, bundle: dict[str, Any]
+    ) -> int | None:
+        with self._transaction() as db:
+            taken = db.execute(
+                "INSERT OR IGNORE INTO briefs (trader_id, day, state, send_at) "
+                "VALUES (?, ?, 'sent', ?)",
+                (trader_id, day.isoformat(), _text(send_at)),
+            )
+            if not taken.rowcount:
+                return None
+            batch_id = db.execute(
+                "INSERT INTO review_batches (trader_id, account_id, state, kind, bundle, "
+                "created_at) VALUES (?, '', 'checked', 'brief', ?, ?)",
+                (trader_id, _json(bundle), _text(send_at)),
+            ).lastrowid
+            db.execute(
+                "UPDATE briefs SET batch_id = ? WHERE trader_id = ? AND day = ?",
+                (batch_id, trader_id, day.isoformat()),
+            )
+        return batch_id
+
+    def skip_brief(self, trader_id: str, day: date, now: datetime) -> bool:
+        return self._write(
+            "INSERT OR IGNORE INTO briefs (trader_id, day, state, send_at) "
+            "VALUES (?, ?, 'skipped', ?)",
+            (trader_id, day.isoformat(), _text(now)),
+        )
+
+    def brief_of(self, trader_id: str, batch_id: int) -> tuple[date, datetime] | None:
+        rows = self._read(
+            "SELECT day, send_at FROM briefs WHERE trader_id = ? AND batch_id = ?",
+            (trader_id, batch_id),
+        )
+        if not rows:
+            return None
+        return date.fromisoformat(rows[0]["day"]), datetime.fromisoformat(rows[0]["send_at"])
+
+    def drop_brief(self, trader_id: str, batch_id: int) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE review_batches SET state = 'sent' "
+                "WHERE trader_id = ? AND id = ? AND state = 'checked'",
+                (trader_id, batch_id),
+            )
+            db.execute(
+                "UPDATE briefs SET state = 'skipped' WHERE trader_id = ? AND batch_id = ?",
+                (trader_id, batch_id),
+            )
 
     def model_choice(self, trader_id: str) -> ModelChoice | None:
         rows = self._read(
@@ -1232,9 +1334,9 @@ class Store:
                 ],
             )
             db.execute(
-                "INSERT OR REPLACE INTO calendar_state (id, fetched_at, covered_until) "
-                "VALUES (1, ?, ?)",
-                (_text(fetched_at), _text(weeks[-1].end)),
+                "INSERT OR REPLACE INTO calendar_state "
+                "(id, fetched_at, covered_until, covered_from) VALUES (1, ?, ?, ?)",
+                (_text(fetched_at), _text(weeks[-1].end), _text(weeks[0].start)),
             )
 
     def calendar_events(self, since: datetime, until: datetime) -> list[CalendarEvent]:
@@ -1257,12 +1359,15 @@ class Store:
         return sorted((_event(row) for row in rows), key=place)
 
     def calendar_state(self) -> CalendarState:
-        rows = self._read("SELECT fetched_at, covered_until FROM calendar_state", ())
+        rows = self._read("SELECT * FROM calendar_state", ())
         if not rows:
             return CalendarState(None, None)
         return CalendarState(
             datetime.fromisoformat(rows[0]["fetched_at"]),
             datetime.fromisoformat(rows[0]["covered_until"]),
+            None
+            if rows[0]["covered_from"] is None
+            else datetime.fromisoformat(rows[0]["covered_from"]),
         )
 
     # Trading accounts (`A2-accounts`)

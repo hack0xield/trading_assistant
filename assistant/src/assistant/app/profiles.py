@@ -16,6 +16,8 @@ from zoneinfo import available_timezones
 
 from assistant.app.ports import Store
 from assistant.domain.traders import (
+    BRIEF_OFF,
+    BRIEF_TIME,
     DEFAULT_PROFILE,
     DETAILS,
     LANGUAGES,
@@ -29,7 +31,7 @@ from assistant.domain.usage import Catalogue
 log = logging.getLogger("assistant.profiles")
 
 # What `update_profile` may change: never the instructions (AC-19)
-UPDATABLE = ("language", "tone", "detail", "time_zone")
+UPDATABLE = ("language", "tone", "detail", "time_zone", "brief_time")
 
 
 class ProfileError(Exception):
@@ -105,6 +107,9 @@ def _check(profile: Profile) -> None:
         value = getattr(profile, field)
         if not isinstance(value, str) or value not in allowed:
             raise ProfileError("invalid", field)
+    brief = profile.brief_time
+    if not isinstance(brief, str) or (brief != BRIEF_OFF and not BRIEF_TIME.fullmatch(brief)):
+        raise ProfileError("invalid", "brief_time")
 
 
 def _store(

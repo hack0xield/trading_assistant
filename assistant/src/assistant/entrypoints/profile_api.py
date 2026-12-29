@@ -58,6 +58,7 @@ class ProfileBody(BaseModel):
     detail: str
     time_zone: str
     instructions: str
+    brief_time: str
 
 
 class ModelChoiceBody(BaseModel):
