@@ -4,13 +4,15 @@
 account (AC-17), and flags only the ones marked `reviewed`. Trade, position and transfer times
 are broker times as stored, naive, or aware times; `DayClock` brings them to one frame and
 counts days (AC-4). A stop loss or take profit of `Decimal(0)` is none; `None` is not provided
-(AC-5, constraint of `A2-accounts` AC-22)."""
+(AC-5, constraint of `A2-accounts` AC-22). Myfxbook's 0 on a closed trade is not taken as
+none: `with_seen_stops` first gives each closed trade the values the rules take
+(A2-closed-trade-values AC-1–AC-4)."""
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, tzinfo
 from decimal import Decimal
 from typing import Literal
@@ -18,7 +20,10 @@ from typing import Literal
 from assistant.domain.accounts import ClosedTrade, Position, Side, Transfer
 
 Severity = Literal["severe", "minor"]
-NONE = Decimal(0)  # a stop loss or take profit Myfxbook gave as 0
+NONE = Decimal(0)  # no stop loss or take profit
+# Myfxbook's closed-trade profit already holds the commission, as it holds the swap (guide
+# `account-source` 4.3, Commission item; A2-closed-trade-values AC-7, AC-14, AC-15)
+PROFIT_HAS_COMMISSION: bool = True
 
 
 @dataclass(frozen=True)
@@ -137,7 +142,10 @@ class StoredPosition:
     """An open position of the stored states, with the update times of the first and last
     state that show it; `reviewed`: newly seen in a poll after this feature (AC-17); `later`:
     first seen by a later batch, not yet checked (as `StoredTrade.later`); `nth`: how many
-    equal positions (same match key) its states list before it, so equal ones stay apart."""
+    equal positions (same match key) its states list before it, so equal ones stay apart;
+    `last`: the position as the last state that shows it gave it, `None` when as `position`;
+    a stop loss or take profit there is not provided where equal positions leave it unknown
+    (`last_stops`)."""
 
     position: Position
     first_seen: datetime
@@ -145,6 +153,11 @@ class StoredPosition:
     reviewed: bool = False
     later: bool = False
     nth: int = 0
+    last: Position | None = None
+
+    @property
+    def last_shown(self) -> Position:
+        return self.position if self.last is None else self.last
 
     @property
     def key(self) -> Key:
@@ -185,6 +198,80 @@ class AccountHistory:
     positions: tuple[StoredPosition, ...]
     transfers: tuple[Transfer, ...]
     balance: Decimal | None
+
+
+_STOPS = ("stop_loss", "take_profit")
+_EPOCH = datetime.min  # a seen time where only the match key is wanted
+
+
+def seen_stops(
+    trades: Sequence[ClosedTrade], positions: Sequence[StoredPosition]
+) -> list[ClosedTrade]:
+    """Every stored closed trade of one account, in order, with its stop loss and take profit
+    as the rules take them (A2-closed-trade-values AC-1–AC-4, each value on its own): a value
+    other than 0 stays, as does one not provided; for a 0, the value its open position (matched
+    by AC-11) last showed, or not provided when no position matches it or equal positions of
+    its key were last seen with different values (spec 6.5)."""
+    stored = [StoredTrade(t) for t in trades]
+    own = {
+        id(trade): position
+        for position, trade in zip(positions, _closes(stored, positions), strict=True)
+        if trade is not None
+    }
+    shown: dict[Key, dict[str, set[Decimal | None]]] = {}
+    for position in positions:
+        values = shown.setdefault(position.key, {name: set() for name in _STOPS})
+        for name in _STOPS:
+            values[name].add(getattr(position.last_shown, name))
+    found: list[ClosedTrade] = []
+    for trade in stored:
+        changes: dict[str, Decimal | None] = {}
+        for name in _STOPS:
+            if getattr(trade.trade, name) != NONE:
+                continue
+            position = own.get(id(trade))
+            if position is None or len(shown[trade.key][name]) > 1:
+                changes[name] = None
+            else:
+                changes[name] = getattr(position.last_shown, name)
+        found.append(replace(trade.trade, **changes) if changes else trade.trade)
+    return found
+
+
+def last_stops(
+    states: Sequence[Sequence[Position]],
+) -> dict[Key, dict[str, Decimal | None]]:
+    """Of each match key, the stop loss and take profit its open positions were last seen with,
+    out of the positions of every stored state, oldest first (A2-closed-trade-values AC-2): a
+    position was last seen in a state after which its key is listed fewer times. Which of equal
+    positions left there can't be told, so a value is not provided where such states list the
+    key with different ones, also when one closed before the other (AC-4, spec 6.5, D-1)."""
+    counts = [Counter(StoredPosition(p, _EPOCH, _EPOCH).key for p in state) for state in states]
+    seen: dict[Key, dict[str, set[Decimal | None]]] = {}
+    for i, state in enumerate(states):
+        after = counts[i + 1] if i + 1 < len(states) else Counter()
+        for position in state:
+            key = StoredPosition(position, _EPOCH, _EPOCH).key
+            if counts[i][key] > after[key]:
+                values = seen.setdefault(key, {name: set() for name in _STOPS})
+                for name in _STOPS:
+                    values[name].add(getattr(position, name))
+    return {
+        key: {name: next(iter(v)) if len(v) == 1 else None for name, v in values.items()}
+        for key, values in seen.items()
+    }
+
+
+def with_seen_stops(history: AccountHistory) -> AccountHistory:
+    """The same history with each closed trade's stop loss and take profit by `seen_stops`."""
+    trades = seen_stops([t.trade for t in history.trades], history.positions)
+    return replace(
+        history,
+        trades=tuple(
+            replace(stored, trade=trade)
+            for stored, trade in zip(history.trades, trades, strict=True)
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -322,10 +409,21 @@ def balance_at(
 
 
 def net_result(trade: ClosedTrade) -> Decimal | None:
-    """Profit plus commission plus swap (AC-1); `None` when one is not provided."""
-    if trade.profit is None or trade.commission is None or trade.swap is None:
+    """Profit plus commission, or the profit alone when it holds the commission; never the
+    swap, which the profit holds (A2-closed-trade-values AC-7, D-3). `None` when a value it
+    uses is not provided."""
+    if trade.profit is None:
         return None
-    return trade.profit + trade.commission + trade.swap
+    if PROFIT_HAS_COMMISSION:
+        return trade.profit
+    if trade.commission is None:
+        return None
+    return trade.profit + trade.commission
+
+
+def _result_fields() -> tuple[str, ...]:
+    """The values `net_result` uses."""
+    return ("profit",) if PROFIT_HAS_COMMISSION else ("profit", "commission")
 
 
 def _losing(trade: ClosedTrade) -> bool:
@@ -342,7 +440,7 @@ def _losing_or_unknown(trade: ClosedTrade) -> bool:
 
 def _result_lacking(trade: StoredTrade) -> str:
     """The values of a trade's net result not provided (AC-1)."""
-    return _lacking(trade.trade, "profit", "commission", "swap") or ""
+    return _lacking(trade.trade, *_result_fields()) or ""
 
 
 _LABELS = {
@@ -461,9 +559,16 @@ class _Facts:
             on_losing_side = t.stop_loss > t.open_price
         if not on_losing_side:
             return NONE, None
-        if (missing := _lacking(t, "close_price", "profit", "opened")) is not None:
+        # the money of the price move: the profit without the swap, and without the commission
+        # when the profit holds it (A2-closed-trade-values AC-8, spec 6.7)
+        costs = ("swap", "commission") if PROFIT_HAS_COMMISSION else ("swap",)
+        if (missing := _lacking(t, "close_price", "profit", *costs, "opened")) is not None:
             return None, missing
-        assert t.close_price is not None and t.profit is not None
+        assert t.close_price is not None and t.profit is not None and t.swap is not None
+        move = t.profit - t.swap
+        if PROFIT_HAS_COMMISSION:
+            assert t.commission is not None
+            move -= t.commission
         if t.close_price == t.open_price:
             return None, "close price equals open price"
         opened = self.opened(trade)
@@ -471,7 +576,7 @@ class _Facts:
         balance = self.balance(opened)
         if balance is None or balance <= 0:
             return None, "balance"
-        per_unit = abs(t.profit / (t.close_price - t.open_price))
+        per_unit = abs(move / (t.close_price - t.open_price))
         return abs(t.open_price - t.stop_loss) * per_unit / balance * 100, None
 
 
@@ -484,7 +589,9 @@ def _minutes(later: datetime, earlier: datetime) -> Decimal:
 
 
 def _no_stop_loss(facts: _Facts, threshold: Decimal) -> Iterator[Found]:
-    """AC-6: a stop loss given as 0, also one removed before close (spec 6.2)."""
+    """AC-6: a stop loss of none; a closed trade's as `with_seen_stops` gives it, so one
+    removed after the last state that showed its position is not seen
+    (A2-closed-trade-values 6.3)."""
     for subject in facts.reviewed():
         record = subject.trade if isinstance(subject, StoredTrade) else subject.position
         if record.stop_loss is None:

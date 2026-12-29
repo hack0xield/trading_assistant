@@ -18,7 +18,13 @@ from fakes import Gate, ScriptedModel
 from assistant.adapters.store import Store
 from assistant.app.chat import ChatService
 from assistant.app.ports import ModelFailed, TextDelta, TurnEnd, Usage
-from assistant.domain.accounts import AccountRead, AccountState, ClosedTrade, SourceAccount
+from assistant.domain.accounts import (
+    AccountRead,
+    AccountState,
+    ClosedTrade,
+    Position,
+    SourceAccount,
+)
 from assistant.domain.challenge import merge
 from assistant.domain.chats import Message
 from assistant.domain.traders import ModelChoice, Profile
@@ -53,6 +59,14 @@ def at(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 3, day, hour, minute)
 
 
+def open_of(trade: ClosedTrade) -> Position:
+    """A closed trade's position as a state showed it open."""
+    return Position(
+        trade.symbol, trade.side, trade.volume, trade.opened, trade.open_price,
+        stop_loss=trade.stop_loss, take_profit=trade.take_profit,
+    )  # fmt: skip
+
+
 LOSS = trade(at(3, 8), at(3, 9), "-50", "2645")
 # opens 10 minutes after LOSS closed: `revenge_entry`, minor
 REVENGE = trade(at(3, 9, 10), at(3, 10), "50", "2645")
@@ -75,7 +89,9 @@ def add_trader(store: Store, trader: str, account_id: str) -> None:
     """A trader with an account, rules and a zone."""
     store.add_trader(trader, "hash", NOW)
     account = SourceAccount(account_id, "5001", "MetaQuotes", f"Demo {account_id}")
-    store.link_account(trader, AccountRead(account, "USD", None, []), "Europe/Kyiv", NOW)
+    # A state before the polls shows BARE open without a stop loss (A2-closed-trade-values AC-3)
+    state = AccountState(UPDATED - timedelta(hours=1), Decimal("10000"), None, (open_of(BARE),))
+    store.link_account(trader, AccountRead(account, "USD", state, []), "Europe/Kyiv", NOW)
     assert store.set_challenge_rules(trader, account_id, merge(None, RULES), NOW)
 
 

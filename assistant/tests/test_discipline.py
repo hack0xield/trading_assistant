@@ -5,6 +5,9 @@ from datetime import UTC, date, datetime
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
+import pytest
+
+from assistant.domain import discipline
 from assistant.domain.accounts import ClosedTrade, Position, Transfer
 from assistant.domain.discipline import (
     RULES,
@@ -14,8 +17,11 @@ from assistant.domain.discipline import (
     Setting,
     StoredPosition,
     StoredTrade,
+    balance_at,
     evaluate,
     net_result,
+    seen_stops,
+    with_seen_stops,
 )
 
 BROKER_DAYS = DayClock(profile=ZoneInfo("UTC"), broker=None)
@@ -102,8 +108,8 @@ def history(
 
 
 def unknown_result(stored: StoredTrade) -> StoredTrade:
-    """The same trade with its commission not provided, so its net result is not either."""
-    return without(stored, commission=None)
+    """The same trade with its profit not provided, so its net result is not either."""
+    return without(stored, profit=None)
 
 
 def without(stored: StoredTrade, **values: object) -> StoredTrade:
@@ -127,14 +133,10 @@ def only(
 # AC-1 -----------------------------------------------------------------------------------
 
 
-def test_dc_ac1_net_result_is_profit_plus_commission_plus_swap() -> None:
-    assert net_result(ClosedTrade(profit=D("5"), commission=D("-3.5"), swap=D("-2"))) == D("-0.5")
-    assert net_result(ClosedTrade(profit=D("5"), swap=D("-2"))) is None
-
-
 def test_dc_ac1_a_trade_losing_only_by_its_costs_counts_as_losing() -> None:
-    # net 5 − 3 − 3 = −1 < 0: a loss, so the trade 5 minutes later is a revenge entry
-    loss = trade("09:00", "10:00", "5", commission="-3", swap="-3", reviewed=False)
+    # closed at its open price: Myfxbook's profit −0.06 is its commission (guide 4.3), a loss,
+    # so the trade 5 minutes later is a revenge entry
+    loss = trade("09:00", "10:00", "-0.06", commission="-0.06", reviewed=False)
     later = trade("10:05", "11:00")
 
     (flag,) = only("revenge_entry", history(loss, later)).flags
@@ -286,7 +288,7 @@ def test_dc_ac5_a_risk_without_the_balance_at_the_open_is_not_checked() -> None:
 
 
 def test_dc_ac5_revenge_entry_is_not_checked_after_a_trade_of_unknown_result() -> None:
-    # the trade closed at 10:00 has commission not provided: 10 minutes after it, it may have
+    # the trade closed at 10:00 has its profit not provided: 10 minutes after it, it may have
     # been a loss within the 15-minute threshold; 20 minutes after, a loss would not count
     unknown = unknown_result(trade("09:00", "10:00", "-50", reviewed=False))
     soon = trade("10:10", "10:40")
@@ -295,13 +297,13 @@ def test_dc_ac5_revenge_entry_is_not_checked_after_a_trade_of_unknown_result() -
     result = only("revenge_entry", history(unknown, soon, late))
 
     assert result.flags == ()  # a trade of unknown result never counts as losing
-    assert lacks(result) == [("revenge_entry", soon, "commission of an earlier trade")]
+    assert lacks(result) == [("revenge_entry", soon, "profit of an earlier trade")]
 
 
 def test_dc_ac5_size_after_loss_is_not_checked_when_its_reference_may_be_of_unknown_result() -> (
     None
 ):
-    # the trade closed last before `following` opened (10:20 ≤ 10:30) has commission not
+    # the trade closed last before `following` opened (10:20 ≤ 10:30) has its profit not
     # provided and nothing opened after it: it may be the reference loss. With a trade opened
     # at 10:25, between its close and the open, there is no reference loss at all.
     loss, following = size_pair()
@@ -311,7 +313,7 @@ def test_dc_ac5_size_after_loss_is_not_checked_when_its_reference_may_be_of_unkn
     result = only("size_after_loss", history(loss, unknown, following))
 
     assert result.flags == ()
-    assert lacks(result) == [("size_after_loss", following, "commission of an earlier trade")]
+    assert lacks(result) == [("size_after_loss", following, "profit of an earlier trade")]
     assert only("size_after_loss", history(loss, unknown, between, following)) == Evaluation((), ())
 
 
@@ -325,7 +327,7 @@ def test_dc_ac5_losses_in_row_is_not_checked_when_a_trade_of_unknown_result_may_
     result = only("losses_in_row", history(unknown, *losses, entry))
 
     assert result.flags == ()
-    assert lacks(result) == [("losses_in_row", entry, "commission of an earlier trade that day")]
+    assert lacks(result) == [("losses_in_row", entry, "profit of an earlier trade that day")]
     assert only("losses_in_row", history(unknown, losses[1], entry)) == Evaluation((), ())
 
 
@@ -351,7 +353,7 @@ def test_dc_ac5_daily_loss_names_a_close_time_not_provided() -> None:
 
 
 def test_dc_ac5_daily_loss_names_the_result_of_a_trade_that_day_not_provided() -> None:
-    # the day's start balance and its running loss both need the commission not provided;
+    # the day's start balance and its running loss both need the profit not provided;
     # named once, on the day's first reviewed trade, before or after the one that lacks it
     unknown = unknown_result(trade("09:00", "09:30", "-100", reviewed=False))
     later = trade("10:00", "10:30", "-400")
@@ -363,13 +365,11 @@ def test_dc_ac5_daily_loss_names_the_result_of_a_trade_that_day_not_provided() -
         assert result.flags == ()
         return lacks(result)
 
-    assert named(unknown, later) == [
-        ("daily_loss", later, "commission of an earlier trade that day")
-    ]
+    assert named(unknown, later) == [("daily_loss", later, "profit of an earlier trade that day")]
     assert named(earlier, unknown, later) == [
-        ("daily_loss", earlier, "commission of a later trade that day")
+        ("daily_loss", earlier, "profit of a later trade that day")
     ]
-    assert named(own, later) == [("daily_loss", own, "commission")]
+    assert named(own, later) == [("daily_loss", own, "profit")]
 
 
 def test_dc_ac5_size_after_loss_by_volume_needs_both_volumes() -> None:
@@ -410,7 +410,7 @@ def test_dc_ac5_size_after_loss_on_another_symbol_names_the_risk_value_missing()
 
 
 def test_dc_ac6_a_trade_or_new_position_without_a_stop_loss_is_severe() -> None:
-    # spec 6.2: a stop removed before close comes from Myfxbook as 0, so it counts too
+    # a stop loss of none, as `with_seen_stops` gives a closed trade whose position showed none
     naked = trade("09:00", "10:00", stop_loss="0")
     open_naked = position("11:00", datetime(2026, 3, 2, 12, tzinfo=UTC), stop_loss="0")
     covered = trade("13:00", "14:00")
@@ -855,7 +855,7 @@ def test_dc_ac14_an_entry_after_three_losses_in_a_row_is_flagged() -> None:
 def test_dc_ac14_a_trade_with_net_zero_ends_the_run() -> None:
     # spec 6.6: net 0 is not losing
     first = trade("07:00", "07:30", "-10", reviewed=False)
-    even = trade("07:40", "07:50", "10", commission="-7", swap="-3", reviewed=False)
+    even = trade("07:40", "07:50", "0", commission="-7", swap="-3", reviewed=False)
     rest = [trade(f"0{8 + n}:00", f"0{8 + n}:30", "-10", reviewed=False) for n in range(2)]
 
     assert only("losses_in_row", history(first, even, *rest, trade("09:30", "10:00"))).flags == ()
@@ -920,3 +920,282 @@ def test_dc_ac20_the_catalogue_holds_each_rule_with_its_severity_default_and_ran
     assert {r.id for r in RULES.values() if r.whole} == {
         "revenge_entry", "overtrading", "open_positions", "losses_in_row",
     }  # fmt: skip
+
+
+# A2-closed-trade-values AC-7–AC-9: net result and risk without the swap -------------------
+
+
+def test_ct_ac7_the_net_result_leaves_out_the_swap() -> None:
+    # profit 0.18, commission 0 and swap −0.26 give 0.18, which is not losing
+    swapped = trade("09:00", "10:00", "0.18", swap="-0.26", reviewed=False)
+    later = trade("10:05", "11:00")
+
+    assert net_result(swapped.trade) == D("0.18")
+    assert only("revenge_entry", history(swapped, later)) == Evaluation((), ())
+    assert net_result(ClosedTrade(profit=D("0.18"), commission=D("0"), swap=None)) == D("0.18")
+    assert net_result(ClosedTrade(commission=D("0"), swap=D("0"))) is None
+
+
+def test_ct_ac7_a_profit_that_holds_the_commission_is_the_net_result() -> None:
+    # guide 4.3: Myfxbook's profit includes the commission, so it is not added again
+    assert discipline.PROFIT_HAS_COMMISSION
+    assert net_result(ClosedTrade(profit=D("0.18"), commission=D("-0.06"))) == D("0.18")
+    assert net_result(ClosedTrade(profit=D("0.18"), commission=None)) == D("0.18")
+
+
+def test_ct_ac7_a_profit_without_the_commission_adds_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(discipline, "PROFIT_HAS_COMMISSION", False)
+    unknown = unknown_result(trade("09:00", "10:00", "-50", reviewed=False))
+    no_commission = without(unknown, profit=D("-50"), commission=None)
+    soon = trade("10:10", "10:40")
+
+    assert net_result(ClosedTrade(profit=D("0.18"), commission=D("-0.06"))) == D("0.12")
+    assert net_result(no_commission.trade) is None
+    assert lacks(only("revenge_entry", history(no_commission, soon))) == [
+        ("revenge_entry", soon, "commission of an earlier trade")
+    ]
+
+
+def risky(profit: str, close_price: str, commission: str = "0", swap: str = "-0.26") -> StoredTrade:
+    """A buy opened at 1.10000 with its stop loss 0.00100 below: 1 % of a balance of 100 at
+    its open when its price move is worth 1,000 per price unit."""
+    return trade(
+        "09:00", "10:00", profit, open_price="1.10000", close_price=close_price,
+        stop_loss="1.09900", take_profit="1.10200", commission=commission, swap=swap,
+    )  # fmt: skip
+
+
+def test_ct_ac8_the_risk_takes_the_price_move_from_the_profit_without_the_swap() -> None:
+    # profit 0.18 and swap −0.26 count as 0.44 over 0.00044: 1,000 per unit, risk 1.00;
+    # balance at its open 100.18 − 0.18 = 100 → 1 %
+    (flag,) = only(
+        "risk_per_trade", history(risky("0.18", "1.10044"), balance="100.18"), "0.5"
+    ).flags
+
+    assert flag.measured == D("1")
+
+
+def test_ct_ac8_a_profit_that_holds_the_commission_counts_without_it() -> None:
+    # 0.18 + 0.26 + 0.06 = 0.50 over 0.00050: 1,000 per unit → 1 %
+    buy = risky("0.18", "1.10050", commission="-0.06")
+
+    (flag,) = only("risk_per_trade", history(buy, balance="100.18"), "0.5").flags
+
+    assert flag.measured == D("1")
+
+
+def test_ct_ac8_a_profit_without_the_commission_counts_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 0.18 + 0.26 = 0.44 over 0.00044 → 1,000 per unit; net 0.18 − 0.06 = 0.12, so the
+    # balance at its open is 100.12 − 0.12 = 100 → 1 %
+    monkeypatch.setattr(discipline, "PROFIT_HAS_COMMISSION", False)
+    buy = risky("0.18", "1.10044", commission="-0.06")
+
+    (flag,) = only("risk_per_trade", history(buy, balance="100.12"), "0.5").flags
+
+    assert flag.measured == D("1")
+
+
+def test_ct_ac8_a_swap_or_commission_not_provided_leaves_the_risk_unchecked() -> None:
+    # spec 6.7: the net result is still known, the price move is not
+    no_swap = without(risky("0.18", "1.10044"), swap=None)
+    no_commission = without(risky("0.18", "1.10044"), commission=None)
+
+    for buy, missing in ((no_swap, "swap"), (no_commission, "commission")):
+        result = only("risk_per_trade", history(buy, balance="100.18"))
+        assert (result.flags, lacks(result)) == ((), [("risk_per_trade", buy, missing)])
+
+
+def test_ct_ac9_the_balance_before_trades_takes_back_their_net_results() -> None:
+    # 49,985.53 − (0.18 − 9.60 + 0.60 + 0.72) = 49,993.63, whatever their swaps
+    trades = [
+        ClosedTrade(closed=at(f"1{n}:00"), profit=D(p), commission=D(0), swap=D(s))
+        for n, (p, s) in enumerate(
+            (("0.18", "-0.26"), ("-9.60", "0"), ("0.60", "-0.13"), ("0.72", "1.05"))
+        )
+    ]
+
+    before = balance_at(D("49985.53"), trades, (), at("09:00"), lambda moment: moment)
+
+    assert before == D("49993.63")
+
+
+# A2-closed-trade-values AC-1–AC-4: closed trades' stop loss and take profit ---------------
+
+SEEN = datetime(2026, 3, 2, 9, 30, tzinfo=UTC)
+
+
+def shown(
+    stop_loss: str | None, take_profit: str | None = "1.1020", nth: int = 0
+) -> StoredPosition:
+    """The open position of `trade("09:00", …)`: its first state showed no stop loss and no
+    take profit, the last state that shows it these values."""
+    first = position("09:00", SEEN, reviewed=False, stop_loss="0").position
+    first = replace(first, take_profit=D(0))
+    last = replace(
+        first,
+        stop_loss=None if stop_loss is None else D(stop_loss),
+        take_profit=None if take_profit is None else D(take_profit),
+    )
+    return StoredPosition(first, SEEN, SEEN, nth=nth, last=last)
+
+
+def closed(
+    stop_loss: str | None = "0", take_profit: str | None = "0", at_close: str = "10:00"
+) -> StoredTrade:
+    return trade("09:00", at_close, stop_loss=stop_loss, take_profit=take_profit)
+
+
+def stops(*items: StoredTrade | StoredPosition) -> list[tuple[D | None, D | None]]:
+    account = history(*items)
+    found = seen_stops([t.trade for t in account.trades], account.positions)
+    return [(t.stop_loss, t.take_profit) for t in found]
+
+
+def seen_only(
+    rule: str,
+    *items: StoredTrade | StoredPosition,
+    threshold: str | None = None,
+    balance: str = "10000",
+) -> Evaluation:
+    """`only`, on the history `with_seen_stops` gives."""
+    settings = {r: Setting(on=r == rule, threshold=None) for r in RULES}
+    settings[rule] = Setting(on=True, threshold=None if threshold is None else D(threshold))
+    return evaluate(with_seen_stops(history(*items, balance=balance)), settings, BROKER_DAYS)
+
+
+def test_ct_ac1_a_value_other_than_0_stays() -> None:
+    assert stops(closed("1.0995", "1.1030"), shown("1.0990")) == [(D("1.0995"), D("1.1030"))]
+
+
+def test_ct_ac2_a_0_takes_the_value_the_position_last_showed() -> None:
+    # each value on its own: the stop loss given stays, the take profit 0 takes the position's
+    assert stops(closed(), shown("1.0990", "1.1020")) == [(D("1.0990"), D("1.1020"))]
+    assert stops(closed("1.0995", "0"), shown("1.0990", "1.1020")) == [(D("1.0995"), D("1.1020"))]
+
+
+def test_ct_ac2_the_rules_check_a_closed_trade_by_its_positions_values() -> None:
+    # spec 2.2: stop loss 1.0990 and take profit 1.1005 last seen open: no `no_stop_loss`;
+    # reward 0.0005 ÷ risk 0.0010 = 0.5; risk 0.0010 × |10 ÷ 0.0010| = 10 of 10,010 − 10 → 0.1 %
+    seen = shown("1.0990", "1.1005")
+
+    assert seen_only("no_stop_loss", closed(), seen) == Evaluation((), ())
+    (ratio,) = seen_only("risk_reward", closed(), seen).flags
+    (risk,) = seen_only("risk_per_trade", closed(), seen, threshold="0.05", balance="10010").flags
+    assert (ratio.measured, risk.measured) == (D("0.5"), D("0.1"))
+    assert (risk.subject.trade.stop_loss, ratio.subject.trade.take_profit) == (  # type: ignore[union-attr]
+        D("1.0990"), D("1.1005"),
+    )  # fmt: skip
+
+
+def test_ct_ac3_a_0_the_position_last_showed_as_0_is_none() -> None:
+    seen = shown("0", "0")
+
+    (flag,) = seen_only("no_stop_loss", closed(), seen).flags
+
+    assert stops(closed(), seen) == [(D(0), D(0))]
+    assert flag.subject.trade.stop_loss == D(0)  # type: ignore[union-attr]
+    for rule in ("risk_per_trade", "risk_reward"):
+        assert seen_only(rule, closed(), seen) == Evaluation((), ())
+
+
+def test_ct_ac4_a_0_without_a_matching_position_is_not_provided() -> None:
+    lone = closed()
+    other = replace(shown("1.0990"), position=replace(shown("1.0990").position, volume=D(2)))
+
+    assert stops(lone) == stops(lone, other) == [(None, None)]
+    for rule, missing in (
+        ("no_stop_loss", "stop loss"),
+        ("risk_per_trade", "stop loss"),
+        ("risk_reward", "stop loss, take profit"),
+    ):
+        result = seen_only(rule, lone)
+        assert (result.flags, [(u.rule, u.missing) for u in result.unchecked]) == (
+            (), [(rule, missing)],
+        )  # fmt: skip
+
+
+def test_ct_ac4_a_position_matched_to_another_trade_gives_nothing() -> None:
+    # one position for two equal closed trades: it stands for the one closed first
+    first, second = closed(at_close="10:00"), closed(at_close="11:00")
+
+    assert stops(second, first, shown("1.0990")) == [(None, None), (D("1.0990"), D("1.1020"))]
+
+
+def test_ct_ac4_a_value_the_position_last_showed_not_provided_is_not_provided() -> None:
+    assert stops(closed(), shown(None, "1.1020")) == [(None, D("1.1020"))]
+
+
+def test_ct_ac4_equal_positions_last_seen_with_different_values_give_none_of_them() -> None:
+    # spec 6.5: nothing tells which closed trade had the stop loss; their take profits agree
+    trades = (closed(at_close="10:00"), closed(at_close="11:00"))
+    differ = (shown("1.0990", nth=0), shown("0", nth=1))
+    agree = (shown("1.0990", nth=0), shown("1.0990", nth=1))
+
+    assert stops(*trades, *differ) == [(None, D("1.1020"))] * 2
+    assert stops(*trades, *agree) == [(D("1.0990"), D("1.1020"))] * 2
+    assert seen_only("no_stop_loss", *trades, *differ).flags == ()
+
+
+def at_close(stop_loss: str) -> Position:
+    """`shown(stop_loss)` as a state lists it."""
+    return shown(stop_loss).last_shown
+
+
+def key_of(open_position: Position) -> discipline.Key:
+    return StoredPosition(open_position, SEEN, SEEN).key
+
+
+@pytest.mark.parametrize("a_first", [True, False], ids=["a_listed_first", "b_listed_first"])
+@pytest.mark.parametrize(("a_stop", "b_stop"), [("0", "1.0990"), ("1.0990", "0")])
+def test_ct_ac4_equal_positions_one_closed_before_the_other_give_none_of_their_values(
+    a_first: bool, a_stop: str, b_stop: str
+) -> None:
+    # spec 6.5: a state lists A and B, the next only B; which one left can't be told
+    a, b = at_close(a_stop), at_close(b_stop)
+    states = [[a, b] if a_first else [b, a], [b]]
+
+    assert discipline.last_stops(states) == {
+        key_of(a): {"stop_loss": None, "take_profit": D("1.1020")}
+    }
+
+
+def test_ct_ac2_a_position_moved_after_its_first_state_gives_its_last_value() -> None:
+    # spec 6.2; equal positions both last seen with one value give it too
+    zero, moved = at_close("0"), at_close("1.0990")
+    last = {key_of(zero): {"stop_loss": D("1.0990"), "take_profit": D("1.1020")}}
+
+    assert discipline.last_stops([[zero], [moved]]) == last
+    assert discipline.last_stops([[zero, zero], [moved, moved]]) == last
+    assert discipline.last_stops([[zero, zero], [moved, moved], [moved]]) == last
+
+
+def test_ct_ac4_a_value_that_may_be_a_moved_one_or_the_others_is_not_provided() -> None:
+    # A without a stop loss and B with one, then one left showing 1.0990: A moved it and B
+    # closed, or A closed; nothing tells
+    assert (
+        discipline.last_stops([[at_close("0"), at_close("1.0990")], [at_close("1.0990")]])[
+            key_of(at_close("0"))
+        ]["stop_loss"]
+        is None
+    )
+
+
+def test_ct_ac4_a_value_stored_as_not_provided_stays_so() -> None:
+    # spec 6.6: a closed trade stored before `A2-discipline`, without a stop loss
+    assert stops(closed(None, None), shown("1.0990")) == [(None, None)]
+
+
+def test_ct_ac1_with_seen_stops_keeps_each_trades_marks_and_order() -> None:
+    old = replace(closed(at_close="10:00"), reviewed=False, later=True)  # closed first: matched
+    new = closed("1.0995", at_close="11:00")
+    seen = shown("1.0990")
+    account = history(new, old, seen)
+
+    changed = with_seen_stops(account)
+
+    assert [(t.reviewed, t.later, t.trade.stop_loss) for t in changed.trades] == [
+        (True, False, D("1.0995")), (False, True, D("1.0990")),
+    ]  # fmt: skip
+    assert (changed.positions, changed.balance) == (account.positions, account.balance)

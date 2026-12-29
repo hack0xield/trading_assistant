@@ -23,6 +23,7 @@ from assistant.domain.accounts import (
     AccountRead,
     AccountState,
     ClosedTrade,
+    Position,
     SourceAccount,
 )
 from assistant.domain.chats import Message
@@ -58,6 +59,14 @@ def at(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 3, day, hour, minute)
 
 
+def open_of(trade: ClosedTrade) -> Position:
+    """A closed trade's position as a state showed it open."""
+    return Position(
+        trade.symbol, trade.side, trade.volume, trade.opened, trade.open_price,
+        stop_loss=trade.stop_loss, take_profit=trade.take_profit,
+    )  # fmt: skip
+
+
 CLEAN = trade(at(2, 8), at(2, 9), "500", "2645")
 LOSS = trade(at(3, 8), at(3, 9), "-500", "2645")
 # opens 10 minutes after LOSS closed: `revenge_entry`, minor
@@ -80,7 +89,14 @@ def store(path: Path) -> Store:
 def add_trader(store: Store, trader: str, account_id: str) -> None:
     store.add_trader(trader, "hash", NOW)
     account = SourceAccount(account_id, "5001", "MetaQuotes", f"Demo {account_id}")
-    store.link_account(trader, AccountRead(account, "USD", None, []), None, NOW)
+    # A state before the polls shows BARE open without a stop loss (A2-closed-trade-values AC-3)
+    state = AccountState(
+        UPDATED - timedelta(hours=1),
+        Decimal("100000"),
+        None,
+        (open_of(BARE), open_of(replace(BARE, opened=at(5, 8)))),
+    )
+    store.link_account(trader, AccountRead(account, "USD", state, []), None, NOW)
 
 
 _polls = itertools.count(1)

@@ -365,8 +365,9 @@ GET_ACCOUNT_TRADES = Tool(
     name="get_account_trades",
     description=(
         "Closed trades, deposits and withdrawals of one of the trader's connected accounts, "
-        "oldest first, by close day. Without a range, the 30 days ending today. account_id is "
-        "needed when the trader has more than one account."
+        "oldest first, by close day. A closed trade's profit already includes its swap and "
+        "commission. Without a range, the 30 days ending today. account_id is needed when the "
+        "trader has more than one account."
     ),
     input_schema={
         "type": "object",

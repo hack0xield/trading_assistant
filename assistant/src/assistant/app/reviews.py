@@ -7,13 +7,14 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from assistant.app.ports import PositionRow, ReviewBatch, Store, StoreError
 from assistant.app.profiles import read_profile
-from assistant.domain.accounts import Transfer
+from assistant.domain.accounts import Position, Transfer
 from assistant.domain.briefs import brief_failed_text
 from assistant.domain.challenge import warning_failed_text
 from assistant.domain.chats import Message, Part, ReviewPart, Status
@@ -25,6 +26,8 @@ from assistant.domain.discipline import (
     StoredPosition,
     StoredTrade,
     evaluate,
+    last_stops,
+    with_seen_stops,
 )
 from assistant.domain.news import news_failed_text
 from assistant.domain.reviews import (
@@ -39,30 +42,39 @@ from assistant.domain.reviews import (
 log = logging.getLogger("assistant.reviews")
 
 
-def _later(row_batch: int | None, batch_id: int) -> bool:
+def _later(row_batch: int | None, batch_id: int | None) -> bool:
     """Stored by a batch after this one, so still pending, as batches are checked oldest
-    first (`check_batches`)."""
-    return row_batch is not None and row_batch > batch_id
+    first (`check_batches`); never without a batch."""
+    return row_batch is not None and batch_id is not None and row_batch > batch_id
 
 
-def _positions(rows: list[PositionRow], batch_id: int) -> tuple[StoredPosition, ...]:
+def account_positions(
+    rows: Sequence[PositionRow], batch_id: int | None = None
+) -> tuple[StoredPosition, ...]:
     """One position per match key (AC-11) and place among equal ones in a state, out of the
     rows of every stored state: the n-th position of a key in one state is the n-th in the
-    others; reviewed when this batch newly saw it, later when a later batch first saw it."""
+    others, `last` as the last state that shows it gave it, with the stop loss and take profit
+    `last_stops` gives its key, since a place does not tell equal positions apart once one
+    has closed (A2-closed-trade-values AC-2, AC-4); reviewed when batch `batch_id` newly saw
+    it, later when a later batch first saw it."""
     by_key: dict[tuple[Key, int], list[PositionRow]] = {}
+    states: list[tuple[datetime, list[Position]]] = []
     in_state: Counter[Key] = Counter()
-    state: datetime | None = None
     for row in rows:  # in stored order, a state's rows together; states in a row differ in time
-        if row.updated != state:
-            state, in_state = row.updated, Counter()
+        if not states or row.updated != states[-1][0]:
+            states.append((row.updated, []))
+            in_state = Counter()
+        states[-1][1].append(row.position)
         key = StoredPosition(row.position, row.updated, row.updated).key
         by_key.setdefault((key, in_state[key]), []).append(row)
         in_state[key] += 1
+    stops = last_stops([shown for _, shown in sorted(states, key=lambda s: s[0])])
     found = []
-    for (_, nth), shown in by_key.items():
-        new = next((r for r in shown if r.batch == batch_id), None)
+    for (key, nth), shown in by_key.items():
+        new = None if batch_id is None else next((r for r in shown if r.batch == batch_id), None)
         times = [r.updated for r in shown]
         first = min(shown, key=lambda r: r.updated)
+        last = max(shown, key=lambda r: r.updated)
         found.append(
             StoredPosition(
                 (new or shown[-1]).position,
@@ -71,6 +83,7 @@ def _positions(rows: list[PositionRow], batch_id: int) -> tuple[StoredPosition, 
                 reviewed=new is not None,
                 later=_later(first.batch, batch_id),
                 nth=nth,
+                last=replace(last.position, **stops[key]),
             )
         )
     return tuple(found)
@@ -84,18 +97,22 @@ def _check(store: Store, batch: ReviewBatch, now: datetime) -> bool:
     state = store.latest_account_state(trader_id, account_id)
     balance = state.balance if state else None
     updated = batch.updated or (state.updated if state else None)
-    history = AccountHistory(
-        trades=tuple(
-            StoredTrade(
-                row.trade, reviewed=row.batch == batch.id, later=_later(row.batch, batch.id)
-            )
-            for row in store.stored_trades(trader_id, account_id)
-        ),
-        positions=_positions(store.stored_positions(trader_id, account_id), batch.id),
-        transfers=tuple(
-            e for e in store.account_history(trader_id, account_id) if isinstance(e, Transfer)
-        ),
-        balance=balance,
+    # the flags, the fact bundle and the stored flag subjects see the closed trades' stop loss
+    # and take profit as the rules take them (A2-closed-trade-values AC-1–AC-6)
+    history = with_seen_stops(
+        AccountHistory(
+            trades=tuple(
+                StoredTrade(
+                    row.trade, reviewed=row.batch == batch.id, later=_later(row.batch, batch.id)
+                )
+                for row in store.stored_trades(trader_id, account_id)
+            ),
+            positions=account_positions(store.stored_positions(trader_id, account_id), batch.id),
+            transfers=tuple(
+                e for e in store.account_history(trader_id, account_id) if isinstance(e, Transfer)
+            ),
+            balance=balance,
+        )
     )
     days = DayClock(
         ZoneInfo(read_profile(store, trader_id).time_zone),

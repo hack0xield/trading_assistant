@@ -13,7 +13,7 @@ import pytest
 
 from assistant.adapters.store import Store
 from assistant.app.ports import ReviewBatch
-from assistant.app.reviews import check_batches
+from assistant.app.reviews import account_positions, check_batches
 from assistant.domain.accounts import (
     AccountRead,
     AccountState,
@@ -21,22 +21,30 @@ from assistant.domain.accounts import (
     Position,
     SourceAccount,
 )
-from assistant.domain.discipline import Setting
+from assistant.domain.discipline import Setting, seen_stops
 
 NOW = datetime(2026, 3, 10, 12, 0, tzinfo=UTC)
 UPDATED = datetime(2026, 3, 10, 11, 0, tzinfo=UTC)
+LINKED = datetime(2026, 3, 10, 6, 30, tzinfo=UTC)  # a state from the link, before any poll
 BALANCE = Decimal("100000")
 
-# 15 minutes apart from nothing: no stop loss is its only flag
+# 15 minutes apart from nothing: no stop loss is its only flag, where its open position was
+# seen without one (`NAKED`; A2-closed-trade-values AC-3). Its profit 993 holds its
+# commission -7, as Myfxbook's does (A2-closed-trade-values AC-7): a price move worth 1000
 BARE = ClosedTrade(
     "XAUUSD", "buy", Decimal("1"), datetime(2026, 3, 10, 8, 0), datetime(2026, 3, 10, 9, 0),
-    Decimal("2650"), Decimal("2660"), Decimal("1000"), Decimal("-7"), Decimal("0"),
+    Decimal("2650"), Decimal("2660"), Decimal("993"), Decimal("-7"), Decimal("0"),
     stop_loss=Decimal("0"), take_profit=Decimal("2670"),
 )  # fmt: skip
-# net -493, risk |2650-2645| * |-500/(2645-2650)| = 500 USD = 0.5 %: breaks no rule
+NAKED = Position(
+    "XAUUSD", "buy", Decimal("1"), datetime(2026, 3, 10, 8, 0), Decimal("2650"),
+    stop_loss=Decimal("0"), take_profit=Decimal("2670"),
+)  # fmt: skip
+# net -493, holding the commission 7; risk |2650-2645| * |(-493-7)/(2645-2650)| = 500 USD
+# = 0.5 %: breaks no rule
 LOSS = ClosedTrade(
     "XAUUSD", "buy", Decimal("1"), datetime(2026, 3, 10, 6, 0), datetime(2026, 3, 10, 7, 0),
-    Decimal("2650"), Decimal("2645"), Decimal("-500"), Decimal("7"), Decimal("0"),
+    Decimal("2650"), Decimal("2645"), Decimal("-493"), Decimal("7"), Decimal("0"),
     stop_loss=Decimal("2645"), take_profit=Decimal("2660"),
 )  # fmt: skip
 POSITION = Position(
@@ -66,8 +74,23 @@ def account(account_id: str) -> SourceAccount:
     return SourceAccount(account_id, "5001", "MetaQuotes", f"Demo {account_id}")
 
 
-def link(store: Store, account_id: str = "11", zone: str | None = None) -> None:
-    store.link_account("ann", AccountRead(account(account_id), "USD", None, []), zone, NOW)
+def link(
+    store: Store,
+    account_id: str = "11",
+    zone: str | None = None,
+    positions: tuple[Position, ...] = (),
+) -> None:
+    """Links the account; with `positions`, its read shows them open, before any poll."""
+    state = AccountState(LINKED, BALANCE, BALANCE, positions) if positions else None
+    store.link_account("ann", AccountRead(account(account_id), "USD", state, []), zone, NOW)
+
+
+def open_of(trade: ClosedTrade, stop_loss: str = "0", take_profit: str = "2670") -> Position:
+    """A closed trade's position as a state showed it open, with these values."""
+    return Position(
+        trade.symbol, trade.side, trade.volume, trade.opened, trade.open_price,
+        stop_loss=Decimal(stop_loss), take_profit=Decimal(take_profit),
+    )  # fmt: skip
 
 
 def poll(
@@ -112,7 +135,7 @@ def test_dc_ac5_the_bundle_names_the_rule_not_checked_and_the_missing_value(
 
 
 def test_dc_ac15_checking_a_batch_stores_its_flags(store: Store) -> None:
-    link(store)
+    link(store, positions=(NAKED,))
     poll(store, [BARE])
 
     batch = checked(store)
@@ -131,7 +154,7 @@ def test_dc_ac15_checking_a_batch_stores_its_flags(store: Store) -> None:
 def test_dc_ac16_a_position_still_open_at_the_next_poll_gets_no_second_flag(
     store: Store,
 ) -> None:
-    link(store)
+    link(store, positions=(NAKED,))
     poll(store, [], (POSITION,))
     first = checked(store)
     poll(store, [BARE], (POSITION,), updated=UPDATED + timedelta(hours=4))
@@ -147,7 +170,7 @@ def test_dc_ac16_a_position_still_open_at_the_next_poll_gets_no_second_flag(
 def test_dc_ac16_a_second_trade_with_the_same_match_key_gets_its_own_flag(
     store: Store,
 ) -> None:
-    link(store)
+    link(store, positions=(NAKED, NAKED))  # both trades seen open
     poll(store, [BARE])
     first = checked(store)
     # an equal partial close of the same order: symbol, side, volume, open time and open price
@@ -180,7 +203,7 @@ def test_dc_ac23_a_closed_trade_after_its_flagged_position_is_no_clean_batch(
 
 
 def test_dc_ac21_a_changed_rule_applies_to_later_batches_only(store: Store) -> None:
-    link(store)
+    link(store, positions=(NAKED,))
     poll(store, [BARE])
     checked(store)
     store.set_discipline_rules("ann", {"no_stop_loss": Setting(on=False, threshold=None)})
@@ -208,7 +231,7 @@ def test_dc_ac22_one_threshold_holds_for_every_account(store: Store) -> None:
 
 
 def test_dc_ac26_the_bundle_holds_the_batch_and_nothing_else(store: Store) -> None:
-    link(store, zone="Etc/GMT-2")  # broker time is UTC+2
+    link(store, zone="Etc/GMT-2", positions=(NAKED,))  # broker time is UTC+2
     poll(store, [BARE], (POSITION,))
 
     batch = checked(store)
@@ -223,7 +246,7 @@ def test_dc_ac26_the_bundle_holds_the_batch_and_nothing_else(store: Store) -> No
         "close_price": "2660",
         "stop_loss": "none",
         "take_profit": "2670",
-        "net_result": "993",  # 1000 - 7 + 0
+        "net_result": "993",  # the profit, which holds the commission
     }
     position = {
         "symbol": "GBPUSD",
@@ -289,9 +312,9 @@ def test_dc_ac27_over_twenty_trades_only_the_flagged_and_used_ones_are_in_full(
 def test_dc_ac27_an_unflagged_twin_of_a_flagged_trade_is_counted_among_the_rest(
     store: Store,
 ) -> None:
-    link(store)
+    link(store, positions=(NAKED,))
     # BARE has no stop loss; its twin (same match key, closed later at another price, with a
-    # stop loss) breaks no rule: risk |2650 − 2645| × |1000 ÷ (2665 − 2650)| ≈ 333 USD of
+    # stop loss) breaks no rule: risk |2650 − 2645| × |(993 + 7) ÷ (2665 − 2650)| ≈ 333 USD of
     # 98,014 ≈ 0.34 %, reward 20 ÷ risk 5 = ratio 4, two positions open at 08:00
     twin = replace(
         BARE,
@@ -305,7 +328,7 @@ def test_dc_ac27_an_unflagged_twin_of_a_flagged_trade_is_counted_among_the_rest(
 
     assert rules_of(batch) == ["no_stop_loss"]
     assert [t["closed"] for t in bundle(batch)["trades"]] == ["2026-03-10T09:00:00"]
-    # 19 trades of net result 5, and the twin's 1000 − 7 = 993: 95 + 993 = 1088
+    # 19 trades of net result 5, and the twin's 993: 95 + 993 = 1088
     assert bundle(batch)["other_trades"] == {"count": 20, "net_result": "1088"}
 
 
@@ -481,3 +504,70 @@ def test_dc_ac23_a_russian_notice_says_not_provided_in_russian() -> None:
 
     assert "not provided" not in texts
     assert "не указано" in texts
+
+
+# A2-closed-trade-values AC-6, AC-13 -------------------------------------------------------
+
+# BARE without its take profit: Myfxbook gave both its values as 0
+ZEROED = replace(BARE, take_profit=Decimal("0"))
+
+
+def test_ct_ac6_the_bundle_and_the_flags_take_the_values_the_position_last_showed(
+    store: Store,
+) -> None:
+    # first seen without a stop loss, last seen with 2649.5 and a take profit of 2650.2:
+    # reward 0.2 ÷ risk 0.5 = 0.4. The other trade was never seen open: not provided.
+    link(store, positions=(open_of(ZEROED, "0", "0"),))
+    poll(store, [], (open_of(ZEROED, "2649.5", "2650.2"),), updated=UPDATED - timedelta(hours=2))
+    unseen = replace(clean_trade(0), stop_loss=Decimal("0"), take_profit=Decimal("0"))
+    poll(store, [ZEROED, unseen])
+
+    batch = checked(store)
+
+    shown = {t["symbol"]: (t["stop_loss"], t["take_profit"]) for t in bundle(batch)["trades"]}
+    assert shown == {"XAUUSD": ("2649.5", "2650.2"), "EURUSD": ("not provided", "not provided")}
+    assert rules_of(batch) == ["risk_reward"]
+    [flag] = store.flags("ann", "11")
+    assert (flag.subject.stop_loss, flag.subject.take_profit) == (  # type: ignore[union-attr]
+        Decimal("2649.5"), Decimal("2650.2"),
+    )  # fmt: skip
+    assert {(u["rule"], u["missing"]) for u in bundle(batch)["not_checked"]} >= {
+        ("no_stop_loss", "stop loss"),
+        ("risk_reward", "stop loss, take profit"),
+    }
+
+
+def test_ct_ac13_trades_and_positions_stored_as_polls_store_them_need_no_admin_step(
+    store: Store,
+) -> None:
+    # the store keeps Myfxbook's 0; the value last seen open is taken only when read
+    link(store, positions=(open_of(BARE, "2649.5"),))
+    poll(store, [BARE])
+
+    batch = checked(store)
+
+    assert rules_of(batch) == []
+    assert [row.trade.stop_loss for row in store.stored_trades("ann", "11")] == [Decimal("0")]
+
+
+@pytest.mark.parametrize("a_first", [True, False], ids=["a_listed_first", "b_listed_first"])
+@pytest.mark.parametrize(("a_stop", "b_stop"), [("0", "2640"), ("2640", "0")])
+def test_ct_ac4_equal_positions_one_closed_before_the_other_give_its_trade_no_stop_loss(
+    store: Store, a_first: bool, a_stop: str, b_stop: str
+) -> None:
+    # spec 6.5, D-1: the link's state lists A and B, equal; A closes (Myfxbook's 0) and the
+    # poll's state lists B only. Nothing tells which one closed, so its stop loss is not
+    # provided: neither a false `no_stop_loss` nor a missed one by taking B's value
+    a, b = open_of(BARE, a_stop), open_of(BARE, b_stop)
+    link(store, positions=(a, b) if a_first else (b, a))
+    poll(store, [BARE], (b,))
+
+    positions = account_positions(store.stored_positions("ann", "11"))
+    batch = checked(store)
+
+    assert [t.stop_loss for t in seen_stops([BARE], positions)] == [None]
+    assert [t["stop_loss"] for t in bundle(batch)["trades"]] == ["not provided"]
+    assert not [f for f in store.flags("ann", "11") if isinstance(f.subject, ClosedTrade)]
+    assert ("no_stop_loss", "stop loss") in {
+        (u["rule"], u["missing"]) for u in bundle(batch)["not_checked"]
+    }

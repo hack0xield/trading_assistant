@@ -375,6 +375,91 @@ def test_dc_ac40_stop_loss_and_take_profit_are_a_price_none_or_not_provided(
     first, second = trades(store)["entries"]
     [position] = state(store)["accounts"][0]["open_positions"]
 
-    assert (first["stop_loss"], first["take_profit"]) == ("2660.5", "none")
+    # Myfxbook's 0 with no open position seen is not provided (A2-closed-trade-values AC-4);
+    # a closed trade's none: test_ct_ac5_…
+    assert (first["stop_loss"], first["take_profit"]) == ("2660.5", NP)
     assert (second["stop_loss"], second["take_profit"]) == (NP, NP)
     assert (position["stop_loss"], position["take_profit"]) == ("none", "1.09000")
+
+
+# A2-closed-trade-values AC-5, AC-13 -------------------------------------------------------
+
+ZEROED = replace(TRADE, stop_loss=Decimal("0"), take_profit=Decimal("0"))  # Myfxbook's 0s
+
+
+def open_of(trade: ClosedTrade, stop_loss: str, take_profit: str) -> Position:
+    return Position(
+        trade.symbol, trade.side, trade.volume, trade.opened, trade.open_price,
+        Decimal(stop_loss), Decimal(take_profit),
+    )  # fmt: skip
+
+
+def closed_later(
+    store: Store, history: list[ClosedTrade | Transfer], positions: tuple[Position, ...] = ()
+) -> None:
+    """A poll after the link: these trades closed, the other positions gone."""
+    state = AccountState(UPDATED + timedelta(hours=4), Decimal("1000"), Decimal("1000"), positions)
+    read = AccountRead(SourceAccount("11", "5001", "MetaQuotes", "Demo"), "USD", state, history)
+    store.save_account_read("11", read, NOW)
+
+
+def test_ct_ac5_a_closed_trade_has_the_values_its_position_last_showed(store: Store) -> None:
+    # seen open with a stop loss and no take profit; another trade never seen open
+    unseen = replace(ZEROED, opened=datetime(2026, 3, 11, 8, 0), closed=datetime(2026, 3, 11, 9))
+    link(store, history=[], positions=(open_of(TRADE, "2660.5", "0"),))
+    closed_later(store, [ZEROED, unseen])
+
+    shown = [(e["stop_loss"], e["take_profit"]) for e in trades(store)["entries"]]
+
+    assert shown == [("2660.5", "none"), (NP, NP)]
+
+
+def test_ct_ac5_a_trade_closed_before_the_asked_days_still_has_its_position(
+    store: Store,
+) -> None:
+    # the position matches the first of two equal trades, closed before the days asked for
+    twin = replace(ZEROED, closed=datetime(2026, 3, 12, 9, 0))
+    link(store, history=[], positions=(open_of(TRADE, "2660.5", "2600"),))
+    closed_later(store, [ZEROED, twin])
+
+    [entry] = trades(store, {"from": "2026-03-11", "to": "2026-03-30"})["entries"]
+
+    assert (entry["closed"], entry["stop_loss"], entry["take_profit"]) == (
+        "2026-03-12T09:00:00", NP, NP,
+    )  # fmt: skip
+
+
+def test_ct_ac5_another_traders_equal_position_gives_no_value(store: Store) -> None:
+    # spec 7.2: bob's account showed a position with ann's trade's match key open
+    link(store, history=[], positions=())
+    closed_later(store, [ZEROED])
+    link(store, "13", "bob", history=[], positions=(open_of(TRADE, "2660.5", "2600"),))
+
+    [entry] = trades(store)["entries"]
+
+    assert (entry["stop_loss"], entry["take_profit"]) == (NP, NP)
+
+
+@pytest.mark.parametrize("a_first", [True, False], ids=["a_listed_first", "b_listed_first"])
+@pytest.mark.parametrize(("a_stop", "b_stop"), [("0", "2660.5"), ("2660.5", "0")])
+def test_ct_ac5_equal_positions_one_closed_before_the_other_give_no_value(
+    store: Store, a_first: bool, a_stop: str, b_stop: str
+) -> None:
+    # spec 6.5: A and B equal, A closed while B is still open; which one closed can't be told
+    a, b = open_of(TRADE, a_stop, "2600"), open_of(TRADE, b_stop, "2600")
+    link(store, history=[], positions=(a, b) if a_first else (b, a))
+    closed_later(store, [ZEROED], (b,))
+
+    [entry] = trades(store)["entries"]
+
+    assert (entry["stop_loss"], entry["take_profit"]) == (NP, "2600")
+
+
+def test_ct_ac13_the_store_keeps_myfxbooks_0(store: Store) -> None:
+    # the values are taken when read: nothing stored is rewritten
+    link(store, history=[], positions=(open_of(TRADE, "2660.5", "0"),))
+    closed_later(store, [ZEROED])
+
+    trades(store)
+
+    assert [row.trade for row in store.stored_trades("ann", "11")] == [ZEROED]
