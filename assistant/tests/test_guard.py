@@ -126,9 +126,10 @@ def test_cg_ac6_an_older_state_takes_the_day_start_from_the_latest_balance(
     won = ClosedTrade(
         closed=datetime(2026, 3, 9, 23, 0), profit=D("250"), commission=D("0"), swap=D("0")
     )
-    # 07:30 UTC, net -280 - 15 - 5 = -300; then a deposit of 100 at 07:45 UTC
+    # 07:30 UTC, net -300: Myfxbook's profit holds the commission and the swap
+    # (A2-closed-trade-values AC-7); then a deposit of 100 at 07:45 UTC
     loss = ClosedTrade(
-        closed=datetime(2026, 3, 10, 9, 30), profit=D("-280"), commission=D("-15"), swap=D("-5")
+        closed=datetime(2026, 3, 10, 9, 30), profit=D("-300"), commission=D("-15"), swap=D("-5")
     )
     deposit = Transfer("deposit", datetime(2026, 3, 10, 9, 45), D("100"))
     first = AccountState(at(7), D("10000"), D("9700"), ())

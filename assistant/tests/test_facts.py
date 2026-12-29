@@ -166,14 +166,10 @@ def test_bc_ac37_results_are_discussed_only_after_get_run_summary(
 @pytest.mark.parametrize(
     ("terms", "source"),
     [
-        (["3.5", "4.5 h apart"], "guide `docs/guides/account-source.md` 4.2"),
         (["no leverage"], "guide `docs/guides/account-source.md` section 1"),
-        (["open positions", "not confirmed"], "guide `docs/guides/account-source.md` 4.3"),
         (["last 50", "before the account was connected"], "`A0-account-source` AC-23"),
         (["broker's server time", "without a zone"], "`A0-account-source` D-4"),
         (["an hour off", "DST change"], "`A2-accounts` 6.4"),
-        (["stop loss or take profit of 0", "`not provided`"], "`A2-discipline` AC-39, AC-40"),
-        (["only the stop loss at its close", "moved or removed"], "`A2-discipline` 6.1, 6.2"),
         (["no ticket", "can each carry a `no_stop_loss` flag"], "`A2-discipline` 6.7"),
     ],
 )
@@ -190,6 +186,60 @@ def test_ac2_ac29_the_account_facts_hold_one_line_per_limit_and_no_other() -> No
     facts = [line for line in ACCOUNT_FACTS.splitlines() if line.startswith("- ")]
     assert len(facts) == 9
     assert all(re.search(r"\(.*`.*`.*\)", line) for line in facts)
+
+
+@pytest.mark.parametrize(
+    ("terms", "source"),
+    [
+        (["usually 3.5–5.5 h apart"], "guide `docs/guides/account-source.md` 4.2, 4.3"),
+        (["gives open positions", "as of its last update"], "`docs/guides/account-source.md` 4.3"),
+        (
+            ["closed trade", "often missing", "last seen while", "`not provided` means not known"],
+            "guide `docs/guides/account-source.md` 4.3",
+        ),
+        (
+            ["never that there was none or that it was removed"],
+            "`A2-closed-trade-values` AC-2, AC-4",
+        ),
+        (
+            ["closed trade's profit already includes", "swap", "open position's does not"],
+            "guide `docs/guides/account-source.md` 4.3",
+        ),
+    ],
+)
+def test_ct_ac10_the_account_facts_say_what_myfxbook_gives(terms: list[str], source: str) -> None:
+    line = rule(ACCOUNT_FACTS, *terms)
+    assert line is not None, terms
+    assert line.startswith("- ")
+    assert source in line
+
+
+@pytest.mark.parametrize("gone", ["not confirmed", "when none was set", "at its close", "4.5 h"])
+def test_ct_ac10_the_account_facts_no_longer_say_what_is_untrue(gone: str) -> None:
+    assert gone not in ACCOUNT_FACTS
+
+
+def test_ct_ac11_the_discipline_facts_give_the_interval_between_updates() -> None:
+    assert rule(DISCIPLINE_FACTS, "account states", "usually 3.5–5.5 h apart") is not None
+    assert "4.5 h" not in DISCIPLINE_FACTS
+
+
+def test_ct_ac11_a_trade_between_two_updates_is_not_checked_for_a_missing_stop_loss() -> None:
+    line = rule(
+        DISCIPLINE_FACTS,
+        "opened and closed between two Myfxbook updates",
+        "can't be checked for a missing stop loss",
+    )
+    assert line is not None
+    assert line.startswith("- ")
+    assert "`A2-closed-trade-values` 6.1" in line
+
+
+def test_ct_ac12_the_trades_tool_says_the_profit_includes_the_swap(
+    requests: list[ModelRequest],
+) -> None:
+    tool = next(t for t in requests[0].tools if t["name"] == "get_account_trades")
+    assert "A closed trade's profit already includes its swap" in tool["description"]
 
 
 @pytest.mark.parametrize(
@@ -218,7 +268,7 @@ def test_ac2_ac30_answers_on_account_data_name_when_myfxbook_last_updated_it(
 
 
 def test_cg_ac35_the_facts_say_a_dip_between_updates_is_not_seen() -> None:
-    line = rule(DISCIPLINE_FACTS, "challenge guard", "3.5", "4.5 h apart", "live equity")
+    line = rule(DISCIPLINE_FACTS, "challenge guard", "usually 3.5–5.5 h apart", "live equity")
     assert line is not None
     assert line.startswith("- ")
     assert "dip below a floor between two updates is not seen" in line

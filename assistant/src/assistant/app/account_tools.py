@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from assistant.app.accounts import DEFAULT_DAYS, AccountError, closed_on, default_days
 from assistant.app.ports import Store
+from assistant.app.reviews import account_positions
 from assistant.domain.accounts import (
     HISTORY_CAP,
     ClosedTrade,
@@ -21,6 +22,7 @@ from assistant.domain.accounts import (
     Transfer,
     source_time,
 )
+from assistant.domain.discipline import seen_stops
 
 MAX_ENTRIES = 200  # of one answer (AC-18)
 NOT_PROVIDED = "not provided"  # AC-22
@@ -38,7 +40,8 @@ def _number(value: Decimal | None) -> str:
 
 
 def _stop(value: Decimal | None) -> str:
-    """A stop loss or take profit: Myfxbook's 0 is none (`A2-discipline` AC-39, AC-40)."""
+    """A stop loss or take profit: 0 is none (`A2-discipline` AC-39, AC-40), a closed trade's
+    as `seen_stops` gives it (A2-closed-trade-values AC-5)."""
     return "none" if value == 0 else _number(value)
 
 
@@ -198,7 +201,13 @@ def account_trades(
         return NONE_CONNECTED
     first_day, last_day = asked_days(first, last, today)
     zone = zone_of(account)
-    history = [_convert(e, zone) for e in store.account_history(trader_id, account.id)]
+    stored = store.account_history(trader_id, account.id)
+    # every stored closed trade, before the day filter, so it matches its open position
+    # (A2-closed-trade-values AC-5, spec 7.2: only this trader's account)
+    positions = account_positions(store.stored_positions(trader_id, account.id))
+    seen = iter(seen_stops([e for e in stored if isinstance(e, ClosedTrade)], positions))
+    stored = [next(seen) if isinstance(e, ClosedTrade) else e for e in stored]
+    history = [_convert(e, zone) for e in stored]
     found = closed_on(history, first_day, last_day)
     state = store.latest_account_state(trader_id, account.id)
     answer: dict[str, Any] = {

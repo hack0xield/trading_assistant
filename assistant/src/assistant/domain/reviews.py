@@ -64,7 +64,8 @@ def _number(value: Decimal | None) -> str:
 
 
 def _stop(value: Decimal | None) -> str:
-    """A stop loss or take profit: Myfxbook's 0 is none (AC-39)."""
+    """A stop loss or take profit: 0 is none, `None` not provided; a closed trade's come as
+    its open position last showed them (A2-closed-trade-values AC-6)."""
     return NONE if value == 0 else _number(value)
 
 

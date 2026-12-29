@@ -21,8 +21,8 @@ How the admin connects MT5 accounts that `assistant` reads through Myfxbook with
 | Closed trade: symbol, side, volume | Given; the symbol loses the broker's suffix (`BTCUSD-T` shows as `BTCUSD`) | not measured: needs payment |
 | Closed trade: open and close time | Given, without a zone, to the minute | not measured: needs payment |
 | Closed trade: open and close price | Given | not measured: needs payment |
-| Closed trade: stop loss, take profit | Not reliable: `sl` and `tp` were 0 on trades that still had one at close (4.3), so 0 does not mean unset; a trade closed by its take profit gave it (4.1 account) | not measured: needs payment |
-| Closed trade: profit, commission, swap | Given; the swap is Myfxbook's `interest`, and `profit` already includes it (4.3). Commission was 0 on every trade read, so whether `profit` includes it is not known | not measured: needs payment |
+| Closed trade: stop loss, take profit | Only the level that closed the trade: the stop loss on a stop-loss hit, the take profit on a take-profit hit. The other one, and both after a close by market order, are 0 though the trade had them, so 0 does not mean unset (4.3) | not measured: needs payment |
+| Closed trade: profit, commission, swap | Given; the swap is Myfxbook's `interest`. `profit` already includes the swap and the commission (4.3) | not measured: needs payment |
 | Deposit or withdrawal: kind, time, amount | Deposit given; no withdrawal on the test accounts | not measured: needs payment |
 | A trade split into deals (partial closes) | One row per closed trade, open and close together; no partial close seen | not measured: needs payment. Its docs give deals, not trades: a closing deal names its position (2026-12-25) |
 | Refresh delay measured | 3 h 35 min to 4 h 23 min from close to the first probe showing the trade, on 4 trades (4.2; `local`, 2026-12-25). Myfxbook updated the account at 12:40 and next at 17:06 UTC, on Auto Update; on 2026-12-28 two updates were 5 h 15 min apart (4.3) | not measured: needs payment |
@@ -74,9 +74,11 @@ Read on `local` on 2026-12-25 with `asst account probe`, Myfxbook on the Auto Up
   - Myfxbook reads open positions from the investor password. Each came as its own row, also two equal ones (same symbol, side, volume, minute and price), in the same order in both reads.
   - A position and its closed trade gave the same symbol (`BTCUSD-T` as `BTCUSD` in both), side, volume (`"0.10"`), open time (broker time, to the minute) and open price.
   - Open positions give the stop loss and take profit as set, 0 when unset or removed.
-  - Closed trades gave `sl` 0 and `tp` 0, also the one with a stop loss at 1.04675 and the one with a take profit at 1.04664 until the close. The closing orders carried neither, which is the likely cause. Not tried: a close by hand in the terminal, a stop loss being hit.
+  - Closed trades gave `sl` 0 and `tp` 0, also the one with a stop loss at 1.04675 and the one with a take profit at 1.04664 until the close. These were closed by a script's market orders, which give both as 0 (see the AC-14 item below). Not tried: a close by hand in the terminal.
   - A closed trade's `profit` includes the swap: 0.44 profit and -0.26 swap in the terminal came as `profit` 0.18, `interest` -0.26; the four `profit` values add up to the balance change, -8.10 EUR. An open position's `profit` does not include it. Commission was 0.
   - Updates came at 15:16, then 20:31 UTC on 2026-12-28, 5 h 15 min apart, and at 05:31 and 09:06 UTC on 2026-12-29.
+  - Stop loss hit, take profit hit (A2-closed-trade-values AC-14): on 2026-12-29 the server closed two `EURUSD-T` trades, each with both levels set, one at its stop loss 1.06695 and one at its take profit 1.06704. Myfxbook gave the first `sl` 1.06695, `tp` 0, `profit` -0.2 and the second `tp` 1.06704, `sl` 0, `profit` 0.04: only the level that closed the trade. A trade with both, closed by a script's market order, gave `sl` 0 and `tp` 0. No value was other than 0 or the trade's own.
+  - Commission (A2-closed-trade-values AC-14): Myfxbook's `profit` includes the commission. An `EURUSD-Z` 0.01-lot trade on the Zero.MT5 demo of 4.2, opened and closed at 1.06732 on 2026-12-29, had in the terminal profit 0.00, swap 0 and a commission of -0.03 on each of its two deals. Myfxbook gave `profit` -0.06, `commission` -0.06, `interest` 0: `commission` repeats what `profit` already holds.
 - **4.4** What Myfxbook shows for a wrong investor password or an unknown broker server was not tried.
 
 ## 5. Options not tried
