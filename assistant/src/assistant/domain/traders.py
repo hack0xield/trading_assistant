@@ -11,11 +11,19 @@ TRADER_ID = re.compile(r"^[a-z0-9_-]{1,64}$")  # match with `fullmatch`: `$` let
 MIN_PASSWORD = 12  # characters (AC-2)
 # The test trader the evals chat as (`A1-evals` AC-5): its calls have purpose `eval`
 EVAL_TRADER = "eval-a"
+# The evals' second trader, whose data must reach nothing of `eval-a` (`A1-evals` AC-6)
+OTHER_EVAL_TRADER = "eval-b"
+ISOLATION_TRADERS = ("isolation-a", "isolation-b")  # of `asst isolation check`
+# They get no scheduled morning brief (`A3-morning-brief` constraint: briefs are paid turns)
+TEST_TRADERS = frozenset({EVAL_TRADER, OTHER_EVAL_TRADER, *ISOLATION_TRADERS})
 
 LANGUAGES = ("en", "ru")
 TONES = ("soft", "strict")
 DETAILS = ("short", "detailed")
 MAX_INSTRUCTIONS = 1500  # characters (`A1-settings` AC-1)
+BRIEF_OFF = "off"
+# `HH:MM` from 00:00 to 23:59 (`A3-morning-brief` AC-2), with `fullmatch`
+BRIEF_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,7 @@ class Profile:
     detail: str  # one of `DETAILS`
     time_zone: str  # an IANA name
     instructions: str | None  # the trader's own text, at most `MAX_INSTRUCTIONS`
+    brief_time: str = "08:00"  # `HH:MM` in `time_zone`, or `BRIEF_OFF` (`A3-morning-brief` AC-1)
 
 
 # Until a trader saves one (`A1-settings` AC-2)

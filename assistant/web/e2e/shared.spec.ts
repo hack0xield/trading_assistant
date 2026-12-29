@@ -198,7 +198,7 @@ test("cr_ac33_ links, buttons, rows and the composer box have it", async ({ page
 test("cr_ac33_ the selects and the textarea of Settings have it", async ({ page }, testInfo) => {
   await mockApi(page, signedIn);
   await page.goto("/settings");
-  await expect(page.getByRole("textbox")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Your instructions" })).toBeVisible();
 
   const met = await tabThrough(page, theme(isDark(testInfo)).primary);
 

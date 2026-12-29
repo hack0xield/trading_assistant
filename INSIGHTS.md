@@ -26,6 +26,7 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 ## Codebase Patterns
 
 - **2026-12-12**: When a tooling rule narrows a shared term to an exclusive list ("a spec problem is only: …", `docs/README.md` 7.13), grep `.claude/` for the term and the reviewer kind it maps to before review: on spec-outcomes, `implement` Limits 3 and `reviewer.md` Method 1 kept the older, wider meaning, which cost a review round. Same for a new state or row form in Open findings (`[!]` founder items, `- Rulings:` lines, a `(code-reviewer)` tag): on spec-anchored-flow each one opened a hole in `implement` Start and Review 1–4, `reviewer` Method 2 or `docs/README.md` 8.7, and cost a round (2026-12-13).
+- **2026-12-29**: `backtester` `GET /api/v1/runs` `from` matches runs whose period overlaps it (`last_day >= from`), and a live or signal run's `last_day` is the broker day of its last stored bar, not the day it stopped or failed; so `from` can't find "runs stopped since X" (affects `assistant` briefs). Ref: `backtester` `run_index.py`, `app/live.py` `fail_stored`
 
 ## Tool & Library Notes
 

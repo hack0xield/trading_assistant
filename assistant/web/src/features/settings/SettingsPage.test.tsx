@@ -20,6 +20,7 @@ const stored: Profile = {
   detail: "short",
   time_zone: "Europe/Kyiv",
   instructions: "Start with the drawdown.",
+  brief_time: "07:30",
 };
 
 const zones = [
@@ -30,7 +31,11 @@ const zones = [
 
 type Put = (body: Profile) => Response | Promise<Response>;
 
-function open(path = "/settings", put: Put = (body) => Response.json(body)) {
+function open(
+  path = "/settings",
+  put: Put = (body) => Response.json(body),
+  held: Profile = stored,
+) {
   const sent: Profile[] = [];
   const fetch = vi.fn(async (url: string, init?: { method: string; body: string }) => {
     if (url === "/api/me") return Response.json({ trader_id: "anna" });
@@ -40,7 +45,7 @@ function open(path = "/settings", put: Put = (body) => Response.json(body)) {
       sent.push(JSON.parse(init.body));
       return put(JSON.parse(init.body));
     }
-    if (url === "/api/profile") return Response.json(stored);
+    if (url === "/api/profile") return Response.json(held);
     return Response.json({ code: "not_found" }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -137,6 +142,7 @@ test("st_ac5_ saves the whole form and says when, in the saved zone", async () =
       detail: "detailed",
       time_zone: "America/New_York",
       instructions: "Be brief.",
+      brief_time: "07:30",
     },
   ]);
   expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
@@ -223,4 +229,97 @@ test("st_ac8_ says the service could not be reached when no answer came", async 
     "Could not save: the service could not be reached. Your changes are still here.",
   );
   expect(await instructions()).toHaveValue("Mine");
+});
+
+const briefTime = () => screen.getByRole("textbox", { name: "Morning brief" });
+const off = () => screen.getByRole("button", { name: "Off" });
+const setTime = (value: string) => fireEvent.change(briefTime(), { target: { value } });
+const discard = () => fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+const openWith = async (brief_time: string) => {
+  const opened = open("/settings", undefined, { ...stored, brief_time });
+  await instructions();
+  return opened;
+};
+
+test("mb_ac4_ AC-4 shows the stored brief time in a row after Time zone", async () => {
+  await openWith("07:30");
+
+  expect(briefTime()).toHaveValue("07:30");
+  expect(briefTime()).toBeEnabled();
+  expect(off()).toHaveAttribute("aria-pressed", "false");
+  expect(
+    select("Time zone").compareDocumentPosition(briefTime()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("mb_ac4_ AC-4 saves a new time, or off, with the rest of the form", async () => {
+  const { sent } = await openWith("07:30");
+
+  setTime("21:05");
+  expect(status()).toHaveTextContent("Unsaved changes");
+  save();
+  await vi.waitFor(() => expect(status()).toHaveTextContent("✓ Saved at"));
+
+  fireEvent.click(off());
+  expect(off()).toHaveAttribute("aria-pressed", "true");
+  expect(briefTime()).toBeDisabled();
+  save();
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+
+  expect(sent.map((body) => body.brief_time)).toEqual(["21:05", "off"]);
+  expect(sent[1]).toEqual({ ...stored, brief_time: "off" });
+});
+
+test("mb_ac4_ AC-4 gives back the last time shown when Off is switched back", async () => {
+  await openWith("07:30");
+  setTime("06:45");
+
+  fireEvent.click(off());
+  expect(briefTime()).toHaveValue("06:45");
+  fireEvent.click(off());
+
+  expect(briefTime()).toHaveValue("06:45");
+  expect(briefTime()).toBeEnabled();
+});
+
+test("mb_ac4_ AC-4 gives 08:00 when no time was shown, and Discard restores off", async () => {
+  await openWith("off");
+  expect(off()).toHaveAttribute("aria-pressed", "true");
+  expect(briefTime()).toBeDisabled();
+  expect(briefTime()).toHaveValue("");
+
+  fireEvent.click(off());
+  expect(briefTime()).toHaveValue("08:00");
+  discard();
+
+  expect(off()).toHaveAttribute("aria-pressed", "true");
+  expect(briefTime()).toHaveValue("");
+  expect(status()).toBeEmptyDOMElement();
+});
+
+test("mb_ac4_ AC-4 restores the stored time on Discard changes", async () => {
+  await openWith("07:30");
+  setTime("10:00");
+  fireEvent.click(off());
+  discard();
+
+  expect(briefTime()).toHaveValue("07:30");
+  expect(off()).toHaveAttribute("aria-pressed", "false");
+});
+
+test("mb_ac4_ AC-4 takes only a 24 h HH:MM time and stops a save otherwise", async () => {
+  const { sent } = await openWith("07:30");
+
+  for (const value of ["", "7:30", "24:00", "12:60", "7:30 PM"]) {
+    setTime(value);
+    expect(briefTime()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("✕ Enter a time from 00:00 to 23:59.");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  }
+  save();
+  expect(sent).toEqual([]);
+
+  setTime("23:59");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });

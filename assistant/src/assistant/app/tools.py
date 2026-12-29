@@ -15,10 +15,12 @@ from zoneinfo import ZoneInfo
 
 from assistant.app.account_tools import account_state, account_trades
 from assistant.app.accounts import AccountError
+from assistant.app.calendar_tools import MAX_SPAN, CalendarArgsError, calendar
 from assistant.app.challenge_tools import challenge, set_rules
 from assistant.app.discipline_tools import RulesError, flags, rules, update_rules
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
+from assistant.domain.calendar import IMPACT_LEVELS
 from assistant.domain.cards import with_lang_links
 from assistant.domain.challenge import RulesRefused
 from assistant.domain.discipline import RULES
@@ -237,6 +239,14 @@ async def set_challenge_rules(args: dict[str, Any], context: ToolContext) -> dic
         raise ToolError(f"{'; '.join(e.problems)}: nothing was changed") from e
 
 
+async def get_calendar(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A3-morning-brief` AC-25, AC-26."""
+    try:
+        return calendar(context.store, args, context.now)
+    except CalendarArgsError as e:
+        raise ToolError(e.message) from e
+
+
 NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 CURRENT_TIME = Tool(
@@ -248,7 +258,10 @@ CURRENT_TIME = Tool(
 
 GET_PROFILE = Tool(
     name="get_profile",
-    description="The trader's profile: language, tone, detail level and time zone.",
+    description=(
+        "The trader's profile: language, tone, detail level, time zone and the time of their "
+        "morning brief."
+    ),
     input_schema=NO_ARGUMENTS,
     run=get_profile,
 )
@@ -268,6 +281,13 @@ UPDATE_PROFILE = Tool(
             "time_zone": {
                 "type": "string",
                 "description": "An IANA name, such as Europe/Kyiv.",
+            },
+            "brief_time": {
+                "type": "string",
+                "description": (
+                    "When the morning brief is sent: HH:MM, from 00:00 to 23:59, in the "
+                    "profile's time zone, or off."
+                ),
             },
         },
         "additionalProperties": False,
@@ -435,6 +455,31 @@ SET_CHALLENGE_RULES = Tool(
     run=set_challenge_rules,
 )
 
+GET_CALENDAR = Tool(
+    name="get_calendar",
+    description=(
+        "Events of the stored economic calendar (Forex Factory), oldest first, with the time of "
+        "the last successful fetch and the range it covered; outside that range events may be "
+        "missing or out of date. from and to are UTC times YYYY-MM-DDTHH:MM:SSZ; from is included, "
+        "to is not. Without from, now; without to, 24 hours after from; the span is at most "
+        f"{MAX_SPAN.days} days. impacts keeps only those levels ({', '.join(IMPACT_LEVELS)}) "
+        "and currencies only those 3-letter codes; without them, all. An event without a time "
+        "(all day or tentative) has only its date, and is listed when the range touches that "
+        "UTC date."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "from": {"type": "string", "description": "UTC, YYYY-MM-DDTHH:MM:SSZ."},
+            "to": {"type": "string", "description": "UTC, YYYY-MM-DDTHH:MM:SSZ."},
+            "impacts": {"type": "array", "items": {"type": "string"}},
+            "currencies": {"type": "array", "items": {"type": "string"}},
+        },
+        "additionalProperties": False,
+    },
+    run=get_calendar,
+)
+
 TOOLS: tuple[Tool, ...] = (
     CURRENT_TIME,
     GET_PROFILE,
@@ -446,6 +491,7 @@ TOOLS: tuple[Tool, ...] = (
     UPDATE_DISCIPLINE_RULES,
     GET_CHALLENGE,
     SET_CHALLENGE_RULES,
+    GET_CALENDAR,
 )
 
 

@@ -10,6 +10,8 @@ export type Profile = {
   detail: "short" | "detailed";
   time_zone: string;
   instructions: string;
+  /** `HH:MM` in the trader's time zone, or `off`. */
+  brief_time: string;
 };
 
 /** A row of `GET /api/time-zones`: the zone and today's offset, `+02:00`. */

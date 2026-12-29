@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 from assistant.app.ports import BacktesterError, ModelEvent, ModelRequest, ToolAnswer
@@ -56,6 +57,8 @@ class FakeBacktester:
     """`backtester` from scripted values. `answers` scripts `call_tool` per tool name: each call
     takes the next `ToolAnswer` or raises the next `BacktesterError`. `jobs` and `summaries`
     are by ID, `feed` the events in `event_id` order; a `BacktesterError` as a value is raised.
+    `lists` scripts the run list reads by `running` (the `running=true` read), `live` and
+    `signal`; a read left out finds no run.
     `calls` records `(method, arguments, requester)` of every call; the REST reads have no
     requester. `timeouts` records each tool call's `timeout_s`; a tool call runs `took` (the
     test advances its clock there), then waits for `hold` when it is given. A summary read waits
@@ -68,6 +71,7 @@ class FakeBacktester:
         jobs: dict[str, dict[str, Any] | BacktesterError] | None = None,
         summaries: dict[str, dict[str, Any] | BacktesterError] | None = None,
         feed: list[dict[str, Any]] | None = None,
+        lists: dict[str, dict[str, Any] | BacktesterError] | None = None,
         took: Callable[[str, dict[str, Any]], None] | None = None,
         hold: asyncio.Event | None = None,
     ) -> None:
@@ -75,6 +79,7 @@ class FakeBacktester:
         self.jobs = jobs or {}
         self.summaries = summaries or {}
         self.feed = feed or []
+        self.lists = lists or {}
         self.took = took
         self.hold = hold
         self.calls: list[tuple[str, dict[str, Any], str | None]] = []
@@ -96,8 +101,14 @@ class FakeBacktester:
         self.calls.append(("job", {"job_id": job_id}, None))
         return _given(self.jobs.get(job_id, BacktesterError("HTTP 404", 404)))
 
-    async def run_summary(self, run_id: str) -> dict[str, Any]:
-        self.calls.append(("run_summary", {"run_id": run_id}, None))
+    async def list_runs(self, params: dict[str, str]) -> dict[str, Any]:
+        self.calls.append(("list_runs", dict(params), None))
+        read = "running" if params.get("running") == "true" else params["mode"]
+        return _given(self.lists.get(read, {"runs": [], "total": 0}))
+
+    async def run_summary(self, run_id: str, since: datetime | None = None) -> dict[str, Any]:
+        asked = {"run_id": run_id} | ({} if since is None else {"since": since})
+        self.calls.append(("run_summary", asked, None))
         if self.summary_gate is not None:
             self.summary_gate.reached.set()
             await self.summary_gate.opened.wait()

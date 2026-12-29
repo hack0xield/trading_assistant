@@ -1,5 +1,5 @@
-// The trader's profile and own instructions (`A1-settings` AC-3–AC-8; artboards Settings,
-// SettingsPhoneDark). The form holds what it showed when opened or last saved: a change the
+// The trader's profile and own instructions (`A1-settings` AC-3–AC-8, `A3-morning-brief`
+// AC-4; artboards Settings, SettingsPhoneDark). The form holds what it showed when opened or last saved: a change the
 // assistant makes meanwhile does not move it, and the later save wins (spec 6.1, 6.2).
 
 import { ChevronLeftIcon } from "lucide-react";
@@ -7,9 +7,11 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "#components/ui/field";
+import { Input } from "#components/ui/input";
 import { NativeSelect, NativeSelectOption } from "#components/ui/native-select";
 import { Skeleton } from "#components/ui/skeleton";
 import { Textarea } from "#components/ui/textarea";
+import { Toggle } from "#components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "#components/ui/toggle-group";
 import { clockIn } from "#lib/time";
 import { cn } from "#lib/utils";
@@ -19,7 +21,8 @@ import type { Profile, TimeZone } from "../../api/types";
 /** `A1-settings` AC-1; counted in code points, as the service counts. */
 const MAX_INSTRUCTIONS = 1500;
 
-const FIELDS = ["language", "tone", "detail", "time_zone", "instructions"] as const;
+const FIELDS = ["language", "tone", "detail", "time_zone", "brief_time", "instructions"] as const;
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const same = (a: Profile, b: Profile) => FIELDS.every((field) => a[field] === b[field]);
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -91,19 +94,26 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
   const [shown, setShown] = useState(profile);
   const [form, setForm] = useState(profile);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  // The time the brief's field keeps showing while Off is on, now and when last shown or saved.
+  const [keptTime, setKeptTime] = useState<string | null>(null);
+  const [savedKeptTime, setSavedKeptTime] = useState<string | null>(null);
   const save = useSaveProfile();
   const dirty = !same(form, shown);
   const length = [...form.instructions].length;
   const over = length - MAX_INSTRUCTIONS;
   const set = (changes: Partial<Profile>) => setForm((current) => ({ ...current, ...changes }));
+  const briefOff = form.brief_time === "off";
+  const badTime = !briefOff && !CLOCK.test(form.brief_time);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (over > 0 || save.isPending) return;
+    if (over > 0 || badTime || save.isPending) return;
     const sent = form;
+    const sentKeptTime = keptTime;
     save.mutate(sent, {
       onSuccess: (saved) => {
         setShown(saved);
+        setSavedKeptTime(sentKeptTime);
         // What was typed while the save ran stays.
         setForm((current) => (same(current, sent) ? saved : current));
         setSavedAt(new Date().toISOString());
@@ -187,6 +197,43 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
             ))}
           </NativeSelect>
         </Row>
+        <Row
+          id="brief-time"
+          label="Morning brief"
+          description="When it sends the day’s calendar and demo runs, in your time zone, 24 h."
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              id="brief-time"
+              name="brief_time"
+              autoComplete="off"
+              placeholder="HH:MM"
+              maxLength={7}
+              className="w-24 max-md:h-11"
+              disabled={briefOff}
+              aria-invalid={badTime}
+              aria-describedby={badTime ? "brief-time-error" : undefined}
+              value={briefOff ? (keptTime ?? "") : form.brief_time}
+              onChange={(event) => set({ brief_time: event.target.value })}
+            />
+            <Toggle
+              variant="outline"
+              className="px-4 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-11"
+              pressed={briefOff}
+              onPressedChange={(pressed) => {
+                if (pressed) setKeptTime(form.brief_time);
+                set({ brief_time: pressed ? "off" : (keptTime ?? "08:00") });
+              }}
+            >
+              Off
+            </Toggle>
+          </div>
+          {badTime && (
+            <p id="brief-time-error" role="alert" className="mt-1 text-xs text-error">
+              ✕ Enter a time from 00:00 to 23:59.
+            </p>
+          )}
+        </Row>
       </section>
 
       <section className="flex flex-col gap-2">
@@ -235,7 +282,11 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <Button type="submit" className="px-4 max-md:h-11" disabled={over > 0 || save.isPending}>
+        <Button
+          type="submit"
+          className="px-4 max-md:h-11"
+          disabled={over > 0 || badTime || save.isPending}
+        >
           Save
         </Button>
         {dirty && (
@@ -244,6 +295,7 @@ function SettingsForm({ profile, zones }: { profile: Profile; zones: TimeZone[] 
             className="max-md:h-11"
             onClick={() => {
               setForm(shown);
+              setKeptTime(savedKeptTime);
               save.reset();
             }}
           >

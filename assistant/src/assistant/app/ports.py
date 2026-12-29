@@ -21,7 +21,7 @@ from assistant.domain.accounts import (
     Removed,
     Transfer,
 )
-from assistant.domain.calendar import CalendarEvent, SourceWeek
+from assistant.domain.calendar import CalendarEvent, CalendarState, SourceWeek
 from assistant.domain.challenge import Basis, ChallengeRules, Limit, LimitStatus
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, Severity
@@ -33,15 +33,6 @@ from assistant.domain.usage import Purpose, UsageEntry
 
 class StoreError(Exception):
     """The store cannot be opened, read or written."""
-
-
-@dataclass(frozen=True)
-class CalendarState:
-    """The last successful calendar fetch and the end of the range it covered; `None` before
-    the first one."""
-
-    fetched: datetime | None
-    covered_until: datetime | None
 
 
 @dataclass(frozen=True)
@@ -178,6 +169,48 @@ class Store(Protocol):
     def profile(self, trader_id: str) -> Profile | None: ...
 
     def set_profile(self, trader_id: str, profile: Profile, now: datetime) -> None: ...
+
+    # When the trader last changed their brief time (`A3-morning-brief` AC-9); None: never
+    def brief_set_at(self, trader_id: str) -> datetime | None: ...
+
+    # The morning briefs (`A3-morning-brief` AC-6, AC-8, AC-15): one row per trader and date of
+    # the trader's zone, `sent` once its batch is stored, `skipped` when none is owed
+
+    def trader_created(self, trader_id: str) -> datetime | None:
+        """When the trader was added (AC-8 looks back no further); None: no such trader."""
+        ...
+
+    def brief_traders(self) -> list[str]:
+        """Every trader a scheduled brief may go to: all but the eval trader."""
+        ...
+
+    def briefs_done(self, trader_id: str) -> set[date]:
+        """The dates with a brief sent or skipped."""
+        ...
+
+    def last_brief_send(self, trader_id: str) -> datetime | None:
+        """The send time of the trader's latest sent brief."""
+        ...
+
+    def add_brief(
+        self, trader_id: str, day: date, send_at: datetime, bundle: dict[str, Any]
+    ) -> int | None:
+        """In one write: a `checked` review batch of kind `brief` holding `bundle`, and the
+        date's brief. Returns the batch's ID; None, and nothing is stored, when the date already
+        has a brief."""
+        ...
+
+    def skip_brief(self, trader_id: str, day: date, now: datetime) -> bool:
+        """Records that no brief is owed for the date; False when it already has one."""
+        ...
+
+    def brief_of(self, trader_id: str, batch_id: int) -> tuple[date, datetime] | None:
+        """The date and send time of the brief the batch carries, if it carries one."""
+        ...
+
+    def drop_brief(self, trader_id: str, batch_id: int) -> None:
+        """In one write: the brief is `skipped`, and its batch is not to be sent."""
+        ...
 
     def model_choice(self, trader_id: str) -> ModelChoice | None: ...
 
@@ -360,8 +393,8 @@ class Store(Protocol):
 
     def replace_calendar(self, weeks: list[SourceWeek], fetched_at: datetime) -> None:
         """In one write, replaces the stored events of each week's range with the week's, and
-        records `fetched_at` and the last week's end (AC-6). `weeks` is not empty, oldest
-        first."""
+        records `fetched_at`, the first week's start and the last week's end (AC-6). `weeks` is
+        not empty, oldest first."""
         ...
 
     def calendar_events(self, since: datetime, until: datetime) -> list[CalendarEvent]:
@@ -593,7 +626,13 @@ class Backtester(Protocol):
 
     async def job(self, job_id: str) -> dict[str, Any]: ...
 
-    async def run_summary(self, run_id: str) -> dict[str, Any]: ...
+    async def list_runs(self, params: dict[str, str]) -> dict[str, Any]:
+        """`GET /api/v1/runs` with these query values."""
+        ...
+
+    async def run_summary(self, run_id: str, since: datetime | None = None) -> dict[str, Any]:
+        """With `since`, the answer's `since` holds what a live or signal run did after it."""
+        ...
 
     async def events(self, after: int, limit: int) -> dict[str, Any]:
         """The feed's events with an ID above `after`, oldest first, at most `limit`."""

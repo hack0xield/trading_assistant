@@ -51,6 +51,7 @@ const PROFILE: Profile = {
   detail: "short",
   time_zone: "Europe/Kyiv",
   instructions: "",
+  brief_time: "08:00",
 };
 
 /** The body of an event stream; `retry` keeps the browser from asking again during a test. */

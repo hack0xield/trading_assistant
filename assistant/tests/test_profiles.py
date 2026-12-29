@@ -1,8 +1,10 @@
 """The trader profile: its values, defaults and writes (A1-settings AC-1, AC-2, AC-9)."""
 
 import logging
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,7 @@ def test_st_ac1_a_saved_profile_reads_back(store: Store) -> None:
         ("detail", "long"),
         ("time_zone", "Europe/Atlantis"),
         ("time_zone", "localtime"),
+        ("brief_time", "7:30"),
     ],
 )
 def test_st_ac1_a_value_outside_the_allowed_ones_stores_nothing(
@@ -50,6 +53,46 @@ def test_st_ac1_a_value_outside_the_allowed_ones_stores_nothing(
 
     assert (refused.value.code, refused.value.field) == ("invalid", field)
     assert store.profile("ann") is None
+
+
+@pytest.mark.parametrize("brief_time", ["06:45", "off"])
+def test_mb_ac1_the_profile_holds_a_brief_time_08_00_until_set(
+    store: Store, brief_time: str
+) -> None:
+    assert read_profile(store, "ann").brief_time == "08:00"  # spec AC-1 default
+
+    save_profile(store, "ann", replace(SAVED, brief_time=brief_time), NOW)
+
+    assert read_profile(store, "ann").brief_time == brief_time
+    assert read_profile(store, "bob").brief_time == "08:00"
+
+
+def test_mb_ac9_the_brief_time_is_marked_set_only_when_it_changes(store: Store) -> None:
+    later = NOW + timedelta(hours=1)
+    save_profile(store, "ann", SAVED, NOW)  # the default time: nothing was set
+    assert store.brief_set_at("ann") is None
+
+    update_profile(store, "ann", {"brief_time": "07:30"}, NOW)
+    update_profile(store, "ann", {"tone": "soft"}, later)
+    assert store.brief_set_at("ann") == NOW
+    assert store.brief_set_at("bob") is None
+
+    update_profile(store, "ann", {"brief_time": "off"}, later)
+    assert store.brief_set_at("ann") == later
+
+
+def test_mb_ac29_the_brief_time_survives_a_reopen_and_an_older_row_reads_the_default(
+    store: Store,
+) -> None:
+    save_profile(store, "ann", replace(SAVED, brief_time="off"), NOW)
+    save_profile(store, "bob", SAVED, NOW)
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("UPDATE profiles SET brief_time = NULL WHERE trader_id = 'bob'")
+
+    reopened = Store.open(store.path)
+
+    assert read_profile(reopened, "ann").brief_time == "off"
+    assert read_profile(reopened, "bob").brief_time == "08:00"
 
 
 def test_st_ac7_instructions_over_the_limit_store_nothing(store: Store) -> None:

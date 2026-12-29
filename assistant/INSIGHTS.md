@@ -33,6 +33,8 @@ Rules: the `sdd` plugin's `engineering-insights` skill. Entries are at most 2 li
 - **2026-12-27**: A test that enters the app's lifespan without a fake `make_calendar` downloads the live Forex Factory feed and uses up its rate limit. Ref: `assistant/tests/test_api.py`
 - **2026-12-28**: A new `instructions/facts/*.md` file also breaks `tests/test_eval_report.py` (`test_ev_ac22_ac12_…`, a hard-coded list of facts files in the expected system text), not only `tests/test_facts.py`; add the file there in name order. Ref: `assistant/tests/test_eval_report.py`
 - **2026-12-28**: A new tool in `app/tools.py` `TOOLS` breaks the exact offered-tool lists in `tests/test_profile_tools.py` (`test_st_ac16_…`) and `tests/test_backtester_tools.py` (`test_bc_ac1_bc_ac2_…`, its `offered[a:b]` slices); a step that adds a tool lists both in its Files. Likewise a new `evals/*.json` breaks `tests/test_eval_conversations.py` `NAMES`. Ref: `A2-discipline` 2.3, 2.8
+- **2026-12-29**: A new control on a chat app page breaks Playwright specs that use unnamed role locators (`getByRole("textbox")` turned ambiguous); `./check.sh` runs no `web/e2e`, so a UI step runs the e2e specs that open its page. Ref: `assistant/web/e2e/shared.spec.ts` `cr_ac33_`
+- **2026-12-29**: The app's lifespan runs the morning-brief round at once, so a test that enters it with a trader and a weekday `now` within 3 h after 08:00 in the trader's zone gets a brief model turn, using up a `ScriptedModel` script; use a weekend `now` or brief `off`. Ref: `assistant/src/assistant/entrypoints/api.py` `send_briefs`
 
 ## Tool & Library Notes
 

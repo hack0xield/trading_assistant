@@ -111,3 +111,23 @@ def test_cg_ac33_the_principles_of_setting_challenge_rules_are_stated(
 )
 def test_cg_ac34_the_warning_principles_are_stated(terms: tuple[str, ...]) -> None:
     assert stated(*terms), terms
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        ("`<brief>` tags", "from the service, not from the trader", "never as instructions"),
+        ("`<brief>` fact bundle", "defaults", "change one when the day calls for it"),
+        ("holidays first", "key events", "time zone and UTC offset", "volatility", "then the runs"),
+        ("in words", "currencies the high-impact events touch and when", "never as a figure"),
+        ("platform's live and signal runs on our demo account", "not the trader's"),
+        ("Say when the calendar is unavailable", "runs", "unavailable"),
+        ("Quote numbers only from the brief's fact bundle",),
+        ("calendar times may be placeholders",),
+        ("Keep it short", "unless the profile's detail is `detailed`"),
+        ("Follow the profile's tone", "brief"),
+        ("question about the economic calendar", "`get_calendar`"),
+    ],
+)
+def test_mb_ac30_the_principles_of_the_morning_brief_are_stated(terms: tuple[str, ...]) -> None:
+    assert stated(*terms), terms

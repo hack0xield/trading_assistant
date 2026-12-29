@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from assistant.app.ports import PositionRow, ReviewBatch, Store, StoreError
 from assistant.app.profiles import read_profile
 from assistant.domain.accounts import Transfer
+from assistant.domain.briefs import brief_failed_text
 from assistant.domain.challenge import warning_failed_text
 from assistant.domain.chats import Message, Part, ReviewPart, Status
 from assistant.domain.discipline import (
@@ -168,7 +169,8 @@ def failed_notice(
     new_id: Callable[[], str],
 ) -> Message:
     profile = read_profile(store, trader_id)
-    write = warning_failed_text if part.get("kind") == "warning" else failed_text
+    writers = {"warning": warning_failed_text, "brief": brief_failed_text}
+    write = writers.get(part.get("kind", ""), failed_text)
     text = write(part["bundle"], profile.language, ZoneInfo(profile.time_zone))
     return _notice(reply.chat_id, text, now, new_id)
 
@@ -176,7 +178,19 @@ def failed_notice(
 def log_review(
     trader_id: str, account_id: str, batch_id: int, bundle: dict[str, Any], outcome: str
 ) -> None:
-    """Spec 7.3, `A2-challenge-guard` 7.3: never the text of a message."""
+    """Spec 7.3, `A2-challenge-guard` 7.3, `A3-morning-brief` 7.3: never the text of a
+    message."""
+    if calendar := bundle.get("calendar"):
+        runs = bundle["runs"]
+        log.info(
+            "brief trader=%s date=%s events=%s runs=%s outcome=%s",
+            trader_id,
+            bundle["date"],
+            len(calendar["events"]) + len(calendar["holidays"]),
+            len(runs["runs"]) if runs["available"] else "unavailable",
+            "model message" if outcome == "model review" else outcome,
+        )
+        return
     if warnings := bundle.get("warnings"):
         log.info(
             "warning trader=%s account=%s batch=%s warnings=%s outcome=%s",

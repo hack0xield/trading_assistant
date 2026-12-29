@@ -20,6 +20,7 @@ DEFAULTS = {
     "detail": "short",
     "time_zone": "UTC",
     "instructions": "",
+    "brief_time": "08:00",
 }
 FORM = {
     "language": "ru",
@@ -27,6 +28,7 @@ FORM = {
     "detail": "detailed",
     "time_zone": "Europe/Kyiv",
     "instructions": "Answer in bullet points.",
+    "brief_time": "off",
 }
 
 
@@ -73,9 +75,10 @@ def test_st_ac5_a_save_stores_the_whole_form_for_that_trader(db: Path) -> None:
     [
         ({"instructions": "x" * 1501}, {"code": "too_long"}),  # st_ac7
         ({"language": "de"}, {"code": "invalid", "field": "language"}),
+        ({"brief_time": "24:00"}, {"code": "invalid", "field": "brief_time"}),
         ({"time_zone": "Mars/Olympus"}, {"code": "invalid", "field": "time_zone"}),
     ],
-    ids=["st_ac7_too_long", "language", "time_zone"],
+    ids=["st_ac7_too_long", "language", "brief_time", "time_zone"],
 )
 def test_st_ac7_a_refused_save_stores_nothing(db: Path, change: dict, refusal: dict) -> None:
     async def scenario(service: Service) -> None:
