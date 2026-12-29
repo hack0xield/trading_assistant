@@ -264,6 +264,7 @@ Each row is one future spec folder, in build order. "Needs" names the blocks tha
 | 10 | `A3-morning-brief` | A3.1 | 4, 5 | the brief at the profile's time on trading days: calendar events, holidays, and the demo live and signal runs since the last brief from `backtester` (summary `since`, B3.11) |
 | 11 | `A3-reminders` | A3.2 | 4, 7, 10 | reminders for market dates; a warning before high-impact news, marked when the trader has open positions |
 | 12 | `A3-push` | — (6.6) | 1 | Web Push for proactive messages from the chat app installed on desktop or phone (BIZ-10.3) |
+| 17 | `A3-spending-report` | — | 1, 6, 8, 10, 11, 16 | "A3: spending report: model cost by trader, time and type": the spending type of each model call in the usage ledger; `asst usage --by` groups cost by trader, day, week or month, and type, with a description of each type; a Claude Code skill that runs the report and explains it |
 
 ### 8.5 Stage A4: later
 
@@ -291,6 +292,7 @@ flowchart LR
     b2 & b5 --> b7[7 accounts] --> b8[8 discipline] & b9[9 challenge-guard]
     b4 & b5 --> b10[10 morning-brief]
     b4 & b7 & b10 --> b11[11 reminders]
+    b6 & b8 & b11 & b16 --> b17[17 spending-report]
 ```
 
 - 8.6.1 Stage order stays as in `roadmap-assistant.md` §2 (A0 → A1 → A2 → A3 → A4). `backtester` already meets A1's need for B4 (`roadmap.md` 6.2).
