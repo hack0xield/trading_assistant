@@ -22,6 +22,7 @@ It runs apart from `backtester` and reaches it only over the network. Design: `.
 | Discipline: rules over traders' trades, flags, and trade reviews in two review chats | [A2-discipline](../docs/specs/assistant/A2-discipline/spec.md) |
 | Challenge guard: challenge rules per account and drawdown warnings in Discipline alerts | [A2-challenge-guard](../docs/specs/assistant/A2-challenge-guard/spec.md) |
 | Morning brief: the day's calendar and the platform's demo runs on trading days, and `get_calendar` | [A3-morning-brief](../docs/specs/assistant/A3-morning-brief/spec.md) |
+| Reminders: market dates in the morning brief, `get_market_dates`, and warnings before high-impact news | [A3-reminders](../docs/specs/assistant/A3-reminders/spec.md) |
 
 ## API
 

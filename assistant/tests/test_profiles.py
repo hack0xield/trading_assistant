@@ -153,3 +153,63 @@ def test_a_write_logs_the_trader_and_the_changed_fields_never_the_instructions(
         "profile saved trader=ann changed=language,tone,detail,time_zone,instructions",
         "profile updated trader=ann changed=tone",
     ]
+
+
+def test_rm_ac1_a_new_trader_and_an_older_row_read_the_news_defaults(store: Store) -> None:
+    save_profile(store, "bob", replace(SAVED, market_dates="off", news_lead="off"), NOW)
+    with closing(sqlite3.connect(store.path)) as db, db:  # a row stored before this feature
+        db.execute(
+            "UPDATE profiles SET market_dates = NULL, news_lead = NULL, news_currencies = NULL"
+        )
+
+    for trader in ("ann", "bob"):  # ann never saved
+        profile = read_profile(Store.open(store.path), trader)
+        assert (profile.market_dates, profile.news_lead, profile.news_currencies) == (
+            "on",
+            30,
+            ("USD", "EUR", "GBP"),
+        )
+
+
+TEN = ("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "SEK")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("news_lead", 5), ("news_lead", 240), ("news_lead", "off"), ("news_currencies", TEN)],
+)
+def test_rm_ac1_the_allowed_limits_are_stored(store: Store, field: str, value: object) -> None:
+    save_profile(store, "ann", replace(SAVED, **{field: value}), NOW)
+
+    assert getattr(read_profile(store, "ann"), field) == value
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("market_dates", "yes"),
+        ("news_lead", 4),
+        ("news_lead", 241),
+        ("news_lead", "30"),
+        ("news_lead", True),
+        ("news_currencies", ()),
+        ("news_currencies", (*TEN, "NOK")),
+        ("news_currencies", ("usd",)),
+        ("news_currencies", ("USD", "USD")),
+        ("news_currencies", ("EURO",)),
+        ("news_currencies", "USD"),
+    ],
+)
+def test_rm_ac2_a_bad_news_setting_stores_nothing(store: Store, field: str, value: object) -> None:
+    with pytest.raises(ProfileError) as refused:
+        update_profile(store, "ann", {"tone": "strict", field: value}, NOW)
+
+    assert (refused.value.code, refused.value.field) == ("invalid", field)
+    assert store.profile("ann") is None
+
+
+def test_rm_ac28_the_news_settings_survive_a_reopen(store: Store) -> None:
+    changed = replace(SAVED, market_dates="off", news_lead=45, news_currencies=("JPY",))
+    save_profile(store, "ann", changed, NOW)
+
+    assert read_profile(Store.open(store.path), "ann") == changed

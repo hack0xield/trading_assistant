@@ -21,6 +21,9 @@ const stored: Profile = {
   time_zone: "Europe/Kyiv",
   instructions: "Start with the drawdown.",
   brief_time: "07:30",
+  market_dates: "on",
+  news_lead: 45,
+  news_currencies: ["USD", "JPY"],
 };
 
 const zones = [
@@ -143,6 +146,9 @@ test("st_ac5_ saves the whole form and says when, in the saved zone", async () =
       time_zone: "America/New_York",
       instructions: "Be brief.",
       brief_time: "07:30",
+      market_dates: "on",
+      news_lead: 45,
+      news_currencies: ["USD", "JPY"],
     },
   ]);
   expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
@@ -232,7 +238,8 @@ test("st_ac8_ says the service could not be reached when no answer came", async 
 });
 
 const briefTime = () => screen.getByRole("textbox", { name: "Morning brief" });
-const off = () => screen.getByRole("button", { name: "Off" });
+const off = () =>
+  within(briefTime().parentElement as HTMLElement).getByRole("button", { name: "Off" });
 const setTime = (value: string) => fireEvent.change(briefTime(), { target: { value } });
 const discard = () => fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
 const openWith = async (brief_time: string) => {
@@ -320,6 +327,127 @@ test("mb_ac4_ AC-4 takes only a 24 h HH:MM time and stops a save otherwise", asy
   expect(sent).toEqual([]);
 
   setTime("23:59");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+const lead = () => screen.getByRole("textbox", { name: "News warnings" });
+const leadOff = () =>
+  within(lead().parentElement as HTMLElement).getByRole("button", { name: "Off" });
+const codes = () => screen.getByRole("textbox", { name: "News currencies" });
+const setLead = (value: string) => fireEvent.change(lead(), { target: { value } });
+const setCodes = (value: string) => fireEvent.change(codes(), { target: { value } });
+const openNews = async (changes: Partial<Profile> = {}) => {
+  const opened = open("/settings", undefined, { ...stored, ...changes });
+  await instructions();
+  return opened;
+};
+
+test("rm_ac4_ shows the stored values in two rows after Morning brief", async () => {
+  await openNews();
+
+  expect(pressed("Market dates")).toBe("On");
+  expect(lead()).toHaveValue("45");
+  expect(leadOff()).toHaveAttribute("aria-pressed", "false");
+  expect(codes()).toHaveValue("USD, JPY");
+  const dates = screen.getByRole("group", { name: "Market dates" });
+  expect(
+    briefTime().compareDocumentPosition(dates) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(dates.compareDocumentPosition(lead()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("rm_ac4_ saves the new values with the form, codes upper-cased as typed", async () => {
+  const { sent } = await openNews();
+
+  press("Market dates", "Off");
+  setLead("240");
+  setCodes("eur gbp,chf");
+  expect(codes()).toHaveValue("EUR GBP,CHF");
+  expect(status()).toHaveTextContent("Unsaved changes");
+  save();
+  await vi.waitFor(() => expect(status()).toHaveTextContent("✓ Saved at"));
+
+  fireEvent.click(leadOff());
+  expect(lead()).toBeDisabled();
+  save();
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+
+  const news = { market_dates: "off", news_currencies: ["EUR", "GBP", "CHF"] };
+  expect(sent).toEqual([
+    { ...stored, ...news, news_lead: 240 },
+    { ...stored, ...news, news_lead: "off" },
+  ]);
+});
+
+test("rm_ac4_ gives the last minutes shown, or 30, when Off is switched back", async () => {
+  await openNews({ news_lead: "off" });
+  expect(leadOff()).toHaveAttribute("aria-pressed", "true");
+  expect(lead()).toBeDisabled();
+  expect(lead()).toHaveValue("");
+
+  fireEvent.click(leadOff());
+  expect(lead()).toHaveValue("30");
+  setLead("15");
+  fireEvent.click(leadOff());
+  expect(lead()).toHaveValue("15");
+  fireEvent.click(leadOff());
+
+  expect(lead()).toHaveValue("15");
+  expect(lead()).toBeEnabled();
+});
+
+test("rm_ac4_ restores the stored values on Discard changes", async () => {
+  await openNews();
+
+  press("Market dates", "Off");
+  setLead("10");
+  fireEvent.click(leadOff());
+  setCodes("cad");
+  discard();
+
+  expect(pressed("Market dates")).toBe("On");
+  expect(lead()).toHaveValue("45");
+  expect(leadOff()).toHaveAttribute("aria-pressed", "false");
+  expect(codes()).toHaveValue("USD, JPY");
+  expect(status()).toBeEmptyDOMElement();
+});
+
+test("rm_ac4_ says what minutes are allowed and stops a save otherwise", async () => {
+  const { sent } = await openNews();
+
+  for (const value of ["", "4", "241", "7.5", "ten"]) {
+    setLead(value);
+    expect(lead()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "✕ Enter a whole number of minutes from 5 to 240.",
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  }
+  save();
+  expect(sent).toEqual([]);
+
+  setLead("5");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+test("rm_ac4_ says what currencies are allowed and stops a save otherwise", async () => {
+  const { sent } = await openNews();
+  const ten = "AAA BBB CCC DDD EEE FFF GGG HHH III JJJ";
+
+  for (const value of ["", " , ", "US", "EURO", "US1", "USD usd", `${ten} KKK`]) {
+    setCodes(value);
+    expect(codes()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "✕ Enter 1 to 10 distinct 3-letter codes, such as USD, EUR, GBP.",
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  }
+  save();
+  expect(sent).toEqual([]);
+
+  setCodes(ten);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });

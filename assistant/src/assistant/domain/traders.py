@@ -24,6 +24,11 @@ MAX_INSTRUCTIONS = 1500  # characters (`A1-settings` AC-1)
 BRIEF_OFF = "off"
 # `HH:MM` from 00:00 to 23:59 (`A3-morning-brief` AC-2), with `fullmatch`
 BRIEF_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+MARKET_DATES = ("on", "off")  # `A3-reminders` AC-1, and the news values below
+NEWS_OFF = "off"
+MIN_LEAD, MAX_LEAD = 5, 240  # whole minutes before the news
+MAX_CURRENCIES = 10
+CURRENCY = re.compile(r"[A-Z]{3}")  # with `fullmatch`
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,9 @@ class Profile:
     time_zone: str  # an IANA name
     instructions: str | None  # the trader's own text, at most `MAX_INSTRUCTIONS`
     brief_time: str = "08:00"  # `HH:MM` in `time_zone`, or `BRIEF_OFF` (`A3-morning-brief` AC-1)
+    market_dates: str = "on"  # one of `MARKET_DATES` (`A3-reminders` AC-1)
+    news_lead: int | str = 30  # `MIN_LEAD` to `MAX_LEAD` minutes, or `NEWS_OFF`
+    news_currencies: tuple[str, ...] = ("USD", "EUR", "GBP")
 
 
 # Until a trader saves one (`A1-settings` AC-2)

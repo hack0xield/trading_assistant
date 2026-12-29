@@ -26,6 +26,7 @@ from assistant.domain.challenge import Basis, ChallengeRules, Limit, LimitStatus
 from assistant.domain.chats import Chat, Message, ModelTurn, Part
 from assistant.domain.discipline import Flag, Setting, Severity
 from assistant.domain.marks import Mark, MarkState
+from assistant.domain.news import EventKey
 from assistant.domain.reviews import ChatKind, Kind
 from assistant.domain.traders import ModelChoice, Profile, Session, Trader
 from assistant.domain.usage import Purpose, UsageEntry
@@ -210,6 +211,37 @@ class Store(Protocol):
 
     def drop_brief(self, trader_id: str, batch_id: int) -> None:
         """In one write: the brief is `skipped`, and its batch is not to be sent."""
+        ...
+
+    # The news warnings (`A3-reminders` AC-15): the events a trader's warnings cover
+
+    def news_covered(self, trader_id: str) -> set[EventKey]:
+        """The events warned of or skipped."""
+        ...
+
+    def add_news(
+        self,
+        trader_id: str,
+        group: Sequence[CalendarEvent],
+        send_at: datetime,
+        bundle: dict[str, Any],
+    ) -> int | None:
+        """In one write: a `checked` review batch of kind `news` holding `bundle`, and the
+        group's events as covered by it. Returns the batch's ID; None, and nothing is stored,
+        when one of them is already covered."""
+        ...
+
+    def skip_news(self, trader_id: str, group: Sequence[CalendarEvent], now: datetime) -> None:
+        """Records that no warning is owed for the events."""
+        ...
+
+    def news_of(self, trader_id: str, batch_id: int) -> datetime | None:
+        """The time of the first event of the warning the batch carries, if it carries one."""
+        ...
+
+    def drop_news(self, trader_id: str, batch_id: int, now: datetime) -> None:
+        """In one write: the warning's events that started by `now` are `skipped`, its others
+        are no longer covered, and its batch is not to be sent."""
         ...
 
     def model_choice(self, trader_id: str) -> ModelChoice | None: ...

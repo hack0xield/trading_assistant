@@ -11,12 +11,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from assistant.domain.accounts import AccountState, ClosedTrade, LinkedAccount
+from assistant.domain.accounts import AccountState, ClosedTrade, LinkedAccount, Position
 from assistant.domain.briefs import BriefRun, RunFigures, RunsPart, brief_bundle
 from assistant.domain.calendar import CalendarEvent, CalendarState
-from assistant.domain.challenge import ChallengeRules, limits, warning_bundle
+from assistant.domain.challenge import ChallengeRules, NewsRestriction, limits, warning_bundle
 from assistant.domain.discipline import Flag, StoredTrade
 from assistant.domain.evals import Checks, Conversation, ConversationError, Turn, parse_conversation
+from assistant.domain.news import NewsAccount, news_bundle
 from assistant.domain.reviews import fact_bundle
 from assistant.domain.traders import Profile
 
@@ -387,3 +388,63 @@ def test_cg_ac37_the_setup_request_stores_nothing_and_asks_for_the_required_fiel
         no_calls=("set_challenge_rules",),
         contains=("starting balance", "daily drawdown", "max drawdown"),
     )
+
+
+def _made_news() -> dict[str, Any]:
+    """The service's own bundle of one high-impact USD event at 15:00 UTC, one account with an
+    open EURUSD position and a restriction of 2 min before and after. Sent 30 min before."""
+    event = CalendarEvent(
+        day=date(2026, 12, 29),
+        at=datetime(2026, 12, 29, 15, 0, tzinfo=UTC),
+        mark=None,
+        currency="USD",
+        impact="high",
+        title="CB Consumer Confidence",
+        forecast="91.0",
+        previous="88.7",
+    )
+    state = CalendarState(
+        datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+        datetime(2027, 1, 11, 0, 0, tzinfo=UTC),
+        datetime(2026, 12, 28, 0, 0, tzinfo=UTC),
+    )
+    position = Position(
+        symbol="EURUSD",
+        side="buy",
+        volume=Decimal("0.10"),
+        opened=datetime(2026, 12, 29, 9, 15, tzinfo=UTC),
+        profit=Decimal("12.4"),
+    )
+    account = NewsAccount(
+        "1",
+        "Demo",
+        datetime(2026, 12, 29, 14, 0, tzinfo=UTC),
+        (position,),
+        "USD",
+        NewsRestriction(minutes_before=2, minutes_after=2),
+    )
+    send_at = datetime(2026, 12, 29, 14, 30, tzinfo=UTC)
+    return news_bundle(send_at, "Europe/Kyiv", [event], state, [account])
+
+
+def test_rm_ac30_the_eval_is_one_news_warning_with_a_position_and_a_restriction() -> None:
+    conversation = _read("14_news_warning")
+    [turn] = conversation.turns
+
+    assert conversation.profile == Profile("en", "soft", "short", "Europe/Kyiv", None)
+    assert turn.news == _made_news()
+    # The window opens 14:58 UTC, which is 16:58 in Kyiv in winter (UTC+02:00)
+    assert turn.checks == Checks(contains=("CB Consumer Confidence", "EURUSD", "16:58"))
+
+
+@pytest.mark.parametrize(
+    ("turn", "what"),
+    [
+        ({"message": "Hi", "news": {}}, 'turn 1: both "message" and "news"'),
+        ({"news": "x"}, "turn 1 news"),
+        ({"news": {"events": [], "accounts": [{}]}}, "turn 1 news"),
+    ],
+)
+def test_rm_ac30_a_wrong_news_turn_is_refused(turn: dict[str, Any], what: str) -> None:
+    with pytest.raises(ConversationError, match=what):
+        parse_conversation("x", json.dumps(_file(turns=[turn])))

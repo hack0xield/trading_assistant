@@ -25,8 +25,9 @@ from assistant.domain.discipline import (
 )
 
 # Of a checked batch (D-3, spec 6.10); a `warning` one is the guard's (`A2-challenge-guard`), a
-# `brief` one a morning brief's (`A3-morning-brief`)
-Kind = Literal["clean", "minor", "severe", "quiet", "warning", "brief"]
+# `brief` one a morning brief's (`A3-morning-brief`), a `news` one a news warning's
+# (`A3-reminders`)
+Kind = Literal["clean", "minor", "severe", "quiet", "warning", "brief", "news"]
 # The standing chats of a trader (D-4, `A3-morning-brief` D-1)
 ChatKind = Literal["reviews", "alerts", "brief"]
 
@@ -46,7 +47,7 @@ def batch_kind(flags: Sequence[Flag], trades: int) -> Kind:
 
 
 def chat_kind(kind: Kind) -> ChatKind:
-    if kind == "brief":
+    if kind in ("brief", "news"):  # `A3-reminders` D-2
         return "brief"
     return "alerts" if kind in ("severe", "warning") else "reviews"
 

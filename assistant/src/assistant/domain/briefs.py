@@ -13,6 +13,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from assistant.domain.calendar import CalendarEvent, CalendarState, event_fields, utc_time
+from assistant.domain.market_dates import (
+    holiday_dates,
+    market_date_fields,
+    next_weekday,
+    rule_dates,
+)
 from assistant.domain.reviews import local_time, plain
 from assistant.domain.traders import BRIEF_OFF
 
@@ -215,6 +221,25 @@ def _calendar(
     return part
 
 
+def market_dates_part(
+    day: date, events: Sequence[CalendarEvent], state: CalendarState
+) -> dict[str, Any]:
+    """`A3-reminders` AC-7: the period ends and expirations from the brief's date `day` to the
+    next weekday, and the stored holidays after `day` up to it, those of `day` being in the
+    calendar part. `not_known_after` is there only when the calendar's range ends before that
+    weekday is over."""
+    last = next_weekday(day)
+    found = rule_dates(day, last)
+    found += [d for d in holiday_dates(events) if day < d.day <= last]
+    part: dict[str, Any] = {
+        "dates": [market_date_fields(d) for d in sorted(found, key=lambda d: (d.day, d.kind))]
+    }
+    end = datetime.combine(last + timedelta(days=1), time(), UTC)
+    if state.covered_until is None or state.covered_until < end:
+        part["not_known_after"] = utc_time(state.covered_until)
+    return part
+
+
 def brief_bundle(
     day: date,
     send_at: datetime,
@@ -222,10 +247,13 @@ def brief_bundle(
     events: Sequence[CalendarEvent],
     state: CalendarState,
     runs: RunsPart,
+    market_dates: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """AC-10 to AC-12, AC-16. `send_at` is in UTC. `events` are stored ones, of any range that
-    holds the 24 h from `send_at` and the holidays of `day`: those of neither are left out."""
-    return {
+    """AC-10 to AC-12, AC-16. `market_dates` is `market_dates_part`'s, or None while the
+    trader's market dates are off (`A3-reminders` AC-8). `send_at` is in UTC. `events` are
+    stored ones, of any range that holds the 24 h from `send_at` and the holidays of `day`: those
+    of neither are left out."""
+    bundle = {
         "date": day.isoformat(),
         "send_time": utc_time(send_at),
         "time_zone": zone_name,
@@ -237,6 +265,9 @@ def brief_bundle(
             "runs": [_run(r) for r in runs.runs] if runs.available else [],
         },
     }
+    if market_dates is not None:
+        bundle["market_dates"] = market_dates
+    return bundle
 
 
 # The fallback notice, in the trader's profile language (spec 8.7)
@@ -252,6 +283,14 @@ _TEXTS = {
         "events": "High- and medium-impact events of the next 24 hours:",
         "quiet": "No high- or medium-impact event is stored for the next 24 hours.",
         "event_impact": "{impact} impact",
+        "market_dates": "Market dates:",
+        "holidays_unknown": "Market holidays after {until} are not known.",
+        "holidays_unfetched": "Market holidays are not known.",
+        "quarter_end": "quarter end",
+        "half_year_end": "half-year end",
+        "year_end": "year end",
+        "holiday": "holiday",
+        "expiration": "{contract} expiry, contract month {month}",
         "runs": "The platform's live and signal runs on our demo account (not your accounts or "
         "trades) since {since}:",
         "no_list": "Run figures are unavailable.",
@@ -272,6 +311,14 @@ _TEXTS = {
         "events": "События высокой и средней важности на ближайшие 24 часа:",
         "quiet": "Сохранённых событий высокой и средней важности на ближайшие 24 часа нет.",
         "event_impact": "важность: {impact}",
+        "market_dates": "Рыночные даты:",
+        "holidays_unknown": "Праздники после {until} неизвестны.",
+        "holidays_unfetched": "Праздники неизвестны.",
+        "quarter_end": "конец квартала",
+        "half_year_end": "конец полугодия",
+        "year_end": "конец года",
+        "holiday": "праздник",
+        "expiration": "экспирация: {contract}, контрактный месяц {month}",
         "runs": "Живые и сигнальные запуски платформы на нашем демо-счёте (не ваши счета и "
         "сделки) с {since}:",
         "no_list": "Данные о запусках недоступны.",
@@ -296,6 +343,12 @@ _WORDS_RU = {
     "failed": "сбой",
     "long": "покупка",
     "short": "продажа",
+    "EUR futures": "фьючерсы EUR",
+    "GBP futures": "фьючерсы GBP",
+    "EUR options": "опционы EUR",
+    "GBP options": "опционы GBP",
+    "Gold options": "опционы на золото",
+    "Gold futures": "фьючерсы на золото",
 }
 _WORDS = {"en": {"all_day": "all day"}, "ru": _WORDS_RU}
 
@@ -312,6 +365,19 @@ def _event_line(event: dict[str, Any], language: str, zone: ZoneInfo) -> str:
     impact = _TEXTS[language]["event_impact"].format(impact=_word(event["impact"], language))
     named = (event["currency"], impact, plain(event["title"]))
     return f"- {when}: {', '.join(n for n in named if n)}"
+
+
+def _market_date_line(d: dict[str, Any], language: str) -> str:
+    texts = _TEXTS[language]
+    if d["kind"] == "expiration":
+        contract = _word(d["contract"], language)
+        what = texts["expiration"].format(contract=contract, month=d["contract_month"])
+    elif d["kind"] == "holiday":
+        named = (d["currency"], texts["holiday"], plain(d["label"]))
+        what = ": ".join(n for n in named if n)
+    else:
+        what = texts[d["kind"]]
+    return f"- {d['date']}: {what}"
 
 
 def _run_line(run: dict[str, Any], language: str) -> str:
@@ -334,7 +400,7 @@ def _run_line(run: dict[str, Any], language: str) -> str:
 
 
 def brief_failed_text(bundle: dict[str, Any], language: str, zone: ZoneInfo) -> str:
-    """AC-20."""
+    """AC-20, with the market dates of `A3-reminders` D-1."""
     texts = _TEXTS[language]
     calendar, runs = bundle["calendar"], bundle["runs"]
     lines = [texts["failed"].format(date=bundle["date"])]
@@ -352,6 +418,19 @@ def brief_failed_text(bundle: dict[str, Any], language: str, zone: ZoneInfo) -> 
         for holiday in calendar["holidays"]:
             named = (holiday["currency"], plain(holiday["title"]))
             lines.append(f"- {': '.join(n for n in named if n)}")
+    market = bundle.get("market_dates")
+    if market is not None:
+        if market["dates"]:
+            lines.append(texts["market_dates"])
+            lines += [_market_date_line(d, language) for d in market["dates"]]
+        # A window not covered says where the range ends already
+        if "not_known_after" in market and missing is None:
+            until = market["not_known_after"]
+            lines.append(
+                texts["holidays_unfetched"]
+                if until is None
+                else texts["holidays_unknown"].format(until=local_time(until, zone, language))
+            )
     if calendar["events"]:
         lines.append(texts["events"])
         lines += [_event_line(e, language, zone) for e in calendar["events"]]

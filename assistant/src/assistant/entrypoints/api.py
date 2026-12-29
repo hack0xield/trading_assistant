@@ -32,6 +32,7 @@ from assistant.adapters.store import Store, StoreError
 from assistant.app.briefs import run_briefs
 from assistant.app.chat import ChatError, ChatService
 from assistant.app.events import EventFeed
+from assistant.app.news import run_news
 from assistant.app.ports import Backtester, Model
 from assistant.app.profiles import ProfileError
 from assistant.app.report_backs import ReportBacks
@@ -224,11 +225,15 @@ class ChatApp(StaticFiles):
 async def send_briefs(
     store: Store, backtester: Backtester, chats: ChatService, now: Now, every: float
 ) -> None:
-    """Adds the due morning briefs and sends them, at once and then every `every` seconds
-    (`A3-morning-brief` AC-5, AC-7)."""
+    """Adds the due morning briefs, then the due news warnings, and sends them, at once and
+    then every `every` seconds (`A3-morning-brief` AC-5, AC-7, `A3-reminders` AC-14). A brief
+    is added first, so it goes first (`A3-reminders` AC-22); both read one time, or a warning
+    could come due in the round before its brief."""
     while True:
         try:
-            await run_briefs(store, backtester, now())
+            at = now()
+            await run_briefs(store, backtester, at)
+            run_news(store, at)
             chats.review_due()
         except Exception:  # the next round tries again
             log.exception("briefs not sent")

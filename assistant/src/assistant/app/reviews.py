@@ -26,6 +26,7 @@ from assistant.domain.discipline import (
     StoredTrade,
     evaluate,
 )
+from assistant.domain.news import news_failed_text
 from assistant.domain.reviews import (
     Kind,
     batch_kind,
@@ -169,7 +170,11 @@ def failed_notice(
     new_id: Callable[[], str],
 ) -> Message:
     profile = read_profile(store, trader_id)
-    writers = {"warning": warning_failed_text, "brief": brief_failed_text}
+    writers = {
+        "warning": warning_failed_text,
+        "brief": brief_failed_text,
+        "news": news_failed_text,
+    }
     write = writers.get(part.get("kind", ""), failed_text)
     text = write(part["bundle"], profile.language, ZoneInfo(profile.time_zone))
     return _notice(reply.chat_id, text, now, new_id)
@@ -178,8 +183,17 @@ def failed_notice(
 def log_review(
     trader_id: str, account_id: str, batch_id: int, bundle: dict[str, Any], outcome: str
 ) -> None:
-    """Spec 7.3, `A2-challenge-guard` 7.3, `A3-morning-brief` 7.3: never the text of a
-    message."""
+    """Spec 7.3, `A2-challenge-guard` 7.3, `A3-morning-brief` 7.3, `A3-reminders` 7.3: never
+    the text of a message."""
+    if "accounts" in bundle:  # a news warning's
+        log.info(
+            "news trader=%s events=%s positions=%s outcome=%s",
+            trader_id,
+            ",".join(f"{e['currency']} {e['title']} {e['time']}" for e in bundle["events"]),
+            "yes" if any(a["positions"] for a in bundle["accounts"]) else "no",
+            "model message" if outcome == "model review" else outcome,
+        )
+        return
     if calendar := bundle.get("calendar"):
         runs = bundle["runs"]
         log.info(

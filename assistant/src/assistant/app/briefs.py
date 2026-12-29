@@ -24,9 +24,11 @@ from assistant.domain.briefs import (
     brief_bundle,
     brief_moment,
     due_brief,
+    market_dates_part,
     since_time,
 )
 from assistant.domain.cards import with_lang
+from assistant.domain.market_dates import next_weekday
 from assistant.domain.traders import BRIEF_OFF
 
 log = logging.getLogger("assistant.briefs")
@@ -128,13 +130,17 @@ async def gather_brief(
     """The fact bundle of the trader's brief for `day`, sent at `send_at` (in UTC)."""
     profile = read_profile(store, trader_id)
     since = since_time(store.last_brief_send(trader_id), send_at)
-    # Wide enough for the window and the holidays of `day`, which a late send is past
+    # Wide enough for the window, the holidays of `day`, which a late send is past, and those
+    # of the market dates up to the next weekday
     midnight = datetime.combine(day, time(), UTC)
-    events = store.calendar_events(
-        min(midnight, send_at), max(midnight + timedelta(days=1), send_at + WINDOW)
-    )
+    after = datetime.combine(next_weekday(day) + timedelta(days=1), time(), UTC)
+    events = store.calendar_events(min(midnight, send_at), max(after, send_at + WINDOW))
     runs = await _runs(backtester, since, profile.language)
-    return brief_bundle(day, send_at, profile.time_zone, events, store.calendar_state(), runs)
+    state = store.calendar_state()
+    market = None
+    if profile.market_dates == "on":
+        market = market_dates_part(day, events, state)
+    return brief_bundle(day, send_at, profile.time_zone, events, state, runs, market)
 
 
 def _log_skip(trader_id: str, day: date) -> None:

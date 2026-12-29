@@ -465,3 +465,27 @@ def test_mb_ac31_the_brief_eval_is_sent_by_the_service_and_graded(harness: Harne
     report = harness.out.getvalue()
     assert "a turn 1: passed" in report
     assert "numbers: pass" in report
+
+
+def test_rm_ac30_the_news_warning_eval_is_sent_by_the_service_and_graded(harness: Harness) -> None:
+    path = Path(__file__).parent.parent / "evals" / "14_news_warning.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    bundle = data["turns"][0]["news"]
+    harness.write("a", data)
+    reply_text = "CB Consumer Confidence: your EURUSD is open. No trading from 16:58 UTC+02:00."
+    harness.model = ScriptedModel(answer(reply_text))
+    judge = ScriptedModel(answer("pass: coaching"), provider="openrouter", model="vendor/judge")
+    harness.judge = ToneJudge(judge, "vendor/judge", {}, harness.clock)
+    # The ASGI transport runs no lifespan, so the service's 1-s tick is called here
+    harness.clock.on_sleep = lambda _: harness.app.state.chats.review_due()
+
+    assert harness.run() == 0, harness.out.getvalue()
+
+    [chat] = harness.store.chats("eval-a")
+    [reply] = harness.store.messages("eval-a", chat.id)
+    assert (reply.parts[0]["kind"], reply.parts[0]["bundle"]) == ("news", bundle)
+    assert "<news>" in json.dumps(harness.model.requests[0].messages)
+    assert "16:58" in judge.requests[0].messages[0]["content"][0]["text"]
+    report = harness.out.getvalue()
+    assert "a turn 1: passed" in report
+    assert "numbers: pass" in report

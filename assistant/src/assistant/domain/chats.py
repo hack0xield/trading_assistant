@@ -134,13 +134,13 @@ class MarkNoticePart(TypedDict):
 
 class ReviewPart(TypedDict):
     """What a review is about, the first part of a review reply (`A2-discipline` AC-24,
-    AC-30), or with `kind`, what a warning (`A2-challenge-guard` AC-16) or a morning brief
-    (`A3-morning-brief` AC-19) is about."""
+    AC-30), or with `kind`, what a warning (`A2-challenge-guard` AC-16), a morning brief
+    (`A3-morning-brief` AC-19) or a news warning (`A3-reminders` AC-14) is about."""
 
     type: Literal["review"]
     batch_id: int
     bundle: dict[str, Any]
-    kind: NotRequired[Literal["warning", "brief"]]
+    kind: NotRequired[Literal["warning", "brief", "news"]]
 
 
 Part = (

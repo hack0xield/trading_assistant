@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -66,7 +67,9 @@ def call(
     return result, error, model
 
 
-def test_st_ac16_mb_ac27_a_chat_request_offers_get_profile_and_update_profile(store: Store) -> None:
+def test_rm_ac25_st_ac16_mb_ac27_a_chat_request_offers_the_tools(
+    store: Store,
+) -> None:
     model = ScriptedModel(answer("Hi"))
 
     asyncio.run(reply(service(store, model), "Hello"))
@@ -84,6 +87,7 @@ def test_st_ac16_mb_ac27_a_chat_request_offers_get_profile_and_update_profile(st
         "get_challenge",  # `A2-challenge-guard` AC-28
         "set_challenge_rules",
         "get_calendar",  # `A3-morning-brief` AC-27
+        "get_market_dates",  # `A3-reminders` AC-25
         "code_execution",
     ]
 
@@ -103,6 +107,9 @@ def test_st_ac17_mb_ac3_get_profile_gives_the_traders_fields_and_no_instructions
         "detail": "detailed",
         "time_zone": "Europe/Kyiv",
         "brief_time": "08:00",
+        "market_dates": "on",
+        "news_lead": 30,
+        "news_currencies": ["USD", "EUR", "GBP"],
     }
 
 
@@ -118,6 +125,9 @@ def test_st_ac18_update_profile_stores_the_values_for_the_session_trader(store: 
         "detail": "short",
         "time_zone": "Europe/Kyiv",
         "brief_time": "08:00",
+        "market_dates": "on",
+        "news_lead": 30,
+        "news_currencies": ["USD", "EUR", "GBP"],
     }
     assert read_profile(store, "ann") == Profile(
         "en", "strict", "short", "Europe/Kyiv", "Start with the drawdown."
@@ -162,6 +172,65 @@ def test_mb_ac2_a_bad_brief_time_stores_nothing_and_names_the_field(
 
     assert error
     assert "brief_time" in result["error"]
+    assert store.profile("ann") is None
+
+
+def test_rm_ac3_get_profile_gives_the_news_settings(store: Store) -> None:
+    save_profile(
+        store,
+        "ann",
+        replace(KYIV, market_dates="off", news_lead="off", news_currencies=("JPY", "USD")),
+        NOW,
+    )
+
+    result, error, _ = call(store, "get_profile", {})
+
+    assert not error
+    assert (result["market_dates"], result["news_lead"], result["news_currencies"]) == (
+        "off",
+        "off",
+        ["JPY", "USD"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("market_dates", "off"),
+        ("news_lead", 60),
+        ("news_lead", "off"),
+        ("news_currencies", ["JPY"]),
+    ],
+)
+def test_rm_ac2_update_profile_stores_a_news_setting(
+    store: Store, field: str, value: object
+) -> None:
+    result, error, _ = call(store, "update_profile", {field: value})
+
+    assert not error
+    assert result[field] == value
+    stored = getattr(read_profile(store, "ann"), field)
+    assert stored == (tuple(value) if isinstance(value, list) else value)
+    assert read_profile(store, "bob") == DEFAULT_PROFILE
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("market_dates", "no"),
+        ("news_lead", 241),
+        ("news_lead", "30"),
+        ("news_currencies", ["usd"]),
+        ("news_currencies", [1]),
+    ],
+)
+def test_rm_ac2_update_profile_names_a_bad_news_setting(
+    store: Store, field: str, value: object
+) -> None:
+    result, error, _ = call(store, "update_profile", {"tone": "strict", field: value})
+
+    assert error
+    assert field in result["error"]
     assert store.profile("ann") is None
 
 

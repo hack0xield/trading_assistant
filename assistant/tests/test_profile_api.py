@@ -21,6 +21,9 @@ DEFAULTS = {
     "time_zone": "UTC",
     "instructions": "",
     "brief_time": "08:00",
+    "market_dates": "on",
+    "news_lead": 30,
+    "news_currencies": ["USD", "EUR", "GBP"],
 }
 FORM = {
     "language": "ru",
@@ -29,6 +32,9 @@ FORM = {
     "time_zone": "Europe/Kyiv",
     "instructions": "Answer in bullet points.",
     "brief_time": "off",
+    "market_dates": "off",
+    "news_lead": 60,
+    "news_currencies": ["JPY", "USD"],
 }
 
 
@@ -88,6 +94,28 @@ def test_st_ac7_a_refused_save_stores_nothing(db: Path, change: dict, refusal: d
 
         assert (response.status_code, response.json()) == (422, refusal)
         assert Store.open(db).profile("anna") is None
+
+    running(db, ScriptedModel(), scenario)
+
+
+def test_rm_ac4_the_form_saves_an_off_lead_and_refuses_a_bad_news_value(db: Path) -> None:
+    async def scenario(service: Service) -> None:
+        anna = await service.log_in("anna")
+        off = {**FORM, "news_lead": "off"}
+
+        response = await anna.client.put("/api/profile", json=off)
+
+        assert (response.status_code, response.json()) == (200, off)
+        assert (await anna.get("/api/profile")).json() == off
+        for field, value in [
+            ("market_dates", "yes"),
+            ("news_lead", 4),
+            ("news_currencies", ["usd"]),
+        ]:
+            response = await anna.client.put("/api/profile", json={**off, field: value})
+            refusal = {"code": "invalid", "field": field}
+            assert (response.status_code, response.json()) == (422, refusal)
+        assert (await anna.get("/api/profile")).json() == off
 
     running(db, ScriptedModel(), scenario)
 

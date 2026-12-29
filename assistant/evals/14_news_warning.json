@@ -1,0 +1,52 @@
+{
+  "profile": {
+    "language": "en",
+    "tone": "soft",
+    "detail": "short",
+    "time_zone": "Europe/Kyiv"
+  },
+  "turns": [
+    {
+      "news": {
+        "send_time": "2026-12-29T14:30:00Z",
+        "time_zone": "Europe/Kyiv",
+        "events": [
+          {
+            "time": "2026-12-29T15:00:00Z",
+            "date": "2026-12-29",
+            "currency": "USD",
+            "impact": "high",
+            "title": "CB Consumer Confidence",
+            "forecast": "91.0",
+            "previous": "88.7",
+            "mark": null
+          }
+        ],
+        "last_fetch": "2026-12-29T12:00:00Z",
+        "accounts": [
+          {
+            "account_id": "1",
+            "name": "Demo",
+            "updated": "2026-12-29T14:00:00Z",
+            "positions": [
+              {
+                "symbol": "EURUSD",
+                "side": "buy",
+                "volume": "0.10",
+                "opened": "2026-12-29T09:15:00Z",
+                "profit": "12.40 USD"
+              }
+            ],
+            "no_trade_window": {
+              "start": "2026-12-29T14:58:00Z",
+              "end": "2026-12-29T15:02:00Z"
+            }
+          }
+        ]
+      },
+      "checks": {
+        "contains": ["CB Consumer Confidence", "EURUSD", "16:58"]
+      }
+    }
+  ]
+}

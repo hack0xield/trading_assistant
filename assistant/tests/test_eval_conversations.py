@@ -1,6 +1,6 @@
 """The conversations `asst eval` runs: one per item of `A1-evals` AC-26, then those of
-`A2-accounts` AC-31, `A2-discipline` AC-45, `A2-challenge-guard` AC-36, AC-37 and
-`A3-morning-brief` AC-31."""
+`A2-accounts` AC-31, `A2-discipline` AC-45, `A2-challenge-guard` AC-36, AC-37,
+`A3-morning-brief` AC-31 and `A3-reminders` AC-30."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ NAMES = (
     "11_warning_daily_90",  # `A2-challenge-guard` AC-36
     "12_challenge_setup",  # `A2-challenge-guard` AC-37
     "13_morning_brief",  # `A3-morning-brief` AC-31
+    "14_news_warning",  # `A3-reminders` AC-30
 )
 H1 = "sample_ma_cross/eurusd_h1"
 

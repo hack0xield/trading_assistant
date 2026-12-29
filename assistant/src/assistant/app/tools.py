@@ -18,13 +18,26 @@ from assistant.app.accounts import AccountError
 from assistant.app.calendar_tools import MAX_SPAN, CalendarArgsError, calendar
 from assistant.app.challenge_tools import challenge, set_rules
 from assistant.app.discipline_tools import RulesError, flags, rules, update_rules
+from assistant.app.market_date_tools import MAX_SPAN as MARKET_DATES_SPAN
+from assistant.app.market_date_tools import MarketDateArgsError, market_dates
 from assistant.app.ports import Backtester, BacktesterError, Store, ToolAnswer
 from assistant.app.profiles import UPDATABLE, ProfileError, read_profile, update_profile
 from assistant.domain.calendar import IMPACT_LEVELS
 from assistant.domain.cards import with_lang_links
 from assistant.domain.challenge import RulesRefused
 from assistant.domain.discipline import RULES
-from assistant.domain.traders import DETAILS, LANGUAGES, TONES, ModelChoice, Profile
+from assistant.domain.traders import (
+    DETAILS,
+    LANGUAGES,
+    MARKET_DATES,
+    MAX_CURRENCIES,
+    MAX_LEAD,
+    MIN_LEAD,
+    NEWS_OFF,
+    TONES,
+    ModelChoice,
+    Profile,
+)
 
 log = logging.getLogger("assistant.tools")
 
@@ -142,16 +155,17 @@ async def current_time(args: dict[str, Any], context: ToolContext) -> dict[str, 
     }
 
 
-def _fields(profile: Profile) -> dict[str, str]:
+def _fields(profile: Profile) -> dict[str, Any]:
     """What the model sees of a profile: never the instructions (`A1-settings` AC-17)."""
-    return {name: getattr(profile, name) for name in UPDATABLE}
+    fields = {name: getattr(profile, name) for name in UPDATABLE}
+    return {**fields, "news_currencies": list(profile.news_currencies)}
 
 
-async def get_profile(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
+async def get_profile(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
     return _fields(read_profile(context.store, context.trader_id))
 
 
-async def change_profile(args: dict[str, Any], context: ToolContext) -> dict[str, str]:
+async def change_profile(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
     """`A1-settings` AC-18."""
     if not args:
         raise ToolError(f"give at least one of {', '.join(UPDATABLE)}")
@@ -247,6 +261,15 @@ async def get_calendar(args: dict[str, Any], context: ToolContext) -> dict[str, 
         raise ToolError(e.message) from e
 
 
+async def get_market_dates(args: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+    """`A3-reminders` AC-9, AC-10."""
+    zone = ZoneInfo(read_profile(context.store, context.trader_id).time_zone)
+    try:
+        return market_dates(context.store, args, context.now, zone)
+    except MarketDateArgsError as e:
+        raise ToolError(e.message) from e
+
+
 NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 
 CURRENT_TIME = Tool(
@@ -259,8 +282,12 @@ CURRENT_TIME = Tool(
 GET_PROFILE = Tool(
     name="get_profile",
     description=(
-        "The trader's profile: language, tone, detail level, time zone and the time of their "
-        "morning brief."
+        "The trader's profile: language, tone, detail level, time zone, the time of their "
+        "morning brief, and their settings for market dates and news warnings: market_dates "
+        "(on or off, default on: market dates in the morning brief), news_lead (minutes from "
+        f"{MIN_LEAD} to {MAX_LEAD} before high-impact news that a warning is sent, or off, "
+        f"default 30) and news_currencies (1 to {MAX_CURRENCIES} 3-letter codes the warnings "
+        "cover, default USD, EUR, GBP)."
     ),
     input_schema=NO_ARGUMENTS,
     run=get_profile,
@@ -287,6 +314,29 @@ UPDATE_PROFILE = Tool(
                 "description": (
                     "When the morning brief is sent: HH:MM, from 00:00 to 23:59, in the "
                     "profile's time zone, or off."
+                ),
+            },
+            "market_dates": {
+                "type": "string",
+                "enum": list(MARKET_DATES),
+                "description": "Market dates in the morning brief: on (the default) or off.",
+            },
+            "news_lead": {
+                "anyOf": [
+                    {"type": "integer", "minimum": MIN_LEAD, "maximum": MAX_LEAD},
+                    {"type": "string", "enum": [NEWS_OFF]},
+                ],
+                "description": (
+                    f"How many minutes before high-impact news to warn: a whole number from "
+                    f"{MIN_LEAD} to {MAX_LEAD}, default 30, or off for no news warnings."
+                ),
+            },
+            "news_currencies": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    f"The currencies whose news to warn of: 1 to {MAX_CURRENCIES} different "
+                    "3-letter upper-case codes, default USD, EUR, GBP. Gives the whole new list."
                 ),
             },
         },
@@ -480,6 +530,27 @@ GET_CALENDAR = Tool(
     run=get_calendar,
 )
 
+GET_MARKET_DATES = Tool(
+    name="get_market_dates",
+    description=(
+        "Market dates, oldest first: quarter, half-year and year ends, the expirations of "
+        "EUR, GBP and gold options and futures, and market holidays. from and to are dates "
+        "YYYY-MM-DD, both included. Without from, today in the trader's time zone; without "
+        f"to, 30 days after from; the span is at most {MARKET_DATES_SPAN.days} days. Holidays "
+        "come only from the stored calendar, so there may be more after covered_until, the end "
+        "of its range; period ends and expirations are complete for any range."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "from": {"type": "string", "description": "First day, YYYY-MM-DD."},
+            "to": {"type": "string", "description": "Last day, YYYY-MM-DD."},
+        },
+        "additionalProperties": False,
+    },
+    run=get_market_dates,
+)
+
 TOOLS: tuple[Tool, ...] = (
     CURRENT_TIME,
     GET_PROFILE,
@@ -492,6 +563,7 @@ TOOLS: tuple[Tool, ...] = (
     GET_CHALLENGE,
     SET_CHALLENGE_RULES,
     GET_CALENDAR,
+    GET_MARKET_DATES,
 )
 
 
